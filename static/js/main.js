@@ -15,11 +15,12 @@ import * as sun from "./sun.js";
 import * as buildings from "./buildings.js";
 import * as numedit from "./numedit.js";
 import * as mousemode from "./mousemode.js";
+import * as imagery from "./imagery.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
+imagery.init();
 const ISRAEL = [[33.6, 29.3], [36.3, 33.5]];
-const SAT = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 // Credits. Esri asks for "Powered by Esri" plus the service's own source line,
 // read from the service since it changes; OSM asks for a link to its copyright page.
@@ -67,7 +68,7 @@ async function buildStyle() {
         elevationKey: "ele", levelKey: "level", contourLayer: "contours", overzoom: 1,
       })],
     },
-    sat: { type: "raster", tiles: [SAT], tileSize: 256, maxzoom: 19, attribution: SAT_ATTR },
+    sat: { type: "raster", tiles: [imagery.TILES], tileSize: 256, maxzoom: 19, attribution: SAT_ATTR },
     osmr: { type: "raster", tiles: [OSM], tileSize: 256, maxzoom: 19, attribution: OSM_ATTR },
   });
   const at = (id) => s.layers.findIndex((l) => l.id === id);
