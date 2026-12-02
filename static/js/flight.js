@@ -49,6 +49,8 @@ const timeAt = (d) => (path ? along(path.tc, Math.min(d, path.L)) : 0);
 const exag = () => (map.terrain ? map.terrain.exaggeration : 1);
 
 export const isPlaying = () => playing;
+/** The flight places the camera (playing, or the cockpit view): others leave it be. */
+export const holdsCamera = () => playing || (active && view === "cockpit");
 
 export function init(m, opts = {}) {
   map = m;
@@ -539,11 +541,33 @@ function cameraAt(d, k = exag()) {
   pitch = Math.max(0, Math.min(88, pitch));
   return { lng: ll.lng, lat: ll.lat, alt: c.alt, ground: c.ground, bearing: ((bearing % 360) + 360) % 360, pitch };
 }
+// MapLibre's calculateCameraOptionsFromCameraLngLatAltRotation does not suit a low
+// camera: past ~84° pitch it puts the map centre 10 km out, so the zoom drops to ~13
+// and the ground near the camera is drawn from coarse tiles (the low camera sits
+// inside that mesh: the bottom of the picture is cut and streaked); below 84° it puts
+// the centre on the ground, and a camera a few tens of metres up then needs a zoom
+// above maxZoom, which jumpTo clamps by moving the camera up and back. The two
+// alternate along a flight with low tilts, and the camera and the tiles jump.
+// So the centre is placed here: on the view ray where it meets the ground, no
+// nearer than maxZoom allows and no farther than 10 km. The camera is where asked.
+function cameraOptions(c, k) {
+  const tr = map.transform, alt = c.alt * k;
+  const cam = maplibregl.MercatorCoordinate.fromLngLat({ lng: c.lng, lat: c.lat }, alt);
+  const s = cam.meterInMercatorCoordinateUnits();
+  const cosP = Math.cos(c.pitch * RAD), sinP = Math.sin(c.pitch * RAD);
+  // the map's zoom follows from the distance to the centre (in mercator units)
+  const ccd = tr.cameraToCenterDistance, ts = tr.tileSize || 512;
+  const dMin = ccd / (ts * 2 ** (map.getMaxZoom() - 0.05)) / s;
+  const agl = Math.max(1, (c.alt - c.ground) * k);
+  const D = Math.max(dMin, Math.min(10000, cosP > 1e-3 ? agl / cosP : Infinity));
+  const b = c.bearing * RAD, hz = D * sinP * s;
+  const center = new maplibregl.MercatorCoordinate(cam.x + Math.sin(b) * hz, cam.y - Math.cos(b) * hz).toLngLat();
+  return { center, elevation: alt - D * cosP, zoom: Math.log2(ccd / (D * s * ts)), bearing: c.bearing, pitch: c.pitch, roll: 0 };
+}
 function frame() {
   if (!path) return;
   const k = exag(), c = cameraAt(pos, k);
-  const opt = map.calculateCameraOptionsFromCameraLngLatAltRotation({ lng: c.lng, lat: c.lat }, c.alt * k, c.bearing, c.pitch, 0);
-  map.jumpTo(opt);
+  map.jumpTo(cameraOptions(c, k));
   syncSeek();
 }
 function syncSeek() {

@@ -139,8 +139,10 @@ map.addControl(scale, "bottom-left");
 // Over 3D terrain each unproject reads a pixel back from the GPU (readPixels),
 // which stalls the frame; that was ~20% of main-thread time while flying.
 // Even 4 refreshes a second kept it at 12%, so refresh it once a movement ends.
+// A flight moves the camera with jumpTo, which fires "moveend" on every frame, so
+// the scale waits for the flight to stop.
 map.off("move", scale._onMove);
-map.on("moveend", scale._onMove);
+map.on("moveend", () => { if (!flight.isPlaying()) scale._onMove(); });
 // credits always start open; on narrow screens MapLibre folds them to an (i)
 // once the map is dragged, which the OSM attribution guidelines allow
 const attrib = new maplibregl.AttributionControl();
@@ -250,7 +252,8 @@ $("exag").oninput = () => {
 // recomputes the zoom. We turn that off and, once a movement has ended,
 // move the centre down to the ground without moving the camera at all.
 function settleCenter() {
-  if (!map.terrain || map.isMoving() || flight.isPlaying() || mousemode.orbiting()) return;
+  // the flight sets the centre itself (see cameraOptions in flight.js)
+  if (!map.terrain || map.isMoving() || flight.holdsCamera() || mousemode.orbiting()) return;
   const cur = map.transform;
   const e = map.terrain.getElevationForLngLatZoom(cur.center, cur.tileZoom);
   if (!Number.isFinite(e) || Math.abs(e - cur.elevation) < 2) return;
