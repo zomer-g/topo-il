@@ -27,6 +27,7 @@
 ## UI helpers
 - Every slider whose value shows in an `<output id="<slider id>-v">` gets exact typing from `static/js/numedit.js` (click the value). Plain sliders take the number as their value (step lifted until the next drag); log-scale or ladder sliders register `define(id, {set, get, parse, unit})` or `ladder(id, list, unit)` in their own module.
 - Base maps: terrain, sat, satc (clean imagery: every vector layer hidden), streets, osm. `buildings.js` adds an invisible `x-bld-src` layer so building tiles still load under satc/osm.
+- Mouse style (`static/js/mousemode.js`, layers panel "סיבוב והטיה בעכבר", localStorage `mouse-style`, not in the link): "pointer" turns off MapLibre's dragRotate and makes a right drag (or Ctrl + left drag) orbit around the ground point under the pointer, setting the transform directly so moveend fires once.
 - Light and shadow borrows the buildings (`buildings.borrow(cb)`) for building shadows: drawn on one canvas overlay `x-sun-bld`, on flat ground at the building base. Link key `b=0` when off.
 
 ## Real-estate mode (`static/js/realestate.js`, key `realestate`)

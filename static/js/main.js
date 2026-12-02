@@ -14,6 +14,7 @@ import * as realestate from "./realestate.js";
 import * as sun from "./sun.js";
 import * as buildings from "./buildings.js";
 import * as numedit from "./numedit.js";
+import * as mousemode from "./mousemode.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -249,7 +250,7 @@ $("exag").oninput = () => {
 // recomputes the zoom. We turn that off and, once a movement has ended,
 // move the centre down to the ground without moving the camera at all.
 function settleCenter() {
-  if (!map.terrain || map.isMoving() || flight.isPlaying()) return;
+  if (!map.terrain || map.isMoving() || flight.isPlaying() || mousemode.orbiting()) return;
   const cur = map.transform;
   const e = map.terrain.getElevationForLngLatZoom(cur.center, cur.tileZoom);
   if (!Number.isFinite(e) || Math.abs(e - cur.elevation) < 2) return;
@@ -509,6 +510,7 @@ realestate.init(map);
 sun.init(map);
 buildings.init(map);
 numedit.init();
+mousemode.init(map);
 flight.init(map, { sheetMin });
 
 // ---------- view state in the URL (see state.js and CLAUDE.md) ----------
