@@ -91,3 +91,65 @@ export function decodePoints(arrayBuffer, layers, z, x, y) {
   }
   return out;
 }
+
+// Line features of chosen layers, for snapping to roads and streams (snapline.js).
+// Coordinates are global tile units at zoom z: (x + px / extent) * 4096, the same
+// grid for every tile of that zoom, so a vertex shared by two tiles gets one value.
+// Returns [{ layer, props, lines: [[[gx, gy], ...], ...] }].
+export function decodeLines(arrayBuffer, layers, z, x, y) {
+  const buf = new Uint8Array(arrayBuffer), r = reader(buf), out = [], want = new Set(layers);
+  while (r.pos < buf.length) {
+    const tag = r.varint();
+    if (tag >> 3 === 3 && (tag & 7) === 2) lineLayer(r.bytes(), want, x, y, out);
+    else r.skip(tag & 7);
+  }
+  return out;
+}
+
+function lineLayer(buf, want, x, y, out) {
+  const r = reader(buf);
+  let name = "", extent = 4096;
+  const keys = [], vals = [], feats = [];
+  while (r.pos < buf.length) {
+    const tag = r.varint(), f = tag >> 3, wt = tag & 7;
+    if (f === 1) name = td.decode(r.bytes());
+    else if (f === 2) feats.push(r.bytes());
+    else if (f === 3) keys.push(td.decode(r.bytes()));
+    else if (f === 4) vals.push(value(r.bytes()));
+    else if (f === 5) extent = r.varint();
+    else r.skip(wt);
+  }
+  if (!want.has(name)) return;
+  const k = 4096 / extent, ox = x * 4096, oy = y * 4096;
+  const zz = (v) => (v % 2 ? -(v + 1) / 2 : v / 2);
+  for (const fb of feats) {
+    const q = reader(fb);
+    let type = 0, tags = null, geom = null;
+    while (q.pos < fb.length) {
+      const tag = q.varint(), f = tag >> 3, wt = tag & 7;
+      if (f === 3) type = q.varint();
+      else if (f === 2 || f === 4) {
+        const b = q.bytes(), p = reader(b), arr = [];
+        while (p.pos < b.length) arr.push(p.varint());
+        if (f === 2) tags = arr; else geom = arr;
+      } else q.skip(wt);
+    }
+    if (type !== 2 || !geom) continue;
+    const lines = [];
+    let cx = 0, cy = 0, cur = null;
+    for (let i = 0; i < geom.length; ) {
+      const cmd = geom[i] & 7, cnt = geom[i] >> 3;
+      i++;
+      if (cmd === 7) continue;
+      for (let c = 0; c < cnt && i + 1 < geom.length; c++, i += 2) {
+        cx += zz(geom[i]); cy += zz(geom[i + 1]);
+        if (cmd === 1) { cur = []; lines.push(cur); }
+        if (cur) cur.push([ox + cx * k, oy + cy * k]);
+      }
+    }
+    const props = {};
+    if (tags) for (let i = 0; i + 1 < tags.length; i += 2) props[keys[tags[i]]] = vals[tags[i + 1]];
+    const ls = lines.filter((l) => l.length > 1);
+    if (ls.length) out.push({ layer: name, props, lines: ls });
+  }
+}

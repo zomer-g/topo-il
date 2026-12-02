@@ -350,7 +350,7 @@ body.recording #fly-rec{pointer-events:auto}
 .trk-file>.fine{margin:4px 0}
 #trk-drop{position:fixed;inset:0;z-index:30;background:rgba(31,122,77,.18);border:4px dashed var(--accent);display:grid;place-items:center;pointer-events:none}
 #trk-drop div{background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:14px 22px;font-weight:700;font-size:16px}
-#fly-sel button.on,#fly-file .chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#fly-sel button.on,#fly-file .chips button.on,#fly-snap-kinds button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 #fly-sel button.own{font-weight:700}
 #fly-sel button.own::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#e8a33d;margin-inline-start:4px;vertical-align:middle}
 #fly-sel-note:empty{display:none}
@@ -360,6 +360,7 @@ body.recording #fly-rec{pointer-events:auto}
 .marker-pin.fly-own,.fly-dot.fly-own{box-shadow:0 0 0 3px #e8a33d}
 .marker-pin.fly-sel,.fly-dot.fly-sel{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--accent);z-index:2}
 .fly-dot{width:10px;height:10px;border-radius:50%;background:#6b3fa0;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:grab}
+.fly-dot.fly-along{width:8px;height:8px;border-width:1.5px}
 @media (max-width:760px){
   #trk-pop{width:auto}
   .trk-line .btn,.trk-act .btn{min-height:36px}

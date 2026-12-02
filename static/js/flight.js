@@ -3,8 +3,9 @@
 // the ground that is smoothed so it does not bob over every bump, and can be
 // recorded to a video or shared as a link.
 import { $, fmt, call, toast, pin, geojson, emptyFC } from "./util.js";
-import { share, list } from "./state.js";
+import { share, list, touch } from "./state.js";
 import { define } from "./numedit.js";
+import * as snap from "./snapline.js";
 
 const R = 6371008.8, RAD = Math.PI / 180;
 let map, active = false, sheetMin = () => {};
@@ -21,6 +22,10 @@ let fromTrack = false;     // the points came from an imported track: small dots
 let follow = false;
 let view = "plan";         // "plan": the map from above, to draw the path; "cockpit": the view from the plane
 let sel = -1;              // the point the sliders edit, or -1 for the whole path
+// Drawing: "free" puts a point where the map is clicked; "snap" puts it on the
+// nearest road, path, stream or railway, and between two such points (anchors,
+// pts[i].a = the kind "r" / "w" / "t") adds points along the line (pts[i].m = 1).
+let drawMode = "free", snapKinds = "rwt", snapQueue = Promise.resolve(), hoverSeq = 0, hoverRaf = 0;
 
 // Height, tilt and speed: the path's values, and any point may have its own
 // (pts[i].h / .tilt / .v). Between two points the values blend smoothly.
@@ -71,7 +76,22 @@ export function init(m, opts = {}) {
   $("fly-tilt").oninput = () => { setVal("tilt", sliderTilt()); paramsChanged(); };
   document.querySelectorAll("#fly-view button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
   $("fly-loop").onchange = () => { drawPath(); rebuild(); };
-  $("fly-undo").onclick = () => { if (!pts.length) return; pts.pop(); markers.pop().remove(); if (sel >= pts.length) sel = -1; changed(); };
+  // undo takes the last point, with the points along the line that led to it
+  $("fly-undo").onclick = () => {
+    if (!pts.length) return;
+    do { pts.pop(); markers.pop().remove(); } while (pts.length && pts[pts.length - 1].m);
+    if (sel >= pts.length) sel = -1;
+    changed();
+  };
+  snap.init(map);
+  document.querySelectorAll("#fly-draw button").forEach((b) => (b.onclick = () => setDraw(b.dataset.draw)));
+  document.querySelectorAll("#fly-snap-kinds button").forEach((b) => (b.onclick = () => {
+    snapKinds = b.dataset.k;
+    document.querySelectorAll("#fly-snap-kinds button").forEach((x) => x.classList.toggle("on", x === b));
+  }));
+  map.on("mousemove", (e) => hover(e.lngLat));
+  map.getCanvasContainer().addEventListener("mouseleave", () => hover(null));
+  map.on("zoomend", () => { if (active && drawMode === "snap") hint(); });
   $("fly-clear").onclick = clear;
   $("fly-pick").onclick = () => { pickTarget = !pickTarget; $("fly-pick").classList.toggle("on", pickTarget); hint(); };
   $("fly-play").onclick = () => (playing ? pause() : play());
@@ -136,14 +156,15 @@ function selUI() {
     return b;
   };
   // many points (an imported track): pick them on the map, not from a long row
-  const many = pts.length > 30;
+  const many = pts.length > 30, idx = pts.map((_, i) => i).filter((i) => !pts[i].m || i === sel);
   box.replaceChildren(btn("כל המסלול", -1, "הערכים לכל נקודה שאין לה ערכים משלה"),
-    ...(many ? (sel >= 0 ? [btn(String(sel + 1), sel, "נקודה " + (sel + 1))] : []) : pts.map((_, i) => btn(String(i + 1), i, "נקודה " + (i + 1)))));
+    ...(many ? (sel >= 0 ? [btn(label(sel), sel, "נקודה " + label(sel))] : []) : idx.map((i) => btn(label(i), i, "נקודה " + label(i)))));
   const note = $("fly-sel-note");
   note.replaceChildren();
   if (sel < 0 && many) note.append(`${pts.length} נקודות. לחצו על נקודה במפה כדי לקבוע לה ערכים משלה.`);
   if (sel >= 0) {
-    note.append(own(sel) ? `לנקודה ${sel + 1} יש ערכים משלה. בדרך אליה ומשם הערכים משתנים בהדרגה. ` : `נקודה ${sel + 1} מקבלת את ערכי המסלול. הזיזו סרגל כדי לקבוע לה ערך משלה. `);
+    const nm = pts[sel].m ? "הנקודה" : "נקודה " + label(sel), nm2 = pts[sel].m ? "לנקודה" : "לנקודה " + label(sel);
+    note.append(own(sel) ? `${nm2} יש ערכים משלה. בדרך אליה ומשם הערכים משתנים בהדרגה. ` : `${nm} מקבלת את ערכי המסלול. הזיזו סרגל כדי לקבוע לה ערך משלה. `);
     if (own(sel)) {
       const r = document.createElement("button");
       r.className = "btn quiet"; r.textContent = "חזרה לערכי המסלול";
@@ -217,7 +238,106 @@ export function onClick(e) {
   if (playing || view === "cockpit") return;
   if (e.originalEvent && e.originalEvent.target.closest && e.originalEvent.target.closest(".maplibregl-marker")) return;
   if (pickTarget) { setTarget(e.lngLat, true); pickTarget = false; $("fly-pick").classList.remove("on"); hint(); return; }
+  if (drawMode === "snap") { const ll = e.lngLat; snapQueue = snapQueue.then(() => addSnapped(ll)); return; }
   addPoint(e.lngLat);
+}
+
+// ---------- snapping to an existing line ----------
+function setDraw(m) {
+  drawMode = m === "snap" ? "snap" : "free";
+  document.querySelectorAll("#fly-draw button").forEach((b) => b.classList.toggle("on", b.dataset.draw === drawMode));
+  $("fly-snap-kinds").hidden = drawMode !== "snap";
+  if (drawMode !== "snap") showSnap(null);
+  hint();
+}
+// how far from a line a click still snaps to it, in metres (about 14 px, more on touch)
+function snapTol(ll) {
+  const px = matchMedia("(hover: none)").matches ? 24 : 14;
+  return px * 40075016.7 * Math.cos(ll.lat * RAD) / (512 * 2 ** map.getZoom());
+}
+const SNAP_MINZOOM = 11;
+async function addSnapped(ll) {
+  if (map.getZoom() < SNAP_MINZOOM) return toast("התקרבו למפה כדי להצמיד את המסלול לתוואי");
+  const s = await snap.nearest(ll, snapTol(ll), snapKinds);
+  if (!s) return toast("אין כאן קו להצמדה. לחצו על כביש, שביל או נחל, או עברו לציור חופשי.");
+  showSnap(null);
+  const a = { lng: s.lng, lat: s.lat, a: s.kind, sig: s.sig };
+  const prev = pts[pts.length - 1];
+  const along = prev && prev.a ? await legPoints(prev, a) : [];
+  for (const q of along) pushPoint(q);
+  pushPoint(a);
+  changed();
+  touch();
+}
+// the points along the line from anchor a to anchor b (not a and b themselves);
+// none when the line does not connect them or they are on different kinds of line
+// (a stream and a road): then the two are joined straight
+async function legPoints(a, b) {
+  if (a.a !== b.a) return [];
+  let line = null;
+  try { line = await snap.route({ ...a, kind: a.a }, { ...b, kind: b.a }); } catch (err) { console.warn(err); }
+  if (!line) { toast("לא נמצאה דרך לאורך התוואי בין הנקודות, והן חוברו בקו ישר"); return []; }
+  const L = snap.length(line);
+  return snap.thin(line, Math.max(8, Math.min(40, L / 150)), 40).slice(1, -1).map(([lng, lat]) => ({ lng, lat, m: 1 }));
+}
+function pushPoint(q) {
+  pts.push(q);
+  markers.push(makeMarker(pts.length - 1));
+  if (active && view === "plan") markers[markers.length - 1].addTo(map);
+}
+// redo the points along the line on both sides of anchor k (after a drag or a delete)
+async function relink(k) {
+  const prevA = (i) => { let j = i - 1; while (j >= 0 && pts[j].m) j--; return j; };
+  const nextA = (i) => { let j = i + 1; while (j < pts.length && pts[j].m) j++; return j < pts.length ? j : -1; };
+  const anchor = pts[k];
+  // after the anchor first, so the index of the anchor stays good for the leg before it
+  for (const side of [1, -1]) {
+    const k2 = pts.indexOf(anchor);
+    if (k2 < 0) return;
+    const j = side > 0 ? nextA(k2) : prevA(k2);
+    if (j < 0) continue;
+    const [P0, P1] = side > 0 ? [pts[k2], pts[j]] : [pts[j], pts[k2]];
+    const mids = P0.a && P1.a ? await legPoints(P0, P1) : [];
+    const i0 = pts.indexOf(P0), i1 = pts.indexOf(P1);
+    if (i0 >= 0 && i1 > i0) replaceRange(i0 + 1, i1, mids);
+  }
+  changed();
+  touch();
+}
+// replace pts[from..to) with the given points, and their markers
+function replaceRange(from, to, list) {
+  const gone = markers.splice(from, to - from, ...list.map(() => null));
+  gone.forEach((mk) => mk.remove());
+  pts.splice(from, to - from, ...list);
+  for (let i = from; i < from + list.length; i++) {
+    markers[i] = makeMarker(i);
+    if (active && view === "plan") markers[i].addTo(map);
+  }
+  if (sel >= from) sel = -1;
+  syncSliders();
+}
+// the line under the pointer, highlighted while snapping
+function hover(ll) {
+  if (!ll || drawMode !== "snap" || !active || playing || view !== "plan" || pickTarget || map.getZoom() < SNAP_MINZOOM) { if (ll !== undefined) showSnap(null); return; }
+  if (hoverRaf) cancelAnimationFrame(hoverRaf);
+  hoverRaf = requestAnimationFrame(async () => {
+    hoverRaf = 0;
+    const my = ++hoverSeq;
+    const s = await snap.nearest(ll, snapTol(ll), snapKinds).catch(() => null);
+    if (my === hoverSeq) showSnap(s);
+  });
+}
+let snapShown = false;
+function showSnap(s) {
+  if (!s) hoverSeq++;
+  const src = map.getSource("x-fly-snap");
+  if (!src || (!s && !snapShown)) return;
+  snapShown = !!s;
+  src.setData(!s ? emptyFC : { type: "FeatureCollection", features: [
+    { type: "Feature", geometry: { type: "MultiLineString", coordinates: s.lines }, properties: {} },
+    { type: "Feature", geometry: { type: "Point", coordinates: [s.lng, s.lat] }, properties: {} },
+  ] });
+  map.getCanvas().style.cursor = s ? "pointer" : "";
 }
 
 // ---------- path editing ----------
@@ -229,14 +349,27 @@ function addPoint(ll) {
 }
 function makeMarker(i) {
   let el;
-  if (fromTrack) { el = document.createElement("div"); el.className = "fly-dot"; }
+  if (fromTrack || pts[i].m) { el = document.createElement("div"); el.className = "fly-dot" + (pts[i].m ? " fly-along" : ""); }
   else el = pin(String(i + 1), "#6b3fa0");
   el.title = "לחיצה בוחרת את הנקודה, גרירה מזיזה, לחיצה ימנית מוחקת";
   const mk = new maplibregl.Marker({ element: el, draggable: true, anchor: "bottom" }).setLngLat(pts[i]);
   let dragged = false;
   mk.on("dragstart", () => (dragged = true));
   mk.on("drag", () => { const ll = mk.getLngLat(), p = pts[markers.indexOf(mk)]; p.lng = ll.lng; p.lat = ll.lat; drawPath(); });
-  mk.on("dragend", () => { changed(); setTimeout(() => (dragged = false), 0); });
+  mk.on("dragend", async () => {
+    setTimeout(() => (dragged = false), 0);
+    const p = pts[markers.indexOf(mk)];
+    if (p && p.a) {
+      // an anchor stays on a line: snap it again where it was dropped, and redo the way to it
+      const ll = mk.getLngLat(), s = await snap.nearest(ll, snapTol(ll) * 2, p.a === "w" ? "w" : p.a === "t" ? "t" : "r").catch(() => null);
+      if (s) { p.lng = s.lng; p.lat = s.lat; p.sig = s.sig; mk.setLngLat(s); }
+      else delete p.a;
+      snapQueue = snapQueue.then(() => relink(pts.indexOf(p)));
+      return;
+    }
+    if (p) delete p.m;
+    changed();
+  });
   el.addEventListener("click", (ev) => {
     ev.stopPropagation();
     if (dragged) return;
@@ -246,15 +379,27 @@ function makeMarker(i) {
   el.addEventListener("contextmenu", (ev) => {
     ev.preventDefault(); ev.stopPropagation();
     const k = markers.indexOf(mk);
+    const wasAnchor = !!pts[k].a;
     pts.splice(k, 1); markers.splice(k, 1); mk.remove();
     if (sel === k) sel = -1; else if (sel > k) sel--;
     syncSliders();
+    // a deleted anchor takes the points along the line on both sides; the anchors
+    // around it are joined along the line again
+    if (wasAnchor) {
+      let i = k - 1, j = k;
+      while (i >= 0 && pts[i].m) i--;
+      while (j < pts.length && pts[j].m) j++;
+      replaceRange(i + 1, j, []);
+      if (i >= 0 && pts[i].a) { const p = pts[i]; snapQueue = snapQueue.then(() => relink(pts.indexOf(p))); return; }
+    }
     changed();
   });
   return mk;
 }
+// points are numbered among those the user placed (not the ones along a line)
+function label(i) { let n = 0; for (let k = 0; k <= i; k++) if (!pts[k].m) n++; return pts[i].m ? "·" : String(n); }
 function relabel() {
-  markers.forEach((mk, i) => { const s = mk.getElement().querySelector("span"); if (s) s.textContent = i + 1; });
+  markers.forEach((mk, i) => { const s = mk.getElement().querySelector("span"); if (s) s.textContent = label(i); });
 }
 function clear() {
   pause();
@@ -279,6 +424,8 @@ function changed() {
 function hint() {
   $("fly-hint").textContent = pickTarget ? "לחצו על המפה במקום שהמצלמה תביט אליו."
     : view === "cockpit" ? "זה מה שרואים מהמטוס. הסרגלים משנים את התמונה מיד, וסרגל ההתקדמות או בחירת נקודה מזיזים את המטוס."
+    : drawMode === "snap" && map.getZoom() < SNAP_MINZOOM ? "התקרבו למפה כדי להצמיד את המסלול לכביש, לשביל או לנחל."
+    : drawMode === "snap" && pts.length < 2 ? "לחצו על כביש, שביל או נחל כדי לסמן נקודה עליו. בין נקודה לנקודה המסלול הולך לאורך הקו."
     : !pts.length ? "לחצו על המפה כדי לסמן את נקודות המסלול, לפי הסדר."
     : pts.length < 2 ? "הוסיפו עוד נקודה לפחות."
     : fromTrack ? "המסלול נלקח מהקובץ. לחצו \"טיסה מההתחלה\", או גררו נקודה כדי לשנות אותו."
@@ -323,13 +470,18 @@ function showLookOptions() {
 
 // ---------- map layers ----------
 function ensureLayers() {
+  geojson(map, "x-fly-snap", emptyFC, [
+    { id: "x-fly-snap-line", type: "line", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#e8a33d", "line-width": 8, "line-opacity": 0.55 } },
+    { id: "x-fly-snap-pt", type: "circle", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 5, "circle-color": "#e8a33d", "circle-stroke-color": "#fff", "circle-stroke-width": 2 } },
+  ]);
   geojson(map, "x-fly-path", emptyFC, [
     { id: "x-fly-casing", type: "line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 6 } },
     { id: "x-fly-path", type: "line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#6b3fa0", "line-width": 3, "line-dasharray": [2, 1.5] } },
   ]);
 }
 function setVis(on) {
-  for (const id of ["x-fly-casing", "x-fly-path"])
+  if (!on) showSnap(null);
+  for (const id of ["x-fly-casing", "x-fly-path", "x-fly-snap-line", "x-fly-snap-pt"])
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
 }
 function drawPath() {
@@ -814,10 +966,13 @@ async function load(o, { camera = false } = {}) {
   syncSliders();
   showLookOptions();
   pts.length = 0; markers.splice(0).forEach((mk) => mk.remove());
-  fromTrack = o.p.length > 12;
+  fromTrack = o.p.length > 12 && !o.p.some((q) => q.a);
+  if (o.sm != null) setDraw(o.sm ? "snap" : "free");
   for (const q of o.p) {
     const pt = { lng: q.lng, lat: q.lat };
     for (const k of KEYS) if (Number.isFinite(q[k])) pt[k] = q[k];
+    if (q.a) pt.a = q.a;
+    if (q.m) pt.m = 1;
     pts.push(pt);
     markers.push(makeMarker(pts.length - 1));
   }
@@ -843,6 +998,10 @@ export function getState() {
     at: lk === "target" && targetSet ? target : null,
     tilt: lk === "target" ? null : defs.tilt, loop: $("fly-loop").checked ? 1 : null, f: follow ? 1 : null,
     o: ownStr || null,
+    // points snapped to a line: "<index><kind>" joined by "_"; the points between two
+    // of them are the ones along the line
+    s: pts.map((p, i) => (p.a ? i + p.a : null)).filter(Boolean).join("_") || null,
+    sm: drawMode === "snap" ? 1 : null,
   };
 }
 export async function setState(o, ctx = {}) {
@@ -852,6 +1011,14 @@ export async function setState(o, ctx = {}) {
     const m = /^(\d+)((?:[htv]\d+(?:\.\d+)?)+)$/.exec(part);
     if (!m || !ps[+m[1]]) continue;
     for (const [, k, v] of m[2].matchAll(/([htv])(\d+(?:\.\d+)?)/g)) ps[+m[1]][{ h: "h", t: "tilt", v: "v" }[k]] = +v;
+  }
+  let last = -1;
+  for (const part of String(o.s || "").split("_")) {
+    const m = /^(\d+)([rwt])$/.exec(part), i = m ? +m[1] : -1;
+    if (!ps[i] || i <= last) continue;
+    ps[i].a = m[2];
+    if (last >= 0) for (let k = last + 1; k < i; k++) ps[k].m = 1;
+    last = i;
   }
   // a link without a camera: frame the whole path
   await load({ ...o, look: o.look || "forward", p: ps }, { camera: !!ctx.camera });
