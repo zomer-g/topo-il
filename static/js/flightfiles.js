@@ -179,11 +179,15 @@ async function openTour(name, views) {
   });
   // thin to the point budget; each kept view keeps its own values
   const thin = simplifyTo(kept.map((v) => [v.lng, v.lat, 0, v]), MAX_PTS).map((q) => q[3]);
-  cur = { name, kind: "tour", look: { ...lookDir, loop }, useH: true, views: views.length };
+  // not at one point: each view keeps its own direction from the course (the flight
+  // blends them), so the path looks along the course and the points turn from it
+  const perView = lookDir.look !== "target";
+  cur = { name, kind: "tour", look: perView ? { look: "forward", loop } : { ...lookDir, loop }, useH: true, views: views.length };
   cur.pts = thin.map((v) => {
     const p = { lng: v.lng, lat: v.lat };
     if (Number.isFinite(v.v)) p.v = clamp(nice(v.v), 20, 1500);
-    if (lookDir.look !== "target") p.tilt = Math.round(clamp(90 - v.tilt, 2, 70));
+    if (perView) p.tilt = Math.round(clamp(90 - v.tilt, 2, 70));
+    if (perView && Number.isFinite(v.rel)) { const y = Math.round(v.rel / 5) * 5; p.yaw = y === -180 ? 180 : y; }
     return p;
   });
   cur.abs = thin.map((v) => v.abs);
@@ -198,6 +202,7 @@ function tourLook(vs) {
     const a = xy[Math.max(0, i - 1)], b = xy[Math.min(n - 1, i + 1)];
     const course = Math.atan2(b[0] - a[0], b[1] - a[1]) / RAD;
     const rel = ((vs[i].heading - course + 540) % 360) - 180;
+    vs[i].rel = rel;
     if (Math.abs(rel) < 35) cls.forward++;
     else if (rel <= -55 && rel >= -125) cls.left++;
     else if (rel >= 55 && rel <= 125) cls.right++;
@@ -263,7 +268,7 @@ function render() {
   const out = [head];
   if (cur.kind === "tour") {
     out.push(p(cur.look.look === "target" ? "המצלמה בסיור מביטה אל נקודה אחת, והיא סומנה כנקודת המבט. לכל נקודה נלקחו המהירות והגובה מהסיור."
-      : "לכל נקודה נלקחו מהסיור הגובה, הזווית מתחת לאופק והמהירות. כיוון המבט נקבע לפי רוב המבטים בסיור."));
+      : "לכל נקודה נלקחו מהסיור הגובה, הזווית מתחת לאופק, המהירות וכיוון המבט ביחס לכיוון הטיסה."));
   }
   if (cur.kind === "lines" && cur.lines.length > 1) {
     out.push(p(`בקובץ ${cur.lines.length} מסלולים. נבחר הארוך, ואפשר לבחור אחר:`));
@@ -351,7 +356,7 @@ function kml(P) {
   const marks = P.points.map((q, i) => {
     const c = P.camera(Math.min(q.d, P.L));
     return `    <Placemark><name>${i + 1}</name><styleUrl>#pt</styleUrl>
-      <ExtendedData><Data name="h"><value>${q.h}</value></Data><Data name="tilt"><value>${q.tilt}</value></Data><Data name="v"><value>${q.v}</value></Data></ExtendedData>
+      <ExtendedData><Data name="h"><value>${q.h}</value></Data><Data name="tilt"><value>${q.tilt}</value></Data><Data name="v"><value>${q.v}</value></Data><Data name="yaw"><value>${q.yaw}</value></Data></ExtendedData>
       <Point><altitudeMode>absolute</altitudeMode><coordinates>${n6(q.lng)},${n6(q.lat)},${n1(c.alt)}</coordinates></Point></Placemark>`;
   }).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>

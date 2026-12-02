@@ -371,10 +371,24 @@
     <div class="chips" data-for="fly-h"><button data-v="50">50</button><button data-v="150">150</button><button data-v="500">500</button><button data-v="1500">1,500</button></div>
     <h3 class="sub">לאן המצלמה מביטה</h3>
     <div class="seg" id="fly-look">
-      <button data-look="forward" class="on">קדימה</button>
-      <button data-look="target">אל נקודה</button>
-      <button data-look="left">שמאלה</button>
-      <button data-look="right">ימינה</button>
+      <button data-look="forward" class="on" title="זווית ביחס לכיוון הטיסה">בזווית לכיוון הטיסה</button>
+      <button data-look="target" title="המצלמה מביטה כל הזמן אל נקודה אחת">אל נקודה</button>
+    </div>
+    <div id="fly-yaw-row">
+      <div class="dial-row">
+        <svg id="fly-dial" viewBox="-80 -80 160 160" role="slider" tabindex="0" aria-label="כיוון המבט" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0">
+          <circle r="46" class="dial-face"/>
+          <g id="fly-dial-ticks"></g>
+          <path class="dial-plane" d="M0 -11 L4 2 L11 5 L11 8 L3 6 L2 11 L5 13 L5 15 L0 14 L-5 15 L-5 13 L-2 11 L-3 6 L-11 8 L-11 5 L-4 2 Z"/>
+          <g id="fly-dial-hand"><line y1="-14" y2="-40" class="dial-needle"/><circle cy="-40" r="7" class="dial-knob"/></g>
+        </svg>
+        <div class="dial-side">
+          <label class="slider">כיוון המבט <output id="fly-yaw-v">קדימה</output>
+            <input type="range" id="fly-yaw" min="-180" max="180" step="1" value="0" hidden></label>
+          <div class="chips" id="fly-yaw-chips"><button data-v="-90">שמאלה</button><button data-v="0">קדימה</button><button data-v="90">ימינה</button><button data-v="180">אחורה</button></div>
+          <p class="fine">גוררים את הידית סביב המטוס. ליד ישר, ימינה, שמאלה ואחורה היא נתפסת בדיוק.</p>
+        </div>
+      </div>
     </div>
     <div id="fly-target-row" hidden>
       <p class="fine" style="margin-top:2px">המצלמה מביטה כל הזמן אל הסמן הכתום, כברירת מחדל באמצע המסלול. אפשר לגרור אותו.</p>
@@ -399,7 +413,7 @@
       <button class="btn quiet end" id="fly-clear">ניקוי</button>
     </div>
     <details class="about"><summary>על הטיסה</summary>
-      <p class="fine">לכל נקודה אפשר לקבוע גובה, זווית ומהירות משלה: בוחרים אותה (לחיצה על הסמן או על המספר שלה למעלה) ומזיזים את הסרגלים. בין שתי נקודות הערכים עוברים בהדרגה מהאחת לשנייה. נקודה בלי ערכים משלה מקבלת את ערכי המסלול.</p>
+      <p class="fine">לכל נקודה אפשר לקבוע גובה, זווית, מהירות וכיוון מבט משלה: בוחרים אותה (לחיצה על הסמן או על המספר שלה למעלה) ומזיזים את הסרגלים. בין שתי נקודות הערכים עוברים בהדרגה מהאחת לשנייה. נקודה בלי ערכים משלה מקבלת את ערכי המסלול.</p>
       <p class="fine">"צמוד לתוואי" מצמיד כל נקודה לכביש, לשביל, לנחל או למסילה הקרובים ללחיצה (הקו מודגש בכתום כשהעכבר מעליו), ובין שתי נקודות כאלה המסלול הולך לאורך הקווים ולא בקו ישר. הנקודות שבדרך מסומנות בעיגולים קטנים. הקווים באים מהמפה של OpenStreetMap, ולכן נחל או שביל שלא מופיעים בה לא יימצאו. "ביטול נקודה" מוריד את הנקודה האחרונה יחד עם הדרך אליה, וגרירה של נקודה מחשבת את הדרך מחדש.</p>
       <p class="fine">פתיחת קובץ מסמנת את המסלול שבו כנקודות הטיסה<span class="kbd-only"> (אפשר גם לגרור את הקובץ אל המפה)</span>. בקובץ עם כמה מסלולים נבחר הארוך. אם יש בקובץ גבהים מעל הקרקע אפשר לטוס לפיהם, וסיור של Google Earth מביא גם את הזווית, המהירות וכיוון המבט. "הורדת KML" שומרת את מסלול המצלמה וסיור שמתנגן בגוגל ארץ, ו"הורדת GPX" את מסלול המצלמה עם הגובה. פתיחה של קובץ כזה כאן מחזירה את הטיסה כמו שהייתה.</p>
       <p class="fine"><span class="kbd-only">רווח מפעיל ועוצר. </span>לחיצה על המפה בזמן הטיסה עוצרת אותה. מקרוב רואים שהמודל בנוי מקווי גובה כל 5 מטר; מגובה של כמה מאות מטרים הוא נראה טוב יותר.</p>

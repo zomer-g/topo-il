@@ -354,6 +354,20 @@ body.recording #fly-rec{pointer-events:auto}
 #fly-sel button.own{font-weight:700}
 #fly-sel button.own::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#e8a33d;margin-inline-start:4px;vertical-align:middle}
 #fly-sel-note:empty{display:none}
+.dial-row{display:flex;gap:12px;align-items:center;margin:4px 0 6px}
+.dial-side{flex:1;min-width:0}
+.dial-side .fine{margin:2px 0 0}
+#fly-dial{width:140px;height:140px;flex:none;touch-action:none;cursor:grab;user-select:none}
+#fly-dial:active{cursor:grabbing}
+#fly-dial:focus-visible{outline:2px solid var(--accent);border-radius:50%}
+#fly-dial .dial-face{fill:#f1f4f2;stroke:#cfd8d3;stroke-width:1.5}
+#fly-dial .tick{stroke:#9aa8a0;stroke-width:1}
+#fly-dial .tick.major{stroke:#1d2420;stroke-width:2}
+#fly-dial .tick-l{font-size:9px;fill:#4a5650;text-anchor:middle;dominant-baseline:middle}
+#fly-dial .dial-plane{fill:#6b3fa0}
+#fly-dial .dial-needle{stroke:var(--accent);stroke-width:3;stroke-linecap:round}
+#fly-dial .dial-knob{fill:#fff;stroke:var(--accent);stroke-width:3}
+#fly-yaw-chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 #fly-file{background:var(--soft);border-radius:12px;padding:6px 10px;margin:8px 0}
 #fly-file .fine{margin:4px 0}
 #fly-file .row{margin:4px 0}

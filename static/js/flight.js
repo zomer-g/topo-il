@@ -27,10 +27,14 @@ let sel = -1;              // the point the sliders edit, or -1 for the whole pa
 // pts[i].a = the kind "r" / "w" / "t") adds points along the line (pts[i].m = 1).
 let drawMode = "free", snapKinds = "rwt", snapQueue = Promise.resolve(), hoverSeq = 0, hoverRaf = 0;
 
-// Height, tilt and speed: the path's values, and any point may have its own
-// (pts[i].h / .tilt / .v). Between two points the values blend smoothly.
-const defs = { h: 150, tilt: 15, v: 150 };
-const KEYS = ["h", "tilt", "v"];
+// Height, tilt, speed and look direction: the path's values, and any point may have
+// its own (pts[i].h / .tilt / .v / .yaw). Between two points the values blend smoothly.
+// yaw: where the camera looks, in degrees from the direction of flight (0 ahead,
+// 90 right, -90 left, 180 back), when it does not look at one point.
+const defs = { h: 150, tilt: 15, v: 150, yaw: 0 };
+const KEYS = ["h", "tilt", "v", "yaw"];
+// an angle in (-180, 180]
+const wrap180 = (a) => { a = ((a % 360) + 360) % 360; return a > 180 ? a - 360 : a; };
 const eff = (i, k) => (pts[i] && pts[i][k] != null ? pts[i][k] : defs[k]);
 const own = (i) => KEYS.some((k) => pts[i][k] != null);
 
@@ -74,6 +78,7 @@ export function init(m, opts = {}) {
   define("fly-h", { unit: "מ'", set: (v) => { v = Math.max(5, Math.min(10000, v)); $("fly-h").value = logpos(Math.max(20, Math.min(3000, v)), 20, 3000); setVal("h", v); heightChanged(); } });
   define("fly-v", { unit: 'קמ"ש', set: (v) => { v = Math.max(5, Math.min(5000, v)); $("fly-v").value = logpos(Math.max(20, Math.min(1500, v)), 20, 1500); setVal("v", v); paramsChanged(); } });
   $("fly-tilt").oninput = () => { setVal("tilt", sliderTilt()); paramsChanged(); };
+  initDial();
   document.querySelectorAll("#fly-view button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
   $("fly-loop").onchange = () => { drawPath(); rebuild(); };
   // undo takes the last point, with the points along the line that led to it
@@ -128,12 +133,14 @@ function showVals() {
   $("fly-h-v").textContent = fmt.m(g("h"));
   $("fly-v-v").textContent = g("v") + ' קמ"ש';
   $("fly-tilt-v").textContent = g("tilt") + "°";
+  showYaw(g("yaw"));
 }
 function syncSliders() {
   const i = sel, g = (k) => (i >= 0 ? eff(i, k) : defs[k]);
   $("fly-h").value = logpos(g("h"), 20, 3000);
   $("fly-v").value = logpos(g("v"), 20, 1500);
   $("fly-tilt").value = g("tilt");
+  $("fly-yaw").value = g("yaw");
   showVals();
 }
 function select(i) {
@@ -178,6 +185,67 @@ function selUI() {
     el.classList.toggle("fly-sel", i === sel);
   });
 }
+// ---------- the look-direction dial ----------
+// The dial is the plane seen from above, nose up: the handle points where the camera
+// looks. It snaps to ahead, right, back and left within 7 degrees.
+const SNAP = 7;
+function initDial() {
+  const svg = $("fly-dial"), ticks = $("fly-dial-ticks"), NS = "http://www.w3.org/2000/svg";
+  for (let a = 0; a < 360; a += 15) {
+    const major = a % 90 === 0, r0 = major ? 38 : a % 45 === 0 ? 41 : 43, s = Math.sin(a * RAD), c = -Math.cos(a * RAD);
+    const t = document.createElementNS(NS, "line");
+    t.setAttribute("x1", r0 * s); t.setAttribute("y1", r0 * c); t.setAttribute("x2", 46 * s); t.setAttribute("y2", 46 * c);
+    t.setAttribute("class", "tick" + (major ? " major" : ""));
+    ticks.append(t);
+    if (major) {
+      const l = document.createElementNS(NS, "text");
+      l.setAttribute("x", 60 * s); l.setAttribute("y", 59 * c + (a === 0 ? -2 : 0));
+      l.setAttribute("class", "tick-l");
+      l.textContent = { 0: "קדימה", 90: "ימינה", 180: "אחורה", 270: "שמאלה" }[a];
+      ticks.append(l);
+    }
+  }
+  const fromEvent = (e) => {
+    const b = svg.getBoundingClientRect();
+    let a = Math.atan2(e.clientX - (b.left + b.width / 2), -(e.clientY - (b.top + b.height / 2))) / RAD;
+    const q = Math.round(a / 90) * 90;
+    a = Math.abs(a - q) <= SNAP ? q : Math.round(a);
+    return wrap180(a);
+  };
+  let drag = false;
+  svg.addEventListener("pointerdown", (e) => { drag = true; svg.setPointerCapture(e.pointerId); setYaw(fromEvent(e)); });
+  svg.addEventListener("pointermove", (e) => { if (drag) setYaw(fromEvent(e)); });
+  const end = () => { if (drag) { drag = false; touch(); } };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+  svg.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 15 : 5, cur = +$("fly-yaw").value;
+    const d = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step }[e.key];
+    if (d == null) return;
+    e.preventDefault();
+    setYaw(wrap180(cur + d));
+    touch();
+  });
+  document.querySelectorAll("#fly-yaw-chips button").forEach((b) => (b.onclick = () => setYaw(+b.dataset.v)));
+  $("fly-yaw").oninput = () => setYaw(wrap180(+$("fly-yaw").value));
+  // typed: any angle, + to the right and - to the left
+  define("fly-yaw", { unit: "°", get: () => +$("fly-yaw").value, set: (v) => setYaw(wrap180(Math.round(v * 10) / 10)) });
+}
+function setYaw(a) {
+  $("fly-yaw").value = a;
+  setVal("yaw", a);
+  paramsChanged();
+}
+function showYaw(a) {
+  $("fly-dial-hand").setAttribute("transform", `rotate(${a})`);
+  $("fly-dial").setAttribute("aria-valuenow", a);
+  const r = Math.round(Math.abs(a) * 10) / 10;
+  const txt = a === 0 ? "קדימה" : Math.abs(a) === 180 ? "אחורה" : r + "° " + (a > 0 ? "ימינה" : "שמאלה");
+  $("fly-yaw-v").textContent = txt;
+  $("fly-dial").setAttribute("aria-valuetext", txt);
+  document.querySelectorAll("#fly-yaw-chips button").forEach((b) => b.classList.toggle("on", wrap180(+b.dataset.v) === a));
+}
+
 // tilt or speed changed: rebuild the blended values; height also redoes the camera height
 function paramsChanged(withHeight) {
   if (!path) return info();
@@ -465,6 +533,7 @@ function showLookOptions() {
   const l = look();
   $("fly-target-row").hidden = l !== "target";
   $("fly-tilt-row").hidden = l === "target";
+  $("fly-yaw-row").hidden = l === "target";
   showTarget();
 }
 
@@ -595,6 +664,10 @@ function buildParams(p) {
   // heights followed from a file: straight between points, so a sharp dip stays sharp
   p.hA = blend(vals("h"), follow);
   p.tA = blend(vals("tilt"));
+  // the look direction turns the short way round from one point to the next
+  const yv = vals("yaw");
+  for (let i = 1; i < yv.length; i++) yv[i] = yv[i - 1] + wrap180(yv[i] - yv[i - 1]);
+  p.yA = blend(yv);
   p.vA = blend(vals("v"));
   // flying time to every sample, for the clock and the seek bar
   const tc = new Float64Array(p.n);
@@ -721,8 +794,7 @@ function cameraAt(d, k = exag()) {
   } else {
     // the smoothed heading (see buildTrack): turns start and end gently
     bearing = Math.atan2(along(p.hx, d), along(p.hy, d)) / RAD;
-    if (l === "left") bearing -= 90;
-    if (l === "right") bearing += 90;
+    bearing += along(p.yA, d);
     pitch = 90 - along(p.tA, d);
   }
   // past about 88° the point under the screen centre runs off to the horizon
@@ -913,7 +985,7 @@ export function plan() {
     state: getState(), L: p.L, T: p.T, loop: p.loop, look: look(),
     camera: (d) => cameraAt(d, 1), timeAt, speedAt,
     // the control points with their values, and where each falls along the path
-    points: pts.map((q, i) => ({ lng: q.lng, lat: q.lat, d: p.cd[i], h: eff(i, "h"), tilt: eff(i, "tilt"), v: eff(i, "v"), own: own(i) })),
+    points: pts.map((q, i) => ({ lng: q.lng, lat: q.lat, d: p.cd[i], h: eff(i, "h"), tilt: eff(i, "tilt"), v: eff(i, "v"), yaw: eff(i, "yaw"), own: own(i) })),
   };
 }
 /**
@@ -958,8 +1030,11 @@ async function load(o, { camera = false } = {}) {
   if (Number.isFinite(o.tilt)) defs.tilt = o.tilt;
   $("fly-loop").checked = !!o.loop;
   follow = o.f === 1 || o.f === true;
-  // no look given (a plain track): keep the one chosen
-  const want = o.look === undefined ? look() : o.look || "forward";
+  // no look given (a plain track): keep the one chosen. Old looks "left" / "right"
+  // are a look direction of -90 / 90.
+  let want = o.look === undefined ? look() : o.look || "forward";
+  if (o.look !== undefined) defs.yaw = Number.isFinite(o.yaw) ? wrap180(o.yaw) : want === "left" ? -90 : want === "right" ? 90 : 0;
+  if (want === "left" || want === "right") want = "forward";
   const lk = document.querySelector(`#fly-look button[data-look="${want}"]`) ? want : "forward";
   document.querySelectorAll("#fly-look button").forEach((b) => b.classList.toggle("on", b.dataset.look === lk));
   sel = -1; pos = 0;
@@ -970,7 +1045,7 @@ async function load(o, { camera = false } = {}) {
   if (o.sm != null) setDraw(o.sm ? "snap" : "free");
   for (const q of o.p) {
     const pt = { lng: q.lng, lat: q.lat };
-    for (const k of KEYS) if (Number.isFinite(q[k])) pt[k] = q[k];
+    for (const k of KEYS) if (Number.isFinite(q[k])) pt[k] = k === "yaw" ? wrap180(q[k]) : q[k];
     if (q.a) pt.a = q.a;
     if (q.m) pt.m = 1;
     pts.push(pt);
@@ -990,13 +1065,13 @@ async function load(o, { camera = false } = {}) {
 export function getState() {
   if (!pts.length) return null;
   const lk = look();
-  // points with their own values: "<index>h300t30v80" per point, joined by "_"
-  const ownStr = pts.map((p, i) => (own(i) ? i + (p.h != null ? "h" + p.h : "") + (p.tilt != null ? "t" + p.tilt : "") + (p.v != null ? "v" + p.v : "") : null))
+  // points with their own values: "<index>h300t30v80y-90" per point, joined by "_"
+  const ownStr = pts.map((p, i) => (own(i) ? i + (p.h != null ? "h" + p.h : "") + (p.tilt != null ? "t" + p.tilt : "") + (p.v != null ? "v" + p.v : "") + (p.yaw != null ? "y" + p.yaw : "") : null))
     .filter(Boolean).join("_");
   return {
     p: pts.map((p) => ({ lng: p.lng, lat: p.lat })), h: defs.h, v: defs.v, look: lk === "forward" ? null : lk,
     at: lk === "target" && targetSet ? target : null,
-    tilt: lk === "target" ? null : defs.tilt, loop: $("fly-loop").checked ? 1 : null, f: follow ? 1 : null,
+    tilt: lk === "target" ? null : defs.tilt, yaw: lk === "target" || !defs.yaw ? null : defs.yaw, loop: $("fly-loop").checked ? 1 : null, f: follow ? 1 : null,
     o: ownStr || null,
     // points snapped to a line: "<index><kind>" joined by "_"; the points between two
     // of them are the ones along the line
@@ -1008,9 +1083,9 @@ export async function setState(o, ctx = {}) {
   const ps = list(o.p).map((p) => ({ lng: p.lng, lat: p.lat }));
   if (!ps.length) return;
   for (const part of String(o.o || "").split("_")) {
-    const m = /^(\d+)((?:[htv]\d+(?:\.\d+)?)+)$/.exec(part);
+    const m = /^(\d+)((?:[htvy]-?\d+(?:\.\d+)?)+)$/.exec(part);
     if (!m || !ps[+m[1]]) continue;
-    for (const [, k, v] of m[2].matchAll(/([htv])(\d+(?:\.\d+)?)/g)) ps[+m[1]][{ h: "h", t: "tilt", v: "v" }[k]] = +v;
+    for (const [, k, v] of m[2].matchAll(/([htvy])(-?\d+(?:\.\d+)?)/g)) ps[+m[1]][{ h: "h", t: "tilt", v: "v", y: "yaw" }[k]] = +v;
   }
   let last = -1;
   for (const part of String(o.s || "").split("_")) {
