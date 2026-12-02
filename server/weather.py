@@ -16,7 +16,7 @@ is changed, since the stored copy remembers which variable value it came from).
 Limits (dev.netatmo.com/guideline): 500 requests an hour per user, 50 per 10 s.
 One pass is about 70 to 100 requests, every 20 minutes.
 """
-import hashlib, json, os, threading, time, urllib.parse, urllib.request
+import hashlib, json, os, threading, time, urllib.error, urllib.parse, urllib.request
 
 API = "https://api.netatmo.com"
 REFRESH = 20 * 60
@@ -89,11 +89,21 @@ def _token():
 def _get(box):
     q = urllib.parse.urlencode({
         "lat_ne": box[2], "lon_ne": box[3], "lat_sw": box[0], "lon_sw": box[1],
-        "required_data": "temperature", "filter": "true",
+        "required_data": "temperature",
     })
-    req = urllib.request.Request(f"{API}/api/getpublicdata?{q}", headers={"Authorization": "Bearer " + _token()})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r).get("body", [])
+    # Netatmo answers 5xx now and then (and a slow box times out): try again a little later
+    for i in range(3):
+        req = urllib.request.Request(f"{API}/api/getpublicdata?{q}", headers={"Authorization": "Bearer " + _token()})
+        try:
+            with urllib.request.urlopen(req, timeout=40) as r:
+                return json.load(r).get("body", [])
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or i == 2:
+                raise
+        except (TimeoutError, urllib.error.URLError):
+            if i == 2:
+                raise
+        time.sleep(3 * (i + 1))
 
 
 def parse(body):
@@ -130,7 +140,7 @@ def _land(lat, lng):
 
 
 def _pass():
-    t0, calls, seen = time.time(), 0, {}
+    t0, calls, seen, failed, err = time.time(), 0, {}, 0, None
     cells = []
     lat = LAT0
     while lat < LAT1:
@@ -142,8 +152,16 @@ def _pass():
         lat = round(lat + STEP, 4)
     while cells and calls < MAX_CALLS:
         box = cells.pop(0)
-        body = _get(box)
         calls += 1
+        try:
+            body = _get(box)
+        except Exception as e:
+            # one cell failing does not lose the pass; a token problem fails them all
+            failed, err = failed + 1, repr(e)[:200]
+            print("weather: cell", box, "failed", err, flush=True)
+            if failed >= 10 and failed == calls:
+                raise
+            continue
         if len(body) >= FULL and box[2] - box[0] > STEP / 3:
             mlat, mlng = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
             cells[:0] = [(box[0], box[1], mlat, mlng), (box[0], mlng, mlat, box[3]),
@@ -154,7 +172,7 @@ def _pass():
     stations = list(seen.values())
     with _lock:
         _data.update(t=int(time.time()), s=stations)
-        _status.update(state="ok", error=None, calls=calls, pass_s=round(time.time() - t0), stations=len(stations), t=int(time.time()))
+        _status.update(state="ok" if stations else "error", error=err, failed=failed, calls=calls, pass_s=round(time.time() - t0), stations=len(stations), t=int(time.time()))
     print(f"weather: {len(stations)} stations in {calls} calls, {time.time() - t0:.0f} s", flush=True)
 
 
