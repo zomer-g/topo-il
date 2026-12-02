@@ -1,0 +1,273 @@
+"""topo-il: 3D topographic map of Israel.
+
+- /                 the viewer (static/)
+- /about            about page: what the site does, where the heights come from
+- /help             guide to every tool and how to use it
+- /dem/{v}/{z}/{x}/{y}.webp  DEM tiles (Terrarium), read from the PMTiles archive in
+                    object storage, cached in memory and by the browser for a year
+- /api/meta         tile version and bounds, so the viewer can build tile URLs
+- /api/route        bike routing that weighs climbing (see server/router.py)
+- /tiles/{name}     raw PMTiles with Range support (kept for older clients)
+- /download/{name}  data files offered on the about page (the DEM as GeoTIFF),
+                    streamed from object storage with Range support
+- /upload/*         guarded multipart upload of data files
+
+Uploads: large files are sent in parts to /upload/*. An upload is only
+accepted for a filename whose expected SHA-256 is listed in the UPLOAD_ALLOW
+variable ("name:sha256,name2:sha256"), so no secret is needed and nothing
+else can be written. Clear UPLOAD_ALLOW when no upload is due: while a name is
+listed, anyone may start an upload for it (it is discarded unless the hash
+matches, but it costs storage and bandwidth until then). Files ending in .pmtiles land in tiles/, .npz in routing/,
+.tif in downloads/.
+"""
+import hashlib, os, re, secrets
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
+
+from server.tiles import PMTilesSource, s3, bucket
+from server import router
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+app = FastAPI()
+app.add_middleware(GZipMiddleware, minimum_size=2000)
+
+
+@app.middleware("http")
+async def static_revalidate(request, call_next):
+    # without this, browsers keep the viewer's JS/CSS by heuristic and miss a
+    # deploy; "no-cache" still uses the copy, after a cheap ETag check
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+DEM = PMTilesSource(os.environ.get("DEM_NAME", "israel-dem.pmtiles"))
+NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.(pmtiles|npz|tif)$")
+YEAR = "public, max-age=31536000, immutable"
+
+
+@app.on_event("startup")
+def startup():
+    router.load_async()
+    try:
+        DEM.header()
+    except Exception as e:
+        print("dem header failed", repr(e), flush=True)
+
+
+def allowed():
+    out = {}
+    for item in os.environ.get("UPLOAD_ALLOW", "").split(","):
+        if ":" in item:
+            n, h = item.strip().split(":", 1)
+            out[n] = h.lower()
+    return out
+
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(BASE, "static", "index.html"), headers={"Cache-Control": "no-cache", **({"Document-Policy": "js-profiling"} if os.environ.get("PERF_PROFILE") else {})})
+
+
+@app.get("/about")
+def about():
+    return FileResponse(os.path.join(BASE, "static", "about.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/help")
+def help_page():
+    return FileResponse(os.path.join(BASE, "static", "help.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/favicon.ico")
+def favicon():
+    # for clients that ask the root path without reading the page's <link>
+    return FileResponse(os.path.join(BASE, "static", "icons", "favicon.ico"),
+                        headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True, "routing": router.status()["state"]}
+
+
+@app.get("/api/meta")
+def meta():
+    h = DEM.header()
+    return {
+        "dem_version": DEM.version,
+        "dem_url": f"/dem/{DEM.version}/{{z}}/{{x}}/{{y}}.webp",
+        "minzoom": h["min_zoom"], "maxzoom": h["max_zoom"],
+        "bounds": [h["min_lon_e7"] / 1e7, h["min_lat_e7"] / 1e7, h["max_lon_e7"] / 1e7, h["max_lat_e7"] / 1e7],
+        "routing": router.status(),
+    }
+
+
+@app.get("/dem/{ver}/{z}/{x}/{y}.webp")
+def dem_tile(ver: str, z: int, x: int, y: int):
+    data = DEM.get(z, x, y)
+    if not data:
+        # outside the data; let it be cached too, it will not appear later in this version
+        return Response(status_code=404, headers={"Cache-Control": "public, max-age=86400",
+                                                  "Access-Control-Allow-Origin": "*"})
+    return Response(content=data, media_type="image/webp",
+                    headers={"Cache-Control": YEAR if ver == DEM.version else "no-cache",
+                             "Access-Control-Allow-Origin": "*"})
+
+
+def _pt(s):
+    try:
+        lng, lat = (float(v) for v in s.split(","))
+    except Exception:
+        raise HTTPException(400, "bad point, expected lng,lat")
+    if not (33.5 < lng < 36.5 and 29.0 < lat < 33.8):
+        raise HTTPException(400, "נקודה מחוץ לאזור המפה")
+    return lng, lat
+
+
+@app.get("/api/route")
+def route(start: str, end: str, avoid_unpaved: bool = False, climb_weight: float | None = None):
+    a, b = _pt(start), _pt(end)
+    st = router.status()
+    if st["state"] != "ready":
+        raise HTTPException(503, "מנוע הניתוב עדיין נטען" if st["state"] == "loading" else "מנוע הניתוב אינו זמין")
+    try:
+        routes = router.plan(a, b, avoid_unpaved=avoid_unpaved, climb_weight=climb_weight)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if not routes:
+        raise HTTPException(404, "לא נמצא מסלול בין הנקודות")
+    return {"routes": routes}
+
+
+# ---- raw PMTiles with Range support (legacy) ----
+@app.api_route("/tiles/{name}", methods=["GET", "HEAD"])
+def tiles(name: str, request: Request):
+    if not NAME_RE.match(name) or not name.endswith(".pmtiles"):
+        raise HTTPException(404)
+    return serve_object(f"tiles/{name}", request, "application/octet-stream", {"Access-Control-Allow-Origin": "*"})
+
+
+@app.api_route("/download/{name}", methods=["GET", "HEAD"])
+def download(name: str, request: Request):
+    if not NAME_RE.match(name) or not name.endswith(".tif"):
+        raise HTTPException(404)
+    return serve_object(f"downloads/{name}", request, "image/tiff",
+                        {"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def serve_object(key, request, mime, extra):
+    c = s3()
+    try:
+        size, etag = object_size(c, key)
+    except Exception as e:
+        print("size lookup failed", repr(e), flush=True)
+        raise HTTPException(404)
+    base = {"Accept-Ranges": "bytes", "Cache-Control": "public, max-age=86400", "ETag": etag,
+            "Access-Control-Expose-Headers": "ETag, Content-Range, Content-Length", **extra}
+    if request.method == "HEAD":
+        return Response(headers={**base, "Content-Length": str(size)}, media_type=mime)
+    rng = request.headers.get("range")
+    m = re.match(r"bytes=(\d*)-(\d*)$", rng or "")
+    if not m:
+        o = c.get_object(Bucket=bucket(), Key=key)
+        return StreamingResponse(o["Body"].iter_chunks(1 << 16), headers={**base, "Content-Length": str(size)},
+                                 media_type=mime)
+    a, b = m.groups()
+    if a == "":
+        start, end = max(0, size - int(b)), size - 1
+    else:
+        start, end = int(a), (int(b) if b else size - 1)
+    end = min(end, size - 1)
+    if start > end:
+        return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+    end = min(end, start + (64 << 20) - 1)  # a download manager may ask for the rest in one go
+    data = c.get_object(Bucket=bucket(), Key=key, Range=f"bytes={start}-{end}")["Body"].read()
+    return Response(content=data, status_code=206, media_type=mime,
+                    headers={**base, "Content-Range": f"bytes {start}-{start + len(data) - 1}/{size}"})
+
+
+_SIZES = {}
+def object_size(c, key):
+    """Size of an object; the storage gateway sometimes omits ContentLength on HEAD."""
+    if key in _SIZES:
+        return _SIZES[key]
+    h = c.head_object(Bucket=bucket(), Key=key)
+    hdr = h.get("ResponseMetadata", {}).get("HTTPHeaders", {})
+    size = h.get("ContentLength") or hdr.get("content-length") or hdr.get("x-amz-decoded-content-length")
+    if not size:
+        o = c.get_object(Bucket=bucket(), Key=key, Range="bytes=0-0")
+        cr = o.get("ContentRange") or o["ResponseMetadata"]["HTTPHeaders"].get("content-range", "")
+        size = cr.rsplit("/", 1)[-1]
+    _SIZES[key] = (int(size), h.get("ETag", ""))
+    return _SIZES[key]
+
+
+# ---- guarded multipart upload ----
+# Each upload gets its own incoming key with a random part, returned only to
+# the caller of /start, so nobody else can overwrite the object between the
+# hash check and the copy. Parts are capped so one request cannot fill memory.
+PART_MAX = 64 << 20
+
+def _dest(name):
+    return {"npz": "routing/", "tif": "downloads/"}.get(name.rsplit(".", 1)[-1], "tiles/") + name
+
+def _incoming(name, key):
+    if name not in allowed() or not NAME_RE.match(name):
+        raise HTTPException(403, "not allowed")
+    if not re.fullmatch(r"incoming/" + re.escape(name) + r"\.[0-9a-f]{32}", key or ""):
+        raise HTTPException(400, "bad key")
+    return key
+
+@app.post("/upload/{name}/start")
+def up_start(name: str):
+    if name not in allowed() or not NAME_RE.match(name):
+        raise HTTPException(403, "not allowed")
+    key = f"incoming/{name}.{secrets.token_hex(16)}"
+    r = s3().create_multipart_upload(Bucket=bucket(), Key=key)
+    return {"upload_id": r["UploadId"], "key": key}
+
+@app.put("/upload/{name}/part")
+async def up_part(name: str, upload_id: str, n: int, key: str, request: Request):
+    key = _incoming(name, key)
+    if not 1 <= n <= 10000:
+        raise HTTPException(400, "bad part number")
+    if int(request.headers.get("content-length") or 0) > PART_MAX:
+        raise HTTPException(413, "part too large")
+    body = bytearray()
+    async for b in request.stream():
+        body += b
+        if len(body) > PART_MAX:
+            raise HTTPException(413, "part too large")
+    r = s3().upload_part(Bucket=bucket(), Key=key, UploadId=upload_id, PartNumber=n, Body=bytes(body))
+    return {"etag": r["ETag"], "n": n, "bytes": len(body)}
+
+@app.post("/upload/{name}/finish")
+async def up_finish(name: str, upload_id: str, key: str, request: Request):
+    key = _incoming(name, key)
+    exp = allowed()[name]
+    parts = (await request.json())["parts"]
+    c = s3()
+    c.complete_multipart_upload(Bucket=bucket(), Key=key, UploadId=upload_id,
+        MultipartUpload={"Parts": [{"ETag": p["etag"], "PartNumber": p["n"]} for p in parts]})
+    h = hashlib.sha256()
+    for chunk in c.get_object(Bucket=bucket(), Key=key)["Body"].iter_chunks(1 << 20):
+        h.update(chunk)
+    if h.hexdigest() != exp:
+        c.delete_object(Bucket=bucket(), Key=key)
+        raise HTTPException(400, "sha256 mismatch, upload discarded")
+    c.copy(CopySource={"Bucket": bucket(), "Key": key}, Bucket=bucket(), Key=_dest(name))
+    c.delete_object(Bucket=bucket(), Key=key)
+    return {"ok": True, "name": name, "key": _dest(name)}
+
+@app.get("/api/files")
+def files():
+    out = []
+    for prefix in ("tiles/", "routing/", "downloads/"):
+        r = s3().list_objects_v2(Bucket=bucket(), Prefix=prefix)
+        out += [{"name": o["Key"], "bytes": o["Size"]} for o in r.get("Contents", [])]
+    return out
+
+app.mount("/static", StaticFiles(directory=os.path.join(BASE, "static")), name="static")

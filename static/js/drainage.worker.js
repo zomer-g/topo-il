@@ -1,0 +1,585 @@
+// Drainage analysis: fill depressions, resolve flats, D8 flow directions and
+// flow accumulation over a DEM mosaic; then the stream network, basins,
+// divides and the catchment above a clicked point.
+// Loaded into analysis.worker.js with importScripts, so it shares that
+// worker's tile mosaic, projection helpers and handler table.
+"use strict";
+(() => {
+  // D8 neighbours: E, SE, S, SW, W, NW, N, NE (y grows southwards)
+  const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1];
+  const DL = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2];
+  const OUT = 8, NONE = 255;      // flows off the grid / not assigned yet
+  let S = null;                   // the last computed grid
+
+  // binary min-heap of cell indices keyed by elevation
+  function heap(cap) {
+    const k = new Float32Array(cap), v = new Int32Array(cap);
+    let n = 0;
+    return {
+      size: () => n,
+      push(i, z) {
+        let j = n++;
+        while (j > 0) { const p = (j - 1) >> 1; if (k[p] <= z) break; k[j] = k[p]; v[j] = v[p]; j = p; }
+        k[j] = z; v[j] = i;
+      },
+      pop() {
+        const top = v[0], z = k[--n], i = v[n];
+        let j = 0;
+        for (;;) {
+          let c = 2 * j + 1;
+          if (c >= n) break;
+          if (c + 1 < n && k[c + 1] < k[c]) c++;
+          if (k[c] >= z) break;
+          k[j] = k[c]; v[j] = v[c]; j = c;
+        }
+        k[j] = z; v[j] = i;
+        return top;
+      },
+    };
+  }
+
+  // breadth-first distance (1 at the seeds) over cells that pass `ok`
+  function bfs(seeds, dist, W, H, ok) {
+    let cur = seeds, d = 1, max = 0;
+    for (const c of cur) dist[c] = 1;
+    while (cur.length) {
+      max = d;
+      const nxt = [];
+      for (const c of cur) {
+        const cx = c % W, cy = (c - cx) / W;
+        for (let k = 0; k < 8; k++) {
+          const nx = cx + DX[k], ny = cy + DY[k];
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const ni = ny * W + nx;
+          if (!dist[ni] && ok(ni, c)) { dist[ni] = d + 1; nxt.push(ni); }
+        }
+      }
+      cur = nxt; d++;
+    }
+    return max;
+  }
+
+  async function compute({ bounds, polygon, water, maxPx = 1100 }, progress) {
+    const t0 = Date.now();
+    const [w, s, e, n] = bounds;
+    let z = MAXZ, a, b;
+    for (;; z--) {
+      a = lngLatToPx(w, n, z); b = lngLatToPx(e, s, z);
+      if (z <= 6 || Math.max(b[0] - a[0], b[1] - a[1]) <= maxPx) break;
+    }
+    progress(0.03);
+    const g = await mosaic(z, a[0], a[1], b[0], b[1]);
+    progress(0.3);
+    const { W, H } = g, N = W * H, raw = g.data;
+    // sea and large lakes from the basemap are no-data: the coarser DEM
+    // tiles carry invented heights over water, and water is where flow ends
+    if (water && water.length) {
+      const c = new OffscreenCanvas(W, H), ctx = c.getContext("2d");
+      for (const rings of water) {
+        ctx.beginPath();
+        for (const ring of rings) ring.forEach(([lng, lat], i) => {
+          const p = lngLatToPx(lng, lat, z);
+          i ? ctx.lineTo(p[0] - g.x0, p[1] - g.y0) : ctx.moveTo(p[0] - g.x0, p[1] - g.y0);
+        });
+        ctx.fill("evenodd");
+      }
+      const m = ctx.getImageData(0, 0, W, H).data;
+      for (let i = 0; i < N; i++) if (m[i * 4 + 3] >= 128) raw[i] = NaN;
+    }
+    const dem = new Float32Array(raw);
+    if (polygon) {
+      const c = new OffscreenCanvas(W, H), ctx = c.getContext("2d");
+      ctx.beginPath();
+      polygon.forEach(([lng, lat], i) => {
+        const p = lngLatToPx(lng, lat, z);
+        i ? ctx.lineTo(p[0] - g.x0, p[1] - g.y0) : ctx.moveTo(p[0] - g.x0, p[1] - g.y0);
+      });
+      ctx.closePath(); ctx.fill();
+      const m = ctx.getImageData(0, 0, W, H).data;
+      for (let i = 0; i < N; i++) if (m[i * 4 + 3] < 128) dem[i] = NaN;
+    }
+    const valid = new Uint8Array(N);
+    let nValid = 0;
+    for (let i = 0; i < N; i++) if (!Number.isNaN(dem[i])) { valid[i] = 1; nValid++; }
+    if (nValid < 64) throw new Error("אין נתוני גובה באזור");
+    const rowM = new Float32Array(H), rowA = new Float32Array(H);
+    for (let y = 0; y < H; y++) { rowM[y] = metersPerPx(pxToLngLat(0, g.y0 + y + 0.5, z)[1], z); rowA[y] = rowM[y] ** 2; }
+
+    // 1. fill depressions: priority flood from the edges, with a FIFO queue
+    //    for the cells inside pits (Barnes, Lehman & Mulla 2014)
+    const F = new Float32Array(dem), closed = new Uint8Array(N), hp = heap(N), pit = new Int32Array(N);
+    let ph = 0, pt = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (!valid[i]) continue;
+      let edge = x === 0 || y === 0 || x === W - 1 || y === H - 1;
+      for (let k = 0; !edge && k < 8; k++) if (!valid[i + DY[k] * W + DX[k]]) edge = true;
+      if (edge) { hp.push(i, F[i]); closed[i] = 1; }
+    }
+    while (hp.size() || ph < pt) {
+      const c = ph < pt ? pit[ph++] : hp.pop();
+      const cz = F[c], cx = c % W, cy = (c - cx) / W;
+      for (let k = 0; k < 8; k++) {
+        const nx = cx + DX[k], ny = cy + DY[k];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (closed[ni] || !valid[ni]) continue;
+        closed[ni] = 1;
+        if (F[ni] <= cz) { F[ni] = cz; pit[pt++] = ni; } else hp.push(ni, F[ni]);
+      }
+    }
+    progress(0.45);
+
+    // 2. D8: steepest descent; cells on the edge with no lower neighbour flow out
+    const dir = new Uint8Array(N).fill(NONE);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (!valid[i]) continue;
+      const z0 = F[i];
+      let best = 0, bk = NONE, edge = false;
+      for (let k = 0; k < 8; k++) {
+        const nx = x + DX[k], ny = y + DY[k];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) { edge = true; continue; }
+        const ni = ny * W + nx;
+        if (!valid[ni]) { edge = true; continue; }
+        const d = (z0 - F[ni]) / DL[k];
+        if (d > best) { best = d; bk = k; }
+      }
+      dir[i] = bk !== NONE ? bk : edge ? OUT : NONE;
+    }
+
+    // 3. flats (common here: the DEM is a TIN of 5 m contours, so valley floors
+    //    and filled pits are level). Barnes, Lehman & Mulla 2014: on each flat,
+    //    a gradient towards its outlets plus a gradient away from the higher
+    //    ground around it, so flow runs down the middle of the flat.
+    const low = [], high = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (!valid[i]) continue;
+      const flat = dir[i] === NONE;
+      for (let k = 0; k < 8; k++) {
+        const nx = x + DX[k], ny = y + DY[k];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (!valid[ni]) continue;
+        if (!flat && dir[ni] === NONE && F[ni] === F[i]) { low.push(i); break; }
+        if (flat && F[ni] > F[i]) { high.push(i); break; }
+      }
+    }
+    const label = new Int32Array(N);
+    let nl = 0;
+    for (const c0 of low) {
+      if (label[c0]) continue;
+      label[c0] = ++nl;
+      const st = [c0], zc = F[c0];
+      while (st.length) {
+        const c = st.pop(), cx = c % W, cy = (c - cx) / W;
+        for (let k = 0; k < 8; k++) {
+          const nx = cx + DX[k], ny = cy + DY[k];
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const ni = ny * W + nx;
+          if (valid[ni] && !label[ni] && F[ni] === zc) { label[ni] = nl; st.push(ni); }
+        }
+      }
+    }
+    const inFlat = (ni, c) => label[ni] === label[c] && dir[ni] === NONE;
+    const away = new Int32Array(N), towards = new Int32Array(N), flatH = new Int32Array(nl + 1);
+    // away-from-higher, per flat (each flat's own maximum distance)
+    {
+      const seeds = high.filter((i) => label[i]);
+      bfs(seeds, away, W, H, inFlat);
+      for (let i = 0; i < N; i++) if (away[i] > flatH[label[i]]) flatH[label[i]] = away[i];
+    }
+    bfs(low, towards, W, H, inFlat);
+    const M = (i) => 2 * towards[i] + (away[i] ? flatH[label[i]] - away[i] : 0);
+    let nFlat = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (!valid[i] || dir[i] !== NONE) continue;
+      nFlat++;
+      if (!label[i]) { dir[i] = OUT; continue; }
+      const mi = M(i);
+      let best = 0, bk = NONE;
+      for (let k = 0; k < 8; k++) {
+        const nx = x + DX[k], ny = y + DY[k];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (label[ni] !== label[i]) continue;
+        const d = (mi - M(ni)) / DL[k];
+        if (d > best) { best = d; bk = k; }
+      }
+      dir[i] = bk !== NONE ? bk : OUT;
+    }
+    progress(0.7);
+
+    // 4. accumulation and longest upstream flow path, in topological order
+    const OFF = DX.map((dx, k) => DY[k] * W + dx);
+    const acc = new Float32Array(N), L = new Float32Array(N), indeg = new Uint8Array(N), order = new Int32Array(nValid);
+    for (let i = 0; i < N; i++) {
+      if (!valid[i]) continue;
+      acc[i] = rowA[(i / W) | 0];
+      if (dir[i] < 8) indeg[i + OFF[dir[i]]]++;
+    }
+    let qh = 0, qt = 0;
+    for (let i = 0; i < N; i++) if (valid[i] && !indeg[i]) order[qt++] = i;
+    while (qh < qt) {
+      const i = order[qh++], k = dir[i];
+      if (k >= 8) continue;
+      const d = i + OFF[k];
+      acc[d] += acc[i];
+      const l = L[i] + DL[k] * rowM[(i / W) | 0];
+      if (l > L[d]) L[d] = l;
+      if (--indeg[d] === 0) order[qt++] = d;
+    }
+    // final outlet of every cell (to tell main divides from minor ones)
+    const root = new Int32Array(N);
+    for (let q = qt - 1; q >= 0; q--) { const i = order[q], k = dir[i]; root[i] = k < 8 ? root[i + OFF[k]] : i; }
+    progress(0.85);
+
+    let area = 0;
+    for (let i = 0; i < N; i++) if (valid[i]) area += rowA[(i / W) | 0];
+    S = { z, x0: g.x0, y0: g.y0, W, H, raw, dem, valid, dir, acc, L, order: order.subarray(0, qt), root, rowM, OFF, polygon: !!polygon };
+    const tl = pxToLngLat(g.x0, g.y0, z), br = pxToLngLat(g.x0 + W, g.y0 + H, z);
+    return { W, H, z, cellM: rowM[H >> 1], areaKm2: area / 1e6, flatFrac: nFlat / nValid, ms: Date.now() - t0,
+             bbox: [tl[0], br[1], br[0], tl[1]] };
+  }
+
+  // ---------- geometry helpers ----------
+  const toLL = (px, py) => { const p = pxToLngLat(S.x0 + px, S.y0 + py, S.z); return [+p[0].toFixed(6), +p[1].toFixed(6)]; };
+  // drop points on straight runs, then round the D8 staircase with Chaikin
+  function smooth(pts, iters = 2) {
+    if (pts.length < 3) return pts;
+    const closed = pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1];
+    let p = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = p[p.length - 1], b = pts[i], c = pts[i + 1];
+      if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) !== 0) p.push(b);
+    }
+    p.push(pts[pts.length - 1]);
+    for (let it = 0; it < iters; it++) {
+      if (p.length < 3) break;
+      const q = closed ? [] : [p[0]];
+      for (let i = 0; i < p.length - 1; i++) {
+        const a = p[i], b = p[i + 1];
+        q.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]], [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]);
+      }
+      if (closed) q.push(q[0]); else q.push(p[p.length - 1]);
+      p = q;
+    }
+    return p;
+  }
+  // chain unit cell edges (pairs of lattice vertex ids) into polylines
+  function chain(E, VW) {
+    const m = E.length / 2, adj = new Map(), used = new Uint8Array(m), lines = [];
+    for (let e = 0; e < m; e++) for (const v of [E[2 * e], E[2 * e + 1]]) {
+      let l = adj.get(v); if (!l) adj.set(v, (l = [])); l.push(e);
+    }
+    const walk = (v, e) => {
+      const line = [v];
+      for (;;) {
+        used[e] = 1;
+        const w = E[2 * e] === v ? E[2 * e + 1] : E[2 * e];
+        line.push(w);
+        const es = adj.get(w);
+        if (es.length !== 2) break;
+        const nx = es[0] === e ? es[1] : es[0];
+        if (used[nx]) break;
+        v = w; e = nx;
+      }
+      return line;
+    };
+    for (const [v, es] of adj) if (es.length !== 2) for (const e of es) if (!used[e]) lines.push(walk(v, e));
+    for (let e = 0; e < m; e++) if (!used[e]) lines.push(walk(E[2 * e], e));
+    return lines.map((l) => l.map((v) => [v % VW, Math.floor(v / VW)]));
+  }
+  const lineFeat = (pts, props, iters) => ({ type: "Feature", properties: props,
+    geometry: { type: "LineString", coordinates: smooth(pts, iters).map((p) => toLL(p[0], p[1])) } });
+  const sig = (v) => +v.toPrecision(3);
+  async function png(img) {
+    const c = new OffscreenCanvas(img.width, img.height);
+    c.getContext("2d").putImageData(img, 0, 0);
+    return c.convertToBlob({ type: "image/png" });
+  }
+  const corners = (x0, y0, x1, y1) => {
+    const tl = pxToLngLat(S.x0 + x0, S.y0 + y0, S.z), br = pxToLngLat(S.x0 + x1, S.y0 + y1, S.z);
+    return [[tl[0], tl[1]], [br[0], tl[1]], [br[0], br[1]], [tl[0], br[1]]];
+  };
+
+  // ---------- streams, basins and divides for the given thresholds ----------
+  // hierarchy colours: one hue per main system, darker downstream, lighter
+  // at each rank upstream; siblings of a rank differ slightly
+  const HUES = [210, 25, 130, 350, 275, 45, 175, 320];
+  const LIGHT = [0, 30, 45, 58, 69, 78];
+  function hsl(h, s, l) {
+    s /= 100; l /= 100;
+    const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+    const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+    return [f(0), f(8), f(4)];
+  }
+  const hex = (c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+  const jitter = (id) => ((Math.imul(id, 2654435761) >>> 0) % 3) - 1;
+  const PALETTE = [[78, 121, 167], [242, 142, 43], [89, 161, 79], [225, 87, 89], [176, 122, 161], [237, 201, 72], [118, 183, 178], [156, 117, 95]];
+  async function network({ streamKm2, basinKm2, hier = false, level = 2 }) {
+    if (!S) throw new Error("אין חישוב");
+    const { W, H, valid, dir, acc, order, OFF, root } = S, N = W * H;
+    const thr = streamKm2 * 1e6, Tb = Math.max(thr, basinKm2 * 1e6);
+    const cx = (i) => i % W + 0.5, cy = (i) => Math.floor(i / W) + 0.5;
+
+    // Basin hierarchy (Hack / Gravelius order). Every system leaving the area
+    // is rank 1. Going upstream, the main stem follows the inflow with the
+    // largest drainage area and keeps its rank; any other tributary draining
+    // at least Tb starts a branch one rank down; smaller inflows are direct
+    // drainage of the stem they join. Systems smaller than Tb get rank 0.
+    const bestUp = new Int32Array(N).fill(-1);
+    for (const i of order) {
+      if (dir[i] >= 8) continue;
+      const d = i + OFF[dir[i]];
+      if (bestUp[d] < 0 || acc[i] > acc[bestUp[d]]) bestUp[d] = i;
+    }
+    const rank = new Uint8Array(N), br = new Int32Array(N), brArea = [0], perRank = new Array(12).fill(0);
+    const stem = new Uint8Array(N);   // on the main stem of its branch (not a small inflow)
+    for (let q = order.length - 1; q >= 0; q--) {
+      const i = order[q], k = dir[i];
+      if (k >= 8) {
+        if (acc[i] >= Tb) { rank[i] = 1; br[i] = brArea.push(acc[i]) - 1; perRank[1]++; stem[i] = 1; }
+        continue;
+      }
+      const d = i + OFF[k];
+      if (!rank[d]) continue;
+      if (bestUp[d] !== i && acc[i] >= Tb && rank[d] < 250) {
+        rank[i] = rank[d] + 1; br[i] = brArea.push(acc[i]) - 1; stem[i] = 1;
+        if (rank[i] < perRank.length) perRank[rank[i]]++;
+      } else { rank[i] = rank[d]; br[i] = br[d]; stem[i] = stem[d] && bestUp[d] === i; }
+    }
+    S.rank = rank;
+
+    // streams: Strahler order, then one line per link (source or junction to the next junction)
+    const ord = new Uint8Array(N), cnt = new Uint8Array(N), up = new Uint8Array(N);
+    for (const i of order) if (acc[i] >= thr && dir[i] < 8) up[i + OFF[dir[i]]]++;
+    let maxOrd = 0;
+    for (const i of order) {
+      if (acc[i] < thr) continue;
+      const o = ord[i] === 0 ? 1 : cnt[i] >= 2 ? ord[i] + 1 : ord[i];
+      ord[i] = o;
+      if (o > maxOrd) maxOrd = o;
+      if (dir[i] < 8) {
+        const d = i + OFF[dir[i]];
+        if (o > ord[d]) { ord[d] = o; cnt[d] = 1; } else if (o === ord[d]) cnt[d]++;
+      }
+    }
+    const streams = [], streamStart = [];
+    let streamLen = 0;
+    for (const i of order) {
+      if (acc[i] < thr || up[i] === 1) continue;
+      const pts = [[cx(i), cy(i)]];
+      let c = i;
+      for (;;) {
+        const k = dir[c];
+        if (k >= 8) break;
+        const d = c + OFF[k];
+        streamLen += DL[k] * S.rowM[(c / W) | 0];
+        pts.push([cx(d), cy(d)]);
+        if (up[d] !== 1) break;
+        c = d;
+      }
+      if (pts.length > 1) { streams.push(lineFeat(pts, { o: ord[i], h: stem[i] ? rank[i] : 0, a: sig(acc[c] / 1e6) }, 2)); streamStart.push(i); }
+    }
+
+    // basin labels, a "dim" flag (direct drainage of a higher-rank stem, shown
+    // fainter) and divide edges, each with its rank (1 = between main systems)
+    const lab = new Int32Array(N), dim = new Uint8Array(N), VW = W + 1;
+    let key = lab, depth = null, labs = null;   // colour key: the basin, or in the hierarchy its main system
+    const Ebyrank = [];
+    const edge = (lv, a, b) => (Ebyrank[lv] || (Ebyrank[lv] = [])).push(a, b);
+    let nb = 0;
+    if (hier) {
+      // lab_j: the rank-j branch whose catchment holds the cell, 0 when the
+      // cell drains straight into a stem of a higher rank
+      labs = [];
+      for (let j = 1; j <= level; j++) {
+        const l = new Int32Array(N);
+        for (let q = order.length - 1; q >= 0; q--) {
+          const i = order[q], r = rank[i];
+          if (r < j) continue;
+          l[i] = r === j ? br[i] : l[i + OFF[dir[i]]];
+        }
+        labs.push(l);
+      }
+      depth = new Uint8Array(N);
+      for (let i = 0; i < N; i++) {
+        for (let j = level; j >= 1; j--) if (labs[j - 1][i]) { lab[i] = labs[j - 1][i]; depth[i] = j; break; }
+      }
+      key = labs[0];
+      const lvOf = (i, j) => { for (let v = 0; v < level; v++) if (labs[v][i] !== labs[v][j]) return v + 1; return 0; };
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (!rank[i]) continue;
+        if (x < W - 1 && rank[i + 1]) { const v = lvOf(i, i + 1); if (v) edge(v, y * VW + x + 1, (y + 1) * VW + x + 1); }
+        if (y < H - 1 && rank[i + W]) { const v = lvOf(i, i + W); if (v) edge(v, (y + 1) * VW + x, (y + 1) * VW + x + 1); }
+      }
+      nb = perRank.slice(1, level + 1).reduce((a, b) => a + b, 0);
+    } else {
+      // by size: the catchment of every link of the network at the basin threshold
+      const upB = new Uint8Array(N);
+      for (const i of order) if (acc[i] >= Tb && dir[i] < 8) upB[i + OFF[dir[i]]]++;
+      for (const i of order) {
+        if (acc[i] < Tb) continue;
+        if (!lab[i]) lab[i] = ++nb;
+        if (dir[i] < 8) { const d = i + OFF[dir[i]]; if (upB[d] === 1) lab[d] = lab[i]; }
+      }
+      for (let q = order.length - 1; q >= 0; q--) {
+        const i = order[q];
+        if (acc[i] >= Tb) continue;
+        lab[i] = dir[i] < 8 ? lab[i + OFF[dir[i]]] : 0;
+      }
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x, a = lab[i];
+        if (!a) continue;
+        if (x < W - 1 && lab[i + 1] && lab[i + 1] !== a) edge(root[i] !== root[i + 1] ? 1 : 3, y * VW + x + 1, (y + 1) * VW + x + 1);
+        if (y < H - 1 && lab[i + W] && lab[i + W] !== a) edge(root[i] !== root[i + W] ? 1 : 3, (y + 1) * VW + x, (y + 1) * VW + x + 1);
+      }
+    }
+    // neighbouring basins get different colours (greedy)
+    const nbr = new Map();
+    const link = (a, b) => {
+      if (!a || !b || a === b) return;
+      (nbr.get(a) || nbr.set(a, new Set()).get(a)).add(b);
+      (nbr.get(b) || nbr.set(b, new Set()).get(b)).add(a);
+    };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (x < W - 1) link(key[i], key[i + 1]);
+      if (y < H - 1) link(key[i], key[i + W]);
+    }
+    const col = new Map();
+    const nCol = hier ? HUES.length : PALETTE.length;
+    // largest systems pick first, so the main ones get the first hues
+    const keys = [...nbr.keys()];
+    if (hier) keys.sort((a, c) => brArea[c] - brArea[a]); else keys.sort((a, c) => a - c);
+    for (const b of keys) {
+      const taken = new Set([...nbr.get(b)].map((x) => col.get(x)));
+      let c = 1;
+      while (taken.has(c) && c < nCol) c++;
+      col.set(b, c);
+    }
+    const img = new ImageData(W, H), p = img.data;
+    const shade = new Map();   // hierarchy colour per basin label
+    for (let i = 0; i < N; i++) {
+      if (!lab[i]) continue;
+      let rgb;
+      if (hier) {
+        rgb = shade.get(lab[i]);
+        if (!rgb) {
+          const jt = depth[i] > 1 ? jitter(lab[i]) : 0;
+          rgb = hsl(HUES[(col.get(key[i]) || 1) - 1] + jt * 9, 58, LIGHT[depth[i]] + jt * 4);
+          shade.set(lab[i], rgb);
+        }
+      } else rgb = PALETTE[(col.get(lab[i]) || 1) - 1];
+      const j = i * 4;
+      p[j] = rgb[0]; p[j + 1] = rgb[1]; p[j + 2] = rgb[2]; p[j + 3] = dim[i] ? 110 : 255;
+    }
+    // streams take their system's hue: stems dark by rank, small inflows paler
+    if (hier) streams.forEach((f, n) => {
+      const i = streamStart[n], sys = key[i];
+      if (!sys) return;
+      const hue = HUES[(col.get(sys) || 1) - 1], h = f.properties.h;
+      f.properties.c = hex(h ? hsl(hue, 70, 18 + 7 * (h - 1)) : hsl(hue, 45, 40));
+    });
+    const divides = [];
+    Ebyrank.forEach((E, lv) => { if (E) for (const l of chain(E, VW)) divides.push(lineFeat(l, { lv }, 2)); });
+    return {
+      streams: { type: "FeatureCollection", features: streams },
+      divides: { type: "FeatureCollection", features: divides },
+      basins: await png(img), coordinates: corners(0, 0, W, H),
+      nBasins: nb, perRank: perRank.slice(1, 7), maxOrder: maxOrd, streamKm: streamLen / 1000,
+    };
+  }
+
+  // ---------- the catchment above a point ----------
+  async function catchment({ lng, lat, streamKm2, snapM = 80 }) {
+    if (!S) throw new Error("אין חישוב");
+    const { W, H, valid, dir, acc, L, dem, raw, rowM, OFF } = S;
+    const p = lngLatToPx(lng, lat, S.z);
+    let x = Math.floor(p[0] - S.x0), y = Math.floor(p[1] - S.y0);
+    if (x < 0 || y < 0 || x >= W || y >= H || !valid[y * W + x]) return { outside: true };
+    // a click is rarely right on the channel: snap to the nearest stream cell
+    const r = Math.min(60, Math.max(2, Math.round(snapM / rowM[y]))), thr = streamKm2 * 1e6;
+    let o = y * W + x, bestD = Infinity, bestA = -1;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const d2 = dx * dx + dy * dy;
+      if (d2 > r * r) continue;
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+      const j = ny * W + nx;
+      if (!valid[j] || acc[j] < thr) continue;
+      if (d2 < bestD || (d2 === bestD && acc[j] > bestA)) { bestD = d2; bestA = acc[j]; o = j; }
+    }
+    x = o % W; y = (o - x) / W;
+    // upstream cells: those whose flow leads to o
+    const mask = new Uint8Array(W * H), st = [o];
+    mask[o] = 1;
+    let bx0 = x, bx1 = x, by0 = y, by1 = y, maxE = -Infinity, cells = 0, truncated = false;
+    while (st.length) {
+      const c = st.pop(), cx = c % W, cy = (c - cx) / W;
+      cells++;
+      if (cx < bx0) bx0 = cx; if (cx > bx1) bx1 = cx; if (cy < by0) by0 = cy; if (cy > by1) by1 = cy;
+      if (dem[c] > maxE) maxE = dem[c];
+      for (let k = 0; k < 8; k++) {
+        const nx = cx + DX[k], ny = cy + DY[k];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) { if (c !== o) truncated = true; continue; }
+        const ni = ny * W + nx;
+        if (!valid[ni]) { if (c !== o && !Number.isNaN(raw[ni])) truncated = true; continue; }
+        if (!mask[ni] && dir[ni] < 8 && ni + OFF[dir[ni]] === c) { mask[ni] = 1; st.push(ni); }
+      }
+    }
+    // the longest flow path, followed upstream from the outlet
+    const path = [[x + 0.5, y + 0.5]];
+    let c = o;
+    for (;;) {
+      const cx = c % W, cy = (c - cx) / W;
+      let best = -1, bn = -1;
+      for (let k = 0; k < 8; k++) {
+        const nx = cx + DX[k], ny = cy + DY[k];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (!valid[ni] || dir[ni] >= 8 || ni + OFF[dir[ni]] !== c) continue;
+        const l = L[ni] + DL[dir[ni]] * rowM[ny];
+        if (l > best) { best = l; bn = ni; }
+      }
+      if (bn < 0) break;
+      c = bn;
+      path.push([c % W + 0.5, Math.floor(c / W) + 0.5]);
+    }
+    path.reverse();
+    // outline and fill
+    const E = [], VW = W + 1;
+    const isIn = (xx, yy) => xx >= 0 && yy >= 0 && xx < W && yy < H && mask[yy * W + xx];
+    for (let yy = by0; yy <= by1; yy++) for (let xx = bx0; xx <= bx1; xx++) {
+      if (!mask[yy * W + xx]) continue;
+      if (!isIn(xx + 1, yy)) E.push(yy * VW + xx + 1, (yy + 1) * VW + xx + 1);
+      if (!isIn(xx - 1, yy)) E.push(yy * VW + xx, (yy + 1) * VW + xx);
+      if (!isIn(xx, yy + 1)) E.push((yy + 1) * VW + xx, (yy + 1) * VW + xx + 1);
+      if (!isIn(xx, yy - 1)) E.push(yy * VW + xx, yy * VW + xx + 1);
+    }
+    const CW = bx1 - bx0 + 1, CH = by1 - by0 + 1, img = new ImageData(CW, CH), px = img.data;
+    for (let yy = 0; yy < CH; yy++) for (let xx = 0; xx < CW; xx++) {
+      if (!mask[(yy + by0) * W + xx + bx0]) continue;
+      const j = (yy * CW + xx) * 4;
+      px[j] = 230; px[j + 1] = 81; px[j + 2] = 0; px[j + 3] = 255;
+    }
+    const src = path[0], srcE = dem[Math.floor(src[1]) * W + Math.floor(src[0])];
+    const tl = pxToLngLat(S.x0 + bx0, S.y0 + by0, S.z), br = pxToLngLat(S.x0 + bx1 + 1, S.y0 + by1 + 1, S.z);
+    return {
+      outlet: toLL(x + 0.5, y + 0.5), rank: S.rank ? S.rank[o] : 0, areaKm2: acc[o] / 1e6, cells, longestM: L[o], outletE: dem[o], maxE,
+      reliefM: maxE - dem[o], pathSlope: L[o] > 0 ? (srcE - dem[o]) / L[o] : 0, truncated,
+      bbox: [tl[0], br[1], br[0], tl[1]],
+      outline: { type: "FeatureCollection", features: chain(E, VW).map((l) => lineFeat(l, {}, 2)) },
+      path: { type: "FeatureCollection", features: path.length > 1 ? [lineFeat(path, {}, 2)] : [] },
+      fill: await png(img), coordinates: corners(bx0, by0, bx1 + 1, by1 + 1),
+    };
+  }
+
+  handlers.drainage = (args, id) => compute(args, (f) => postMessage({ id, progress: f }));
+  handlers.drainageNet = (args) => network(args);
+  handlers.drainageCatch = (args) => catchment(args);
+})();

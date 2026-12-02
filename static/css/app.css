@@ -1,0 +1,400 @@
+/* topo-il interface. The rules for what goes where, button types, wording and
+   notices are in docs/ux-spec.md; shared pieces are marked "shared". */
+:root{
+  --bg:#ffffff; --fg:#1d2420; --muted:#5f6b64; --line:#e3e7e4; --accent:#1f7a4d; --accent-2:#e8f3ed;
+  --soft:#f4f7f5; --danger:#b3261e; --danger-bg:#fbe9e7; --ok-bg:#e5f5ea; --ok-fg:#1b6b3a; --warn-bg:#fdf1e3; --warn-fg:#8a4b0c;
+  --shadow:0 4px 18px rgba(20,30,25,.18); --r:14px; --btn-h:34px;
+  font-family:system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;color:var(--fg)}
+#map{position:absolute;inset:0}
+button{font:inherit;color:inherit;cursor:pointer}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ---------- top bar (start side) ---------- */
+#top{position:absolute;top:12px;right:12px;z-index:5;display:flex;gap:10px;align-items:flex-start;max-width:calc(100% - 90px)}
+.brand{display:flex;align-items:center;gap:6px;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:9px 12px;font-weight:700;white-space:nowrap;height:42px}
+.brand svg{fill:var(--accent);stroke:none}
+#search{position:relative;width:320px;max-width:100%}
+#btn-help{display:flex;align-items:center;gap:6px;background:var(--accent);color:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:9px 13px;font-weight:700;text-decoration:none;white-space:nowrap;height:42px}
+#btn-help:hover{filter:brightness(1.1)}
+#btn-about{display:flex;align-items:center;gap:6px;background:var(--bg);color:var(--accent);border-radius:var(--r);box-shadow:var(--shadow);padding:9px 13px;font-weight:700;text-decoration:none;white-space:nowrap;height:42px}
+#btn-about:hover{background:var(--accent-2)}
+#q{width:100%;height:42px;border:0;border-radius:var(--r);box-shadow:var(--shadow);padding:11px 14px;font:inherit;outline:none;background:var(--bg)}
+#q:focus{box-shadow:0 0 0 2px var(--accent),var(--shadow)}
+#results{position:absolute;top:48px;right:0;left:0;margin:0;padding:6px;list-style:none;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);max-height:50vh;overflow:auto}
+#results li{padding:8px 10px;border-radius:9px;cursor:pointer;display:flex;gap:6px;align-items:center}
+#results li:hover,#results li.sel{background:var(--accent-2)}
+#results li .t{flex:1}
+#results li small{color:var(--muted);display:block}
+#results li.credit{font-size:11px;color:var(--muted);cursor:default;padding-top:6px;border-top:1px solid var(--line)}
+#results li.credit:hover{background:none}
+
+/* ---------- tool column (end side, since the UI reads right to left) ---------- */
+#tools{position:absolute;top:12px;left:12px;z-index:5;display:flex;flex-direction:column;gap:10px}
+/* shared: icon tool button */
+.tool{width:42px;height:42px;border:0;border-radius:12px;background:var(--bg);box-shadow:var(--shadow);display:grid;place-items:center;flex:none}
+.tool:hover{background:var(--accent-2)}
+.tool.on,.tool.on:hover{background:var(--accent);color:#fff}
+.tool b{font-size:13px}
+/* two cards: the view (layers, 3D, north, location), then tools that act on it */
+.tgroup{display:flex;flex-direction:column;background:var(--bg);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;flex:none}
+.tgroup .tool{width:44px;height:42px;border-radius:0;box-shadow:none;background:transparent}
+.tgroup .tool+.tool{border-top:1px solid var(--line)}
+.tgroup .tool:hover{background:var(--accent-2)}
+.tgroup .tool.on,.tgroup .tool.on:hover{background:var(--accent);color:#fff}
+/* value beside a slider: click to type an exact number (numedit.js) */
+output.editable{cursor:text;border-bottom:1px dashed #b9c3bd;padding:0 2px;border-radius:3px}
+output.editable:hover,output.editable:focus-visible{background:var(--accent-2);color:var(--fg);outline:none}
+input.numedit{width:76px;font:inherit;font-size:13px;padding:1px 4px;border:1px solid var(--accent);border-radius:6px;text-align:left;color:var(--fg)}
+.numedit-u{margin-inline-start:4px;color:var(--muted)}
+
+/* ---------- shared: floating panel beside the tool column ---------- */
+.pop{position:absolute;top:12px;left:64px;z-index:7;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:8px 14px 12px;width:280px;max-height:calc(100% - 110px);overflow:auto}
+.pop h3{font-size:13px;margin:10px 0 6px;color:var(--muted);font-weight:600;display:flex;justify-content:space-between}
+.pop input[type=range]{width:100%;accent-color:var(--accent)}
+/* "where the view is from" is a standing readout: it steps aside while another panel is open */
+body.pop-open #cam{display:none}
+#cam{width:240px;font-size:13px}
+#cam dl{grid-template-columns:auto 1fr;gap:3px 10px;margin:0;font-size:13px}
+#cam dd{white-space:nowrap;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:5px}
+#cam-needle{width:16px;height:16px;fill:var(--accent);flex:none}
+#cam .fine{margin:6px 0 0}
+
+/* shared: panel heading (floating panels and the bottom dock): title, info, small actions, close */
+.ph{display:flex;gap:8px;align-items:center;min-height:32px;font-size:13.5px;flex-wrap:nowrap}
+.ph>b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ph .info{flex:1;min-width:0;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.pop .ph>b{flex:1}
+.ph .seg{margin:0;padding:2px;flex:none}
+.ph .seg button{padding:3px 8px;font-size:12px;flex:none}
+.ph .btn{min-height:28px;padding:3px 9px;font-size:12px;flex:none}
+/* shared: the one close button */
+.x{flex:none;width:32px;height:32px;border:0;border-radius:8px;background:none;display:grid;place-items:center;color:var(--muted);padding:0;font-size:0}
+.x::before{content:"";width:14px;height:14px;background:currentColor;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2 2l10 10M12 2 2 12' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2 2l10 10M12 2 2 12' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat}
+.x:hover{background:var(--accent-2);color:var(--fg)}
+
+/* ---------- shared: controls ---------- */
+.seg{display:flex;background:#f1f4f2;border-radius:11px;padding:3px;gap:2px;margin:6px 0}
+.seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:7px 4px;font-size:13px;min-width:0}
+.seg button.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.12);font-weight:600}
+.seg.small button{font-size:12px;padding:6px 2px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
+.chips button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 10px;font-size:12px}
+.chips button:hover{border-color:var(--accent)}
+.chk{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.chk input{accent-color:var(--accent);width:16px;height:16px;margin:0;flex:none}
+.chk.inline{display:inline-flex;margin:0}
+.slider{display:block;margin:10px 0 2px;font-size:14px}
+.slider output{float:left;color:var(--muted);font-variant-numeric:tabular-nums}
+.slider input{width:100%;margin-top:4px;accent-color:var(--accent)}
+details .slider{display:flex;gap:8px;align-items:center}
+details .slider input{flex:1;margin:0}
+summary{cursor:pointer;color:var(--muted);font-size:13px;margin:8px 0}
+select{font:inherit;font-size:13.5px;padding:5px 8px;border:1px solid var(--line);border-radius:9px;background:#fff}
+
+/* shared: buttons. primary .btn, secondary .btn.ghost, quiet .btn.quiet (clear, undo) */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--btn-h);border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:10px;padding:5px 12px;font-size:13.5px;line-height:1.2}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:#fff;color:var(--accent)}
+.btn.ghost:hover{background:var(--accent-2);filter:none}
+.btn.quiet{background:transparent;border-color:transparent;color:var(--muted);padding-inline:8px}
+.btn.quiet:hover{background:var(--soft);color:var(--fg);filter:none}
+.btn.on{background:var(--accent);color:#fff}
+.btn:disabled{opacity:.45;cursor:default;filter:none}
+.btn svg{width:16px;height:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+/* shared: the action row of a panel: main action first, "clear" pushed to the end */
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0 4px}
+.actions .end{margin-inline-start:auto}
+.actions .count{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.link{border:0;background:none;padding:0;color:var(--accent);text-decoration:underline dotted;direction:ltr;font-variant-numeric:tabular-nums}
+
+/* ---------- mode panel (side sheet; bottom sheet on phones) ---------- */
+#sheet{position:absolute;z-index:4;top:70px;right:12px;width:330px;max-height:calc(100% - 160px);overflow:auto;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:6px 16px 14px}
+#sheet h2{font-size:17px;margin:10px 0 6px;padding-inline-end:30px}
+#sheet h3.sub{font-size:13px;color:var(--muted);font-weight:600;margin:14px 0 2px}
+#sheet-grip{display:none}
+#sheet-close{position:absolute;top:8px;left:8px;z-index:2}
+body.sheet-closed #sheet{display:none}
+.hint{color:var(--muted);font-size:13.5px;line-height:1.45;margin:4px 0 10px}
+.fine{color:var(--muted);font-size:12px;line-height:1.45;margin:10px 0 0}
+/* shared: the long notes on sources and accuracy, folded */
+details.about{margin:12px 0 0;border-top:1px solid var(--line);padding-top:2px}
+details.about summary{margin:6px 0 2px;font-size:12.5px}
+details.about .fine{margin:6px 0 0}
+.panel-foot{margin:12px 0 0;font-size:12px;color:var(--muted)}
+.big{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;margin:6px 0}
+.big small{font-size:13px;font-weight:400;color:var(--muted)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:6px 0;font-size:14px}
+dt{color:var(--muted)} dd{margin:0}
+.pts{background:var(--soft);border-radius:12px;padding:8px 10px;margin:6px 0}
+.pt{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:14px}
+.dot{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#fff;font-style:normal;font-size:12px;font-weight:700;flex:none}
+.dot.a{background:#1f7a4d} .dot.b{background:#c0392b}
+.stats{background:var(--soft);border-radius:12px;padding:8px 10px;margin:10px 0;font-size:14px;line-height:1.5}
+.stats small{color:var(--muted)}
+/* shared: a result or warning that stays in the panel */
+.notice{border-radius:12px;padding:9px 11px;margin:10px 0;font-size:13.5px;line-height:1.45;background:var(--soft)}
+.notice.ok{background:var(--ok-bg);color:var(--ok-fg);font-weight:600}
+.notice.error{background:var(--danger-bg);color:var(--danger)}
+.notice.warn{background:var(--warn-bg);color:var(--warn-fg);font-size:12.5px}
+/* shared: loading. .loading for short waits, .progress when progress is known */
+.progress{height:6px;background:#eef1ef;border-radius:3px;overflow:hidden;margin:8px 0}
+.progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+.progress.indet i{width:35%!important;animation:indet 1.1s ease-in-out infinite}
+@keyframes indet{from{transform:translateX(100%)}to{transform:translateX(-300%)}}
+.loading{color:var(--muted);font-size:13px;padding:8px 0}
+.loading::before,#toast.t-loading::before{content:"";display:inline-block;width:12px;height:12px;border:2px solid var(--accent);border-top-color:transparent;border-radius:50%;margin-left:7px;animation:spin .8s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* shared: legend. swatches or lines with a word, or a ramp with a word at each end */
+.legend{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
+.legend .k{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:4px;flex:none}
+.legend i.ln{width:16px;height:4px;border-radius:2px}
+.legend i.ln.w3{height:6px}
+.legend.grad{flex-wrap:nowrap;gap:6px}
+.legend.grad i{flex:1;height:10px;background:linear-gradient(to right,#d7301f,#f3e3d3 50%,#2166ac)}
+.legend .ramp{display:inline-flex;flex:1;min-width:80px}
+.legend .ramp i{flex:1;height:12px;width:auto;border-radius:0}
+.legend .ramp i:first-child{border-radius:0 4px 4px 0}.legend .ramp i:last-child{border-radius:4px 0 0 4px}
+
+/* route cards */
+.route{border:1.5px solid var(--line);border-radius:12px;padding:9px 11px;margin:8px 0;cursor:pointer;background:#fff}
+.route.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-2)}
+.route .h{display:flex;justify-content:space-between;font-weight:600;font-size:14px}
+.route .h small{font-weight:400;color:var(--muted)}
+.route .m{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
+.route .m b{color:var(--fg)}
+
+/* ---------- shared: bottom dock (profile, section, panorama, flight player) ---------- */
+.dock{position:absolute;z-index:6;bottom:84px;left:12px;right:356px;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:4px 8px 8px 10px;display:flex;flex-direction:column}
+body.sheet-closed .dock{right:12px}
+.dock canvas{flex:1;width:100%;min-height:0}
+#profile{height:170px}
+#pano{height:240px}
+#pano canvas{border-radius:8px;touch-action:none;cursor:grab}
+#pano canvas:active{cursor:grabbing}
+body.flying #pano,body.flying #profile{display:none}
+.pk-list{list-style:none;margin:8px 0 0;padding:0;max-height:220px;overflow:auto}
+.pk-list li{display:flex;justify-content:space-between;gap:8px;padding:5px 6px;border-radius:8px;cursor:pointer;font-size:13px}
+.pk-list li:hover{background:var(--accent-2)}
+.pk-list li span{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* ---------- modes bar ---------- */
+#modes{position:absolute;z-index:5;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;background:var(--bg);border-radius:18px;box-shadow:var(--shadow);padding:5px}
+#modes button{border:0;background:transparent;border-radius:14px;padding:7px 14px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12.5px;min-width:68px}
+#modes button:hover{background:var(--accent-2)}
+#modes button.on{background:var(--accent);color:#fff}
+#modes svg{width:22px;height:22px}
+
+#readout{position:absolute;z-index:3;bottom:16px;left:12px;background:rgba(255,255,255,.92);border-radius:10px;padding:5px 10px;font-size:12.5px;font-variant-numeric:tabular-nums;box-shadow:0 1px 6px rgba(0,0,0,.15);pointer-events:none;min-height:1em}
+#readout:empty{display:none}
+
+/* ---------- shared: notices (util.js notify) ---------- */
+#toast{position:absolute;z-index:20;top:66px;left:50%;transform:translateX(-50%);max-width:min(460px,calc(100% - 130px));background:#1d2420;color:#fff;border-radius:12px;padding:9px 15px;font-size:14px;line-height:1.4;box-shadow:var(--shadow);cursor:pointer;text-align:center}
+#toast.t-success{background:var(--ok-fg)}
+#toast.t-success::before{content:"✓";font-weight:700;margin-left:7px}
+#toast.t-error{background:var(--danger)}
+#toast.t-error::before{content:"!";display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#fff;color:var(--danger);font-weight:800;font-size:12px;margin-left:7px;vertical-align:1px}
+#toast.t-loading::before{border-color:#fff;border-top-color:transparent}
+
+.maplibregl-ctrl-bottom-left{bottom:46px}
+.maplibregl-ctrl-attrib{font-size:11px}
+.maplibregl-ctrl-bottom-right{bottom:0;max-width:calc(50% - 280px)}
+
+/* map markers */
+.marker-pin{width:26px;height:26px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);display:grid;place-items:center}
+.marker-pin span{transform:rotate(45deg);color:#fff;font-weight:700;font-size:12px}
+.marker-eye{width:30px;height:30px;border-radius:50%;background:#1f4fa8;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4);display:grid;place-items:center;color:#fff;cursor:grab}
+.marker-eye svg{width:16px;height:16px}
+.hover-dot{width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid #1d2420;pointer-events:none}
+.marker-target{width:22px;height:22px;border-radius:50%;background:#e67e22;border:3px solid #fff;box-shadow:0 0 0 2px #e67e22,0 2px 8px rgba(0,0,0,.4);cursor:grab}
+.marker-outlet{width:16px;height:16px;border-radius:50%;background:#c62828;border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.45)}
+
+/* ---------- flight player ---------- */
+#fly-bar{max-width:720px;margin-inline-start:auto;flex-direction:row;gap:10px;align-items:center;padding:8px 10px}
+#fly-bar .tool{box-shadow:none;background:#f1f4f2}
+#fly-bar .tool.on{background:var(--accent);color:#fff}
+#fly-play .i-pause,#fly-play.on .i-play{display:none}
+#fly-play.on .i-pause{display:block}
+#fly-play svg.i-play{fill:currentColor}
+#fly-rec{color:var(--danger)}
+#fly-rec.on{background:var(--danger)!important;color:#fff}
+.fb-mid{flex:1;min-width:0}
+.fb-mid input{width:100%;accent-color:#6b3fa0;margin:0}
+.fb-txt{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.fb-txt span{overflow:hidden;text-overflow:ellipsis}
+#fly-time{direction:ltr;unicode-bidi:isolate;flex:none}
+/* while flying the map gets the whole screen, the player bar stays */
+body.flying #sheet,body.flying #top,body.flying #tools,body.flying #modes,body.flying #readout,body.flying .pop:not(#cam){display:none}
+body.flying #fly-bar{bottom:44px;right:12px;margin:0 auto;opacity:.35;transition:opacity .3s}
+body.flying #fly-bar:hover{opacity:1}
+body.recording #fly-bar{opacity:0;pointer-events:none}
+body.recording #fly-rec{pointer-events:auto}
+
+/* ---------- drainage ---------- */
+.dr-chk{gap:14px}
+.fine.dr-tight{margin-top:4px}
+#dr-trunc .btn{margin-top:6px}
+
+/* ---------- phones: bottom sheet ---------- */
+@media (max-width:760px){
+  /* --sb: from the bottom of the screen to just above the mode bar. main.js measures it
+     (--sheet-bot); the fallback covers the Android gesture bar under edge-to-edge Chrome.
+     dvh, not vh: vh is the height with Chrome's address bar hidden, so 42vh ran too tall. */
+  :root{--btn-h:40px;--sb:var(--sheet-bot,calc(74px + max(10px,env(safe-area-inset-bottom))))}
+  /* search results drop over the tool column and stop above the mode panel */
+  #top{left:12px;right:12px;max-width:none;z-index:8}
+  #results{max-height:max(160px,calc(100dvh - 72px - var(--sb) - var(--sheet-h,0px)))}
+  .brand span{display:none}
+  #btn-help{padding:9px 10px}
+  #btn-help span{display:none}
+  #btn-about{padding:9px 10px}
+  #btn-about span{display:none}
+  #search{flex:1;width:auto}
+  /* the column ends above the panel; when it does not fit it wraps into a second column
+     (ltr, so the new column grows into the map, not off the edge) */
+  #tools{top:66px;gap:6px;flex-wrap:wrap;direction:ltr;align-content:flex-start;
+    max-height:calc(100vh - 76px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px));max-height:calc(100dvh - 76px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px))}
+  /* below two rows of room (a tall panel on a short screen) the panel covers the column */
+  body.tools-hide #tools{display:none}
+  .tool{width:38px;height:38px;border-radius:11px}
+  .tgroup .tool{width:40px;height:38px;border-radius:0}
+  /* a floating panel ends above the mode panel (which folds when one opens) */
+  .pop{top:66px;left:60px;width:auto;right:12px;max-height:calc(100% - 74px - var(--sb) - var(--sheet-h,0px))}
+  #cam{width:auto}
+  /* three heights: folded (.min, the title only), half (default) and full (.full, up to the search bar).
+     The panel ends above the mode bar and scrolls on its own. */
+  #sheet{top:auto;bottom:var(--sb);right:8px;left:8px;width:auto;padding-top:0;transition:max-height .2s ease;overscroll-behavior:contain;
+    max-height:42vh;max-height:min(42dvh,calc(100dvh - var(--sb) - 74px))}
+  #sheet.full{max-height:calc(100vh - var(--sb) - 62px);max-height:calc(100dvh - var(--sb) - 62px)}
+  #sheet.min{max-height:52px;overflow:hidden}
+  #sheet.drag{transition:none;overflow:hidden}
+  /* the handle is the whole top strip: tap toggles, swipe down closes, swipe up opens */
+  #sheet-grip{display:block;position:sticky;top:0;z-index:1;width:calc(100% + 32px);height:30px;margin:0 -16px -6px;border:0;padding:0;background:var(--bg);touch-action:none}
+  #sheet-grip::before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:#b9c2bd;margin:10px auto 0}
+  #sheet.min h2{margin-top:2px}
+  #sheet-close{top:2px}
+  /* the dock sits on the sheet and covers the tool column, never the other way round */
+  .dock{left:8px;right:8px;bottom:calc(var(--sb) + var(--sheet-h,42vh) + 8px);max-height:calc(100dvh - 62px - var(--sb) - var(--sheet-h,42vh) - 8px)}
+  /* the dock never runs up under the search bar: it gets shorter instead */
+  #profile,#pano,#section{min-height:110px}
+  /* a full panel leaves no room for the dock; it comes back when the panel is lowered */
+  body.sheet-full:not(.flying) .dock{display:none}
+  #profile{height:130px}
+  #pano{height:200px;padding:4px 6px 6px}
+  .ph .btn{min-height:28px}
+  #modes{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100% - 16px);justify-content:space-around}
+  /* the mode bar scrolls sideways once the modes no longer fit */
+  #modes{overflow-x:auto;scrollbar-width:none;gap:2px}
+  #modes::-webkit-scrollbar{display:none}
+  #modes button{min-width:46px;flex:1 0 auto;padding:6px 2px;font-size:11.5px}
+  #readout{display:none}
+  /* between the tool column and the screen edge, so it does not sit on the tools */
+  #toast{top:62px;left:58px;right:12px;transform:none;width:fit-content;max-width:none;margin-inline:auto}
+  body.flying #fly-bar{opacity:.8;bottom:max(10px,env(safe-area-inset-bottom))}
+  body.flying .maplibregl-ctrl-bottom-right{bottom:calc(74px + max(10px,env(safe-area-inset-bottom)))}
+  body.flying #cam{display:none}
+  /* keep the credits above the mode bar and the panel */
+  /* open credits stop short of the tool column (two columns wide at most) */
+  .maplibregl-ctrl-bottom-right{bottom:calc(var(--sb) + var(--sheet-h,0px) - 4px);max-width:calc(100% - 100px)}
+  body.sheet-full:not(.flying) .maplibregl-ctrl-bottom-right{display:none}
+  .maplibregl-ctrl-bottom-left{bottom:auto;top:66px;left:auto;right:8px}
+}
+
+/* a phone on its side: too short for a bottom sheet, so the panel goes back to the side
+   (start side, under the search bar), the dock and the credits sit beside it */
+@media (max-width:760px) and (max-height:500px){
+  #sheet,#sheet.full{left:auto;width:min(330px,48%);max-height:calc(100vh - var(--sb) - 62px);max-height:calc(100dvh - var(--sb) - 62px)}
+  #tools{max-height:calc(100vh - 76px - var(--sb) - var(--dock-h,0px));max-height:calc(100dvh - 76px - var(--sb) - var(--dock-h,0px))}
+  .pop{max-height:calc(100% - 74px - var(--sb))}
+  .dock{right:calc(min(330px,48%) + 16px);bottom:calc(var(--sb) + 8px);max-height:calc(100dvh - 70px - var(--sb))}
+  body.sheet-closed .dock{right:8px}
+  .maplibregl-ctrl-bottom-right{bottom:calc(var(--sb) - 4px);right:calc(min(330px,48%) + 8px);max-width:calc(52% - 108px)}
+  body.sheet-closed .maplibregl-ctrl-bottom-right{right:0}
+  .maplibregl-ctrl-bottom-left{right:calc(min(330px,48%) + 16px)}
+  body.sheet-closed .maplibregl-ctrl-bottom-left{right:8px}
+}
+
+/* small pieces that follow the shared rules */
+#results li .btn{min-height:26px;padding:2px 9px;font-size:12px}
+#fly-count:not(:empty)::after{content:" · "}
+.touch .kbd-only{display:none}
+.pts{position:relative}
+#ride-swap{position:absolute;left:6px;top:50%;transform:translateY(-50%);min-height:30px;font-size:12.5px}
+
+/* imported route files (static/js/tracks.js); the panel itself is a shared .pop */
+#trk-pop{width:310px}
+.trk-list{list-style:none;margin:4px 0 0;padding:0}
+.trk-file{border:1.5px solid var(--line);border-inline-start:5px solid var(--c);border-radius:12px;padding:6px 10px 4px;margin:8px 0}
+.trk-h{display:flex;align-items:center;gap:7px;min-height:30px}
+.trk-h .sw{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
+.trk-h b{flex:0 1 auto;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.trk-h .info{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:12px;white-space:nowrap}
+.trk-h .trk-rm{min-height:28px;font-size:12.5px;padding:2px 6px}
+.trk-line{border-top:1px solid var(--line);padding:5px 0 2px}
+.trk-line .n{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trk-line .m{display:flex;gap:4px 10px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.trk-line .m b{color:var(--fg)}
+.trk-line .m .loading{padding:0}
+.trk-line .row,.trk-act{margin:5px 0}
+.trk-line .btn,.trk-act .btn{min-height:30px;padding:3px 10px;font-size:12.5px}
+.trk-file .notice{margin:6px 0;padding:6px 9px}
+.trk-file>.fine{margin:4px 0}
+#trk-drop{position:fixed;inset:0;z-index:30;background:rgba(31,122,77,.18);border:4px dashed var(--accent);display:grid;place-items:center;pointer-events:none}
+#trk-drop div{background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:14px 22px;font-weight:700;font-size:16px}
+#fly-sel button.on,#fly-file .chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#fly-sel button.own{font-weight:700}
+#fly-sel button.own::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#e8a33d;margin-inline-start:4px;vertical-align:middle}
+#fly-sel-note:empty{display:none}
+#fly-file{background:var(--soft);border-radius:12px;padding:6px 10px;margin:8px 0}
+#fly-file .fine{margin:4px 0}
+#fly-file .row{margin:4px 0}
+.marker-pin.fly-own,.fly-dot.fly-own{box-shadow:0 0 0 3px #e8a33d}
+.marker-pin.fly-sel,.fly-dot.fly-sel{box-shadow:0 0 0 3px #fff,0 0 0 6px var(--accent);z-index:2}
+.fly-dot{width:10px;height:10px;border-radius:50%;background:#6b3fa0;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:grab}
+@media (max-width:760px){
+  #trk-pop{width:auto}
+  .trk-line .btn,.trk-act .btn{min-height:36px}
+}
+/* real-estate mode */
+.re-legend{flex-wrap:wrap}
+.re-legend .re-unit{width:100%}
+.re-legend .re-ramp{min-width:100%;direction:ltr}
+.re-legend .re-ends{display:flex;justify-content:space-between;width:100%;flex-direction:row-reverse}
+.re-info{background:#f1f4f2;border-radius:10px;padding:8px 10px;font-size:13.5px;line-height:1.55;margin:10px 0 0}
+
+/* ---------- desktop and tablet: the modes stand in a column under the tools ----------
+   main.js sets --modes-top (just under the tool column) and --lbar-w (the left column's
+   width), so floating panels and the dock open beside the column. A short window first
+   shrinks the buttons, then wraps the column into a second one. Below 560 px of height
+   (a phone on its side) the bar stays at the bottom. */
+@media (min-width:761px) and (min-height:560px){
+  /* modes: a third card, labelled buttons; main.js sets --mode-rows so a short
+     window wraps it into a second column (a grid, so the card grows with it) */
+  #modes{top:var(--modes-top,430px);bottom:auto;left:12px;transform:none;display:grid;grid-auto-flow:column;
+    grid-template-rows:repeat(var(--mode-rows,10),auto);direction:ltr;gap:2px;padding:4px;border-radius:14px}
+  #modes button{direction:rtl;width:54px;min-width:0;padding:6px 2px 5px;gap:1px;font-size:11.5px;border-radius:10px}
+  #modes svg{width:20px;height:20px}
+  #tools{width:62px}
+  .tgroup .tool{width:62px}
+  .pop{left:var(--lbar-w,80px)}
+  .dock{left:var(--lbar-w,80px);bottom:48px}
+  .maplibregl-ctrl-bottom-right{max-width:calc(100% - 120px)}
+}
+@media (min-width:761px) and (min-height:560px) and (max-height:860px){
+  #tools{gap:8px}
+  .tgroup .tool{height:36px}
+  #modes button{width:54px;padding:4px 2px 3px;font-size:11px}
+  #modes svg{width:18px;height:18px}
+}
+/* light and shadow mode */
+.sun-date{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px}
+.sun-date input{flex:1;min-width:0;font:inherit;padding:6px 8px;border:1px solid #d5dbd7;border-radius:9px;background:#fff}

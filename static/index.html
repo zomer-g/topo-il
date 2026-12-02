@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>טופו ישראל, מפה טופוגרפית תלת-ממדית</title>
+<meta name="description" content="מפה טופוגרפית תלת-ממדית של ישראל: תבליט, קווי גובה, מסלולי אופניים עם מינימום עליות וניתוח שטח שולט ונשלט.">
+<link rel="icon" href="/static/icons/favicon.ico" sizes="48x48">
+<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<meta name="theme-color" content="#1f7a4d">
+<link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
+<link rel="stylesheet" href="/static/css/app.css">
+<link rel="stylesheet" href="/static/css/section.css">
+<link rel="preconnect" href="https://tiles.openfreemap.org">
+</head>
+<body data-mode="explore">
+<!-- Layout, button types, wording and notices follow docs/ux-spec.md -->
+<div id="map" aria-label="מפה"></div>
+
+<header id="top">
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20 9 7l4 7 3-4 6 10z"/></svg><span>טופו ישראל</span></div>
+  <a id="btn-help" href="/help" title="מדריך לכל הכלים ואיך מפעילים"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.3a2.8 2.8 0 1 1 3.8 2.6c-.7.3-1.1.9-1.1 1.6v.6"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></svg><span>מדריך</span></a>
+  <a id="btn-about" href="/about" title="אודות האתר, מקור הגבהים, פרטיות ונגישות"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg><span>אודות</span></a>
+  <form id="search" role="search" autocomplete="off">
+    <input id="q" type="search" placeholder="חיפוש מקום, יישוב או נ&quot;צ" aria-label="חיפוש מקום">
+    <ul id="results" hidden></ul>
+  </form>
+</header>
+
+<div id="tools">
+  <div class="tgroup" role="group" aria-label="תצוגת המפה">
+  <button id="btn-layers" class="tool" title="שכבות ומפת רקע" aria-label="שכבות ומפת רקע" aria-expanded="false">
+    <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg></button>
+  <button id="btn-3d" class="tool on" title="תלת-ממד" aria-label="תלת-ממד"><b>3D</b></button>
+  <button id="btn-north" class="tool" title="צפון למעלה, מבט מלמעלה" aria-label="צפון למעלה">
+    <svg viewBox="0 0 24 24"><path d="M12 2 7 20l5-4 5 4z"/></svg></button>
+  <button id="btn-locate" class="tool" title="המיקום שלי" aria-label="המיקום שלי">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button>
+  </div>
+  <div class="tgroup" role="group" aria-label="כלים">
+  <button id="btn-cam" class="tool" title="נקודת הצפייה: כיוון, גובה ונ&quot;צ" aria-label="נקודת הצפייה" aria-pressed="false">
+    <svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+  <button id="btn-files" class="tool" title="פתיחת קובץ מסלול (KML, KMZ, GPX, GeoJSON)" aria-label="קבצי מסלול" aria-expanded="false">
+    <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 18c1.5-4 3.5 0 5-4"/><circle cx="9" cy="11" r="1.3"/></svg></button>
+  <button id="btn-share" class="tool" title="שיתוף: קישור לתצוגה הזאת" aria-label="שיתוף">
+    <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4m-7.6 6.8 7.6 4.4"/></svg></button>
+  <button id="btn-export" class="tool" title="ייצוא מודל תלת-ממדי (DXF, OBJ, STL)" aria-label="ייצוא מודל תלת-ממדי">
+    <svg viewBox="0 0 24 24"><path d="m3 15 5-6 4 4 3-3 6 5"/><path d="M12 3v7m-3-3 3 3 3-3"/><path d="M3 15v4h18v-4"/></svg></button>
+  </div>
+</div>
+
+<div id="cam" class="pop" hidden>
+  <div class="ph"><b>נקודת הצפייה</b><button id="cam-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+  <dl>
+    <dt>כיוון</dt><dd><svg id="cam-needle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 7 19l5-3 5 3z"/></svg><span id="cam-bearing">-</span></dd>
+    <dt>זווית</dt><dd id="cam-pitch">-</dd>
+    <dt>מעל פני הים</dt><dd id="cam-alt">-</dd>
+    <dt>מעל הקרקע</dt><dd id="cam-agl">-</dd>
+    <dt>נ"צ</dt><dd><button class="link" id="cam-coord" title="העתקה">-</button></dd>
+  </dl>
+  <p class="fine" id="cam-note" hidden></p>
+</div>
+
+<div id="layers" class="pop" hidden>
+  <div class="ph"><b>שכבות ומפת רקע</b><button id="layers-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+  <h3>מפת רקע</h3>
+  <div class="seg" id="base">
+    <button data-base="terrain" class="on">שטח</button>
+    <button data-base="sat">צילום אוויר</button>
+    <button data-base="satc" title="צילום אוויר בלי רחובות, שמות וקווי גובה">צילום נקי</button>
+    <button data-base="streets">רחובות</button>
+    <button data-base="osm">OSM</button>
+  </div>
+  <h3>שכבות</h3>
+  <label class="chk"><input type="checkbox" id="l-contours" checked> קווי גובה</label>
+  <label class="chk"><input type="checkbox" id="l-hillshade" checked> הצללת תבליט</label>
+  <label class="chk"><input type="checkbox" id="l-buildings"> בניינים בתלת-ממד</label>
+  <label class="chk"><input type="checkbox" id="l-bike"> שבילי אופניים מסומנים (OSM)</label>
+  <h3>הגזמת גובה <output id="exag-v">1.5×</output></h3>
+  <input type="range" id="exag" min="1" max="3" step="0.25" value="1.5" aria-label="הגזמת גובה">
+  <p class="fine"><a href="/about">אודות האתר ומקור הגבהים</a></p>
+</div>
+
+<aside id="sheet" aria-live="polite">
+  <button id="sheet-grip" aria-label="הקטנה והגדלה של החלונית"></button>
+  <button id="sheet-close" class="x" aria-label="סגירה" title="סגירה (לחיצה על המצב בסרגל פותחת שוב)"></button>
+
+  <section data-panel="explore">
+    <h2>חקירה</h2>
+    <p class="hint" id="pt-hint">רחפו מעל המפה כדי לראות גובה, ולחצו על נקודה לפרטים. גרירה עם הכפתור הימני או שתי אצבעות מטה את המפה.</p>
+    <div id="pt-card" hidden>
+      <div class="big"><span id="pt-ele">-</span><small> מ' מעל פני הים</small></div>
+      <dl>
+        <dt>שיפוע</dt><dd id="pt-slope">-</dd>
+        <dt>פונה אל</dt><dd id="pt-aspect">-</dd>
+        <dt>נ"צ</dt><dd><button class="link" id="pt-coord" title="העתקה">-</button></dd>
+      </dl>
+      <div class="actions">
+        <button class="btn ghost" id="pt-view">תצפית מכאן</button>
+        <button class="btn ghost" id="pt-from">מסלול מכאן</button>
+        <button class="btn ghost" id="pt-to">מסלול לכאן</button>
+        <button class="btn quiet end" id="pt-clear">ניקוי</button>
+      </div>
+    </div>
+    <p class="panel-foot"><a href="/about">אודות האתר ומקור הגבהים</a></p>
+  </section>
+
+  <section data-panel="ride" hidden>
+    <h2>מסלול רכיבה</h2>
+    <p class="hint" id="ride-hint">לחצו על המפה לבחירת נקודת מוצא, ואחר כך יעד. אפשר לגרור את הסמנים.</p>
+    <div class="pts">
+      <div class="pt"><i class="dot a">א</i><span id="ride-a">לא נבחרה</span></div>
+      <div class="pt"><i class="dot b">ב</i><span id="ride-b">לא נבחר</span></div>
+      <button class="btn quiet" id="ride-swap" hidden title="החלפת מוצא ויעד" aria-label="החלפת מוצא ויעד"><svg viewBox="0 0 24 24"><path d="M8 4v16m0 0-4-4m4 4 4-4M16 20V4m0 0-4 4m4-4 4 4"/></svg>החלפה</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="ride-unpaved"> הימנעות מדרכי עפר ושבילים</label>
+    <details>
+      <summary>כוונון ידני</summary>
+      <label class="slider">קצר <input type="range" id="ride-w" min="0" max="80" step="2" value="12"> שטוח</label>
+      <button class="btn ghost" id="ride-custom">חישוב לפי הכוונון</button>
+    </details>
+    <div id="ride-routes"></div>
+    <div class="legend" id="ride-legend" hidden></div>
+    <div class="actions" id="ride-actions" hidden>
+      <button class="btn" id="ride-gpx" hidden>הורדת GPX</button>
+      <button class="btn ghost" id="ride-section" hidden title="חתך שטח לאורך המסלול">חתך שטח</button>
+      <button class="btn quiet end" id="ride-clear">ניקוי</button>
+    </div>
+    <details class="about"><summary>על החישוב</summary>
+      <p class="fine">הניתוב מבוסס על דרכים ושבילים מ-<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© התורמים, ברישיון ODbL) ועל מודל הגבהים של האתר. עלייה תלולה נספרת ככבדה יותר מאותה עלייה במתינות.</p>
+    </details>
+  </section>
+
+  <section data-panel="sight" hidden>
+    <h2>תצפית</h2>
+    <div class="seg" id="sight-tool">
+      <button data-tool="viewshed" class="on">שדה ראייה</button>
+      <button data-tool="los">קו ראייה</button>
+      <button data-tool="peaks">פסגות</button>
+    </div>
+    <div data-sub="viewshed">
+      <p class="hint">לחצו על נקודה, וגררו את הסמן כדי לראות איך שדה הראייה משתנה.</p>
+      <div class="seg" id="vs-dir">
+        <button data-dir="from" class="on">מה רואים מהנקודה</button>
+        <button data-dir="to">מאיפה רואים אותה</button>
+      </div>
+      <label class="slider"><span id="vs-obs-l">גובה הצופה</span> <output id="vs-obs-v">1.7 מ'</output>
+        <input type="range" id="vs-obs" min="0" max="120" step="0.1" value="1.7"></label>
+      <div class="chips" data-for="vs-obs"><button data-v="1.7">אדם</button><button data-v="10">מגדל</button><button data-v="30">תורן</button><button data-v="100">רחפן</button></div>
+      <label class="slider"><span id="vs-tgt-l">גובה המטרה</span> <output id="vs-tgt-v">0 מ'</output>
+        <input type="range" id="vs-tgt" min="0" max="40" step="0.1" value="0"></label>
+      <div class="chips" data-for="vs-tgt"><button data-v="0">קרקע</button><button data-v="1.7">אדם</button><button data-v="3">רכב</button><button data-v="15">בניין</button></div>
+      <label class="slider">רדיוס <output id="vs-r-v">10 ק"מ</output>
+        <input type="range" id="vs-r" min="1" max="30" step="0.5" value="10"></label>
+      <div class="stats" id="vs-stats" hidden></div>
+      <div class="legend"><span class="k"><i style="background:#28c85a99"></i>נראה</span><span class="k"><i style="background:#19142d99"></i>מוסתר</span></div>
+      <div class="actions" id="vs-actions" hidden><button class="btn quiet end" id="vs-clear">ניקוי</button></div>
+    </div>
+    <div data-sub="los" hidden>
+      <p class="hint">לחצו על שתי נקודות. אפשר לגרור אותן.</p>
+      <label class="slider">גובה בנקודה א <output id="los-ha-v">1.7 מ'</output>
+        <input type="range" id="los-ha" min="0" max="100" step="0.1" value="1.7"></label>
+      <label class="slider">גובה בנקודה ב <output id="los-hb-v">1.7 מ'</output>
+        <input type="range" id="los-hb" min="0" max="100" step="0.1" value="1.7"></label>
+      <div class="notice" id="los-verdict" hidden></div>
+      <div class="legend"><span class="k"><i class="ln" style="background:#1f9a4d"></i>הקרקע נראית מנקודה א</span><span class="k"><i class="ln" style="background:#c0392b"></i>מוסתרת</span></div>
+      <div class="actions" id="los-actions" hidden><button class="btn quiet end" id="los-clear">ניקוי</button></div>
+    </div>
+    <div data-sub="peaks" hidden>
+      <p class="hint">לחצו על נקודת תצפית: תוצג פנורמה של קו הרקיע מסביב, עם הפסגות שרואים משם. גררו את הפנורמה לסיבוב, וגלגלו להגדלה.</p>
+      <label class="slider">גובה הצופה <output id="pk-h-v">1.7 מ'</output>
+        <input type="range" id="pk-h" min="0" max="100" step="0.1" value="1.7"></label>
+      <label class="slider">טווח <output id="pk-r-v">70 ק"מ</output>
+        <input type="range" id="pk-r" min="10" max="150" step="5" value="70"></label>
+      <label class="chk"><input type="checkbox" id="pk-places" checked> גם ערים ויישובים</label>
+      <div class="stats" id="pk-stats" hidden></div>
+      <ul class="pk-list" id="pk-list"></ul>
+      <div class="actions">
+        <button class="btn ghost" id="pk-me">מהמיקום שלי</button>
+        <button class="btn ghost" id="pano-open" hidden>הצגת הפנורמה</button>
+        <button class="btn quiet end" id="pk-clear" hidden>ניקוי</button>
+      </div>
+      <p class="fine">שמות הפסגות והיישובים מ-<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</p>
+    </div>
+    <details class="about"><summary>על החישוב</summary>
+      <p class="fine">החישוב כולל את עקמומיות כדור הארץ ושבירת האור באטמוספרה. בניינים וצמחייה אינם במודל, ולכן בעיר הראייה בפועל קטנה יותר.</p>
+      <p class="fine">בפסגות: מחוץ לתחום מודל הגבהים (לבנון, סוריה, ירדן) הקרקע נחשבת שטוחה, ולכן הרים שם יכולים להיראות גם כשבפועל הם מוסתרים.</p>
+    </details>
+  </section>
+
+  <section data-panel="dominance" hidden>
+    <h2>שטח שולט ונשלט</h2>
+    <p class="hint">צבע לכל נקודה באזור המוצג: אדום שולט על סביבתו, כחול נשלט ממנה.</p>
+    <div class="seg" id="dom-method">
+      <button data-m="tpi" class="on">גובה יחסי</button>
+      <button data-m="vis">מדד ראייה</button>
+    </div>
+    <p class="fine" id="dom-desc">כמה הנקודה גבוהה מהממוצע של סביבתה. מהיר, מתעדכן עם תזוזת המפה.</p>
+    <label class="slider">קנה מידה <output id="dom-s-v">1 ק"מ</output>
+      <input type="range" id="dom-s" min="0" max="5" step="1" value="2"></label>
+    <label class="chk"><input type="checkbox" id="dom-auto" checked> עדכון אוטומטי כשהמפה זזה</label>
+    <div class="progress" id="dom-prog" hidden><i></i></div>
+    <div class="legend grad"><span>נשלט</span><i></i><span>שולט</span></div>
+    <div class="actions"><button class="btn" id="dom-run">חישוב לאזור המוצג</button></div>
+  </section>
+
+  <section data-panel="drainage" hidden>
+    <h2>ניקוז</h2>
+    <p class="hint">נחלים, אגני ניקוז וקווי פרשת מים. לחצו על המפה כדי לסמן את האגן שמתנקז לנקודה (היא נצמדת לנחל הקרוב).</p>
+    <div class="stats" id="dr-catch" hidden>
+      <b>האגן שמתנקז לנקודה</b>
+      <dl id="dr-catch-stats"></dl>
+      <p class="fine" id="dr-trunc" hidden>האגן נמשך אל מחוץ לאזור שחושב, ולכן הוא חלקי.
+        <button class="btn ghost" id="dr-expand">הרחבת האזור והשלמת האגן</button></p>
+    </div>
+    <h3 class="sub">אזור החישוב</h3>
+    <div class="seg" id="dr-area">
+      <button data-a="view" class="on">האזור המוצג</button>
+      <button data-a="rect">מלבן</button>
+      <button data-a="poly">מצולע</button>
+    </div>
+    <p class="hint" id="dr-draw-hint" hidden></p>
+    <div class="actions">
+      <button class="btn" id="dr-run">חישוב לאזור המוצג</button>
+      <button class="btn ghost" id="dr-done" hidden>סיום</button>
+      <button class="btn quiet end" id="dr-clear" hidden>ניקוי</button>
+    </div>
+    <div class="progress" id="dr-prog" hidden><i></i></div>
+    <p class="fine" id="dr-info" hidden></p>
+    <h3 class="sub">נחלים ואגנים</h3>
+    <label class="slider">סף לנחל (שטח ניקוז) <output id="dr-s-v"></output>
+      <input type="range" id="dr-s" min="0" max="12" step="1" value="5"></label>
+    <div class="seg" id="dr-bmode">
+      <button data-m="size" class="on">אגנים לפי גודל</button>
+      <button data-m="hier">אגנים לפי היררכיה</button>
+    </div>
+    <div id="dr-levels" hidden>
+      <div class="seg small" id="dr-level">
+        <button data-l="1">ראשוני</button>
+        <button data-l="2" class="on">משני</button>
+        <button data-l="3">שלישוני</button>
+        <button data-l="4">רביעוני</button>
+        <button data-l="5">חמישוני</button>
+      </div>
+    </div>
+    <label class="slider"><span id="dr-b-l">גודל אגן</span> <output id="dr-b-v"></output>
+      <input type="range" id="dr-b" min="0" max="12" step="1" value="4"></label>
+    <div class="row dr-chk">
+      <label class="chk inline"><input type="checkbox" id="dr-l-streams" checked> נחלים</label>
+      <label class="chk inline"><input type="checkbox" id="dr-l-basins" checked> אגנים</label>
+      <label class="chk inline"><input type="checkbox" id="dr-l-divides" checked> פרשת מים</label>
+    </div>
+    <p class="fine" id="dr-net" hidden></p>
+    <div id="dr-leg-hier" hidden>
+      <div class="legend"><span>ראשוני, ליד המוצא</span><span class="ramp">
+        <i style="background:hsl(210,58%,30%)"></i><i style="background:hsl(210,58%,45%)"></i><i style="background:hsl(210,58%,58%)"></i><i style="background:hsl(210,58%,69%)"></i><i style="background:hsl(210,58%,78%)"></i></span><span>חמישוני, במעלה</span></div>
+      <p class="fine dr-tight">כל מערכת ניקוז ראשית בגוון משלה. האגנים שלה כהים ליד המוצא ובהירים יותר בכל דרגה במעלה הזרם, והנחלים צבועים באותו גוון.</p>
+      <div class="legend"><span class="k"><i class="ln w3" style="background:#ff8f00"></i>פרשת מים ראשית</span><span class="k"><i class="ln" style="background:#ff8f00"></i>משנית</span></div>
+    </div>
+    <div class="legend" id="dr-leg-size"><span class="k"><i class="ln" style="background:#1565c0"></i>נחל</span><span class="k"><i class="ln w3" style="background:#ff8f00"></i>פרשת מים ראשית</span><span class="k"><i class="ln" style="background:#ff8f00"></i>אחרת</span></div>
+    <div class="legend"><span class="k"><i style="background:#d81b6044;border:2px solid #d81b60"></i>אגן לנקודה</span><span class="k"><i class="ln" style="background:#c62828"></i>מסלול הזרימה הארוך</span></div>
+    <details class="about"><summary>על החישוב</summary>
+      <p class="fine" id="dr-hier-note" hidden>בחלוקה ההיררכית הנחל הראשי ממשיך במעלה הזרם אל היובל עם שטח הניקוז הגדול ביותר.
+        יובל ששטח הניקוז שלו לפחות "יובל מזערי" פותח אגן בדרגה הבאה, ויובלים קטנים יותר נספרים כניקוז ישיר של הנחל שאליו הם נשפכים ומקבלים את הגוון שלו.
+        "ראשוני" הוא כל מערכת שיוצאת מהאזור שחושב. כדי לקבל את האגנים הראשיים של הארץ (אל הים התיכון, ים המלח או ים סוף) צריך לחשב אזור שמכיל אותם במלואם.</p>
+      <p class="fine">הזרימה מחושבת על פני הקרקע בלבד: מילוי שקעים, יישור משטחים שטוחים (המודל בנוי מקווי גובה כל 5 מ', ולכן יש בו רבים) וכיוון זרימה לאחד משמונה השכנים.
+        בערים הניקוז עובר בצינורות ובתעלות, ובמודל הגבהים אין בניינים, כך שבשטח בנוי התוצאה מתארת את הטופוגרפיה ולא את מסלול המים בפועל.
+        במישורים, נחלים קטנים פחות מדויקים.</p>
+    </details>
+  </section>
+
+  <section data-panel="sun" hidden>
+    <h2>אור וצל</h2>
+    <p class="hint">הצללים שהשטח מטיל לפי מיקום השמש האמיתי, באזור המוצג: רכס מצל על העמק שמאחוריו. בחרו תאריך ושעה, או הפעילו את מהלך היום.</p>
+    <div class="sun-date">
+      <label for="sun-date">תאריך</label>
+      <input type="date" id="sun-date" min="1900-01-01" max="2100-12-31">
+      <button class="btn ghost" id="sun-today">היום</button>
+    </div>
+    <label class="slider">שעה (שעון ישראל) <output id="sun-t-v">12:00</output>
+      <input type="range" id="sun-t" min="300" max="1200" step="1" value="720"></label>
+    <div class="actions"><button class="btn" id="sun-play">מהלך היום</button></div>
+    <label class="chk"><input type="checkbox" id="sun-bld" checked> צל של בניינים (בהתקרבות לרמת רחוב)</label>
+    <div class="notice" id="sun-night" hidden>השמש מתחת לאופק בשעה הזאת, ואין אור שמש ישיר. הזיזו את השעה בין הזריחה לשקיעה.</div>
+    <div class="progress indet" id="sun-prog" hidden><i></i></div>
+    <dl>
+      <dt>זריחה</dt><dd id="sun-rise">-</dd>
+      <dt>שקיעה</dt><dd id="sun-set">-</dd>
+      <dt>אורך היום</dt><dd id="sun-len">-</dd>
+      <dt>גובה השמש</dt><dd id="sun-alt">-</dd>
+      <dt>כיוון השמש</dt><dd id="sun-az">-</dd>
+      <dt>בצל</dt><dd id="sun-frac">-</dd>
+    </dl>
+    <div class="legend"><span class="k"><i style="background:rgba(22,26,62,.55)"></i>צל (מוטל, או מדרון שפונה מהשמש)</span></div>
+    <details class="about"><summary>על החישוב</summary>
+      <p class="fine">מיקום השמש מחושב למרכז המפה, בשעון ישראל (כולל שעון קיץ). הזריחה והשקיעה הן לאופק פתוח, בלי ההרים. הצל מחושב על פני מודל הגבהים: מכל נקודה בודקים אם השטח שבינה לבין השמש מסתיר אותה. צמחייה אינה במודל.</p>
+      <p class="fine">צל הבניינים: קווי הבניינים מ-OpenStreetMap, והגובה לפי מספר הקומות בגזטיר הנכסים (3 מ' לקומה ועוד 1.5 מ'), ואם אין, לפי OSM. הצל מוטל על קרקע ישרה בגובה בסיס הבניין, כך שבמדרון הוא מקורב.</p>
+    </details>
+  </section>
+
+  <section data-panel="buildings" hidden>
+    <h2>גובה בניינים</h2>
+    <p class="hint">גובה הגג מעל פני הים: גובה הקרקע מתחת לבניין ועוד גובה הבניין לפי מספר הקומות. לחצו על בניין כדי לראות את פרטיו. מספר הקומות מגזטיר הנכסים, ולבניין בלי קומות הגובה לפי OpenStreetMap.</p>
+    <p class="fine" id="bld-status" hidden></p>
+    <div class="legend re-legend" id="bld-legend"></div>
+    <p class="re-info" id="bld-info" hidden></p>
+    <p class="fine">מקורות: קווי הבניינים מ-OpenStreetMap (דרך מפת הבסיס), מספר הקומות מגזטיר הנכסים של רשות המסים וחלקות הקדסטר, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>, וגובה הקרקע ממודל הגבהים של האתר (הנקודה הנמוכה מתחת לבניין). גובה הבניין מוערך: 3 מ' לקומה ועוד 1.5 מ'. מספר הקומות הוא המרבי בחלקה, כך שבחלקה עם כמה בניינים כולם מקבלים אותו.</p>
+  </section>
+  <section data-panel="realestate" hidden>
+    <h2>מחירי דיור</h2>
+    <p class="hint">חציון המחיר למ"ר בעסקאות הדיור, לפי חלוקה שבוחרים. לחצו על אזור כדי לראות את פרטיו.</p>
+    <div class="seg" id="re-level">
+      <button data-v="hood" class="on">שכונות</button>
+      <button data-v="stat">א"ס</button>
+      <button data-v="gush">גושים</button>
+      <button data-v="parcel">חלקות</button>
+    </div>
+    <div class="seg" id="re-metric">
+      <button data-v="p" class="on">מחיר למ"ר</button>
+      <button data-v="c">שינוי</button>
+      <button data-v="n">מספר עסקאות</button>
+    </div>
+    <div class="seg" id="re-kind">
+      <button data-v="apt" class="on">דירות</button>
+      <button data-v="house">צמודי קרקע</button>
+      <button data-v="res">כל הדיור</button>
+    </div>
+    <div class="seg" id="re-years">
+      <button data-v="1">שנה</button>
+      <button data-v="3" class="on">3 שנים</button>
+      <button data-v="5">5 שנים</button>
+    </div>
+    <div class="progress" id="re-prog" hidden><i></i></div>
+    <p class="fine" id="re-status" hidden></p>
+    <div class="legend re-legend" id="re-legend"></div>
+    <p class="re-info" id="re-info" hidden></p>
+    <p class="fine">מקור: מאגר עסקאות הנדל"ן של רשות המסים, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. המחיר מנורמל לפי החלק הנמכר. "שינוי" משווה לתקופה באותו אורך שלפניה, רק כשבשתיהן יש 5 עסקאות לפחות. שכונות ואזורים סטטיסטיים כוללים את החלקות שמרכזן בתוכם. זה שווי מדווח ולא הערכת שמאי.</p>
+  </section>
+
+  <section data-panel="flight" hidden>
+    <h2>טיסה</h2>
+    <div class="seg" id="fly-view">
+      <button data-view="plan" class="on" title="המפה מלמעלה, לסימון המסלול">מבט על</button>
+      <button data-view="cockpit" title="מה רואים מהמטוס, לכיוון הגובה והזווית">מהקוקפיט</button>
+    </div>
+    <p class="hint" id="fly-hint">לחצו על המפה כדי לסמן את נקודות המסלול, לפי הסדר.</p>
+    <div id="fly-file" hidden></div>
+    <label class="chk"><input type="checkbox" id="fly-loop"> מסלול סגור (חזרה לנקודה הראשונה)</label>
+    <div id="fly-sel-box" hidden>
+      <h3 class="sub">ההגדרות חלות על</h3>
+      <div class="chips" id="fly-sel"></div>
+      <p class="fine" id="fly-sel-note"></p>
+    </div>
+    <label class="slider">גובה מעל הקרקע <output id="fly-h-v">150 מ'</output>
+      <input type="range" id="fly-h" min="0" max="100" step="0.5" value="38.7"></label>
+    <div class="chips" data-for="fly-h"><button data-v="50">50</button><button data-v="150">150</button><button data-v="500">500</button><button data-v="1500">1,500</button></div>
+    <h3 class="sub">לאן המצלמה מביטה</h3>
+    <div class="seg" id="fly-look">
+      <button data-look="forward" class="on">קדימה</button>
+      <button data-look="target">אל נקודה</button>
+      <button data-look="left">שמאלה</button>
+      <button data-look="right">ימינה</button>
+    </div>
+    <div id="fly-target-row" hidden>
+      <p class="fine" style="margin-top:2px">המצלמה מביטה כל הזמן אל הסמן הכתום, כברירת מחדל באמצע המסלול. אפשר לגרור אותו.</p>
+      <div class="row"><button class="btn ghost" id="fly-pick">בחירה בלחיצה על המפה</button></div>
+    </div>
+    <label class="slider" id="fly-tilt-row">זווית מתחת לאופק <output id="fly-tilt-v">15°</output>
+      <input type="range" id="fly-tilt" min="2" max="70" step="1" value="15"></label>
+    <label class="slider">מהירות <output id="fly-v-v">150 קמ"ש</output>
+      <input type="range" id="fly-v" min="0" max="100" step="0.5" value="49"></label>
+    <div class="stats" id="fly-info-box"><span id="fly-count"></span><span id="fly-info">סמנו לפחות שתי נקודות.</span></div>
+    <h3 class="sub">קובץ מסלול</h3>
+    <div class="row">
+      <button class="btn ghost" id="fly-open" title="KML, KMZ, GPX או GeoJSON, וגם סיור של Google Earth">פתיחת קובץ</button>
+      <button class="btn ghost" id="fly-kml" title="מסלול המצלמה וסיור לגוגל ארץ">הורדת KML</button>
+      <button class="btn ghost" id="fly-gpx" title="מסלול המצלמה עם הגובה מעל פני הים">הורדת GPX</button>
+    </div>
+    <input type="file" id="fly-input" hidden>
+    <div class="actions">
+      <button class="btn" id="fly-go">טיסה מההתחלה</button>
+      <button class="btn ghost" id="fly-share">שיתוף הטיסה</button>
+      <button class="btn quiet" id="fly-undo">ביטול נקודה</button>
+      <button class="btn quiet end" id="fly-clear">ניקוי</button>
+    </div>
+    <details class="about"><summary>על הטיסה</summary>
+      <p class="fine">לכל נקודה אפשר לקבוע גובה, זווית ומהירות משלה: בוחרים אותה (לחיצה על הסמן או על המספר שלה למעלה) ומזיזים את הסרגלים. בין שתי נקודות הערכים עוברים בהדרגה מהאחת לשנייה. נקודה בלי ערכים משלה מקבלת את ערכי המסלול.</p>
+      <p class="fine">פתיחת קובץ מסמנת את המסלול שבו כנקודות הטיסה<span class="kbd-only"> (אפשר גם לגרור את הקובץ אל המפה)</span>. בקובץ עם כמה מסלולים נבחר הארוך. אם יש בקובץ גבהים מעל הקרקע אפשר לטוס לפיהם, וסיור של Google Earth מביא גם את הזווית, המהירות וכיוון המבט. "הורדת KML" שומרת את מסלול המצלמה וסיור שמתנגן בגוגל ארץ, ו"הורדת GPX" את מסלול המצלמה עם הגובה. פתיחה של קובץ כזה כאן מחזירה את הטיסה כמו שהייתה.</p>
+      <p class="fine"><span class="kbd-only">רווח מפעיל ועוצר. </span>לחיצה על המפה בזמן הטיסה עוצרת אותה. מקרוב רואים שהמודל בנוי מקווי גובה כל 5 מטר; מגובה של כמה מאות מטרים הוא נראה טוב יותר.</p>
+    </details>
+  </section>
+</aside>
+
+<div id="profile" class="dock" hidden>
+  <div class="ph"><b id="profile-title">פרופיל גובה</b><span class="info" id="profile-info"></span><button id="profile-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+  <canvas id="profile-canvas"></canvas>
+</div>
+
+<div id="pano" class="dock" hidden>
+  <div class="ph"><b>פנורמה</b><span class="info" id="pano-info"></span>
+    <button id="pano-compass" class="btn ghost" hidden title="הפנורמה מסתובבת לכיוון שהטלפון מצביע אליו">לפי המצפן</button>
+    <button id="pano-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+  <canvas id="pano-canvas"></canvas>
+</div>
+
+<div id="fly-bar" class="dock" hidden>
+  <button id="fly-play" class="tool" aria-label="הפעלה" title="הפעלה והשהיה (רווח)">
+    <svg class="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg><svg class="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <div class="fb-mid">
+    <input type="range" id="fly-seek" min="0" max="1000" value="0" aria-label="מיקום בטיסה">
+    <div class="fb-txt"><span id="fly-time">0:00</span><span id="fly-alt"></span></div>
+  </div>
+  <button id="fly-rec" class="tool" title="הקלטת הטיסה לסרטון" aria-label="הקלטה"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg></button>
+  <button id="fly-exit" class="tool" title="מבט על כל המסלול" aria-label="מבט על כל המסלול"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+
+<nav id="modes" aria-label="מצבים">
+  <button data-mode="explore" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>חקירה</button>
+  <button data-mode="ride"><svg viewBox="0 0 24 24"><circle cx="6" cy="16" r="4"/><circle cx="18" cy="16" r="4"/><path d="m6 16 4-8h5l3 8M9 6h3"/></svg>רכיבה</button>
+  <button data-mode="sight"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>תצפית</button>
+  <button data-mode="dominance"><svg viewBox="0 0 24 24"><path d="M2 20 9 7l4 7 3-4 6 10z"/><path d="M9 3v4"/></svg>שליטה</button>
+  <button data-mode="drainage"><svg viewBox="0 0 24 24"><path d="M12 21v-7M12 14 6 4M12 14l6-10M8.6 8.4 11 3.5"/></svg>ניקוז</button>
+  <button data-mode="sun"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>אור וצל</button>
+  <button data-mode="realestate"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>נדל"ן</button>
+  <button data-mode="buildings"><svg viewBox="0 0 24 24"><path d="M4 21V8l6-3v16M10 21V3l10 4v14M2 21h20M13 9h4M13 13h4M13 17h4"/></svg>בניינים</button>
+  <button data-mode="flight"><svg viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>טיסה</button>
+</nav>
+
+<div id="readout" aria-live="off"></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="/static/vendor/maplibre-gl.js"></script>
+<script src="/static/vendor/maplibre-contour.js"></script>
+<script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

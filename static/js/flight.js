@@ -1,0 +1,798 @@
+// Flight mode: draw a path, choose height and where the camera looks, then fly it.
+// The camera runs along a smooth curve through the points, at a height above
+// the ground that is smoothed so it does not bob over every bump, and can be
+// recorded to a video or shared as a link.
+import { $, fmt, call, toast, pin, geojson, emptyFC } from "./util.js";
+import { share, list } from "./state.js";
+import { define } from "./numedit.js";
+
+const R = 6371008.8, RAD = Math.PI / 180;
+let map, active = false, sheetMin = () => {};
+const pts = [];            // control points {lng, lat}
+const markers = [];
+let target = null, targetMarker = null, targetSet = false, pickTarget = false;
+let path = null;           // built flight: samples along the curve
+let pos = 0;               // metres along the path
+let playing = false, raf = 0, lastT = 0, rec = null, recStart = null;
+let buildSeq = 0, recDraw = null;
+let fromTrack = false;     // the points came from an imported track: small dots, not numbered pins
+// heights above the ground from a file (KML relativeToGround): the camera follows
+// them as they are, with light smoothing, instead of gliding over the ridges
+let follow = false;
+let view = "plan";         // "plan": the map from above, to draw the path; "cockpit": the view from the plane
+let sel = -1;              // the point the sliders edit, or -1 for the whole path
+
+// Height, tilt and speed: the path's values, and any point may have its own
+// (pts[i].h / .tilt / .v). Between two points the values blend smoothly.
+const defs = { h: 150, tilt: 15, v: 150 };
+const KEYS = ["h", "tilt", "v"];
+const eff = (i, k) => (pts[i] && pts[i][k] != null ? pts[i][k] : defs[k]);
+const own = (i) => KEYS.some((k) => pts[i][k] != null);
+
+const look = () => document.querySelector("#fly-look button.on").dataset.look;
+// sliders run on a log scale: 0..100 -> lo..hi
+const logv = (id, lo, hi) => lo * (hi / lo) ** (parseFloat($(id).value) / 100);
+const logpos = (v, lo, hi) => (Math.log(v / lo) / Math.log(hi / lo)) * 100;
+const sliderH = () => niceRound(logv("fly-h", 20, 3000));
+const sliderV = () => niceRound(logv("fly-v", 20, 1500));
+const sliderTilt = () => parseFloat($("fly-tilt").value);
+function niceRound(v) { const p = 10 ** Math.floor(Math.log10(v)) / 2; return Math.round(v / p) * p; }
+// the value at a distance along the built path
+function along(arr, d) {
+  const p = path;
+  if (p.loop) d = ((d % p.L) + p.L) % p.L; else d = Math.max(0, Math.min(p.L, d));
+  const f = d / p.step, i = Math.min(p.n - 1, Math.floor(f)), j = p.loop ? (i + 1) % p.n : Math.min(p.n - 1, i + 1), t = f - i;
+  return arr[i] + (arr[j] - arr[i]) * t;
+}
+const speedAt = (d) => (path ? along(path.vA, d) : defs.v);
+const timeAt = (d) => (path ? along(path.tc, Math.min(d, path.L)) : 0);
+const exag = () => (map.terrain ? map.terrain.exaggeration : 1);
+
+export const isPlaying = () => playing;
+
+export function init(m, opts = {}) {
+  map = m;
+  sheetMin = opts.sheetMin || sheetMin;
+  document.querySelectorAll("#fly-look button").forEach((b) => (b.onclick = () => {
+    document.querySelectorAll("#fly-look button").forEach((x) => x.classList.toggle("on", x === b));
+    showLookOptions();
+    preview();
+  }));
+  $("fly-h").oninput = () => { setVal("h", sliderH()); heightChanged(); };
+  document.querySelectorAll('.chips[data-for="fly-h"] button').forEach((b) => (b.onclick = () => {
+    $("fly-h").value = logpos(+b.dataset.v, 20, 3000); $("fly-h").oninput();
+  }));
+  $("fly-v").oninput = () => { setVal("v", sliderV()); paramsChanged(); };
+  // typed values are kept exactly (the sliders run on a log scale and round)
+  define("fly-h", { unit: "מ'", set: (v) => { v = Math.max(5, Math.min(10000, v)); $("fly-h").value = logpos(Math.max(20, Math.min(3000, v)), 20, 3000); setVal("h", v); heightChanged(); } });
+  define("fly-v", { unit: 'קמ"ש', set: (v) => { v = Math.max(5, Math.min(5000, v)); $("fly-v").value = logpos(Math.max(20, Math.min(1500, v)), 20, 1500); setVal("v", v); paramsChanged(); } });
+  $("fly-tilt").oninput = () => { setVal("tilt", sliderTilt()); paramsChanged(); };
+  document.querySelectorAll("#fly-view button").forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+  $("fly-loop").onchange = () => { drawPath(); rebuild(); };
+  $("fly-undo").onclick = () => { if (!pts.length) return; pts.pop(); markers.pop().remove(); if (sel >= pts.length) sel = -1; changed(); };
+  $("fly-clear").onclick = clear;
+  $("fly-pick").onclick = () => { pickTarget = !pickTarget; $("fly-pick").classList.toggle("on", pickTarget); hint(); };
+  $("fly-play").onclick = () => (playing ? pause() : play());
+  $("fly-go").onclick = () => play(true);
+  $("fly-rec").onclick = () => (rec ? stopRecording() : record());
+  $("fly-share").onclick = () => (pts.length < 2 ? toast("סמנו לפחות שתי נקודות") : share());
+  $("fly-exit").onclick = () => setView("plan");
+  $("fly-seek").oninput = () => {
+    if (!path) return;
+    pos = (+$("fly-seek").value / 1000) * path.L;
+    if (view !== "cockpit" && !playing) setView("cockpit"); else frame();
+  };
+  // the user grabbing the map takes the camera back
+  map.getCanvas().addEventListener("pointerdown", () => { if (playing && !rec) pause(); });
+  document.addEventListener("keydown", (e) => {
+    if (!active || e.target.closest("input, textarea")) return;
+    if (e.key === " ") { e.preventDefault(); playing ? pause() : play(); }
+    if (e.key === "Escape" && playing) pause();
+  });
+  defs.h = sliderH(); defs.v = sliderV(); defs.tilt = sliderTilt();
+  syncSliders();
+  showLookOptions();
+}
+
+// ---------- per-point values ----------
+// the sliders edit the selected point, or the whole path when none is selected
+function setVal(k, v) {
+  if (sel >= 0 && pts[sel]) pts[sel][k] = v; else defs[k] = v;
+  showVals();
+  selUI();
+}
+function showVals() {
+  const i = sel >= 0 ? sel : -1, g = (k) => (i >= 0 ? eff(i, k) : defs[k]);
+  $("fly-h-v").textContent = fmt.m(g("h"));
+  $("fly-v-v").textContent = g("v") + ' קמ"ש';
+  $("fly-tilt-v").textContent = g("tilt") + "°";
+}
+function syncSliders() {
+  const i = sel, g = (k) => (i >= 0 ? eff(i, k) : defs[k]);
+  $("fly-h").value = logpos(g("h"), 20, 3000);
+  $("fly-v").value = logpos(g("v"), 20, 1500);
+  $("fly-tilt").value = g("tilt");
+  showVals();
+}
+function select(i) {
+  sel = i >= 0 && i < pts.length ? i : -1;
+  syncSliders();
+  selUI();
+  // in the cockpit, picking a point moves the camera to it
+  if (sel >= 0 && path && view === "cockpit" && !playing) { pos = path.cd[sel]; frame(); }
+}
+function selUI() {
+  const box = $("fly-sel");
+  $("fly-sel-box").hidden = pts.length < 2;
+  const btn = (label, i, title) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.title = title;
+    b.classList.toggle("on", sel === i);
+    if (i >= 0 && own(i)) b.classList.add("own");
+    b.onclick = () => select(sel === i ? -1 : i);
+    return b;
+  };
+  // many points (an imported track): pick them on the map, not from a long row
+  const many = pts.length > 30;
+  box.replaceChildren(btn("כל המסלול", -1, "הערכים לכל נקודה שאין לה ערכים משלה"),
+    ...(many ? (sel >= 0 ? [btn(String(sel + 1), sel, "נקודה " + (sel + 1))] : []) : pts.map((_, i) => btn(String(i + 1), i, "נקודה " + (i + 1)))));
+  const note = $("fly-sel-note");
+  note.replaceChildren();
+  if (sel < 0 && many) note.append(`${pts.length} נקודות. לחצו על נקודה במפה כדי לקבוע לה ערכים משלה.`);
+  if (sel >= 0) {
+    note.append(own(sel) ? `לנקודה ${sel + 1} יש ערכים משלה. בדרך אליה ומשם הערכים משתנים בהדרגה. ` : `נקודה ${sel + 1} מקבלת את ערכי המסלול. הזיזו סרגל כדי לקבוע לה ערך משלה. `);
+    if (own(sel)) {
+      const r = document.createElement("button");
+      r.className = "btn quiet"; r.textContent = "חזרה לערכי המסלול";
+      r.onclick = () => { KEYS.forEach((k) => delete pts[sel][k]); syncSliders(); selUI(); paramsChanged(true); };
+      note.append(r);
+    }
+  }
+  markers.forEach((mk, i) => {
+    const el = mk.getElement();
+    el.classList.toggle("fly-own", own(i));
+    el.classList.toggle("fly-sel", i === sel);
+  });
+}
+// tilt or speed changed: rebuild the blended values; height also redoes the camera height
+function paramsChanged(withHeight) {
+  if (!path) return info();
+  buildParams(path);
+  if (withHeight) return heightChanged();
+  info();
+  preview();
+}
+
+// ---------- plan / cockpit ----------
+function setView(v) {
+  if (v === "cockpit" && !path) { toast("סמנו לפחות שתי נקודות"); v = "plan"; }
+  if (playing && v === "plan") pause();
+  view = v;
+  document.querySelectorAll("#fly-view button").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+  if (!active) return;
+  if (v === "cockpit") {
+    if (!map.terrain) $("btn-3d").click();
+    showEditing(false);
+    if (sel >= 0 && path && pos === 0) pos = path.cd[sel];
+    frame();
+  } else {
+    showEditing(true);
+    overview();
+  }
+  hint();
+}
+function showEditing(on) {
+  setVis(on);
+  if (on) { markers.forEach((mk) => mk.addTo(map)); showTarget(); }
+  else { markers.forEach((mk) => mk.remove()); targetMarker && targetMarker.remove(); }
+}
+
+export function activate() {
+  active = true;
+  map.setMaxPitch(88);
+  ensureLayers();
+  view = "plan";
+  document.querySelectorAll("#fly-view button").forEach((b) => b.classList.toggle("on", b.dataset.view === "plan"));
+  showEditing(true);
+  $("fly-bar").hidden = !path;
+  selUI();
+  hint();
+}
+export function deactivate() {
+  pause();
+  if (rec) stopRecording();
+  active = false;
+  setVis(false);
+  markers.forEach((mk) => mk.remove());
+  targetMarker && targetMarker.remove();
+  $("fly-bar").hidden = true;
+  if (map.getPitch() > 80) map.easeTo({ pitch: 70, duration: 400 });
+  map.setMaxPitch(80);
+}
+
+export function onClick(e) {
+  if (playing || view === "cockpit") return;
+  if (e.originalEvent && e.originalEvent.target.closest && e.originalEvent.target.closest(".maplibregl-marker")) return;
+  if (pickTarget) { setTarget(e.lngLat, true); pickTarget = false; $("fly-pick").classList.remove("on"); hint(); return; }
+  addPoint(e.lngLat);
+}
+
+// ---------- path editing ----------
+function addPoint(ll) {
+  pts.push({ lng: ll.lng, lat: ll.lat });
+  markers.push(makeMarker(pts.length - 1));
+  if (active) markers[markers.length - 1].addTo(map);
+  changed();
+}
+function makeMarker(i) {
+  let el;
+  if (fromTrack) { el = document.createElement("div"); el.className = "fly-dot"; }
+  else el = pin(String(i + 1), "#6b3fa0");
+  el.title = "לחיצה בוחרת את הנקודה, גרירה מזיזה, לחיצה ימנית מוחקת";
+  const mk = new maplibregl.Marker({ element: el, draggable: true, anchor: "bottom" }).setLngLat(pts[i]);
+  let dragged = false;
+  mk.on("dragstart", () => (dragged = true));
+  mk.on("drag", () => { const ll = mk.getLngLat(), p = pts[markers.indexOf(mk)]; p.lng = ll.lng; p.lat = ll.lat; drawPath(); });
+  mk.on("dragend", () => { changed(); setTimeout(() => (dragged = false), 0); });
+  el.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (dragged) return;
+    const k = markers.indexOf(mk);
+    select(sel === k ? -1 : k);
+  });
+  el.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    const k = markers.indexOf(mk);
+    pts.splice(k, 1); markers.splice(k, 1); mk.remove();
+    if (sel === k) sel = -1; else if (sel > k) sel--;
+    syncSliders();
+    changed();
+  });
+  return mk;
+}
+function relabel() {
+  markers.forEach((mk, i) => { const s = mk.getElement().querySelector("span"); if (s) s.textContent = i + 1; });
+}
+function clear() {
+  pause();
+  follow = false;
+  resetFns.forEach((fn) => fn());
+  fromTrack = false;
+  pts.length = 0; markers.splice(0).forEach((mk) => mk.remove());
+  targetSet = false; target = null; targetMarker && targetMarker.remove();
+  path = null; pos = 0;
+  sel = -1; syncSliders();
+  if (view === "cockpit") setView("plan");
+  changed();
+}
+function changed() {
+  relabel();
+  selUI();
+  if (!targetSet) autoTarget();
+  drawPath();
+  rebuild();
+  hint();
+}
+function hint() {
+  $("fly-hint").textContent = pickTarget ? "לחצו על המפה במקום שהמצלמה תביט אליו."
+    : view === "cockpit" ? "זה מה שרואים מהמטוס. הסרגלים משנים את התמונה מיד, וסרגל ההתקדמות או בחירת נקודה מזיזים את המטוס."
+    : !pts.length ? "לחצו על המפה כדי לסמן את נקודות המסלול, לפי הסדר."
+    : pts.length < 2 ? "הוסיפו עוד נקודה לפחות."
+    : fromTrack ? "המסלול נלקח מהקובץ. לחצו \"טיסה מההתחלה\", או גררו נקודה כדי לשנות אותו."
+    : matchMedia("(hover: none)").matches ? "אפשר להוסיף נקודות ולגרור אותן. לחיצה על נקודה בוחרת אותה, כדי לקבוע לה גובה, זווית ומהירות משלה."
+    : "אפשר להוסיף נקודות, לגרור אותן ולמחוק בלחיצה ימנית. לחיצה על נקודה בוחרת אותה, כדי לקבוע לה גובה, זווית ומהירות משלה.";
+  $("fly-count").textContent = pts.length ? pts.length + " נקודות" : "";
+  $("fly-undo").disabled = $("fly-clear").disabled = !pts.length;
+}
+
+// the default look-at point is the middle of the path: flying a ring inside a
+// crater then looks at its walls on the far side
+function autoTarget() {
+  if (!pts.length) { target = null; showTarget(); return; }
+  let x = 0, y = 0;
+  for (const p of pts) { x += p.lng; y += p.lat; }
+  target = { lng: x / pts.length, lat: y / pts.length };
+  showTarget();
+}
+function setTarget(ll, byUser) {
+  target = { lng: ll.lng, lat: ll.lat };
+  if (byUser) targetSet = true;
+  showTarget();
+  rebuild();
+}
+function showTarget() {
+  const on = active && target && look() === "target";
+  if (!targetMarker) {
+    const el = document.createElement("div");
+    el.className = "marker-target";
+    el.title = "נקודת המבט. אפשר לגרור.";
+    targetMarker = new maplibregl.Marker({ element: el, draggable: true });
+    targetMarker.on("dragend", () => setTarget(targetMarker.getLngLat(), true));
+  }
+  if (on) targetMarker.setLngLat(target).addTo(map); else targetMarker.remove();
+}
+function showLookOptions() {
+  const l = look();
+  $("fly-target-row").hidden = l !== "target";
+  $("fly-tilt-row").hidden = l === "target";
+  showTarget();
+}
+
+// ---------- map layers ----------
+function ensureLayers() {
+  geojson(map, "x-fly-path", emptyFC, [
+    { id: "x-fly-casing", type: "line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#fff", "line-width": 6 } },
+    { id: "x-fly-path", type: "line", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#6b3fa0", "line-width": 3, "line-dasharray": [2, 1.5] } },
+  ]);
+}
+function setVis(on) {
+  for (const id of ["x-fly-casing", "x-fly-path"])
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+}
+function drawPath() {
+  if (!map.getSource("x-fly-path")) return;
+  const c = pts.length >= 2 ? curve(pts, $("fly-loop").checked, 12).map((p) => [p.lng, p.lat]) : [];
+  map.getSource("x-fly-path").setData(c.length ? { type: "Feature", geometry: { type: "LineString", coordinates: c }, properties: {} } : emptyFC);
+}
+
+// ---------- building the flight ----------
+// a centripetal Catmull-Rom curve through the points, in local metres
+function toXY(p, o) { return [(p.lng - o.lng) * RAD * R * Math.cos(o.lat * RAD), (p.lat - o.lat) * RAD * R]; }
+function toLL(x, y, o) { return { lng: o.lng + x / (RAD * R * Math.cos(o.lat * RAD)), lat: o.lat + y / (RAD * R) }; }
+function curve(points, loop, per) {
+  const o = points[0], P = points.map((p) => toXY(p, o));
+  if (loop) P.push(P[0]);
+  const n = P.length, out = [];
+  const at = (i) => loop ? P[((i % (n - 1)) + (n - 1)) % (n - 1)] : P[Math.max(0, Math.min(n - 1, i))];
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = at(i - 1), p1 = P[i], p2 = P[i + 1], p3 = at(i + 2);
+    const d = (a, b) => Math.max(1e-6, Math.hypot(b[0] - a[0], b[1] - a[1]) ** 0.5);
+    const t0 = 0, t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+    for (let k = 0; k < per; k++) {
+      const t = t1 + (t2 - t1) * (k / per);
+      const L = (a, b, ta, tb) => [(tb - t) / (tb - ta) * a[0] + (t - ta) / (tb - ta) * b[0], (tb - t) / (tb - ta) * a[1] + (t - ta) / (tb - ta) * b[1]];
+      const A1 = L(p0, p1, t0, t1), A2 = L(p1, p2, t1, t2), A3 = L(p2, p3, t2, t3);
+      const B1 = L(A1, A2, t0, t2), B2 = L(A2, A3, t1, t3);
+      const C = L(B1, B2, t1, t2);
+      out.push(toLL(C[0], C[1], o));
+    }
+  }
+  out.push(loop ? toLL(P[0][0], P[0][1], o) : points[points.length - 1]);
+  return out;
+}
+
+async function rebuild() {
+  if (pts.length < 2) { path = null; $("fly-bar").hidden = true; info(); return; }
+  const my = ++buildSeq;
+  const loop = $("fly-loop").checked;
+  const dense = curve(pts, loop, 40);
+  // resample at even steps
+  const o = dense[0], xy = dense.map((p) => toXY(p, o));
+  const cum = [0];
+  for (let i = 1; i < xy.length; i++) cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
+  const L = cum[cum.length - 1];
+  if (L < 50) { path = null; info(); return; }
+  // where each control point falls along the path (curve() puts point i at index i * 40)
+  const cd = [];
+  for (let i = 0; i * 40 < cum.length; i++) cd.push(cum[i * 40]);
+  const step = Math.max(8, L / 3000), n = Math.floor(L / step) + 1;
+  const sx = new Float64Array(n), sy = new Float64Array(n);
+  for (let i = 0, j = 0; i < n; i++) {
+    const d = Math.min(L, i * step);
+    while (j < cum.length - 2 && cum[j + 1] < d) j++;
+    const f = (d - cum[j]) / Math.max(1e-9, cum[j + 1] - cum[j]);
+    sx[i] = xy[j][0] + (xy[j + 1][0] - xy[j][0]) * f;
+    sy[i] = xy[j][1] + (xy[j + 1][1] - xy[j][1]) * f;
+  }
+  const ll = Array.from(sx, (x, i) => toLL(x, sy[i], o));
+  $("fly-info").innerHTML = '<span class="loading">מחשב גבהים לאורך המסלול...</span>';
+  const z = L > 80000 ? 11 : L > 25000 ? 12 : undefined;
+  const ground = await call("elevations", { points: ll.map((p) => [p.lng, p.lat]), z });
+  let tgtEle = 0;
+  if (target) { const [e] = await call("elevations", { points: [[target.lng, target.lat]] }); tgtEle = Number.isFinite(e) ? e : 0; }
+  if (my !== buildSeq) return;
+  for (let i = 0; i < n; i++) if (!Number.isFinite(ground[i])) ground[i] = i ? ground[i - 1] : 0;
+  // camera height: the highest ground near each point, then smoothed, so the
+  // camera clears ridges early and glides instead of following every bump
+  path = { o, sx, sy, ll, ground, step, n, L, loop, tgtEle, cd };
+  buildParams(path);
+  computeAlt(path);
+  pos = Math.min(pos, L);
+  $("fly-bar").hidden = !active;
+  info();
+  if (!playing) { if (view === "cockpit" && active) frame(); else syncSeek(); }
+}
+// camera height: the highest ground near each point, then smoothed, so the
+// camera clears ridges early and glides instead of following every bump.
+// Only this part depends on the height setting, so the slider can redo it live.
+function computeAlt(p) {
+  const { ground, step, loop, hA } = p;
+  if (follow) {
+    // the file's height above the ground at every sample, as it is: the ground is
+    // the smooth TIN model, and even light smoothing lifts a steep dip to 10 m
+    p.alt = Array.from(ground, (g, i) => g + Math.max(2, hA[i]));
+    return;
+  }
+  const top = runningMax(ground, hA.map((h) => Math.max(1, Math.round(Math.max(150, h * 1.5) / step))), loop);
+  let alt = smooth(top, hA.map((h) => Math.max(1, Math.round(Math.max(400, h * 4) / step))), loop);
+  alt = alt.map((a, i) => Math.max(a, ground[i] + 0.25 * hA[i]) + hA[i]);
+  p.alt = smooth(alt, Math.max(1, Math.round(200 / step)), loop);
+}
+// height, tilt and speed at every sample: each point's own value or the path's,
+// blended between consecutive points with a smoothstep (no kink at the points;
+// heights followed from a file blend straight)
+function buildParams(p) {
+  const m = pts.length, cd = p.cd.slice(0, p.loop ? m + 1 : m);
+  const vals = (k) => { const v = pts.map((_, i) => eff(i, k)); if (p.loop) v.push(v[0]); return v; };
+  const blend = (v, linear) => {
+    const out = new Float64Array(p.n);
+    for (let i = 0, j = 0; i < p.n; i++) {
+      const d = Math.min(p.L, i * p.step);
+      while (j < cd.length - 2 && cd[j + 1] < d) j++;
+      const span = cd[j + 1] - cd[j];
+      let t = span > 0 ? (d - cd[j]) / span : 0;
+      t = Math.max(0, Math.min(1, t));
+      const s = linear ? t : t * t * (3 - 2 * t);
+      out[i] = v[j] + (v[j + 1] - v[j]) * s;
+    }
+    return out;
+  };
+  // heights followed from a file: straight between points, so a sharp dip stays sharp
+  p.hA = blend(vals("h"), follow);
+  p.tA = blend(vals("tilt"));
+  p.vA = blend(vals("v"));
+  // flying time to every sample, for the clock and the seek bar
+  const tc = new Float64Array(p.n);
+  for (let i = 1; i < p.n; i++) tc[i] = tc[i - 1] + p.step / (((p.vA[i - 1] + p.vA[i]) / 2) / 3.6);
+  p.tc = tc;
+  p.T = tc[p.n - 1] + Math.max(0, p.L - (p.n - 1) * p.step) / (p.vA[p.n - 1] / 3.6);
+}
+let altRaf = 0;
+function heightChanged() {
+  if (!path || altRaf) return;
+  altRaf = requestAnimationFrame(() => {
+    altRaf = 0;
+    buildParams(path);
+    computeAlt(path);
+    info();
+    if (playing) return;           // the next frame picks it up
+    if (view === "cockpit") frame(); else syncSeek();
+  });
+}
+// window sizes may differ per sample (w is a number or an array)
+function runningMax(a, w, loop) {
+  const n = a.length, out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    let m = -Infinity;
+    const wi = typeof w === "number" ? w : w[i];
+    for (let k = -wi; k <= wi; k++) {
+      let j = i + k;
+      if (loop) j = ((j % n) + n) % n; else if (j < 0 || j >= n) continue;
+      if (a[j] > m) m = a[j];
+    }
+    out[i] = m;
+  }
+  return out;
+}
+function smooth(a, w, loop) {
+  const n = a.length, out = new Array(n);
+  if (loop) {
+    // prefix sums over three copies, so windows can wrap around
+    const pre = new Float64Array(3 * n + 1);
+    for (let i = 0; i < 3 * n; i++) pre[i + 1] = pre[i] + a[i % n];
+    for (let i = 0; i < n; i++) {
+      const ww = Math.min(typeof w === "number" ? w : w[i], n - 1);
+      out[i] = (pre[n + i + ww + 1] - pre[n + i - ww]) / (2 * ww + 1);
+    }
+    return out;
+  }
+  const pre = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + a[i];
+  for (let i = 0; i < n; i++) {
+    const wi = typeof w === "number" ? w : w[i];
+    const lo = Math.max(0, i - wi), hi = Math.min(n - 1, i + wi);
+    out[i] = (pre[hi + 1] - pre[lo]) / (hi - lo + 1);
+  }
+  return out;
+}
+function info() {
+  if (!path) { $("fly-info").textContent = pts.length >= 2 ? "" : "סמנו לפחות שתי נקודות."; return; }
+  $("fly-info").textContent = `אורך ${fmt.km(path.L)} · משך ${clock(path.T)} · גובה ממוצע ${fmt.m(avg(path.alt))}`;
+  $("fly-time").textContent = clock(timeAt(pos)) + " / " + clock(path.T);
+}
+const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+function clock(s) { s = Math.round(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+
+// ---------- the camera ----------
+function sample(d) {
+  const p = path;
+  if (p.loop) d = ((d % p.L) + p.L) % p.L; else d = Math.max(0, Math.min(p.L, d));
+  const f = d / p.step, i = Math.min(p.n - 1, Math.floor(f)), j = p.loop ? (i + 1) % p.n : Math.min(p.n - 1, i + 1), t = f - i;
+  return { x: p.sx[i] + (p.sx[j] - p.sx[i]) * t, y: p.sy[i] + (p.sy[j] - p.sy[i]) * t,
+           alt: p.alt[i] + (p.alt[j] - p.alt[i]) * t, ground: p.ground[i] + (p.ground[j] - p.ground[i]) * t };
+}
+// the camera at a distance along the path: position, height above sea level
+// (true metres, before the exaggeration k is applied to the scene), heading and pitch
+function cameraAt(d, k = exag()) {
+  const p = path;
+  const c = sample(d);
+  const ll = toLL(c.x, c.y, p.o);
+  let bearing, pitch;
+  const l = look();
+  if (l === "target" && target) {
+    const [tx, ty] = toXY(target, p.o);
+    const dx = tx - c.x, dy = ty - c.y, hz = Math.hypot(dx, dy);
+    bearing = Math.atan2(dx, dy) / RAD;
+    // the scene is stretched vertically by the exaggeration, so is the view angle
+    pitch = Math.atan2(hz, (c.alt - p.tgtEle) * k) / RAD;
+  } else {
+    // heading from a little behind to a little ahead: turns start smoothly
+    const a = Math.max(120, Math.min(600, speedAt(d) / 3.6 * 2.5));
+    const b0 = sample(d - a), b1 = sample(d + a);
+    bearing = Math.atan2(b1.x - b0.x, b1.y - b0.y) / RAD;
+    if (l === "left") bearing -= 90;
+    if (l === "right") bearing += 90;
+    pitch = 90 - along(p.tA, d);
+  }
+  // past about 88° the point under the screen centre runs off to the horizon
+  pitch = Math.max(0, Math.min(88, pitch));
+  return { lng: ll.lng, lat: ll.lat, alt: c.alt, ground: c.ground, bearing: ((bearing % 360) + 360) % 360, pitch };
+}
+function frame() {
+  if (!path) return;
+  const k = exag(), c = cameraAt(pos, k);
+  const opt = map.calculateCameraOptionsFromCameraLngLatAltRotation({ lng: c.lng, lat: c.lat }, c.alt * k, c.bearing, c.pitch, 0);
+  map.jumpTo(opt);
+  syncSeek();
+}
+function syncSeek() {
+  if (!path) return;
+  $("fly-seek").value = Math.round((pos / path.L) * 1000);
+  $("fly-time").textContent = clock(timeAt(pos)) + " / " + clock(path.T);
+  const c = sample(pos);
+  $("fly-alt").textContent = "גובה " + fmt.m(c.alt) + " (" + fmt.m(c.alt - c.ground) + " מעל הקרקע)";
+}
+function preview() { if (path && active && !playing && view === "cockpit") frame(); }
+
+async function play(fromStart) {
+  if (!path) { if (pts.length >= 2) await rebuild(); if (!path) return toast("סמנו לפחות שתי נקודות"); }
+  if (!map.terrain) $("btn-3d").click();
+  if (fromStart || pos >= path.L - 1) pos = 0;
+  playing = true;
+  view = "cockpit";
+  document.querySelectorAll("#fly-view button").forEach((b) => b.classList.toggle("on", b.dataset.view === "cockpit"));
+  hint();
+  // a recording still waiting for the tiles starts now, so the video has the whole flight
+  if (recStart) recStart();
+  document.body.classList.add("flying");
+  setVis(false);
+  markers.forEach((mk) => mk.remove());
+  targetMarker && targetMarker.remove();
+  $("fly-play").classList.add("on");
+  $("fly-play").setAttribute("aria-label", "השהיה");
+  sheetMin(true);
+  lastT = performance.now();
+  frame();
+  raf = requestAnimationFrame(tick);
+}
+function tick(t) {
+  if (!playing) return;
+  const dt = Math.min(0.25, (t - lastT) / 1000);
+  lastT = t;
+  pos += dt * speedAt(pos) / 3.6;
+  if (pos >= path.L) {
+    if (path.loop && !rec) pos -= path.L;
+    else { pos = path.L; frame(); pause(); if (rec) stopRecording(); return; }
+  }
+  frame();
+  raf = requestAnimationFrame(tick);
+}
+function pause() {
+  if (!playing) return;
+  playing = false;
+  cancelAnimationFrame(raf);
+  if (rec) stopRecording();
+  document.body.classList.remove("flying");
+  $("fly-play").classList.remove("on");
+  $("fly-play").setAttribute("aria-label", "הפעלה");
+  // the camera stays where the flight stopped: that is the cockpit view, and the
+  // editing markers come back with "מבט על"
+}
+function overview() {
+  if (pts.length < 2) return;
+  const b = new maplibregl.LngLatBounds();
+  pts.forEach((p) => b.extend([p.lng, p.lat]));
+  map.fitBounds(b, { padding: innerWidth < 760 ? 50 : { top: 90, bottom: 140, left: 80, right: 380 }, pitch: 45, duration: 900, maxZoom: 15 });
+}
+
+// ---------- video ----------
+// the map is drawn into a second canvas with the credits on it, and that canvas is recorded
+function record() {
+  if (!path) return toast("סמנו לפחות שתי נקודות");
+  if (!window.MediaRecorder) return toast("הדפדפן הזה לא תומך בהקלטת וידאו", { type: "error" });
+  const src = map.getCanvas();
+  const cv = document.createElement("canvas");
+  cv.width = src.width - (src.width % 2); cv.height = src.height - (src.height % 2);
+  const g = cv.getContext("2d");
+  const credit = [...document.querySelectorAll(".maplibregl-ctrl-attrib-inner")].map((e) => e.textContent).join(" ").replace(/\s+/g, " ").trim();
+  const dpr = devicePixelRatio || 1;
+  const draw = () => {
+    g.drawImage(src, 0, 0, cv.width, cv.height);
+    const fs = Math.round(11 * dpr);
+    g.font = `${fs}px system-ui, sans-serif`;
+    const text = "טופו ישראל · " + credit;
+    const w = Math.min(cv.width - 8 * dpr, g.measureText(text).width + 12 * dpr);
+    g.fillStyle = "rgba(255,255,255,.75)";
+    g.fillRect(cv.width - w - 4 * dpr, cv.height - fs - 10 * dpr, w, fs + 8 * dpr);
+    g.fillStyle = "#1d2420"; g.direction = "rtl"; g.textAlign = "right";
+    g.fillText(text, cv.width - 10 * dpr, cv.height - 9 * dpr, w - 12 * dpr);
+  };
+  const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+  const type = types.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  const stream = cv.captureStream(30);
+  const mr = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 });
+  const chunks = [];
+  mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  mr.onerror = () => { toast("ההקלטה נכשלה", { type: "error" }); stopRecording(); };
+  mr.onstop = () => {
+    if (!chunks.length) return toast("ההקלטה נכשלה, לא נקלטו תמונות", { type: "error" });
+    const blob = new Blob(chunks, { type: mr.mimeType || "video/webm" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "topo-il-flight." + (blob.type.includes("mp4") ? "mp4" : "webm");
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast("הסרטון הורד", { type: "success" });
+  };
+  // draw on every render, right after MapLibre paints, while the frame is still there
+  map.on("render", draw);
+  recDraw = draw;
+  rec = mr;
+  $("fly-rec").classList.add("on");
+  document.body.classList.add("recording");
+  pos = 0; frame();
+  // give the tiles at the start a moment to load before rolling, but never wait
+  // for "idle" alone: at a high pitch over imagery it can take very long
+  let wait = 0;
+  const start = () => {
+    clearTimeout(wait);
+    if (rec !== mr || mr.state !== "inactive") return;
+    recStart = null;
+    draw(); mr.start(500);
+    toast("מקליט. הסרטון יורד בסוף הטיסה.", { type: "loading" });
+    if (!playing) play();
+  };
+  recStart = start;
+  map.once("idle", start);
+  wait = setTimeout(start, 4000);
+  toast("מכין את ההקלטה...", { type: "loading" });
+}
+function stopRecording() {
+  if (!rec) return;
+  const mr = rec;
+  rec = null;
+  $("fly-rec").classList.remove("on");
+  document.body.classList.remove("recording");
+  recStart = null;
+  map.off("render", recDraw);
+  if (mr.state !== "inactive") mr.stop();
+  else toast("ההקלטה בוטלה");
+  pause();
+}
+
+/**
+ * Fly along a given line (an imported track, see tracks.js and flightfiles.js):
+ * [[lng, lat], ...] or [{ lng, lat, h?, tilt?, v? }, ...] (a point's own height
+ * above ground, tilt and speed), already thinned to a few dozen points, since the
+ * flight runs a smooth curve through them. o: { look, at, loop, h, tilt, v } for
+ * the whole path. Call it after the app has switched to flight mode.
+ */
+export async function loadPath(line, o = {}) {
+  const p = line.map((q) => (Array.isArray(q) ? { lng: q[0], lat: q[1] } : q));
+  await load({ ...o, p });
+}
+
+/** The built flight, for the route-file export (flightfiles.js), or null. */
+export function plan() {
+  if (!path) return null;
+  const p = path;
+  return {
+    state: getState(), L: p.L, T: p.T, loop: p.loop, look: look(),
+    camera: (d) => cameraAt(d, 1), timeAt, speedAt,
+    // the control points with their values, and where each falls along the path
+    points: pts.map((q, i) => ({ lng: q.lng, lat: q.lat, d: p.cd[i], h: eff(i, "h"), tilt: eff(i, "tilt"), v: eff(i, "v"), own: own(i) })),
+  };
+}
+/**
+ * Give each point its own height above the ground so that the camera passes it at
+ * the given height above sea level (abs[i], null to leave a point alone). The camera
+ * height is smoothed over the ground around it, so the heights are tuned a few times
+ * against the built path. Used for heights from a route file.
+ */
+export function fitHeights(abs) {
+  if (!path) return;
+  const at = (i) => Math.min(path.n - 1, Math.round(path.cd[i] / path.step));
+  pts.forEach((p, i) => { if (Number.isFinite(abs[i])) p.h = Math.max(20, Math.min(3000, abs[i] - path.ground[at(i)])); });
+  for (let it = 0; it < 6; it++) {
+    buildParams(path); computeAlt(path);
+    let worst = 0;
+    pts.forEach((p, i) => {
+      if (!Number.isFinite(abs[i])) return;
+      const err = path.alt[at(i)] - abs[i];
+      const h = Math.max(20, Math.min(3000, p.h - err));
+      worst = Math.max(worst, Math.abs(h - p.h));
+      p.h = h;
+    });
+    if (worst < 5) break;
+  }
+  pts.forEach((p, i) => { if (Number.isFinite(abs[i])) p.h = Math.round(p.h / 5) * 5; });
+  buildParams(path); computeAlt(path);
+  syncSliders(); selUI(); info();
+  if (view === "cockpit" && !playing) frame(); else syncSeek();
+}
+const resetFns = [];
+/** fn() runs when the flight is cleared or replaced, so a note about a file goes stale. */
+export function onReset(fn) { resetFns.push(fn); }
+
+// Replace the whole flight: o.p the points (each may carry h / tilt / v), o.h,
+// o.v, o.tilt the path's values, o.look (undefined keeps the current one), o.at
+// (a look-at point), o.loop, o.f (follow the points' heights above the ground as they are).
+async function load(o, { camera = false } = {}) {
+  pause();
+  resetFns.forEach((fn) => fn());
+  if (Number.isFinite(o.h)) defs.h = o.h;
+  if (Number.isFinite(o.v)) defs.v = o.v;
+  if (Number.isFinite(o.tilt)) defs.tilt = o.tilt;
+  $("fly-loop").checked = !!o.loop;
+  follow = o.f === 1 || o.f === true;
+  // no look given (a plain track): keep the one chosen
+  const want = o.look === undefined ? look() : o.look || "forward";
+  const lk = document.querySelector(`#fly-look button[data-look="${want}"]`) ? want : "forward";
+  document.querySelectorAll("#fly-look button").forEach((b) => b.classList.toggle("on", b.dataset.look === lk));
+  sel = -1; pos = 0;
+  syncSliders();
+  showLookOptions();
+  pts.length = 0; markers.splice(0).forEach((mk) => mk.remove());
+  fromTrack = o.p.length > 12;
+  for (const q of o.p) {
+    const pt = { lng: q.lng, lat: q.lat };
+    for (const k of KEYS) if (Number.isFinite(q[k])) pt[k] = q[k];
+    pts.push(pt);
+    markers.push(makeMarker(pts.length - 1));
+  }
+  targetSet = false;
+  if (o.at && o.at.lng != null) { target = { lng: o.at.lng, lat: o.at.lat }; targetSet = true; }
+  if (view === "cockpit") setView("plan");
+  else if (active) showEditing(true);
+  changed();
+  showTarget();
+  await rebuild();
+  if (!camera) overview();
+}
+
+// ---------- share link state (see state.js; old ?fly= links are read there too) ----------
+export function getState() {
+  if (!pts.length) return null;
+  const lk = look();
+  // points with their own values: "<index>h300t30v80" per point, joined by "_"
+  const ownStr = pts.map((p, i) => (own(i) ? i + (p.h != null ? "h" + p.h : "") + (p.tilt != null ? "t" + p.tilt : "") + (p.v != null ? "v" + p.v : "") : null))
+    .filter(Boolean).join("_");
+  return {
+    p: pts.map((p) => ({ lng: p.lng, lat: p.lat })), h: defs.h, v: defs.v, look: lk === "forward" ? null : lk,
+    at: lk === "target" && targetSet ? target : null,
+    tilt: lk === "target" ? null : defs.tilt, loop: $("fly-loop").checked ? 1 : null, f: follow ? 1 : null,
+    o: ownStr || null,
+  };
+}
+export async function setState(o, ctx = {}) {
+  const ps = list(o.p).map((p) => ({ lng: p.lng, lat: p.lat }));
+  if (!ps.length) return;
+  for (const part of String(o.o || "").split("_")) {
+    const m = /^(\d+)((?:[htv]\d+(?:\.\d+)?)+)$/.exec(part);
+    if (!m || !ps[+m[1]]) continue;
+    for (const [, k, v] of m[2].matchAll(/([htv])(\d+(?:\.\d+)?)/g)) ps[+m[1]][{ h: "h", t: "tilt", v: "v" }[k]] = +v;
+  }
+  // a link without a camera: frame the whole path
+  await load({ ...o, look: o.look || "forward", p: ps }, { camera: !!ctx.camera });
+}

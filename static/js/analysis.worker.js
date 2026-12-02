@@ -1,0 +1,518 @@
+// Terrain analysis off the main thread: elevation lookups, profiles,
+// viewshed, line of sight and a "dominance" index, all computed from the
+// same Terrarium DEM tiles the map shows.
+"use strict";
+
+let TEMPLATE = null;            // "/dem/<ver>/{z}/{x}/{y}.webp" (absolute)
+let MAXZ = 13;
+const TS = 512;
+const EARTH = 6371008.8, CIRC = 2 * Math.PI * 6378137, REFRACTION = 0.13;
+
+// ---------- tile cache ----------
+const cache = new Map();        // key -> Promise<Float32Array|null>
+const MAX_TILES = 96;
+function tileKey(z, x, y) { return z + "/" + x + "/" + y; }
+function getTile(z, x, y) {
+  const k = tileKey(z, x, y);
+  let p = cache.get(k);
+  if (p) { cache.delete(k); cache.set(k, p); return p; }
+  p = fetchTile(z, x, y);
+  cache.set(k, p);
+  while (cache.size > MAX_TILES) cache.delete(cache.keys().next().value);
+  return p;
+}
+async function fetchTile(z, x, y) {
+  const url = TEMPLATE.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  const bmp = await createImageBitmap(await r.blob());
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0);
+  const d = g.getImageData(0, 0, bmp.width, bmp.height).data;
+  const out = new Float32Array(bmp.width * bmp.height);
+  for (let i = 0, j = 0; i < out.length; i++, j += 4) {
+    const v = d[j] * 256 + d[j + 1] + d[j + 2] / 256 - 32768;
+    // no data (sea, lakes, outside the survey): blue byte 1, see pipeline/07_nodata.py
+    out[i] = v < -1000 || d[j + 2] === 1 ? NaN : v;
+  }
+  return out;
+}
+
+// ---------- projection helpers (global pixel coordinates at zoom z) ----------
+const worldPx = z => TS * 2 ** z;
+function lngLatToPx(lng, lat, z) {
+  const W = worldPx(z), s = Math.sin(lat * Math.PI / 180);
+  return [(lng + 180) / 360 * W, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * W];
+}
+function pxToLngLat(x, y, z) {
+  const W = worldPx(z);
+  const lng = x / W * 360 - 180;
+  const n = Math.PI - 2 * Math.PI * y / W;
+  return [lng, 180 / Math.PI * Math.atan(Math.sinh(n))];
+}
+const metersPerPx = (lat, z) => CIRC * Math.cos(lat * Math.PI / 180) / worldPx(z);
+
+// Mosaic of a pixel window [x0,x1) x [y0,y1) at zoom z into one Float32Array.
+async function mosaic(z, x0, y0, x1, y1) {
+  x0 = Math.floor(x0); y0 = Math.floor(y0); x1 = Math.ceil(x1); y1 = Math.ceil(y1);
+  const W = x1 - x0, H = y1 - y0, out = new Float32Array(W * H).fill(NaN);
+  const tx0 = Math.floor(x0 / TS), tx1 = Math.floor((x1 - 1) / TS), ty0 = Math.floor(y0 / TS), ty1 = Math.floor((y1 - 1) / TS);
+  const jobs = [];
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) jobs.push(getTile(z, tx, ty).then(t => [tx, ty, t]));
+  for (const [tx, ty, t] of await Promise.all(jobs)) {
+    if (!t) continue;
+    const ox = tx * TS, oy = ty * TS;
+    const sx0 = Math.max(x0, ox), sx1 = Math.min(x1, ox + TS), sy0 = Math.max(y0, oy), sy1 = Math.min(y1, oy + TS);
+    for (let y = sy0; y < sy1; y++) {
+      const src = (y - oy) * TS - ox, dst = (y - y0) * W - x0;
+      for (let x = sx0; x < sx1; x++) out[dst + x] = t[src + x];
+    }
+  }
+  return { z, x0, y0, W, H, data: out };
+}
+
+function bilinear(g, px, py) {
+  const x = px - g.x0 - 0.5, y = py - g.y0 - 0.5;
+  const xi = Math.max(0, Math.min(g.W - 2, Math.floor(x))), yi = Math.max(0, Math.min(g.H - 2, Math.floor(y)));
+  const fx = Math.min(1, Math.max(0, x - xi)), fy = Math.min(1, Math.max(0, y - yi));
+  const d = g.data, i = yi * g.W + xi;
+  const a = d[i], b = d[i + 1], c = d[i + g.W], e = d[i + g.W + 1];
+  if (Number.isNaN(a) || Number.isNaN(b) || Number.isNaN(c) || Number.isNaN(e)) {
+    const n = d[Math.round(y) * g.W + Math.round(x)];
+    return n === undefined ? NaN : n;
+  }
+  return a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + e * fx * fy;
+}
+
+// ---------- elevation at points ----------
+async function elevations(points, z = MAXZ) {
+  const out = new Float64Array(points.length).fill(NaN);
+  const byTile = new Map();
+  points.forEach(([lng, lat], i) => {
+    const [px, py] = lngLatToPx(lng, lat, z);
+    const k = Math.floor(px / TS) + "," + Math.floor(py / TS);
+    if (!byTile.has(k)) byTile.set(k, []);
+    byTile.get(k).push([i, px, py]);
+  });
+  await Promise.all([...byTile.entries()].map(async ([k, list]) => {
+    const [tx, ty] = k.split(",").map(Number);
+    const t = await getTile(z, tx, ty);
+    if (!t) return;
+    const g = { x0: tx * TS, y0: ty * TS, W: TS, H: TS, data: t };
+    for (const [i, px, py] of list) out[i] = bilinear(g, px, py);
+  }));
+  return out;
+}
+
+// Heights for many points at once (flat [lng, lat, lng, lat, ...]), a few
+// tiles at a time so memory stays bounded; used by the 3D model export.
+async function elevationsFlat(ll, z, progress) {
+  const n = ll.length / 2, out = new Float32Array(n).fill(NaN), px = new Float64Array(ll.length);
+  const byTile = new Map();
+  for (let i = 0; i < n; i++) {
+    const [x, y] = lngLatToPx(ll[2 * i], ll[2 * i + 1], z);
+    px[2 * i] = x; px[2 * i + 1] = y;
+    const k = Math.floor(x / TS) * 65536 + Math.floor(y / TS);
+    let l = byTile.get(k);
+    if (!l) byTile.set(k, (l = []));
+    l.push(i);
+  }
+  const keys = [...byTile.keys()];
+  for (let b = 0; b < keys.length; b += 8) {
+    await Promise.all(keys.slice(b, b + 8).map(async (k) => {
+      const tx = Math.floor(k / 65536), ty = k % 65536, t = await getTile(z, tx, ty);
+      if (!t) return;
+      const g = { x0: tx * TS, y0: ty * TS, W: TS, H: TS, data: t };
+      for (const i of byTile.get(k)) out[i] = bilinear(g, px[2 * i], px[2 * i + 1]);
+    }));
+    progress(Math.min(1, (b + 8) / keys.length));
+  }
+  return out;
+}
+
+// slope (%) and aspect (deg, 0 = north, clockwise) at a point, from a 3x3 window
+async function slopeAt(lng, lat) {
+  const z = MAXZ, [px, py] = lngLatToPx(lng, lat, z);
+  const g = await mosaic(z, px - 3, py - 3, px + 3, py + 3);
+  const m = metersPerPx(lat, z);
+  const e = (dx, dy) => bilinear(g, px + dx, py + dy);
+  const dzdx = (e(1, 0) - e(-1, 0)) / (2 * m), dzdy = (e(0, 1) - e(0, -1)) / (2 * m);
+  const slope = Math.hypot(dzdx, dzdy) * 100;
+  let aspect = Math.atan2(-dzdx, dzdy) * 180 / Math.PI; // downslope direction
+  aspect = (aspect + 360) % 360;
+  return { slope, aspect };
+}
+
+// ---------- profile along a polyline ----------
+function haversine(a, b) {
+  const r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLng = (b[0] - a[0]) * r;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH * Math.asin(Math.sqrt(s));
+}
+function densify(coords, step) {
+  const pts = [coords[0]], dist = [0];
+  let acc = 0;
+  for (let i = 1; i < coords.length; i++) {
+    const a = coords[i - 1], b = coords[i], d = haversine(a, b);
+    const n = Math.max(1, Math.ceil(d / step));
+    for (let k = 1; k <= n; k++) {
+      const f = k / n;
+      pts.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+      dist.push(acc + d * f);
+    }
+    acc += d;
+  }
+  return { pts, dist };
+}
+async function profile(coords, step = 10) {
+  const { pts, dist } = densify(coords, step);
+  const ele = await elevations(pts);
+  return { pts, dist, ele: Array.from(ele) };
+}
+
+// ---------- line of sight between two points ----------
+async function lineOfSight(a, b, hA, hB) {
+  const total = haversine(a, b);
+  const step = Math.max(5, total / 1500);
+  const { pts, dist, ele } = await profile([a, b], step);
+  const n = pts.length, D = dist[n - 1];
+  const curv = d => d * d / (2 * EARTH) * (1 - REFRACTION);
+  const eyeA = ele[0] + hA, tgtB = ele[n - 1] + hB;
+  // curvature is taken off the terrain (as seen from A) rather than bending the line
+  let blocked = -1, maxSlope = -Infinity;
+  const seen = new Array(n).fill(true);   // ground at each sample visible from A
+  for (let i = 1; i < n; i++) {
+    const d = dist[i];
+    const h = (Number.isNaN(ele[i]) ? 0 : ele[i]) - curv(d);
+    const s = (h - eyeA) / d;
+    seen[i] = s >= maxSlope;
+    if (s > maxSlope) maxSlope = s;
+  }
+  const sB = (tgtB - curv(D) - eyeA) / D;
+  for (let i = 1; i < n - 1; i++) {
+    const h = (Number.isNaN(ele[i]) ? 0 : ele[i]) - curv(dist[i]);
+    if ((h - eyeA) / dist[i] > sB) { blocked = i; break; }
+  }
+  // the sight line itself, drawn over the terrain profile (with curvature added back)
+  const line = dist.map(d => eyeA + sB * d + curv(d));
+  return { pts, dist, ele, seen, line, blocked, visible: blocked < 0, distance: D, eyeA, tgtB };
+}
+
+// ---------- viewshed ----------
+// Ray casting from the observer to every cell on the border of the square of
+// side 2R: along each ray we keep the steepest angle to the horizon so far; a
+// cell is visible when the angle to (ground + target height) is at least that.
+function castViewshed(g, ox, oy, R, eye, tgtH, mpp, out, val = 1) {
+  const { W, H, data } = g;
+  const curvK = (1 - REFRACTION) / (2 * EARTH);
+  const cx = ox - g.x0, cy = oy - g.y0;
+  const border = [];
+  const x0 = Math.round(cx - R), x1 = Math.round(cx + R), y0 = Math.round(cy - R), y1 = Math.round(cy + R);
+  for (let x = x0; x <= x1; x++) { border.push([x, y0], [x, y1]); }
+  for (let y = y0 + 1; y < y1; y++) { border.push([x0, y], [x1, y]); }
+  const R2 = R * R;
+  let count = 0, total = 0;
+  for (const [ex, ey] of border) {
+    const dx = ex - cx, dy = ey - cy, steps = Math.max(Math.abs(dx), Math.abs(dy));
+    if (steps < 1) continue;
+    const sx = dx / steps, sy = dy / steps, stepM = Math.hypot(sx, sy) * mpp;
+    let maxS = -Infinity;
+    for (let k = 1; k <= steps; k++) {
+      const fx = cx + sx * k, fy = cy + sy * k;
+      const ix = Math.round(fx), iy = Math.round(fy);
+      if (ix < 0 || iy < 0 || ix >= W || iy >= H) break;
+      const rr = (fx - cx) ** 2 + (fy - cy) ** 2;
+      if (rr > R2) break;
+      const i = iy * W + ix;
+      let h = data[i];
+      if (Number.isNaN(h)) h = 0;          // sea / outside data: sea level
+      const d = k * stepM, drop = d * d * curvK;
+      const sGround = (h - drop - eye) / d;
+      if (out) {
+        const sT = (h + tgtH - drop - eye) / d;
+        if (sT >= maxS) { if (out[i] !== val) out[i] = val; }
+        else if (out[i] === 0) out[i] = 2;  // seen by a ray as hidden (keeps "inside radius")
+      } else {
+        total++;
+        if ((h + tgtH - drop - eye) / d >= maxS) count++;
+      }
+      if (sGround > maxS) maxS = sGround;
+    }
+  }
+  return { count, total };
+}
+
+function pickZoom(radiusM, lat, maxPx) {
+  for (let z = MAXZ; z >= 7; z--) if (radiusM / metersPerPx(lat, z) <= maxPx) return z;
+  return 7;
+}
+
+async function viewshed({ lng, lat, obsH, tgtH, radius, fast }) {
+  const z = pickZoom(radius, lat, fast ? 450 : 1000);
+  const mpp = metersPerPx(lat, z);
+  const R = Math.ceil(radius / mpp);
+  const [ox, oy] = lngLatToPx(lng, lat, z);
+  const g = await mosaic(z, ox - R - 1, oy - R - 1, ox + R + 2, oy + R + 2);
+  let ground = bilinear(g, ox, oy);
+  if (Number.isNaN(ground)) ground = 0;
+  // better ground height at the observer from the finest zoom
+  if (z < MAXZ) { const e = (await elevations([[lng, lat]]))[0]; if (!Number.isNaN(e)) ground = e; }
+  const eye = ground + obsH;
+  const vis = new Uint8Array(g.W * g.H);
+  castViewshed(g, ox, oy, R, eye, tgtH, mpp, vis);
+  // paint
+  const img = new ImageData(g.W, g.H), p = img.data;
+  let nv = 0, nt = 0;
+  for (let i = 0; i < vis.length; i++) {
+    const v = vis[i];
+    if (!v) continue;
+    nt++;
+    const j = i * 4;
+    if (v === 1) { nv++; p[j] = 40; p[j + 1] = 200; p[j + 2] = 90; p[j + 3] = 115; }
+    else { p[j] = 25; p[j + 1] = 20; p[j + 2] = 45; p[j + 3] = 100; }
+  }
+  const tl = pxToLngLat(g.x0, g.y0, z), br = pxToLngLat(g.x0 + g.W, g.y0 + g.H, z);
+  const canvas = new OffscreenCanvas(g.W, g.H);
+  canvas.getContext("2d").putImageData(img, 0, 0);
+  const blob = await canvas.convertToBlob({ type: "image/png" });
+  return {
+    blob, coordinates: [[tl[0], tl[1]], [br[0], tl[1]], [br[0], br[1]], [tl[0], br[1]]],
+    ground, eye, visibleFrac: nt ? nv / nt : 0, visibleKm2: nv * mpp * mpp / 1e6, cellM: mpp, zoom: z,
+  };
+}
+
+// ---------- dominance in the current view ----------
+// "tpi": height above the mean of the surroundings within `scale` metres
+//        (positive = commanding ground, negative = low / overlooked ground).
+// "vis": how much of the surroundings (within `scale`) each point sees, from
+//        a grid of observers; the slow but direct measure of control.
+async function dominance({ bounds, scale, method, obsH, maxPx = 1400 }, progress) {
+  const [w, s, e, n] = bounds;
+  const lat = (s + n) / 2;
+  let z = MAXZ;
+  for (; z > 7; z--) {
+    const a = lngLatToPx(w, n, z), b = lngLatToPx(e, s, z);
+    if (Math.max(b[0] - a[0], b[1] - a[1]) <= maxPx) break;
+  }
+  if (method === "vis") z = Math.max(7, z - 1);
+  const mpp = metersPerPx(lat, z);
+  const pad = Math.ceil(scale / mpp);
+  const a = lngLatToPx(w, n, z), b = lngLatToPx(e, s, z);
+  const g = await mosaic(z, a[0] - pad, a[1] - pad, b[0] + pad, b[1] + pad);
+  const { W, H, data } = g;
+  // output window = the view itself (without the padding)
+  const ox0 = Math.floor(a[0]) - g.x0, oy0 = Math.floor(a[1]) - g.y0;
+  const OW = Math.min(W - ox0, Math.ceil(b[0] - a[0])), OH = Math.min(H - oy0, Math.ceil(b[1] - a[1]));
+  const img = new ImageData(OW, OH), p = img.data;
+  const color = (t) => {   // t in [-1,1]: blue (overlooked) .. transparent .. red (commanding)
+    const c = Math.max(-1, Math.min(1, t));
+    if (c >= 0) return [215, 48 + (1 - c) * 120, 31 + (1 - c) * 60, Math.round(40 + 170 * c)];
+    return [33 + (1 + c) * 90, 102 + (1 + c) * 80, 172, Math.round(40 - 170 * c)];
+  };
+  let stats = {};
+  if (method !== "vis") {
+    // integral image of elevation (NaN -> sea level)
+    const I = new Float64Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++) {
+      let row = 0;
+      for (let x = 0; x < W; x++) {
+        const v = data[y * W + x];
+        row += Number.isNaN(v) ? 0 : v;
+        I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + row;
+      }
+    }
+    const r = Math.max(2, Math.round(scale / mpp));
+    const tpi = new Float32Array(OW * OH);
+    let sum2 = 0, cnt = 0;
+    for (let y = 0; y < OH; y++) for (let x = 0; x < OW; x++) {
+      const gx = x + ox0, gy = y + oy0;
+      const xa = Math.max(0, gx - r), xb = Math.min(W, gx + r + 1), ya = Math.max(0, gy - r), yb = Math.min(H, gy + r + 1);
+      const S = I[yb * (W + 1) + xb] - I[ya * (W + 1) + xb] - I[yb * (W + 1) + xa] + I[ya * (W + 1) + xa];
+      const mean = S / ((xb - xa) * (yb - ya));
+      const v = data[gy * W + gx];
+      const t = Number.isNaN(v) ? NaN : v - mean;
+      tpi[y * OW + x] = t;
+      if (!Number.isNaN(t)) { sum2 += t * t; cnt++; }
+    }
+    const sd = Math.sqrt(sum2 / Math.max(1, cnt)) || 1;
+    for (let i = 0; i < tpi.length; i++) {
+      if (Number.isNaN(tpi[i])) continue;
+      const [R, G, B, A] = color(tpi[i] / (2 * sd));
+      p[i * 4] = R; p[i * 4 + 1] = G; p[i * 4 + 2] = B; p[i * 4 + 3] = A;
+    }
+    stats = { sd };
+  } else {
+    // visibility index on an observer grid, then bilinear upsampling
+    const NG = 36;
+    const gx = NG, gy = Math.max(8, Math.round(NG * OH / OW));
+    const R = Math.max(4, Math.round(scale / mpp));
+    const vals = new Float32Array(gx * gy);
+    for (let j = 0; j < gy; j++) {
+      for (let i = 0; i < gx; i++) {
+        const px = g.x0 + ox0 + (i + 0.5) / gx * OW, py = g.y0 + oy0 + (j + 0.5) / gy * OH;
+        let h = bilinear(g, px, py);
+        if (Number.isNaN(h)) { vals[j * gx + i] = NaN; continue; }
+        const { count, total } = castViewshed(g, px, py, R, h + obsH, 0, mpp, null);
+        vals[j * gx + i] = total ? count / total : 0;
+      }
+      if (progress) progress((j + 1) / gy);
+    }
+    let lo = Infinity, hi = -Infinity;
+    for (const v of vals) if (!Number.isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    const span = hi - lo || 1;
+    for (let y = 0; y < OH; y++) for (let x = 0; x < OW; x++) {
+      const fx = Math.max(0, Math.min(gx - 1.001, x / OW * gx - 0.5)), fy = Math.max(0, Math.min(gy - 1.001, y / OH * gy - 0.5));
+      const ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy;
+      const q = (a, b) => vals[b * gx + a];
+      const v = q(ix, iy) * (1 - tx) * (1 - ty) + q(ix + 1, iy) * tx * (1 - ty) + q(ix, iy + 1) * (1 - tx) * ty + q(ix + 1, iy + 1) * tx * ty;
+      if (Number.isNaN(v) || Number.isNaN(data[(y + oy0) * W + x + ox0])) continue;
+      const [R2, G, B, A] = color(((v - lo) / span) * 2 - 1);
+      const k = (y * OW + x) * 4;
+      p[k] = R2; p[k + 1] = G; p[k + 2] = B; p[k + 3] = A;
+    }
+    stats = { lo, hi };
+  }
+  const tl = pxToLngLat(g.x0 + ox0, g.y0 + oy0, z), br = pxToLngLat(g.x0 + ox0 + OW, g.y0 + oy0 + OH, z);
+  const canvas = new OffscreenCanvas(OW, OH);
+  canvas.getContext("2d").putImageData(img, 0, 0);
+  return { blob: await canvas.convertToBlob({ type: "image/png" }), coordinates: [[tl[0], tl[1]], [br[0], tl[1]], [br[0], br[1]], [tl[0], br[1]]],
+           cellM: mpp, zoom: z, stats };
+}
+
+// ---------- skyline panorama (peak finder) ----------
+// For every azimuth, march outwards with steps that grow with distance (so
+// the angular sampling stays about even), reading coarser zoom levels farther
+// away. Each time the elevation angle beats the highest one so far, the band
+// of view between the two angles shows terrain at that distance: these
+// "rises" (merged per distance class) are what the panorama paints, near
+// dark and far light. The last rise is the skyline.
+const SKY_BANDS = [[13, 3000], [12, 8000], [11, 25000], [10, 60000], [9, 170000]];
+async function skyBands(lng, lat, range) {
+  const out = [];
+  let prev = 0;
+  for (const [z, dmax] of SKY_BANDS) {
+    if (prev >= range) break;
+    const R = Math.min(range, dmax), mpp = metersPerPx(lat, z), Rp = Math.ceil(R / mpp) + 2;
+    const [ox, oy] = lngLatToPx(lng, lat, z);
+    out.push({ z, dmax: R, mpp, ox, oy, g: await mosaic(z, ox - Rp, oy - Rp, ox + Rp, oy + Rp) });
+    prev = R;
+  }
+  return out;
+}
+function marcher(bands, eye, step0) {
+  const curvK = (1 - REFRACTION) / (2 * EARTH);
+  // calls fn(angleDeg, dist) for each sample along azimuth (sx, sy) up to dEnd
+  return (sx, sy, dEnd, fn) => {
+    let d = step0, b = 0;
+    while (d <= dEnd) {
+      while (d > bands[b].dmax && b < bands.length - 1) b++;
+      const B = bands[b];
+      let h = bilinear(B.g, B.ox + sx * d / B.mpp, B.oy + sy * d / B.mpp);
+      if (Number.isNaN(h)) h = 0;
+      fn(Math.atan2(h - d * d * curvK - eye, d) * 180 / Math.PI, d);
+      d += Math.max(B.mpp * 0.7, d * 0.0025);
+    }
+  };
+}
+async function skyline({ lng, lat, obsH, range, step = 0.25, peaks = [] }) {
+  range = Math.min(range, SKY_BANDS[SKY_BANDS.length - 1][1]);
+  const bands = await skyBands(lng, lat, range);
+  let ground = (await elevations([[lng, lat]]))[0];
+  if (Number.isNaN(ground)) ground = 0;
+  const eye = ground + obsH;
+  const march = marcher(bands, eye, 6);
+  const N = Math.round(360 / step);
+  const skyA = new Float32Array(N), skyD = new Float32Array(N);
+  const offs = new Uint32Array(N + 1);
+  let ev = new Float32Array(N * 40), ne = 0;
+  const cls = (d) => Math.floor(Math.log(d) / Math.log(1.12));
+  let lowest = Infinity;
+  for (let i = 0; i < N; i++) {
+    const t = i * step * Math.PI / 180, sx = Math.sin(t), sy = -Math.cos(t);
+    offs[i] = ne / 2;
+    let maxA = -90, lastC = -1;
+    march(sx, sy, range, (a, d) => {
+      if (a <= maxA) return;
+      const c = cls(d);
+      if (c === lastC && ne) { ev[ne - 2] = a; ev[ne - 1] = d; }
+      else {
+        if (ne + 2 > ev.length) { const n2 = new Float32Array(ev.length * 2); n2.set(ev); ev = n2; }
+        ev[ne++] = a; ev[ne++] = d; lastC = c;
+      }
+      maxA = a;
+    });
+    skyA[i] = maxA; skyD[i] = ne ? ev[ne - 1] : 0;
+    if (maxA < lowest) lowest = maxA;
+  }
+  offs[N] = ne / 2;
+  // peaks and places: visible when they stand at or above the steepest
+  // terrain angle before them along their own line of sight
+  const [ox13, oy13] = lngLatToPx(lng, lat, 13), mpp13 = metersPerPx(lat, 13);
+  // summit height from the band grid at the peak's distance: the highest
+  // cell around the point, since OSM summits rarely sit exactly on the DEM top
+  const summit = (lng2, lat2, d) => {
+    const B = bands.find((b) => d <= b.dmax) || bands[bands.length - 1];
+    const [px, py] = lngLatToPx(lng2, lat2, B.z), r = Math.max(1, 40 / B.mpp);
+    // nearest cells, no fallback: outside the data the point is not in the model
+    const cell = (x, y) => {
+      const ix = Math.floor(x) - B.g.x0, iy = Math.floor(y) - B.g.y0;
+      return ix < 0 || iy < 0 || ix >= B.g.W || iy >= B.g.H ? NaN : B.g.data[iy * B.g.W + ix];
+    };
+    if (Number.isNaN(cell(px, py))) return -Infinity;
+    let h = -Infinity;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const v = cell(px + i * r, py + j * r);
+      if (!Number.isNaN(v)) h = Math.max(h, v);
+    }
+    return h;
+  };
+  const curvK = (1 - REFRACTION) / (2 * EARTH);
+  const res = peaks.map((p) => {
+    const [px, py] = lngLatToPx(p.lng, p.lat, 13);
+    const dx = px - ox13, dy = py - oy13, d = Math.hypot(dx, dy) * mpp13;
+    if (d < 50 || d > range) return null;
+    let h = summit(p.lng, p.lat, d);
+    // past the edge of the contour data the DEM is filled in and can sit far
+    // below a summit (the Hermon reads ~1,200 m); then the OSM height is better
+    const inModel = h > -Infinity && !(p.ele != null && p.ele - h > 150);
+    if (!inModel) h = p.ele != null ? p.ele : NaN;
+    if (Number.isNaN(h)) return null;
+    h += p.add || 0;
+    const sx = dx / (d / mpp13), sy = dy / (d / mpp13);
+    let maxA = -90;
+    march(sx, sy, d - Math.max(60, d * 0.01), (a) => { if (a > maxA) maxA = a; });
+    const a = Math.atan2(h - d * d * curvK - eye, d) * 180 / Math.PI;
+    const az = (Math.atan2(sx, -sy) * 180 / Math.PI + 360) % 360;
+    return { i: p.i, az, d, a, h, visible: a >= maxA - 0.03, inModel, clear: a - maxA };
+  }).filter(Boolean);
+  return { step, N, skyA, skyD, offs, ev: ev.slice(0, ne), ground, eye, range, lowest, peaks: res };
+}
+
+// ---------- RPC ----------
+const handlers = {
+  init: ({ template, maxzoom }) => { TEMPLATE = template; MAXZ = maxzoom || 13; return true; },
+  elevations: ({ points, z }) => elevations(points, z).then(a => Array.from(a)),
+  elevationsFlat: ({ ll, z }, id) => elevationsFlat(ll, z, f => postMessage({ id, progress: f })),
+  point: async ({ lng, lat }) => {
+    const [e] = await elevations([[lng, lat]]);
+    const s = await slopeAt(lng, lat);
+    return { ele: e, ...s };
+  },
+  profile: ({ coords, step }) => profile(coords, step),
+  los: ({ a, b, hA, hB }) => lineOfSight(a, b, hA, hB),
+  viewshed: (args) => viewshed(args),
+  skyline: (args) => skyline(args),
+  dominance: (args, id) => dominance(args, f => postMessage({ id, progress: f })),
+};
+importScripts("drainage.worker.js");   // adds the drainage handlers
+importScripts("sun.worker.js");        // adds the cast-shadow handler
+self.onmessage = async (ev) => {
+  const { id, op, args } = ev.data;
+  try {
+    const result = await handlers[op](args, id);
+    postMessage({ id, result });
+  } catch (err) {
+    postMessage({ id, error: String(err && err.message || err) });
+  }
+};

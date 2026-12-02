@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
+<Document><name>סיור סביב התבור</name>
+<gx:Tour><name>סביב התבור</name><gx:Playlist>
+<gx:FlyTo><gx:duration>0</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.389600</longitude><latitude>32.709383</latitude><altitude>800</altitude><heading>180.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.402957</longitude><latitude>32.706371</latitude><altitude>800</altitude><heading>210.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.412735</longitude><latitude>32.698142</latitude><altitude>800</altitude><heading>240.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.416314</longitude><latitude>32.686900</latitude><altitude>800</altitude><heading>270.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.412735</longitude><latitude>32.675658</latitude><altitude>800</altitude><heading>300.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.402957</longitude><latitude>32.667429</latitude><altitude>800</altitude><heading>330.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.389600</longitude><latitude>32.664417</latitude><altitude>800</altitude><heading>0.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.376243</longitude><latitude>32.667429</latitude><altitude>800</altitude><heading>30.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.366465</longitude><latitude>32.675658</latitude><altitude>800</altitude><heading>60.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.362886</longitude><latitude>32.686900</latitude><altitude>800</altitude><heading>90.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.366465</longitude><latitude>32.698142</latitude><altitude>800</altitude><heading>120.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.376243</longitude><latitude>32.706371</latitude><altitude>800</altitude><heading>150.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+<gx:FlyTo><gx:duration>5</gx:duration><gx:flyToMode>smooth</gx:flyToMode>
+<Camera><longitude>35.389600</longitude><latitude>32.709383</latitude><altitude>800</altitude><heading>180.0</heading><tilt>78</tilt><roll>0</roll><altitudeMode>absolute</altitudeMode></Camera></gx:FlyTo>
+</gx:Playlist></gx:Tour>
+</Document></kml>

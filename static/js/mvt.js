@@ -1,0 +1,93 @@
+// Minimal Mapbox Vector Tile reader: point features of chosen layers only,
+// enough to list peaks and places from the OpenMapTiles tiles.
+// Returns [{ layer, lng, lat, props }].
+
+function reader(buf) {
+  let pos = 0;
+  const varint = () => {
+    let r = 0, s = 0, b;
+    do { b = buf[pos++]; r += (b & 0x7f) * 2 ** s; s += 7; } while (b & 0x80);
+    return r;
+  };
+  return {
+    get pos() { return pos; }, set pos(v) { pos = v; },
+    varint,
+    svarint() { const v = varint(); return v % 2 ? -(v + 1) / 2 : v / 2; },
+    bytes() { const n = varint(), a = buf.subarray(pos, pos + n); pos += n; return a; },
+    skip(wt) {
+      if (wt === 0) varint();
+      else if (wt === 1) pos += 8;
+      else if (wt === 2) pos += varint();
+      else if (wt === 5) pos += 4;
+      else throw new Error("mvt: wire type " + wt);
+    },
+    f32() { const v = new DataView(buf.buffer, buf.byteOffset + pos, 4).getFloat32(0, true); pos += 4; return v; },
+    f64() { const v = new DataView(buf.buffer, buf.byteOffset + pos, 8).getFloat64(0, true); pos += 8; return v; },
+  };
+}
+
+const td = new TextDecoder();
+
+function value(buf) {
+  const r = reader(buf);
+  let v = null;
+  while (r.pos < buf.length) {
+    const tag = r.varint(), f = tag >> 3, wt = tag & 7;
+    if (f === 1) v = td.decode(r.bytes());
+    else if (f === 2) v = r.f32();
+    else if (f === 3) v = r.f64();
+    else if (f === 4 || f === 5) v = r.varint();
+    else if (f === 6) v = r.svarint();
+    else if (f === 7) v = !!r.varint();
+    else r.skip(wt);
+  }
+  return v;
+}
+
+function layer(buf, want, z, x, y, out) {
+  const r = reader(buf);
+  let name = "", extent = 4096;
+  const keys = [], vals = [], feats = [];
+  while (r.pos < buf.length) {
+    const tag = r.varint(), f = tag >> 3, wt = tag & 7;
+    if (f === 1) name = td.decode(r.bytes());
+    else if (f === 2) feats.push(r.bytes());
+    else if (f === 3) keys.push(td.decode(r.bytes()));
+    else if (f === 4) vals.push(value(r.bytes()));
+    else if (f === 5) extent = r.varint();
+    else r.skip(wt);
+  }
+  if (!want.has(name)) return;
+  const n = 2 ** z;
+  for (const fb of feats) {
+    const q = reader(fb);
+    let type = 0, tags = null, geom = null;
+    while (q.pos < fb.length) {
+      const tag = q.varint(), f = tag >> 3, wt = tag & 7;
+      if (f === 3) type = q.varint();
+      else if (f === 2 || f === 4) {
+        const b = q.bytes(), p = reader(b), arr = [];
+        while (p.pos < b.length) arr.push(p.varint());
+        if (f === 2) tags = arr; else geom = arr;
+      } else q.skip(wt);
+    }
+    if (type !== 1 || !geom || geom.length < 3) continue;
+    const props = {};
+    if (tags) for (let i = 0; i + 1 < tags.length; i += 2) props[keys[tags[i]]] = vals[tags[i + 1]];
+    const zz = (v) => (v % 2 ? -(v + 1) / 2 : v / 2);
+    const px = zz(geom[1]), py = zz(geom[2]);
+    const lng = (x + px / extent) / n * 360 - 180;
+    const m = Math.PI - 2 * Math.PI * (y + py / extent) / n;
+    out.push({ layer: name, lng, lat: 180 / Math.PI * Math.atan(Math.sinh(m)), props });
+  }
+}
+
+export function decodePoints(arrayBuffer, layers, z, x, y) {
+  const buf = new Uint8Array(arrayBuffer), r = reader(buf), out = [], want = new Set(layers);
+  while (r.pos < buf.length) {
+    const tag = r.varint();
+    if (tag >> 3 === 3 && (tag & 7) === 2) layer(r.bytes(), want, z, x, y, out);
+    else r.skip(tag & 7);
+  }
+  return out;
+}

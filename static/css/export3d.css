@@ -1,0 +1,12 @@
+/* 3D model export panel (see static/js/export3d.js); the panel itself is a shared .pop */
+#exp-pop{width:300px}
+#exp-pop .hint{margin:4px 0 6px}
+#exp-pop dl{margin:4px 0}
+#exp-pop dd{font-variant-numeric:tabular-nums}
+#exp-pop select{width:100%}
+#exp-pop .chk select{width:auto;padding:2px 4px}
+#exp-pop .seg button{padding:6px 2px}
+#exp-pop .stats{font-size:13px;line-height:1.5}
+@media (max-width:760px){
+  #exp-pop{width:auto}
+}

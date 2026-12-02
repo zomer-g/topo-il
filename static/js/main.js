@@ -1,0 +1,611 @@
+// topo-il viewer: map setup, base maps and layers, modes, search.
+import { $, fmt, aspectName, toast, toastOk, toastErr, call, latestOnly } from "./util.js";
+import * as ride from "./ride.js";
+import * as sight from "./sight.js";
+import * as dominance from "./dominance.js";
+import * as flight from "./flight.js";
+import * as state from "./state.js";
+import * as exp3d from "./export3d.js";
+import * as drainage from "./drainage.js";
+import * as section from "./section.js";
+import * as tracks from "./tracks.js";
+import * as flightfiles from "./flightfiles.js";
+import * as realestate from "./realestate.js";
+import * as sun from "./sun.js";
+import * as buildings from "./buildings.js";
+import * as numedit from "./numedit.js";
+
+// load performance notes: docs/perf-research.md
+maplibregl.setMaxParallelImageRequests(32);
+const ISRAEL = [[33.6, 29.3], [36.3, 33.5]];
+const SAT = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+// Credits. Esri asks for "Powered by Esri" plus the service's own source line,
+// read from the service since it changes; OSM asks for a link to its copyright page.
+const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+const esriSourceP = fetch("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer?f=json",
+  { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((d) => d.copyrightText)
+  .catch(() => null).then((t) => t || "Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community");
+// start the three startup fetches together instead of one after the other
+const metaP = fetch("/api/meta").then((r) => r.json());
+const libertyP = fetch("https://tiles.openfreemap.org/styles/liberty").then((r) => r.json());
+const esriSource = await esriSourceP;
+performance.mark("esri");
+const SAT_ATTR = 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | ' + esriSource;
+
+maplibregl.setRTLTextPlugin("/static/vendor/mapbox-gl-rtl-text.js", true);
+
+const meta = await metaP;
+performance.mark("meta");
+const demTemplate = location.origin + meta.dem_url;
+call("init", { template: demTemplate, maxzoom: meta.maxzoom });
+
+const dem = new mlcontour.DemSource({
+  url: demTemplate, encoding: "terrarium", maxzoom: meta.maxzoom, minzoom: meta.minzoom,
+  sparse: true, worker: true, cacheSize: 160, timeoutMs: 20000,
+});
+dem.setupMaplibre(maplibregl);
+
+// ---------- style: OpenFreeMap "liberty" + our terrain layers ----------
+const HE_NAME = ["coalesce", ["get", "name:he"], ["get", "name"], ["get", "name_en"]];
+async function buildStyle() {
+  const s = await libertyP;
+  for (const l of s.layers) {
+    if (l.type === "symbol" && l.layout && l.layout["text-field"] && !/shield|one_way/.test(l.id)) l.layout["text-field"] = HE_NAME;
+    if (l.id === "building-3d") (l.layout = l.layout || {}).visibility = "none";
+  }
+  s.layers = s.layers.filter((l) => l.id !== "natural_earth");
+  const b = meta.bounds;
+  Object.assign(s.sources, {
+    terrain: { type: "raster-dem", tiles: [demTemplate], tileSize: 512, encoding: "terrarium", minzoom: meta.minzoom, maxzoom: 12, bounds: b },
+    shade: { type: "raster-dem", tiles: [demTemplate], tileSize: 512, encoding: "terrarium", minzoom: meta.minzoom, maxzoom: meta.maxzoom, bounds: b },
+    contours: {
+      type: "vector", maxzoom: 15, minzoom: 9, bounds: b,
+      tiles: [dem.contourProtocolUrl({
+        thresholds: { 9: [100, 500], 11: [50, 250], 12: [20, 100], 13: [10, 50], 15: [5, 25] },
+        elevationKey: "ele", levelKey: "level", contourLayer: "contours", overzoom: 1,
+      })],
+    },
+    sat: { type: "raster", tiles: [SAT], tileSize: 256, maxzoom: 19, attribution: SAT_ATTR },
+    osmr: { type: "raster", tiles: [OSM], tileSize: 256, maxzoom: 19, attribution: OSM_ATTR },
+  });
+  const at = (id) => s.layers.findIndex((l) => l.id === id);
+  const insert = (beforeId, ...layers) => s.layers.splice(at(beforeId), 0, ...layers);
+  // base imagery sits over the land/water fills and under roads; relief goes on top of the imagery
+  insert("tunnel_motorway_link_casing",
+    { id: "sat", type: "raster", source: "sat", layout: { visibility: "none" } },
+    { id: "osmr", type: "raster", source: "osmr", layout: { visibility: "none" } },
+    { id: "hillshade", type: "hillshade", source: "shade",
+      paint: { "hillshade-exaggeration": 0.5, "hillshade-shadow-color": "#473b2a", "hillshade-highlight-color": "#fffdf5",
+               "hillshade-accent-color": "#5b4f3d", "hillshade-illumination-anchor": "map" } },
+    { id: "contour-lines", type: "line", source: "contours", "source-layer": "contours",
+      paint: { "line-color": ["case", ["==", ["get", "level"], 1], "rgba(120,80,40,.55)", "rgba(120,80,40,.28)"],
+               "line-width": ["case", ["==", ["get", "level"], 1], 1.1, 0.6] } },
+  );
+  insert("waterway_line_label",
+    { id: "contour-labels", type: "symbol", source: "contours", "source-layer": "contours", filter: [">", ["get", "level"], 0],
+      layout: { "symbol-placement": "line", "text-size": 10.5, "text-field": ["concat", ["number-format", ["get", "ele"], {}], ""],
+                "text-font": ["Noto Sans Regular"], "symbol-spacing": 350 },
+      paint: { "text-color": "#7a5530", "text-halo-color": "rgba(255,255,255,.85)", "text-halo-width": 1.3 } },
+    { id: "bike-osm", type: "line", source: "openmaptiles", "source-layer": "transportation", layout: { visibility: "none" },
+      filter: ["any", ["==", ["get", "subclass"], "cycleway"], ["==", ["get", "bicycle"], "designated"]],
+      paint: { "line-color": "#0a7d3b", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 16, 4], "line-dasharray": [2, 1] } },
+  );
+  s.sky = { "sky-color": "#9cc8f2", "horizon-color": "#e9f1f8", "fog-color": "#f4f6f8", "sky-horizon-blend": 0.6,
+            "horizon-fog-blend": 0.7, "fog-ground-blend": 0.35, "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 8, 0.6, 12, 0] };
+  s.terrain = { source: "terrain", exaggeration: 1.5 };
+  earlyView(s);
+  return s;
+}
+
+// Apply the link's base map, layers and 3D switch to the style
+// before the map is built, so a ?b=sat link does not first load the vector base
+// (and wait for all of it) and only then start on the imagery. Same rules as applyBase.
+function earlyView(s) {
+  const q = new URLSearchParams(location.search);
+  const b = q.get("b") || "terrain", l = q.get("l") || "ch";
+  const show = (l0, on) => ((l0.layout = l0.layout || {}).visibility = on ? "visible" : "none");
+  for (const l0 of s.layers) {
+    if (l0.id === "sat") { show(l0, b === "sat" || b === "satc"); continue; }
+    if (l0.id === "osmr") { show(l0, b === "osm"); continue; }
+    if (l0.id === "hillshade") { show(l0, l.includes("h")); continue; }
+    if (l0.id.startsWith("contour-")) { show(l0, l.includes("c")); continue; }
+    if (l0.id === "bike-osm") { show(l0, l.includes("k")); continue; }
+    if (b === "sat" && (l0.type === "fill" || l0.id === "park_outline" || l0.id === "building")) show(l0, false);
+    if (b === "osm" && l0.type !== "background") show(l0, false);
+    if (b === "satc" && l0.type !== "background" && !(l0.id === "building-3d" && l.includes("d"))) show(l0, false);
+    if (l0.id === "building-3d") show(l0, l.includes("d") && b !== "osm");
+  }
+  if (q.get("t") === "0") delete s.terrain;
+}
+
+performance.mark("pre-style");
+const _st = await buildStyle(); performance.mark("style");
+const startHash = location.hash.length > 3;
+const map = new maplibregl.Map({
+  container: "map", style: _st, hash: "map",
+  center: [35.05, 31.6], zoom: 7.6, pitch: 45, bearing: -10,
+  minZoom: 6.5, maxZoom: 18, maxPitch: 80, maxBounds: [[31.5, 27.8], [38.5, 35]],
+  attributionControl: false, fadeDuration: 150,
+  // keeping the camera centre at the ground made zooming jump as finer terrain tiles came in
+  centerClampedToGround: false,
+  cancelPendingTileRequestsWhileZooming: true,
+});
+window.__map = map; performance.mark("map-ctor");
+const scale = new maplibregl.ScaleControl({ unit: "metric" });
+map.addControl(scale, "bottom-left");
+// The scale bar measures two screen points with map.unproject on every "move".
+// Over 3D terrain each unproject reads a pixel back from the GPU (readPixels),
+// which stalls the frame; that was ~20% of main-thread time while flying.
+// Even 4 refreshes a second kept it at 12%, so refresh it once a movement ends.
+map.off("move", scale._onMove);
+map.on("moveend", scale._onMove);
+// credits always start open; on narrow screens MapLibre folds them to an (i)
+// once the map is dragged, which the OSM attribution guidelines allow
+const attrib = new maplibregl.AttributionControl();
+map.addControl(attrib, "bottom-right");
+const geo = new maplibregl.GeolocateControl({ trackUserLocation: false, showAccuracyCircle: true, fitBoundsOptions: { maxZoom: 14 } });
+map.addControl(geo, "bottom-right");
+geo._container.style.display = "none"; // driven by our own button
+
+export { map };
+export const OVERLAY_BEFORE = "waterway_line_label";
+
+// wire the UI once the style is ready; "load" also waits for every tile in
+// view (6-9 s at high pitch), and until then no button worked
+await new Promise((r) => (map.isStyleLoaded() ? r() : map.once("style.load", r)));
+performance.mark("ui-ready");
+if (!startHash) map.fitBounds(ISRAEL, { padding: { top: 40, bottom: 80, left: 40, right: 360 }, pitch: 40, bearing: -10, duration: 0 });
+
+// ---------- base maps and layers ----------
+const LIBERTY_FILLS = (l) => l.type === "fill" || l.type === "fill-extrusion" || l.id === "park_outline";
+const ours = new Set(["sat", "osmr", "hillshade", "contour-lines", "contour-labels", "bike-osm"]);
+let base = "terrain";
+function applyBase() {
+  const style = map.getStyle();
+  const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  for (const l of style.layers) {
+    if (ours.has(l.id) || l.id.startsWith("x-")) continue;
+    let on = true;
+    if (base === "sat" && (l.type === "fill" || l.id === "park_outline")) on = false;
+    if (base === "osm") on = l.type === "background";
+    // clean imagery: no streets, names or areas from the vector base, only the photo
+    if (base === "satc") on = l.type === "background";
+    if (l.id === "building-3d") on = $("l-buildings").checked && base !== "osm";
+    if (l.id === "building" && base === "sat") on = false;
+    vis(l.id, on);
+  }
+  vis("sat", base === "sat" || base === "satc");
+  vis("osmr", base === "osm");
+  // the osm.org tile policy does not allow its credit behind a toggle
+  if (base === "osm") attrib._container.classList.add("maplibregl-compact-show");
+  vis("hillshade", $("l-hillshade").checked);
+  vis("contour-lines", $("l-contours").checked);
+  vis("contour-labels", $("l-contours").checked);
+  vis("bike-osm", $("l-bike").checked);
+  map.setPaintProperty("hillshade", "hillshade-exaggeration", base === "terrain" ? 0.5 : base === "streets" ? 0.3 : 0.22);
+  const dark = base === "sat" || base === "satc";
+  map.setPaintProperty("contour-lines", "line-color", ["case", ["==", ["get", "level"], 1],
+    dark ? "rgba(255,240,210,.6)" : "rgba(120,80,40,.55)", dark ? "rgba(255,240,210,.3)" : "rgba(120,80,40,.28)"]);
+  map.setPaintProperty("contour-labels", "text-color", dark ? "#fff3dc" : "#7a5530");
+  map.setPaintProperty("contour-labels", "text-halo-color", dark ? "rgba(0,0,0,.6)" : "rgba(255,255,255,.85)");
+}
+document.querySelectorAll("#base button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("#base button").forEach((x) => x.classList.toggle("on", x === b));
+  base = b.dataset.base;
+  if (base === "streets" || base === "satc") $("l-contours").checked = false;
+  if (base === "terrain") $("l-contours").checked = true;
+  applyBase();
+});
+["l-contours", "l-hillshade", "l-buildings", "l-bike"].forEach((id) => ($(id).onchange = applyBase));
+applyBase();
+
+function layersShow(on) {
+  $("layers").hidden = !on;
+  $("btn-layers").classList.toggle("on", on);
+  $("btn-layers").setAttribute("aria-expanded", String(on));
+}
+$("btn-layers").onclick = () => layersShow($("layers").hidden);
+$("layers-close").onclick = () => layersShow(false);
+map.on("mousedown", () => layersShow(false));
+// export3d.js hides the layers panel directly when it opens
+new MutationObserver(() => {
+  const on = !$("layers").hidden;
+  $("btn-layers").classList.toggle("on", on);
+  $("btn-layers").setAttribute("aria-expanded", String(on));
+}).observe($("layers"), { attributes: true, attributeFilter: ["hidden"] });
+// one floating panel beside the tool column at a time: the camera readout steps
+// aside while the layers or export panel is open (docs/ux-spec.md)
+// On phones a panel that opens folds the mode panel, so the two do not cover each other.
+function popWatch() {
+  const was = document.body.classList.contains("pop-open");
+  const on = [...document.querySelectorAll(".pop:not(#cam)")].some((p) => !p.hidden);
+  document.body.classList.toggle("pop-open", on);
+  if (on && !was && matchMedia("(max-width: 760px)").matches) sheetMin(true);
+}
+const popObs = new MutationObserver(popWatch);
+const watchPops = () => document.querySelectorAll(".pop:not(#cam)").forEach((p) => popObs.observe(p, { attributes: true, attributeFilter: ["hidden"] }));
+
+// ---------- 3D ----------
+let is3d = true;
+function exag() { return parseFloat($("exag").value); }
+function set3d(on, animate = true) {
+  is3d = on;
+  $("btn-3d").classList.toggle("on", on);
+  map.setTerrain(on ? { source: "terrain", exaggeration: exag() } : null);
+  if (animate) map.easeTo({ pitch: on ? Math.max(map.getPitch(), 55) : 0, duration: 700 });
+}
+$("btn-3d").onclick = () => set3d(!is3d);
+$("exag").oninput = () => {
+  $("exag-v").textContent = exag() + "×";
+  if (is3d) map.setTerrain({ source: "terrain", exaggeration: exag() });
+  settleCenter();
+  camUpdate();
+};
+
+// The zoom "jump": with centerClampedToGround MapLibre re-reads the ground
+// height under the centre on every frame, so as finer terrain tiles arrive
+// during and after a zoom the view shifts, and at the end of a gesture it
+// recomputes the zoom. We turn that off and, once a movement has ended,
+// move the centre down to the ground without moving the camera at all.
+function settleCenter() {
+  if (!map.terrain || map.isMoving() || flight.isPlaying()) return;
+  const cur = map.transform;
+  const e = map.terrain.getElevationForLngLatZoom(cur.center, cur.tileZoom);
+  if (!Number.isFinite(e) || Math.abs(e - cur.elevation) < 2) return;
+  // same camera position and direction; only the centre slides along the view ray
+  const tr = map._getTransformForUpdate();
+  tr.recalculateZoomAndCenter(map.terrain);
+  map._applyUpdatedTransform(tr);
+  map.triggerRepaint();
+}
+map.on("moveend", settleCenter);
+map.on("idle", settleCenter);
+$("btn-north").onclick = () => map.easeTo({ bearing: 0, pitch: 0, duration: 600 });
+$("btn-locate").onclick = () => geo.trigger();
+// tilting by hand turns 3D on, so there is no "flat map at an angle" state to get lost in
+map.on("drag", () => { if (base === "osm") attrib._container.classList.add("maplibregl-compact-show"); });
+map.on("pitchend", () => { if (!is3d && map.getPitch() > 20) set3d(true, false); });
+
+// ---------- hover readout ----------
+let hoverLL = null;
+const readHover = latestOnly(async () => {
+  if (!hoverLL) return;
+  const { lng, lat } = hoverLL;
+  const [e] = await call("elevations", { points: [[lng, lat]] });
+  $("readout").textContent = (Number.isNaN(e) || e == null ? "אין נתוני גובה" : "גובה " + fmt.m(e)) + "  ·  " + fmt.coord(lng, lat);
+});
+map.on("mousemove", (e) => { hoverLL = e.lngLat; readHover(); });
+map.getCanvas().addEventListener("mouseleave", () => ($("readout").textContent = ""));
+
+// ---------- explore mode ----------
+const touchUI = matchMedia("(hover: none)").matches;
+document.documentElement.classList.toggle("touch", touchUI);
+if (touchUI)
+  $("pt-hint").textContent = "הקישו על נקודה לגובה, שיפוע ונ\"צ. שתי אצבעות: גרירה למטה מטה את המפה, סיבוב מסובב אותה.";
+let ptMarker = null, ptLL = null;
+async function explorePoint(ll) {
+  ptLL = ll;
+  if (!ptMarker) ptMarker = new maplibregl.Marker({ color: "#1d2420" });
+  ptMarker.setLngLat(ll).addTo(map);
+  $("pt-card").hidden = false;
+  sheetOpen();
+  $("pt-ele").textContent = "...";
+  const p = await call("point", { lng: ll.lng, lat: ll.lat });
+  $("pt-ele").textContent = Number.isNaN(p.ele) || p.ele == null ? "אין נתונים" : Math.round(p.ele).toLocaleString("he-IL");
+  $("pt-slope").textContent = Number.isNaN(p.slope) ? "-" : fmt.pct(p.slope, 1) + " (" + Math.round(Math.atan(p.slope / 100) * 180 / Math.PI) + "°)";
+  $("pt-aspect").textContent = p.slope < 1.5 || Number.isNaN(p.slope) ? "שטוח" : aspectName(p.aspect);
+  $("pt-coord").textContent = fmt.coord(ll.lng, ll.lat);
+}
+$("pt-coord").onclick = () => {
+  navigator.clipboard.writeText($("pt-coord").textContent).then(() => toastOk("הנ\"צ הועתק")).catch(() => toastErr("ההעתקה נכשלה"));
+};
+$("pt-clear").onclick = () => { ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true; state.touch(); };
+$("pt-view").onclick = () => { setMode("sight"); sight.placeObserver(ptLL); };
+$("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
+$("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
+
+// ---------- modes ----------
+const modules = { ride, sight, dominance, flight, drainage, realestate, sun, buildings };
+let mode = "explore";
+export function setMode(m) {
+  if (m === mode) return;
+  modules[mode] && modules[mode].deactivate && modules[mode].deactivate();
+  if (mode === "explore" && ptMarker) ptMarker.remove();
+  mode = m;
+  section.onMode(m);
+  document.body.dataset.mode = m;
+  document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+  document.querySelectorAll("#sheet section").forEach((s) => (s.hidden = s.dataset.panel !== m));
+  sheetOpen();
+  if (m === "explore" && ptMarker && ptLL) ptMarker.addTo(map);
+  modules[m] && modules[m].activate && modules[m].activate();
+}
+// tapping the active mode again folds or unfolds its panel
+// (a closed panel just opens again)
+document.querySelectorAll("#modes button").forEach((b) => (b.onclick = () => {
+  if (b.dataset.mode !== mode) setMode(b.dataset.mode);
+  else if (document.body.classList.contains("sheet-closed")) sheetOpen();
+  else sheetMin();
+}));
+map.on("click", (e) => {
+  if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
+  if (section.onMapClick(e)) return;
+  if (mode === "explore") explorePoint(e.lngLat);
+  else modules[mode].onClick && modules[mode].onClick(e);
+});
+// ---------- bottom sheet (phones) ----------
+// Three heights: folded (.min, the title only), half (default) and full (.full, up to the
+// search bar). The CSS sets each height; dragging the handle follows the finger and then
+// settles on the nearest one, a quick swipe moves one step, and a tap folds or unfolds.
+const sheet = $("sheet");
+const phone = matchMedia("(max-width: 760px)");
+function sheetSet(st) {
+  sheet.classList.toggle("min", st === "min");
+  sheet.classList.toggle("full", st === "full");
+  document.body.classList.toggle("sheet-min", st === "min");
+  document.body.classList.toggle("sheet-full", st === "full");
+  if (st === "min") sheet.scrollTop = 0;   // folded, it shows its title
+}
+const sheetState = () => (sheet.classList.contains("min") ? "min" : sheet.classList.contains("full") ? "full" : "half");
+function sheetMin(on = sheetState() !== "min") { sheetSet(on ? "min" : "half"); }
+function sheetOpen() {
+  document.body.classList.remove("sheet-closed");
+  sheetSet("half");
+}
+$("sheet-close").onclick = () => { sheetSet("half"); document.body.classList.add("sheet-closed"); };
+export { sheetMin };
+// the gap the panel keeps from the bottom: the mode bar's top plus 8 px (the mode bar
+// itself rises above the Android gesture bar by the safe-area inset)
+const modesEl = $("modes");
+function measureModes() {
+  if (!phone.matches || !modesEl.offsetParent) return;
+  const r = modesEl.getBoundingClientRect();
+  const vh = window.visualViewport ? visualViewport.height : innerHeight;
+  if (r.height) document.documentElement.style.setProperty("--sheet-bot", Math.round(Math.max(innerHeight, vh) - r.top + 8) + "px");
+}
+new ResizeObserver(measureModes).observe(modesEl);
+// desktop: the modes column starts under the tool column; panels open beside both
+const toolsEl = $("tools");
+function measureLeftBar() {
+  if (phone.matches) return;
+  const t = toolsEl.getBoundingClientRect(), root = document.documentElement.style;
+  root.setProperty("--modes-top", Math.round(t.bottom + 10) + "px");
+  const grid = getComputedStyle(modesEl).display === "grid";
+  if (grid) {
+    // as many rows as fit above the bottom edge; the rest wrap into a second column
+    const b = modesEl.querySelector("button"), bh = b ? b.offsetHeight + 2 : 50;
+    const n = modesEl.querySelectorAll("button").length;
+    // down to the scale bar at the bottom left
+    const sc = document.querySelector(".maplibregl-ctrl-bottom-left"), sb = sc && sc.offsetHeight ? sc.getBoundingClientRect().top : innerHeight - 40;
+    const rows = Math.min(n, Math.max(2, Math.floor((sb - 8 - t.bottom - 10 - 8) / bh)));
+    // even columns: 10 buttons in 2 columns of 5 rather than 9 and 1
+    const cols = Math.ceil(n / rows), even = Math.ceil(n / cols);
+    root.setProperty("--mode-rows", String(even));
+  }
+  const m = modesEl.getBoundingClientRect();
+  root.setProperty("--lbar-w", Math.round(Math.max(t.right, m.width && grid ? m.right : 0) + 10) + "px");
+}
+new ResizeObserver(measureLeftBar).observe(toolsEl);
+new ResizeObserver(measureLeftBar).observe(modesEl);
+addEventListener("resize", measureLeftBar);
+measureLeftBar();
+addEventListener("resize", measureModes);
+measureModes();
+let grip = null;
+const gripEl = $("sheet-grip");
+gripEl.addEventListener("pointerdown", (e) => {
+  grip = { y: e.clientY, t: Date.now(), h: sheet.offsetHeight, st: sheetState(), moved: false };
+  gripEl.setPointerCapture(e.pointerId);
+});
+gripEl.addEventListener("pointermove", (e) => {
+  if (!grip) return;
+  const dy = e.clientY - grip.y;
+  if (!grip.moved && Math.abs(dy) < 8) return;
+  grip.moved = true;
+  // follow the finger, from the folded height up to the full one
+  const top = sheet.getBoundingClientRect().bottom;
+  const h = Math.max(52, Math.min(top - 62, grip.h - dy));
+  sheet.classList.add("drag");
+  sheet.classList.remove("min", "full");
+  sheet.style.maxHeight = h + "px";
+});
+function gripEnd(e) {
+  if (!grip) return;
+  const g = grip;
+  grip = null;
+  if (!g.moved) { sheetSet(g.st === "min" ? "half" : "min"); return; }
+  const h = sheet.offsetHeight;
+  sheet.style.maxHeight = "";
+  sheet.classList.add("drag");
+  const dy = e.clientY - g.y, order = ["min", "half", "full"], i = order.indexOf(g.st);
+  // measure the height the CSS gives each state (transitions are off while .drag is on)
+  const heights = {};
+  for (const st of order) { sheetSet(st); heights[st] = sheet.offsetHeight; }
+  sheetSet(g.st);
+  // start the transition from where the finger left the panel
+  sheet.style.maxHeight = h + "px";
+  sheet.offsetHeight;
+  sheet.classList.remove("drag");
+  sheet.style.maxHeight = "";
+  if (Date.now() - g.t < 250 && Math.abs(dy) > 25) {
+    let st = order[Math.max(0, Math.min(2, i + (dy < 0 ? 1 : -1)))];
+    if (st === "full" && heights.full - heights.half < 4) st = "half";
+    sheetSet(st);
+    return;
+  }
+  let best = "min";
+  for (const st of order) if (Math.abs(heights[st] - h) < Math.abs(heights[best] - h)) best = st;
+  // the content may be shorter than the full height: then half is enough
+  if (best === "full" && heights.full - heights.half < 4) best = "half";
+  sheetSet(best);
+}
+gripEl.addEventListener("pointerup", gripEnd);
+gripEl.addEventListener("pointercancel", (e) => { if (grip) { grip.moved = true; gripEnd(e); } });
+// moving the map is a sign the user wants to see it: fold the panel out of the way
+map.on("dragstart", () => { if (phone.matches) sheetMin(true); });
+map.on("zoomstart", (e) => { if (phone.matches && e.originalEvent) sheetMin(true); });
+// keep the elevation profile, the credits and the tool column just above the panel,
+// whatever its height; the tool column goes when it has less than two rows of room
+function sheetSpace() {
+  const h = sheet.offsetHeight;
+  document.documentElement.style.setProperty("--sheet-h", h + "px");
+  // an open dock (profile, section, panorama, flight player) on top of the panel
+  const dock = Math.max(0, ...[...document.querySelectorAll(".dock")].map((d) => d.offsetHeight));
+  document.documentElement.style.setProperty("--dock-h", (dock ? dock + 8 : 0) + "px");
+  // the room between the tool column's top (66 px) and the panel's top, less a 10 px gap
+  const r = sheet.getBoundingClientRect();
+  document.body.classList.toggle("tools-hide", phone.matches && h > 0 && r.left < 60 && r.top - dock - 76 < 88);
+}
+const spaceObs = new ResizeObserver(sheetSpace);
+spaceObs.observe(sheet);
+document.querySelectorAll(".dock").forEach((d) => spaceObs.observe(d));
+addEventListener("resize", sheetSpace);
+if (phone.matches) sheetMin(true);
+
+// ---------- camera panel: where the view is from ----------
+const cam = $("cam");
+let camLL = null;
+function camUpdate() {
+  if (cam.hidden) return;
+  const tr = map.transform;
+  camLL = tr.getCameraLngLat();
+  const alt = tr.getCameraAltitude();
+  const b = (map.getBearing() + 360) % 360;
+  $("cam-needle").style.transform = `rotate(${b}deg)`;
+  $("cam-bearing").textContent = Math.round(b) + "° " + aspectName(b);
+  const p = map.getPitch();
+  $("cam-pitch").textContent = p < 1 ? "מבט אנכי" : Math.round(90 - p) + "° מתחת לאופק";
+  // the 3D scene stretches heights by the exaggeration; divide it out so the
+  // numbers are real metres, like every other height in the app
+  const k = map.terrain ? exag() : 1;
+  const ground = map.terrain ? map.terrain.getElevationForLngLatZoom(camLL, tr.tileZoom) : 0;
+  $("cam-alt").textContent = fmt.m(alt / k);
+  $("cam-agl").textContent = map.terrain ? fmt.m((alt - ground) / k) : "-";
+  $("cam-coord").textContent = fmt.coord(camLL.lng, camLL.lat);
+  $("cam-note").hidden = k === 1;
+  $("cam-note").textContent = `הגבהים אמיתיים; התמונה מוגזמת לגובה פי ${k}.`;
+}
+let camRaf = 0;
+map.on("move", () => { if (!cam.hidden && !camRaf) camRaf = requestAnimationFrame(() => { camRaf = 0; camUpdate(); }); });
+map.on("idle", camUpdate);
+function camShow(on) {
+  cam.hidden = !on;
+  $("btn-cam").classList.toggle("on", on);
+  $("btn-cam").setAttribute("aria-pressed", on);
+  localStorage.setItem("topo-cam", on ? "1" : "");
+  camUpdate();
+}
+$("btn-cam").onclick = () => camShow(cam.hidden);
+$("cam-close").onclick = () => camShow(false);
+$("cam-coord").onclick = () => navigator.clipboard.writeText($("cam-coord").textContent).then(() => toastOk("הנ\"צ הועתק")).catch(() => toastErr("ההעתקה נכשלה"));
+camShow(!!localStorage.getItem("topo-cam"));
+
+ride.init(map);
+sight.init(map);
+dominance.init(map);
+drainage.init(map);
+realestate.init(map);
+sun.init(map);
+buildings.init(map);
+numedit.init();
+flight.init(map, { sheetMin });
+
+// ---------- view state in the URL (see state.js and CLAUDE.md) ----------
+const LAYERS = { c: "l-contours", h: "l-hillshade", d: "l-buildings", k: "l-bike" };
+state.registerGlobals(() => {
+  const l = Object.keys(LAYERS).filter((k) => $(LAYERS[k]).checked).join("") || "-";
+  return {
+    m: mode === "explore" ? null : mode,
+    b: base === "terrain" ? null : base,
+    l: l === "ch" ? null : l,
+    x: exag() === 1.5 ? null : exag(),
+    t: is3d ? null : 0,
+    cam: cam.hidden ? null : 1,
+  };
+}, (g) => {
+  if (!location.search) return;
+  if (g.b && document.querySelector(`#base button[data-base="${g.b}"]`)) {
+    base = g.b;
+    document.querySelectorAll("#base button").forEach((x) => x.classList.toggle("on", x.dataset.base === base));
+  }
+  const l = g.l == null ? "ch" : String(g.l);
+  for (const [k, id] of Object.entries(LAYERS)) $(id).checked = l.includes(k);
+  applyBase();
+  if (Number.isFinite(g.x)) { $("exag").value = g.x; $("exag").oninput(); }
+  if (g.t === 0) set3d(false, !startHash);
+  camShow(g.cam === 1);
+  if (g.m && document.querySelector(`#modes button[data-mode="${g.m}"]`)) setMode(g.m);
+});
+state.register("explore", {
+  getState: () => ptLL && { p: ptLL },
+  setState: (o) => { if (o.p && o.p.lng) explorePoint(o.p); },
+}, { mode: true });
+for (const [k, m] of Object.entries(modules)) state.register(k, m, { mode: true });
+state.register("sec", section, { mode: false });
+$("btn-share").onclick = state.share;
+exp3d.init(map, { maxzoom: meta.maxzoom });
+section.init(map, { sheetMin, maxzoom: meta.maxzoom });
+flightfiles.init();
+// in flight mode a dropped file becomes the flight path instead of a route file on the map
+tracks.init(map, { setMode, bounds: meta.bounds,
+  takeDrop: (files) => mode === "flight" && (flightfiles.open(files), true),
+  dropText: () => mode === "flight" && "שחררו כדי לטוס לאורך הקובץ" });
+state.register("trk", tracks, { mode: false });
+watchPops();
+state.restore({ map, camera: startHash }).then(() => performance.mark("ready"));
+
+// ---------- search (Nominatim; one request per submitted query, as its usage policy asks) ----------
+let results = [];
+$("search").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("q").value.trim();
+  if (!q) return;
+  const coord = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (coord) {
+    let [a, b] = [parseFloat(coord[1]), parseFloat(coord[2])];
+    const ll = a > b ? { lng: b, lat: a } : { lng: a, lat: b };   // in Israel lat (29-33) > lng (34-36)
+    return goTo({ lng: ll.lng, lat: ll.lat, name: fmt.coord(ll.lng, ll.lat) });
+  }
+  const url = "https://nominatim.openstreetmap.org/search?" + new URLSearchParams({
+    q, format: "jsonv2", limit: "7", "accept-language": "he", countrycodes: "il,ps", viewbox: "33.9,33.4,36.0,29.4", bounded: "1",
+  });
+  const ul = $("results");
+  ul.hidden = false; ul.innerHTML = '<li class="loading">מחפש...</li>';
+  try {
+    results = await fetch(url).then((r) => r.json());
+  } catch { ul.innerHTML = '<li class="credit">החיפוש נכשל. בדקו את החיבור ונסו שוב.</li>'; return; }
+  if (!results.length) { ul.innerHTML = '<li class="credit">לא נמצאו תוצאות</li>'; return; }
+  ul.innerHTML = "";
+  results.forEach((r) => {
+    const li = document.createElement("li");
+    const parts = r.display_name.split(",");
+    li.innerHTML = `<div class="t">${esc(parts[0])}<small>${esc(parts.slice(1, 3).join(","))}</small></div>`;
+    if (mode === "ride") {
+      for (const [k, label] of [["a", "מוצא"], ["b", "יעד"]]) {
+        const bt = document.createElement("button");
+        bt.className = "btn ghost"; bt.textContent = label; bt.type = "button";
+        bt.onclick = (ev) => { ev.stopPropagation(); ul.hidden = true; ride.setPoint(k, { lng: +r.lon, lat: +r.lat }); map.flyTo({ center: [+r.lon, +r.lat], zoom: Math.max(map.getZoom(), 12) }); };
+        li.appendChild(bt);
+      }
+    }
+    li.onclick = () => goTo({ lng: +r.lon, lat: +r.lat, name: parts[0], bbox: r.boundingbox });
+    ul.appendChild(li);
+  });
+  const credit = document.createElement("li");
+  credit.className = "credit";
+  credit.innerHTML = 'חיפוש: Nominatim, ' + OSM_ATTR;
+  ul.appendChild(credit);
+};
+function goTo({ lng, lat, name, bbox }) {
+  $("results").hidden = true;
+  if (bbox) {
+    const [s, n, w, e] = bbox.map(Number);
+    if (n - s > 0.02) { map.fitBounds([[w, s], [e, n]], { padding: 60, pitch: map.getPitch(), maxZoom: 15 }); return; }
+  }
+  map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 14), essential: true });
+  if (mode === "explore") explorePoint({ lng, lat });
+}
+$("q").addEventListener("input", () => { if (!$("q").value) $("results").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("results").hidden = true; });
+function esc(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }

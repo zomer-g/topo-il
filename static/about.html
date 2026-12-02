@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>אודות טופו ישראל</title>
+<meta name="description" content="על טופו ישראל: מפה טופוגרפית תלת-ממדית של ישראל, מאיפה הגבהים, איך נבנו ומה אפשר לעשות באתר.">
+<link rel="icon" href="/static/icons/favicon.ico" sizes="48x48">
+<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#1f7a4d">
+<style>
+  :root{--fg:#1d2420;--muted:#5f6b64;--line:#e3e7e4;--accent:#1f7a4d;--accent-2:#e8f3ed;
+    font-family:system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif}
+  body{margin:0;color:var(--fg);background:#f6f4ef;line-height:1.65}
+  header{background:var(--accent);color:#fff}
+  header .in{max-width:760px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;gap:12px}
+  header img{width:36px;height:36px;border-radius:8px;box-shadow:0 0 0 1px rgba(255,255,255,.35)}
+  header a.back{margin-inline-start:auto;color:#fff;background:rgba(255,255,255,.16);padding:7px 14px;border-radius:10px;text-decoration:none;font-weight:600}
+  header a.back:hover{background:rgba(255,255,255,.28)}
+  header h1{font-size:20px;margin:0}
+  main{max-width:760px;margin:0 auto;padding:8px 20px 48px}
+  section{background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(20,30,25,.07);padding:4px 22px 16px;margin:18px 0}
+  h2{font-size:18px;margin:16px 0 6px;color:var(--accent)}
+  p,li{font-size:15.5px}
+  ul,ol{padding-inline-start:20px;margin:6px 0}
+  li{margin:4px 0}
+  a{color:var(--accent)}
+  .cta{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600;margin:6px 0 4px}
+  .cta:hover{filter:brightness(1.1)}
+  .muted{color:var(--muted);font-size:14px}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:8px 0}
+  dt{color:var(--muted)}
+  dd{margin:0}
+  footer{text-align:center;color:var(--muted);font-size:13px;padding:0 20px 30px}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <img src="/static/icons/icon-192.png" alt="">
+  <h1>אודות טופו ישראל</h1>
+  <a class="back" href="/help">מדריך לכלים</a>
+  <a class="back" href="/" style="margin-inline-start:0">חזרה למפה</a>
+</div></header>
+
+<main>
+<section>
+  <h2>מה זה</h2>
+  <p>טופו ישראל היא מפה טופוגרפית תלת-ממדית של ישראל שעובדת בדפדפן, במחשב ובטלפון. אפשר לסובב ולהטות את השטח, לראות גובה בכל נקודה, ולנתח את השטח: מסלולי אופניים לפי עליות, שדה ראייה וקו ראייה, ושטח שולט ונשלט, ולטוס מעליו במסלול שמסמנים.</p>
+  <ul>
+    <li><b>חקירה:</b> תבליט, קווי גובה, הצללה וצילום אוויר. לחיצה על נקודה נותנת גובה, שיפוע, כיוון המדרון ונ"צ.</li>
+    <li><b>רכיבה:</b> מסלול אופניים בין שתי נקודות בשלוש חלופות: הכי ישיר, מאוזן ומינימום עליות. המסלול צבוע לפי שיפוע, עם פרופיל גובה וייצוא GPX.</li>
+    <li><b>תצפית:</b> שדה ראייה, כלומר מה רואים מנקודה או מאיפה רואים אותה, וקו ראייה בין שתי נקודות.</li>
+    <li><b>שליטה:</b> אילו אזורים בשטח המוצג שולטים על סביבתם ואילו נשלטים, לפי גובה יחסי או לפי מדד ראייה.</li>
+    <li><b>אור וצל:</b> הצללים שהשטח מטיל לפי מיקום השמש האמיתי, בכל תאריך ושעה, עם הרצה של מהלך היום.</li>
+    <li><b>קבצי מסלול:</b> פותחים קובץ KML, KMZ, GPX או GeoJSON ורואים אותו על המפה התלת-ממדית, עם אורך, עלייה וירידה, חתך שטח, טיסה לאורכו והורדה כ-GPX. הקובץ נקרא בדפדפן ולא נשלח לשרת.</li>
+    <li><b>טיסה:</b> מסמנים מסלול על המפה, בוחרים גובה מעל הקרקע ולאן המצלמה מביטה (קדימה, לצדדים או אל נקודה קבועה), וצופים בטיסה. אפשר להקליט אותה לסרטון ולשתף קישור.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>מקור הגבהים</h2>
+  <p>הגבהים באתר מבוססים על שכבת קווי הגובה של המרכז למיפוי ישראל: קווים כל 5 מטר גובה לכל שטח המדינה. הקובץ זמין להורדה בגרסאות לעם:</p>
+  <a class="cta" href="https://www.over.org.il/versions/45197489-1ecf-4698-846f-2cbe2c010889" target="_blank" rel="noopener">לקובץ קווי הגובה</a>
+  <h2>איך נבנה המודל התלת-ממדי</h2>
+  <ol>
+    <li><b>רסטר:</b> קווי הגובה הוטלו לרשת ישראל (ITM) ונצרבו לרשת תאים של 10 מטר.</li>
+    <li><b>ים ושטח מחוץ למיפוי:</b> שטח רחוק יותר מקילומטר מקו גובה סומן כ"אין נתון", כדי שלא יומצאו בו גבעות.</li>
+    <li><b>משולשים (TIN):</b> בין נקודות הקווים נבנתה רשת משולשים, וכל תא קיבל את גובהו מהמשולש שהוא נופל בו, עם החלקה קלה. בין שני קווים השטח עולה בקו ישר, ולכן מה שביניהם הוא הערכה ופרטים קטנים מ-5 מטר גובה לא נמצאים במודל.</li>
+    <li><b>אריחים:</b> המודל עוגל ל-25 ס"מ, הוטל לרשת של מפות הרשת (Web Mercator) ונארז לאריחי תמונה (Terrarium WebP) בזומים 5 עד 13, בקובץ PMTiles אחד. כל פיקסל בלי נתון מסומן באריח, ומים מוצגים שטוחים בגובה החוף (הים כ-0, הכנרת כ-210-, ים המלח כ-420-). השרת שולף מהקובץ כל אריח בנפרד, והדפדפן מבקש רק את האריחים של האזור שמוצג ושומר אותם במטמון.</li>
+    <li><b>ציור:</b> MapLibre מצייר מהאריחים את התבליט ואת ההצללה, והספרייה maplibre-contour מחשבת מהם את קווי הגובה שבמפה. החתך, הראייה, השליטה, הניקוז והצללים מחושבים בדפדפן מאותם אריחים. גובה הדרכים לניתוב נדגם מאותו מודל כשהוכנה רשת הדרכים.</li>
+  </ol>
+  <h2>הורדת מודל הגבהים</h2>
+  <p>המודל של כל הארץ, כקובץ GeoTIFF אחד: תאים של 10 מטר ברשת ישראל (<span dir="ltr">ITM, EPSG:2039</span>), גובה במטרים מעל פני הים, Float32. בים, באגמים ומחוץ לשטח המיפוי אין ערך (NaN). הקובץ כולל שכבות מוקטנות, כך שתוכנות GIS כמו <span dir="ltr">QGIS, ArcGIS ו-Global Mapper</span> מציגות אותו מהר.</p>
+  <a class="cta" href="/download/israel-dem-10m-itm.tif" download>להורדת המודל (GeoTIFF, 188 MB)</a>
+  <p class="muted">לאזור מסוים, גם ב-UTM או כמודל תלת-ממדי (DXF, OBJ, STL), השתמשו בכלי הייצוא במפה. מקור הנתונים: קווי הגובה של המרכז למיפוי ישראל. בשימוש בקובץ ציינו את המקור.</p>
+</section>
+
+<section>
+  <h2>איך מחושבים הניתוחים</h2>
+  <dl>
+    <dt>מסלול רכיבה</dt>
+    <dd>חיפוש הדרך הזולה ביותר ברשת הדרכים והשבילים של OpenStreetMap. המחיר של כל קטע הוא האורך שלו, מוכפל לפי סוג הדרך, ועוד משקל לעלייה. עלייה תלולה נספרת ככבדה יותר מאותה עלייה במתינות. הגובה לאורך כל דרך נלקח ממודל הגבהים של האתר. החישוב רץ בשרת שלנו (אלגוריתם Dijkstra) על עותק של רשת הדרכים שהוכן מראש, בלי כבישים מהירים, ולא בשירות ניתוב חיצוני.</dd>
+    <dt>שדה ראייה</dt>
+    <dd>קרני ראייה מהצופה לכל הכיוונים, על פני מודל הגבהים, כולל עקמומיות כדור הארץ ושבירת האור באטמוספרה. החישוב רץ בדפדפן.</dd>
+    <dt>שליטה</dt>
+    <dd>"גובה יחסי" משווה כל נקודה לממוצע הגבהים סביבה בקנה המידה שנבחר. "מדד ראייה" מחשב איזה חלק מהשטח בקנה המידה שנבחר נראה מהנקודה, בגובה עין.</dd>
+    <dt>ניקוז</dt>
+    <dd>מילוי שקעים במודל, כיוון זרימה מכל תא אל אחד משמונת שכניו, בירידה התלולה ביותר (D8), וצבירת השטח שמתנקז לכל תא. ממנה נגזרים הנחלים, האגנים וקווי פרשת המים.</dd>
+    <dt>אור וצל</dt>
+    <dd>מיקום השמש (גובה וכיוון) מחושב מהתאריך והשעה בנוסחאות אסטרונומיות מקובלות. אחר כך עוברים על המודל בקווים מקבילים בכיוון האור, ובכל צעד שומרים את הגובה המינימלי שעוד מקבל שמש: נקודה שנמוכה ממנו נמצאת בצל של שטח שבינה לבין השמש. החישוב רץ בדפדפן.</dd>
+  </dl>
+  <p>כל הניתוחים חוץ ממסלול הרכיבה רצים בדפדפן, על אריחי הגבהים של האתר, ולא נשלחים לשום שרת.</p>
+  <p class="muted">מגבלות: בניינים, צמחייה וגשרים אינם במודל, ולכן בעיר ובחורש הראייה בפועל קטנה יותר. מחוץ לשטח המיפוי אין נתוני גובה. מסלול שהאתר מציע אינו ערובה שהדרך עבירה, פתוחה או בטוחה.</p>
+</section>
+
+<section>
+  <h2>מפות ונתונים נוספים</h2>
+  <ul>
+    <li>מפת בסיס: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, נתונים מ-<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>. מאותה מפה גם שמות הפסגות והמקומות בכלי הפסגות ושבילי האופניים המסומנים.</li>
+    <li>רשת הדרכים לניתוב: נתוני <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> ברישיון ODbL, מקובץ של <a href="https://download.geofabrik.de" target="_blank" rel="noopener">Geofabrik</a>. הגרף לניתוב נבנה מהם מראש.</li>
+    <li>חיפוש מקומות: שירות הגאוקודינג <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a> של OpenStreetMap, שמתרגם שם של מקום למיקום.</li>
+    <li>מפת OSM: אריחי המפה של <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</li>
+    <li>מחירי דיור: מאגר עסקאות הנדל"ן של רשות המסים, שכבות שכונות, גושים וחלקות של המרכז למיפוי ישראל ואזורים סטטיסטיים של הלמ"ס, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>.</li>
+    <li>צילום אוויר: Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>. Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community.</li>
+    <li>תוכנה: <a href="https://maplibre.org" target="_blank" rel="noopener">MapLibre GL JS</a>, <a href="https://github.com/onthegomap/maplibre-contour" target="_blank" rel="noopener">maplibre-contour</a> ו-<a href="https://github.com/mapbox/mapbox-gl-rtl-text" target="_blank" rel="noopener">mapbox-gl-rtl-text</a> בדפדפן, ו-<a href="https://fastapi.tiangolo.com" target="_blank" rel="noopener">FastAPI</a>, <a href="https://scipy.org" target="_blank" rel="noopener">SciPy</a> (חיפוש המסלול) ו-<a href="https://github.com/protomaps/PMTiles" target="_blank" rel="noopener">PMTiles</a> בשרת.</li>
+  </ul>
+</section>
+
+<section id="privacy">
+  <h2>מדיניות פרטיות</h2>
+  <p>האתר לא דורש הרשמה, לא שומר עוגיות ולא מפעיל כלי מעקב, פרסום או סטטיסטיקה. אין באתר מאגר של משתמשים.</p>
+  <ul>
+    <li><b>מה נשאר אצלכם:</b> קבצי מסלול שפותחים באתר נקראים בדפדפן בלבד ולא נשלחים לשרת. גם המיקום שלכם, כשמבקשים אותו (כפתור המיקום, או "המיקום שלי" בכלי הפסגות), נשאר בדפדפן ומשמש רק להזזת המפה או כנקודת תצפית. הדפדפן שומר אצלכם שתי העדפות תצוגה (חלונית נקודת הצפייה והגזמת הגובה בחתך).</li>
+    <li><b>מה מגיע לשרת שלנו:</b> בקשות לאריחי גבהים לפי האזור שמוצג, ונקודות המוצא והיעד כשמבקשים מסלול רכיבה. השרת עצמו לא שומר אותן. ספק האירוח שומר, כמו כל שרת, יומני גישה טכניים (כתובת IP, זמן, הכתובת שהתבקשה). נקודות המסלול הן חלק מהכתובת שהתבקשה, ולכן הן מופיעות ביומנים האלה.</li>
+    <li><b>שירותים חיצוניים:</b> בכל טעינה המפה מבקשת מ-OpenFreeMap את מפת הבסיס (סגנון, אריחים וגופנים לפי האזור שמוצג), ומ-Esri את פרטי שירות צילום האוויר לשורת הקרדיט. אריחי צילום אוויר מ-Esri ואריחים מ-OpenStreetMap נטענים רק כשבוחרים ברקע הזה. בחיפוש מקום, הטקסט שהקלדתם נשלח מהדפדפן ישירות ל-Nominatim של OpenStreetMap, ולא דרך השרת שלנו. נ"צ שמדביקים בחיפוש לא נשלח לשום מקום. במצב נדל"ן המפה מבקשת את האזורים והמחירים ישירות מ<a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a> (over.org.il), לפי האזור שעל המסך. שירותים אלה מקבלים את כתובת ה-IP שלכם ואת מה שהתבקש, לפי מדיניות הפרטיות שלהם.</li>
+    <li><b>קישור שיתוף:</b> הקישור מכיל את מה שמוצג במפה, כולל נקודות שסימנתם ועותק מפושט של מסלולים שפתחתם. מי שמקבל את הקישור יראה אותם.</li>
+  </ul>
+</section>
+
+<section id="accessibility">
+  <h2>הצהרת נגישות</h2>
+  <p>אנחנו רוצים שכל אחד יוכל להשתמש באתר, ופועלים להנגיש אותו ככל האפשר, בהתאם לתקנות שוויון זכויות לאנשים עם מוגבלות (התאמות נגישות לשירות) ולתקן הישראלי 5568, המבוסס על הנחיות WCAG 2.0 ברמה AA.</p>
+  <ul>
+    <li><b>מה נעשה:</b> האתר בעברית ומימין לשמאל, עובד במחשב ובטלפון ומתאים את עצמו לגודל המסך. לכפתורים יש תוויות טקסט או תוויות לקוראי מסך. אפשר להגדיל את הטקסט בהגדרות הדפדפן. במפה עצמה אפשר להזיז ולהגדיל גם במקלדת, במקשי החצים ובמקשי הפלוס והמינוס. דפי האודות והמדריך הם טקסט רגיל ונגיש.</li>
+    <li><b>מגבלות ידועות:</b> המפה התלת-ממדית והניתוחים שעליה (שדה ראייה, שליטה, ניקוז, טיסה) הם חזותיים מטבעם, ואין להם חלופה מלאה בטקסט. חלק מהפעולות, כמו סימון נקודות וציור קווים על המפה, דורשות עכבר או מגע. צילום האוויר ומפות הבסיס מגיעים מספקים חיצוניים, ואין לנו שליטה על הנגישות שלהם.</li>
+    <li><b>נתקלתם בבעיה?</b> נשמח לשמוע ולתקן. כתבו לנו וציינו באיזה עמוד או כלי מדובר ומה הבעיה, ואם אפשר גם באיזה דפדפן ומכשיר השתמשתם.</li>
+  </ul>
+  <p class="muted">ההצהרה עודכנה בנובמבר 2026.</p>
+</section>
+
+<section id="contact">
+  <h2>יצירת קשר</h2>
+  <p>לפניות בנושאי נגישות ופרטיות: גיא זומר, <a href="mailto:guy@z-g.co.il" dir="ltr">guy@z-g.co.il</a></p>
+</section>
+</main>
+
+<footer><a href="/help">מדריך לכל הכלים</a> · <a href="#privacy">פרטיות</a> · <a href="#accessibility">נגישות</a> · <a href="/">חזרה למפה</a></footer>
+</body>
+</html>
