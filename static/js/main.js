@@ -16,6 +16,7 @@ import * as buildings from "./buildings.js";
 import * as numedit from "./numedit.js";
 import * as mousemode from "./mousemode.js";
 import * as imagery from "./imagery.js";
+import * as weather from "./weather.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -336,6 +337,7 @@ document.querySelectorAll("#modes button").forEach((b) => (b.onclick = () => {
 map.on("click", (e) => {
   if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
   if (section.onMapClick(e)) return;
+  if (mode === "explore" && weather.onMapClick(e)) return;
   if (mode === "explore") explorePoint(e.lngLat);
   else modules[mode].onClick && modules[mode].onClick(e);
 });
@@ -515,10 +517,11 @@ sun.init(map);
 buildings.init(map);
 numedit.init();
 mousemode.init(map);
+weather.init(map);
 flight.init(map, { sheetMin });
 
 // ---------- view state in the URL (see state.js and CLAUDE.md) ----------
-const LAYERS = { c: "l-contours", h: "l-hillshade", d: "l-buildings", k: "l-bike" };
+const LAYERS = { c: "l-contours", h: "l-hillshade", d: "l-buildings", k: "l-bike", w: "l-weather" };
 state.registerGlobals(() => {
   const l = Object.keys(LAYERS).filter((k) => $(LAYERS[k]).checked).join("") || "-";
   return {
@@ -538,6 +541,7 @@ state.registerGlobals(() => {
   const l = g.l == null ? "ch" : String(g.l);
   for (const [k, id] of Object.entries(LAYERS)) $(id).checked = l.includes(k);
   applyBase();
+  weather.sync();
   if (Number.isFinite(g.x)) { $("exag").value = g.x; $("exag").oninput(); }
   if (g.t === 0) set3d(false, !startHash);
   camShow(g.cam === 1);

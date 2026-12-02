@@ -43,6 +43,10 @@
 - Floors per parcel from OVER: `GET /api/buildings/floors/15/{x}/{y}.geojson` (properties `id` gush-parcel, `f`, `y0`, `y1`, `d`; OVER PR #85, not deployed yet). While it answers 404 the client falls back to `static/data/floors-haifa.txt` (central Haifa sample, force-added past the `data/` ignore) plus `/api/tables/append_shape_ff3176b1/features?bbox=` (slow). A click reads `/api/nadlan/parcel/{g}/{h}` (floors, years, dwellings, address) anywhere.
 - Findings and open questions: `docs/building-heights.md`. `localStorage.setItem("bld-api", "<base url>")` points it at another OVER.
 
+## Weather stations (`static/js/weather.js`, `server/weather.py`, layer key `w`)
+- Public Netatmo home stations: latest temperature and humidity as dots coloured by temperature (layers panel "תחנות מזג אוויר"). The server reads `getpublicdata` over a 0.25 degree grid of Israel (about 100 calls, a full cell is split in four) every 20 minutes and serves `/api/weather/stations` (`{t, s: [[lng, lat, alt, temp, hum, unix]]}`); `/api/weather/status` shows the last pass or error.
+- Auth: Guy's Netatmo app "topo-il weather stations" (dev.netatmo.com/apps). xhostd secrets `NETATMO_CLIENT_ID`, `NETATMO_CLIENT_SECRET`, `NETATMO_REFRESH_TOKEN`. Netatmo rotates the refresh token, so the latest one is kept in storage at `weather/netatmo-refresh.txt` (tagged with a hash of the variable, so setting a new variable wins). Without the variables the layer stays empty (locally too). Limit: 500 requests an hour per user.
+
 ## Data (not in git)
 - Source: MAPI contour lines from over.org.il (dataset 45197489-1ecf-4698-846f-2cbe2c010889), field `height55` (text), 5 m interval, WGS84.
 - Working files are in C:\Users\zomer\Downloads: contours.parquet, contours_itm.gpkg (EPSG:2039), dem_raw_10m.tif, dem_raw_gushdan_5m.tif, dem_gushdan_5m.tif, israel-dem*.pmtiles, bike-graph.npz, osm\ (Geofabrik roads shapefile).

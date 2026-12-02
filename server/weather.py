@@ -1,0 +1,187 @@
+"""Public weather stations (Netatmo) over Israel, refreshed in the background.
+
+Netatmo's getpublicdata returns the public stations inside a lat/lon box. The
+country is read as a grid of cells (a box that holds many stations comes back
+thinned, so cells stay small, and a full cell is split once more). A full pass
+runs every REFRESH seconds and the result is kept in memory for
+/api/weather/stations.
+
+Auth: an OAuth app of Guy's on dev.netatmo.com. The variables NETATMO_CLIENT_ID,
+NETATMO_CLIENT_SECRET and NETATMO_REFRESH_TOKEN are xhostd secrets. Netatmo
+may hand back a new refresh token on every refresh, and the old one then stops
+working, so the latest one is kept in object storage (weather/netatmo-refresh.txt)
+and read from there first; the variable is the fallback (and wins again when it
+is changed, since the stored copy remembers which variable value it came from).
+
+Limits (dev.netatmo.com/guideline): 500 requests an hour per user, 50 per 10 s.
+One pass is about 70 to 100 requests, every 20 minutes.
+"""
+import hashlib, json, os, threading, time, urllib.parse, urllib.request
+
+API = "https://api.netatmo.com"
+REFRESH = 20 * 60
+KEY = "weather/netatmo-refresh.txt"
+# Israel and the areas around it, in cells of STEP degrees; cells wholly at sea are skipped
+LAT0, LAT1, LNG0, LNG1, STEP = 29.45, 33.35, 34.2, 35.95, 0.25
+FULL = 300          # a cell with this many stations is split in four (Netatmo thins big boxes)
+MAX_CALLS = 160     # per pass, well inside the hourly quota
+
+_lock = threading.Lock()
+_data = {"t": 0, "s": []}
+_status = {"state": "off", "error": None, "calls": 0, "pass_s": 0, "stations": 0, "t": 0}
+_access = {"token": None, "until": 0}
+
+
+def configured():
+    return all(os.environ.get(k) for k in ("NETATMO_CLIENT_ID", "NETATMO_CLIENT_SECRET", "NETATMO_REFRESH_TOKEN"))
+
+
+def _env_tag():
+    return hashlib.sha256(os.environ.get("NETATMO_REFRESH_TOKEN", "").encode()).hexdigest()[:16]
+
+
+def _stored_refresh():
+    """The latest refresh token from storage, if it was made from the current variable."""
+    try:
+        from server.tiles import s3, bucket
+        body = s3().get_object(Bucket=bucket(), Key=KEY)["Body"].read().decode()
+        tag, tok = body.split("\n", 1)
+        return tok.strip() if tag == _env_tag() and tok.strip() else None
+    except Exception:
+        return None
+
+
+def _store_refresh(tok):
+    try:
+        from server.tiles import s3, bucket
+        s3().put_object(Bucket=bucket(), Key=KEY, Body=(_env_tag() + "\n" + tok).encode(), ContentType="text/plain")
+    except Exception as e:
+        print("weather: storing the refresh token failed", repr(e), flush=True)
+
+
+def _post(url, data):
+    req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode(), method="POST")
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def _token():
+    if _access["token"] and time.time() < _access["until"] - 120:
+        return _access["token"]
+    last = None
+    for rt in dict.fromkeys(filter(None, [_stored_refresh(), os.environ.get("NETATMO_REFRESH_TOKEN")])):
+        try:
+            d = _post(API + "/oauth2/token", {
+                "grant_type": "refresh_token", "refresh_token": rt,
+                "client_id": os.environ["NETATMO_CLIENT_ID"], "client_secret": os.environ["NETATMO_CLIENT_SECRET"],
+            })
+        except Exception as e:
+            last = e
+            continue
+        _access.update(token=d["access_token"], until=time.time() + int(d.get("expires_in", 10800)))
+        new = d.get("refresh_token") or rt
+        if new != _stored_refresh():
+            _store_refresh(new)
+        return _access["token"]
+    raise RuntimeError(f"token refresh failed: {last!r}")
+
+
+def _get(box):
+    q = urllib.parse.urlencode({
+        "lat_ne": box[2], "lon_ne": box[3], "lat_sw": box[0], "lon_sw": box[1],
+        "required_data": "temperature", "filter": "true",
+    })
+    req = urllib.request.Request(f"{API}/api/getpublicdata?{q}", headers={"Authorization": "Bearer " + _token()})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r).get("body", [])
+
+
+def parse(body):
+    """Stations as [lng, lat, altitude, temperature, humidity, unix time]: the latest reading
+    of the module that measures temperature (humidity from the same module when it has it)."""
+    out = []
+    for st in body:
+        place = st.get("place") or {}
+        loc = place.get("location") or []
+        if len(loc) != 2:
+            continue
+        best = None
+        for m in (st.get("measures") or {}).values():
+            types, res = m.get("type"), m.get("res")
+            if not isinstance(types, list) or "temperature" not in types or not isinstance(res, dict) or not res:
+                continue
+            ts = max(res, key=lambda k: int(k))
+            vals = res[ts]
+            t = vals[types.index("temperature")] if len(vals) > types.index("temperature") else None
+            h = vals[types.index("humidity")] if "humidity" in types and len(vals) > types.index("humidity") else None
+            if t is None:
+                continue
+            if best is None or int(ts) > best[5]:
+                best = [round(float(loc[0]), 5), round(float(loc[1]), 5), place.get("altitude"), t, h, int(ts)]
+        if best:
+            out.append(best)
+    return out
+
+
+def _land(lat, lng):
+    """Rough: skip cells that are only Mediterranean (west of the coast line)."""
+    coast = 34.3 + (lat - 31.3) * 0.44 if lat > 31.3 else 34.2
+    return lng + STEP > coast - 0.05
+
+
+def _pass():
+    t0, calls, seen = time.time(), 0, {}
+    cells = []
+    lat = LAT0
+    while lat < LAT1:
+        lng = LNG0
+        while lng < LNG1:
+            if _land(lat, lng):
+                cells.append((lat, lng, lat + STEP, lng + STEP))
+            lng = round(lng + STEP, 4)
+        lat = round(lat + STEP, 4)
+    while cells and calls < MAX_CALLS:
+        box = cells.pop(0)
+        body = _get(box)
+        calls += 1
+        if len(body) >= FULL and box[2] - box[0] > STEP / 3:
+            mlat, mlng = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            cells[:0] = [(box[0], box[1], mlat, mlng), (box[0], mlng, mlat, box[3]),
+                         (mlat, box[1], box[2], mlng), (mlat, mlng, box[2], box[3])]
+        for s in parse(body):
+            seen[(s[0], s[1])] = s
+        time.sleep(0.25)
+    stations = list(seen.values())
+    with _lock:
+        _data.update(t=int(time.time()), s=stations)
+        _status.update(state="ok", error=None, calls=calls, pass_s=round(time.time() - t0), stations=len(stations), t=int(time.time()))
+    print(f"weather: {len(stations)} stations in {calls} calls, {time.time() - t0:.0f} s", flush=True)
+
+
+def _loop():
+    while True:
+        try:
+            _pass()
+        except Exception as e:
+            with _lock:
+                _status.update(state="error", error=repr(e)[:300])
+            print("weather: pass failed", repr(e), flush=True)
+        time.sleep(REFRESH)
+
+
+def start():
+    if not configured():
+        _status["state"] = "off"
+        return
+    _status["state"] = "loading"
+    threading.Thread(target=_loop, daemon=True, name="weather").start()
+
+
+def stations():
+    with _lock:
+        return {"t": _data["t"], "s": _data["s"]}
+
+
+def status():
+    with _lock:
+        return dict(_status)

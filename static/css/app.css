@@ -413,3 +413,10 @@ body.recording #fly-rec{pointer-events:auto}
 /* light and shadow mode */
 .sun-date{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px}
 .sun-date input{flex:1;min-width:0;font:inherit;padding:6px 8px;border:1px solid #d5dbd7;border-radius:9px;background:#fff}
+
+.wx-pop .maplibregl-popup-content{padding:10px 12px 10px 26px;font:13px/1.4 inherit}
+.wx-pop .wx-t{font-size:22px;font-weight:700}
+.wx-pop dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:4px 0}
+.wx-pop dt{color:var(--muted)}
+.wx-pop dd{margin:0}
+.wx-pop .fine{margin:4px 0 0;font-size:11px;color:var(--muted)}

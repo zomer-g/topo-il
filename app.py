@@ -7,6 +7,7 @@
                     object storage, cached in memory and by the browser for a year
 - /api/meta         tile version and bounds, so the viewer can build tile URLs
 - /api/route        bike routing that weighs climbing (see server/router.py)
+- /api/weather/stations  public Netatmo stations over Israel (see server/weather.py)
 - /tiles/{name}     raw PMTiles with Range support (kept for older clients)
 - /download/{name}  data files offered on the about page (the DEM as GeoTIFF),
                     streamed from object storage with Range support
@@ -20,14 +21,14 @@ listed, anyone may start an upload for it (it is discarded unless the hash
 matches, but it costs storage and bandwidth until then). Files ending in .pmtiles land in tiles/, .npz in routing/,
 .tif in downloads/.
 """
-import hashlib, os, re, secrets
+import hashlib, json, os, re, secrets
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import router
+from server import router, weather
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -51,6 +52,7 @@ YEAR = "public, max-age=31536000, immutable"
 @app.on_event("startup")
 def startup():
     router.load_async()
+    weather.start()
     try:
         DEM.header()
     except Exception as e:
@@ -86,6 +88,18 @@ def favicon():
     # for clients that ask the root path without reading the page's <link>
     return FileResponse(os.path.join(BASE, "static", "icons", "favicon.ico"),
                         headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/weather/stations")
+def weather_stations():
+    # refreshed every 20 minutes on the server; let browsers and proxies keep it 5
+    return Response(json.dumps(weather.stations(), separators=(",", ":")), media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=300"})
+
+
+@app.get("/api/weather/status")
+def weather_status():
+    return weather.status()
 
 
 @app.get("/healthz")
