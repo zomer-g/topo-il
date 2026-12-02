@@ -1,4 +1,12 @@
-"""Public weather stations (Netatmo) over Israel, refreshed in the background.
+"""Weather stations over Israel, refreshed in the background: the Israel
+Meteorological Service's own stations (IMS, about 85, calibrated) and public
+Netatmo home stations.
+
+IMS: the public "last hour" file (imslasthour.xml, 10-minute readings of every
+station, no token) is read every 10 minutes. It has no coordinates, so the
+stations' places, heights and Hebrew names come from ims_stations.json (from
+data.gov.il dataset ims_stat), matched by the English name. Its times are
+Israel standard time (UTC+2) all year.
 
 Netatmo's getpublicdata returns the public stations inside a lat/lon box. The
 country is read as a grid of cells (a box that holds many stations comes back
@@ -16,7 +24,8 @@ is changed, since the stored copy remembers which variable value it came from).
 Limits (dev.netatmo.com/guideline): 500 requests an hour per user, 50 per 10 s.
 One pass is about 70 to 100 requests, every 20 minutes.
 """
-import hashlib, json, os, threading, time, urllib.error, urllib.parse, urllib.request
+import datetime, hashlib, json, os, threading, time, urllib.error, urllib.parse, urllib.request
+import xml.etree.ElementTree as ET
 
 API = "https://api.netatmo.com"
 REFRESH = 20 * 60
@@ -26,8 +35,14 @@ LAT0, LAT1, LNG0, LNG1, STEP = 29.45, 33.35, 34.2, 35.95, 0.25
 FULL = 300          # a cell with this many stations is split in four (Netatmo thins big boxes)
 MAX_CALLS = 160     # per pass, well inside the hourly quota
 
+IMS_URL = "https://ims.gov.il/sites/default/files/ims_data/xml_files/imslasthour.xml"
+IMS_EVERY = 10 * 60
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ims_stations.json"), encoding="utf-8") as f:
+    IMS_PLACES = json.load(f)
+
 _lock = threading.Lock()
-_data = {"t": 0, "s": []}
+_data = {"t": 0, "s": [], "ti": 0, "i": []}
+_ims_status = {"state": "loading", "error": None, "stations": 0, "unplaced": [], "t": 0}
 _status = {"state": "off", "error": None, "calls": 0, "pass_s": 0, "stations": 0, "t": 0}
 _access = {"token": None, "until": 0}
 
@@ -187,7 +202,45 @@ def _loop():
         time.sleep(REFRESH)
 
 
+def parse_ims(xml_bytes):
+    """IMS stations as [lng, lat, altitude, temperature, humidity, unix time, Hebrew name]:
+    the latest reading of each station that has a temperature; plus the names not in IMS_PLACES."""
+    latest, unplaced = {}, set()
+    for o in ET.fromstring(xml_bytes).iter("Observation"):
+        name, td = (o.findtext("stn_name") or "").strip(), (o.findtext("TD") or "").strip()
+        if not td:
+            continue
+        if name not in IMS_PLACES:
+            unplaced.add(name)
+            continue
+        ts = datetime.datetime.fromisoformat(o.findtext("time_obs")).replace(
+            tzinfo=datetime.timezone(datetime.timedelta(hours=2))).timestamp()
+        if name in latest and latest[name][5] >= ts:
+            continue
+        rh = (o.findtext("RH") or "").strip()
+        lng, lat, alt, heb = IMS_PLACES[name]
+        latest[name] = [lng, lat, alt, float(td), float(rh) if rh else None, int(ts), heb]
+    return list(latest.values()), sorted(unplaced)
+
+
+def _ims_loop():
+    while True:
+        try:
+            req = urllib.request.Request(IMS_URL, headers={"User-Agent": "topo-il (weather layer)"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                st, unplaced = parse_ims(r.read())
+            with _lock:
+                _data.update(ti=int(time.time()), i=st)
+                _ims_status.update(state="ok", error=None, stations=len(st), unplaced=unplaced, t=int(time.time()))
+        except Exception as e:
+            with _lock:
+                _ims_status.update(state="error", error=repr(e)[:300])
+            print("weather: IMS failed", repr(e), flush=True)
+        time.sleep(IMS_EVERY)
+
+
 def start():
+    threading.Thread(target=_ims_loop, daemon=True, name="weather-ims").start()
     if not configured():
         _status["state"] = "off"
         return
@@ -197,9 +250,9 @@ def start():
 
 def stations():
     with _lock:
-        return {"t": _data["t"], "s": _data["s"]}
+        return {"t": _data["t"], "s": _data["s"], "ti": _data["ti"], "i": _data["i"]}
 
 
 def status():
     with _lock:
-        return dict(_status)
+        return {**_status, "ims": dict(_ims_status)}

@@ -1,12 +1,14 @@
-// Public weather stations (Netatmo): the latest temperature and humidity of each
-// station, as dots coloured by temperature, with the value written beside them
-// when zoomed in. The server reads Netatmo every 20 minutes (server/weather.py);
+// Weather stations: the latest temperature and humidity of each station, as dots
+// coloured by temperature, with the value written beside them when zoomed in.
+// Two sources: the Israel Meteorological Service's own stations (IMS, larger dots
+// with a dark ring, names) and public Netatmo home stations (small dots).
+// The server reads IMS every 10 minutes and Netatmo every 20 (server/weather.py);
 // the layer asks again every 5 minutes while it is on. Layers panel checkbox
 // "l-weather", link layer key "w".
 import { $ } from "./util.js";
 
 const SRC = "x-wx", OLD = 3 * 3600;   // readings older than 3 hours are left out
-let map, timer = null, popup = null, last = null, count = 0;
+let map, timer = null, popup = null, last = null, count = 0, countIms = 0;
 
 const ago = (s) => {
   const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60));
@@ -15,22 +17,24 @@ const ago = (s) => {
 
 function geojson(d) {
   const now = Date.now() / 1000;
-  return {
-    type: "FeatureCollection",
-    features: d.s.filter((s) => now - s[5] < OLD && s[3] > -30 && s[3] < 60).map((s) => ({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: [s[0], s[1]] },
-      properties: { alt: s[2], t: s[3], h: s[4], ts: s[5], lbl: Math.round(s[3]) + "°" },
-    })),
-  };
+  const ok = (s) => now - s[5] < OLD && s[3] > -30 && s[3] < 60;
+  const f = (s, ims) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [s[0], s[1]] },
+    properties: { alt: s[2], t: s[3], h: s[4], ts: s[5], ims: ims ? 1 : 0, name: s[6] || "",
+      lbl: Math.round(s[3]) + "°" },
+  });
+  // IMS last, so they are drawn on top
+  return { type: "FeatureCollection",
+    features: [...(d.s || []).filter(ok).map((s) => f(s, false)), ...(d.i || []).filter(ok).map((s) => f(s, true))] };
 }
 
 function info() {
   const el = $("wx-info");
   if (!el) return;
   if (!last) { el.textContent = "טוען תחנות..."; return; }
-  if (!last.t) { el.textContent = "אין עדיין נתונים מהשרת."; return; }
-  el.textContent = `${count.toLocaleString("he-IL")} תחנות, עודכן ${ago(last.t)}. מקור: Netatmo, תחנות ביתיות ציבוריות.`;
+  if (!last.t && !last.ti) { el.textContent = "אין עדיין נתונים מהשרת."; return; }
+  el.textContent = `${countIms} תחנות של השירות המטאורולוגי (עיגול גדול עם מסגרת) ו-${count - countIms} תחנות ביתיות של Netatmo. עודכן ${ago(Math.max(last.t, last.ti))}.`;
 }
 
 async function load() {
@@ -40,6 +44,7 @@ async function load() {
     last = await r.json();
     const g = geojson(last);
     count = g.features.length;
+    countIms = g.features.filter((f) => f.properties.ims).length;
     map.getSource(SRC).setData(g);
   } catch (e) {
     console.warn("weather", e);
@@ -64,19 +69,24 @@ const TEMP_COLOR = ["interpolate", ["linear"], ["get", "t"],
 export function init(m) {
   map = m;
   map.addSource(SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] },
-    attribution: '<a href="https://weathermap.netatmo.com" target="_blank" rel="noopener">Netatmo</a>' });
+    attribution: '<a href="https://ims.gov.il" target="_blank" rel="noopener">השירות המטאורולוגי</a> | <a href="https://weathermap.netatmo.com" target="_blank" rel="noopener">Netatmo</a>' });
   map.addLayer({
     id: "x-wx-dot", type: "circle", source: SRC, layout: { visibility: "none" },
     paint: {
       "circle-color": TEMP_COLOR,
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 4, 11, 7, 15, 10],
-      "circle-stroke-color": "rgba(20,25,22,.75)", "circle-stroke-width": 1.5,
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, ["case", ["==", ["get", "ims"], 1], 6, 4],
+        11, ["case", ["==", ["get", "ims"], 1], 10, 7], 15, ["case", ["==", ["get", "ims"], 1], 13, 10]],
+      "circle-stroke-color": ["case", ["==", ["get", "ims"], 1], "#1d2420", "rgba(20,25,22,.6)"],
+      "circle-stroke-width": ["case", ["==", ["get", "ims"], 1], 3, 1.2],
       "circle-pitch-alignment": "map",
     },
   });
   map.addLayer({
-    id: "x-wx-lbl", type: "symbol", source: SRC, minzoom: 9, layout: {
-      visibility: "none", "text-field": ["get", "lbl"], "text-size": 13, "text-offset": [0, -1.2],
+    id: "x-wx-lbl", type: "symbol", source: SRC, layout: {
+      visibility: "none", "symbol-sort-key": ["-", 1, ["get", "ims"]],
+      "text-field": ["step", ["zoom"], ["case", ["==", ["get", "ims"], 1], ["get", "lbl"], ""],
+        9, ["case", ["==", ["get", "ims"], 1], ["concat", ["get", "lbl"], " ", ["get", "name"]], ["get", "lbl"]]],
+      "text-size": 13, "text-offset": [0, -1.3], "text-anchor": "bottom",
       "text-font": ["Noto Sans Regular"], "text-allow-overlap": false,
     },
     paint: { "text-color": "#1d2420", "text-halo-color": "rgba(255,255,255,.9)", "text-halo-width": 1.5 },
@@ -101,10 +111,12 @@ export function onMapClick(e) {
   popup && popup.remove();
   popup = new maplibregl.Popup({ closeButton: true, maxWidth: "240px", className: "wx-pop" })
     .setLngLat(f.geometry.coordinates)
-    .setHTML(`<div dir="rtl"><div class="wx-t">${(+p.t).toFixed(1)}°</div><dl>` +
+    .setHTML(`<div dir="rtl">${p.name ? `<b>${p.name}</b>` : ""}<div class="wx-t">${(+p.t).toFixed(1)}°</div><dl>` +
       (p.h !== "null" && p.h != null ? row("לחות", `${p.h}%`) : "") +
       (p.alt !== "null" && p.alt != null ? row("גובה התחנה", `${Math.round(p.alt)} מ'`) : "") +
-      row("נמדד", ago(+p.ts)) + `</dl><p class="fine">תחנה ביתית ציבורית של Netatmo. המיקום מוצג בקירוב.</p></div>`)
+      row("נמדד", ago(+p.ts)) + `</dl><p class="fine">${+p.ims
+        ? "תחנה של השירות המטאורולוגי (מדידה תקנית, 10 דקות)."
+        : "תחנה ביתית ציבורית של Netatmo. המיקום מוצג בקירוב, והדיוק תלוי בהצבת החיישן."}</p></div>`)
     .addTo(map);
   return true;
 }

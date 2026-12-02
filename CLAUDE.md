@@ -44,6 +44,7 @@
 - Findings and open questions: `docs/building-heights.md`. `localStorage.setItem("bld-api", "<base url>")` points it at another OVER.
 
 ## Weather stations (`static/js/weather.js`, `server/weather.py`, layer key `w`)
+- IMS stations (about 78, big dots with a dark ring and names): the public `imslasthour.xml` (no token) is read every 10 minutes; places, heights and Hebrew names come from `server/ims_stations.json` (data.gov.il dataset `ims_stat`, matched by English name; ASHALIM, BEER SHEVA BGU and LEV KINERET are missing there). IMS times are UTC+2 all year. `/api/weather/stations` also has `ti` and `i: [[lng, lat, alt, temp, hum, unix, name]]`.
 - Public Netatmo home stations: latest temperature and humidity as dots coloured by temperature (layers panel "תחנות מזג אוויר"). The server reads `getpublicdata` over a 0.25 degree grid of Israel (about 100 calls, a full cell is split in four) every 20 minutes and serves `/api/weather/stations` (`{t, s: [[lng, lat, alt, temp, hum, unix]]}`); `/api/weather/status` shows the last pass or error.
 - Auth: Guy's Netatmo app "topo-il weather stations" (dev.netatmo.com/apps). xhostd secrets `NETATMO_CLIENT_ID`, `NETATMO_CLIENT_SECRET`, `NETATMO_REFRESH_TOKEN`. Netatmo rotates the refresh token, so the latest one is kept in storage at `weather/netatmo-refresh.txt` (tagged with a hash of the variable, so setting a new variable wins). Without the variables the layer stays empty (locally too). Limit: 500 requests an hour per user.
 
