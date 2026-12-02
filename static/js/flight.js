@@ -449,6 +449,44 @@ function buildParams(p) {
   for (let i = 1; i < p.n; i++) tc[i] = tc[i - 1] + p.step / (((p.vA[i - 1] + p.vA[i]) / 2) / 3.6);
   p.tc = tc;
   p.T = tc[p.n - 1] + Math.max(0, p.L - (p.n - 1) * p.step) / (p.vA[p.n - 1] / 3.6);
+  buildTrack(p);
+}
+// The camera's track and heading. The curve passes every point, so short legs at a
+// high speed made sharp corners, and the heading (a chord from behind to ahead)
+// turned in kinks. The track is the curve averaged over about half a second of
+// flight, so fast turns are rounded like a plane's and slow flights barely change
+// (heights followed from a file keep the file's track); the heading is the track's
+// direction averaged twice over about 1.5 s of flight (at least 120 m), so the turn
+// rate itself changes smoothly.
+function buildTrack(p) {
+  const n = p.n, secs = (s, min) => Array.from(p.vA, (v) => Math.max(1, Math.round(Math.max(min, (v / 3.6) * s) / p.step)));
+  const wp = secs(0.5, 0);
+  p.fx = follow ? p.sx : smoothSym(smoothSym(p.sx, wp, p.loop), wp, p.loop);
+  p.fy = follow ? p.sy : smoothSym(smoothSym(p.sy, wp, p.loop), wp, p.loop);
+  const tx = new Float64Array(n), ty = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = p.loop ? (i - 1 + n) % n : Math.max(0, i - 1), b = p.loop ? (i + 1) % n : Math.min(n - 1, i + 1);
+    const dx = p.fx[b] - p.fx[a], dy = p.fy[b] - p.fy[a], l = Math.hypot(dx, dy) || 1;
+    tx[i] = dx / l; ty[i] = dy / l;
+  }
+  const wh = secs(1.5, 120);
+  p.hx = smoothSym(smoothSym(tx, wh, p.loop), wh, p.loop);
+  p.hy = smoothSym(smoothSym(ty, wh, p.loop), wh, p.loop);
+}
+// a moving average (w: a number or one per sample). An open path is extended past
+// its ends by point reflection (a[-k] = 2 a[0] - a[k]), so the first and last
+// samples stay where they are and the window keeps its size up to the ends.
+function smoothSym(a, w, loop) {
+  const n = a.length, out = new Float64Array(n);
+  if (loop) return Float64Array.from(smooth(a, w, true));
+  const m = n - 1, pre = new Float64Array(3 * n);
+  const ext = (k) => (k < 0 ? 2 * a[0] - a[-k] : k > m ? 2 * a[m] - a[2 * m - k] : a[k]);
+  for (let k = -m; k <= 2 * m; k++) pre[k + m + 1] = pre[k + m] + ext(k);
+  for (let i = 0; i < n; i++) {
+    const wi = Math.min(typeof w === "number" ? w : w[i], m);
+    out[i] = (pre[i + wi + m + 1] - pre[i - wi + m]) / (2 * wi + 1);
+  }
+  return out;
 }
 let altRaf = 0;
 function heightChanged() {
@@ -511,7 +549,7 @@ function sample(d) {
   const p = path;
   if (p.loop) d = ((d % p.L) + p.L) % p.L; else d = Math.max(0, Math.min(p.L, d));
   const f = d / p.step, i = Math.min(p.n - 1, Math.floor(f)), j = p.loop ? (i + 1) % p.n : Math.min(p.n - 1, i + 1), t = f - i;
-  return { x: p.sx[i] + (p.sx[j] - p.sx[i]) * t, y: p.sy[i] + (p.sy[j] - p.sy[i]) * t,
+  return { x: p.fx[i] + (p.fx[j] - p.fx[i]) * t, y: p.fy[i] + (p.fy[j] - p.fy[i]) * t,
            alt: p.alt[i] + (p.alt[j] - p.alt[i]) * t, ground: p.ground[i] + (p.ground[j] - p.ground[i]) * t };
 }
 // the camera at a distance along the path: position, height above sea level
@@ -529,10 +567,8 @@ function cameraAt(d, k = exag()) {
     // the scene is stretched vertically by the exaggeration, so is the view angle
     pitch = Math.atan2(hz, (c.alt - p.tgtEle) * k) / RAD;
   } else {
-    // heading from a little behind to a little ahead: turns start smoothly
-    const a = Math.max(120, Math.min(600, speedAt(d) / 3.6 * 2.5));
-    const b0 = sample(d - a), b1 = sample(d + a);
-    bearing = Math.atan2(b1.x - b0.x, b1.y - b0.y) / RAD;
+    // the smoothed heading (see buildTrack): turns start and end gently
+    bearing = Math.atan2(along(p.hx, d), along(p.hy, d)) / RAD;
     if (l === "left") bearing -= 90;
     if (l === "right") bearing += 90;
     pitch = 90 - along(p.tA, d);
