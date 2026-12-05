@@ -230,7 +230,12 @@ function lendBuildings() {
 const mx = (lng) => (lng + 180) / 360;
 const my = (lat) => { const r = lat * RAD; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
 const myInv = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD;
+// One canvas for every frame. While its picture is still being encoded, a newer sun
+// position waits and only the newest is drawn, so playback does not queue up frames
+// (docs/perf-audit.md #11).
+let shadowCv = null, encoding = false, nextSun = null;
 function drawBuildings(s) {
+  if (encoding) { nextSun = s; return; }
   const show = active && $("sun-bld").checked && s.alt > 0.5 && blds.length > 0;
   if (!show) { if (map.getLayer("x-sun-bld")) map.setLayoutProperty("x-sun-bld", "visibility", "none"); return; }
   const tan = Math.tan(s.alt * RAD), sa = Math.sin(s.az * RAD), ca = Math.cos(s.az * RAD);
@@ -251,12 +256,13 @@ function drawBuildings(s) {
     for (const p of a.concat(b)) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
   }
   if (!shapes.length) return;
-  // about half a metre per pixel, at most 4096 pixels a side
+  // about half a metre per pixel, at most 2048 pixels a side (still finer than the screen
+  // from zoom 15, where buildings show; 4096 was a 64 MB canvas to fill and encode)
   const mPerUnit = 40075016 * Math.cos(lat0 * RAD);
-  const scale = Math.min(mPerUnit / 0.5, 4096 / Math.max(x1 - x0, 1e-12), 4096 / Math.max(y1 - y0, 1e-12));
+  const scale = Math.min(mPerUnit / 0.5, 2048 / Math.max(x1 - x0, 1e-12), 2048 / Math.max(y1 - y0, 1e-12));
   const W = Math.max(1, Math.ceil((x1 - x0) * scale)), H = Math.max(1, Math.ceil((y1 - y0) * scale));
-  const cv = document.createElement("canvas");
-  cv.width = W; cv.height = H;
+  const cv = shadowCv || (shadowCv = document.createElement("canvas"));
+  cv.width = W; cv.height = H;     // also clears it
   const ctx = cv.getContext("2d");
   ctx.fillStyle = "rgb(22,26,62)";
   for (const sh of shapes) {
@@ -267,7 +273,10 @@ function drawBuildings(s) {
   }
   const X1 = x0 + W / scale, Y1 = y0 + H / scale;
   const coords = [[x0 * 360 - 180, myInv(y0)], [X1 * 360 - 180, myInv(y0)], [X1 * 360 - 180, myInv(Y1)], [x0 * 360 - 180, myInv(Y1)]];
+  encoding = true;
   cv.toBlob((blob) => {
+    encoding = false;
+    if (nextSun) { const n = nextSun; nextSun = null; drawBuildings(n); return; }
     if (!blob || !active) return;
     const url = URL.createObjectURL(blob);
     setOverlay(map, "x-sun-bld", url, coords, map.getLayer(BEFORE) ? BEFORE : undefined, 0.62);
