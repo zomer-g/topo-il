@@ -10,7 +10,7 @@ const EARTH = 6371008.8, CIRC = 2 * Math.PI * 6378137, REFRACTION = 0.13;
 
 // ---------- tile cache ----------
 const cache = new Map();        // key -> Promise<Float32Array|null>
-const MAX_TILES = 96;
+let MAX_TILES = 96;             // init may set a smaller cache (the quick-lookup worker)
 function tileKey(z, x, y) { return z + "/" + x + "/" + y; }
 function getTile(z, x, y) {
   const k = tileKey(z, x, y);
@@ -491,7 +491,7 @@ async function skyline({ lng, lat, obsH, range, step = 0.25, peaks = [] }) {
 
 // ---------- RPC ----------
 const handlers = {
-  init: ({ template, maxzoom }) => { TEMPLATE = template; MAXZ = maxzoom || 13; return true; },
+  init: ({ template, maxzoom, maxTiles }) => { TEMPLATE = template; MAXZ = maxzoom || 13; if (maxTiles) MAX_TILES = maxTiles; return true; },
   elevations: ({ points, z }) => elevations(points, z).then(a => Array.from(a)),
   elevationsFlat: ({ ll, z }, id) => elevationsFlat(ll, z, f => postMessage({ id, progress: f })),
   point: async ({ lng, lat }) => {

@@ -37,9 +37,14 @@ export const toastErr = (msg) => notify(msg, { type: "error" });
 
 // ---- analysis worker RPC ----
 const worker = new Worker("/static/js/analysis.worker.js");
+// Small lookups (the hover readout, a clicked point, heights for buildings and routes) go
+// to a second worker, so they still answer while a drainage, dominance or viewshed job
+// keeps the first one busy for seconds (docs/perf-audit.md #13). It keeps fewer tiles.
+const quick = new Worker("/static/js/analysis.worker.js");
+const QUICK = new Set(["elevations", "point"]);
 let seq = 0;
 const pending = new Map();
-worker.onmessage = (ev) => {
+worker.onmessage = quick.onmessage = (ev) => {
   const { id, result, error, progress } = ev.data;
   const p = pending.get(id);
   if (!p) return;
@@ -51,7 +56,8 @@ export function call(op, args, onProgress) {
   const id = ++seq;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, onProgress });
-    worker.postMessage({ id, op, args });
+    if (op === "init") quick.postMessage({ id: 0, op, args: { ...args, maxTiles: 32 } });
+    (QUICK.has(op) ? quick : worker).postMessage({ id, op, args });
   });
 }
 
