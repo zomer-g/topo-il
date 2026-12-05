@@ -247,6 +247,7 @@ function remove(table) {
   on.splice(i, 1);
   for (const k of [...tiles.keys()]) if (k.startsWith(table + "/")) tiles.delete(k);
   popup && popup.remove();
+  cardHide();
   renderOn();
   touch();
   if (!$("ov-results").hidden) onInput();
@@ -316,7 +317,7 @@ export function onMapClick(e) {
   if (!layers.length) return false;
   const pad = 4;
   const fs = map.queryRenderedFeatures([[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]], { layers });
-  if (!fs.length) return false;
+  if (!fs.length) { cardHide(); return false; }
   // Every layer under the click gets its own section, in the list's order.
   // A feature is drawn by a fill and a line layer and may come from several
   // tiles, so features are told apart by their properties.
@@ -346,15 +347,26 @@ export function onMapClick(e) {
     const more = feats.length > PER_LAYER ? `<p class="fine">ועוד ${feats.length - PER_LAYER} ישויות מהשכבה הזו בנקודה.</p>` : "";
     return `<section class="ov-sec"><b class="ov-h"><i class="ov-sw" style="background:${o.color}"></i>${esc(o.info.title)}</b>${cards}${more}</section>`;
   });
-  if (!sections.length) return false;
+  if (!sections.length) { cardHide(); return false; }
+  const html = `<div dir="rtl">${sections.join("")}` +
+    `<p class="fine">מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. ערכים ארוכים מקוצרים.</p></div>`;
   popup && popup.remove();
-  popup = new maplibregl.Popup({ closeButton: true, maxWidth: "320px", className: "ov-pop" })
-    .setLngLat(e.lngLat)
-    .setHTML(`<div dir="rtl">${sections.join("")}` +
-      `<p class="fine">מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. ערכים ארוכים מקוצרים.</p></div>`)
-    .addTo(map);
+  if (phone.matches) {
+    // phones: a card along the bottom of the screen; a popup beside the point
+    // would run off the narrow screen
+    $("ov-card-body").innerHTML = html;
+    $("ov-card").hidden = false;
+    $("ov-card").scrollTop = 0;
+  } else {
+    cardHide();
+    popup = new maplibregl.Popup({ closeButton: true, maxWidth: "320px", className: "ov-pop" })
+      .setLngLat(e.lngLat).setHTML(html).addTo(map);
+  }
   return true;
 }
+const phone = matchMedia("(max-width: 760px)");
+function cardHide() { const c = $("ov-card"); if (c) c.hidden = true; }
+$("ov-card-x").onclick = cardHide;
 
 // ---------- link state ----------
 export function getState() {

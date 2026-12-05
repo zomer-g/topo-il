@@ -383,7 +383,7 @@ async function explorePoint(ll) {
 $("pt-coord").onclick = () => {
   navigator.clipboard.writeText($("pt-coord").textContent).then(() => toastOk("הנ\"צ הועתק")).catch(() => toastErr("ההעתקה נכשלה"));
 };
-$("pt-clear").onclick = () => { ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true; state.touch(); };
+$("pt-clear").onclick = () => { ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true; sheetClose(); state.touch(); };
 $("pt-view").onclick = () => { setMode("sight"); sight.placeObserver(ptLL); };
 $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
@@ -400,7 +400,8 @@ export function setMode(m) {
   document.body.dataset.mode = m;
   document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
   document.querySelectorAll("#sheet section").forEach((s) => (s.hidden = s.dataset.panel !== m));
-  sheetOpen();
+  // explore opens its panel only once a point is picked, so the map stays clear
+  if (m !== "explore" || ptLL) sheetOpen(); else sheetClose();
   if (m === "explore" && ptMarker && ptLL) ptMarker.addTo(map);
   modules[m] && modules[m].activate && modules[m].activate();
 }
@@ -438,7 +439,8 @@ function sheetOpen() {
   document.body.classList.remove("sheet-closed");
   sheetSet("half");
 }
-$("sheet-close").onclick = () => { sheetSet("half"); document.body.classList.add("sheet-closed"); };
+function sheetClose() { sheetSet("half"); document.body.classList.add("sheet-closed"); }
+$("sheet-close").onclick = sheetClose;
 export { sheetMin };
 // the gap the panel keeps from the bottom: the mode bar's top plus 8 px (the mode bar
 // itself rises above the Android gesture bar by the safe-area inset)

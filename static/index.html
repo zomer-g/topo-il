@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="/static/css/section.css">
 <link rel="preconnect" href="https://tiles.openfreemap.org">
 </head>
-<body data-mode="explore">
+<body data-mode="explore" class="sheet-closed">
 <!-- Layout, button types, wording and notices follow docs/ux-spec.md -->
 <div id="map" aria-label="מפה"></div>
 
@@ -131,6 +131,8 @@
   <p class="fine" id="ov-max" hidden>מוצגות 5 שכבות, המספר המרבי. הסירו שכבה כדי להוסיף אחרת.</p>
   <p class="fine">כ-1,400 שכבות מפה ממשלתיות (GovMap, data.gov.il ועוד) מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. נטען רק מה שבתצוגה, ושכבות גדולות רק בזום קרוב.</p>
 </div>
+
+<div id="ov-card" class="ov-pop" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
 
 <aside id="sheet" aria-live="polite">
   <button id="sheet-grip" aria-label="הקטנה והגדלה של החלונית"></button>

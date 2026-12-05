@@ -527,3 +527,10 @@ body.recording #fly-rec{pointer-events:auto}
 #s2-note button{border:0;border-radius:14px;padding:4px 10px;font:inherit;font-size:12.5px;cursor:pointer}
 #s2-note .go{background:var(--accent);color:#fff}
 #s2-note .x{background:transparent;padding:2px 6px}
+/* OVER feature card on phones: a card above the mode bar instead of a popup */
+#ov-card{position:absolute;z-index:6;left:8px;right:8px;bottom:calc(var(--sb,90px) + 8px);max-height:45vh;max-height:45dvh;overflow:auto;
+  background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:10px 14px 8px;overscroll-behavior:contain}
+#ov-card[hidden]{display:none}
+#ov-card-x{position:sticky;top:0;float:left;margin:-4px -6px 0 0;background:var(--bg)}
+#ov-card dl{grid-template-columns:minmax(0,38%) minmax(0,1fr)}
+#ov-card dt{max-width:none}
