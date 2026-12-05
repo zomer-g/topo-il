@@ -16,7 +16,11 @@ const NA = '<span class="pc-na">אין נתון</span>';
 let map, cur = null, seq = 0, onData = null;
 const cache = new Map();   // "gush-helka" -> card
 
-export function init(m, cb) { map = m; onData = cb || null; }
+let heightOf = () => 0;     // parcel id -> tallest building on it (m above ground), from buildings.js
+
+export function init(m, cb, heights) { map = m; onData = cb || null; if (heights) heightOf = heights; }
+/** Buildings were rebuilt: lift the ring to the new roof height. */
+export function reheight() { if (cur && cur.parcel && cur.parcel.geometry) outline(cur.parcel.geometry); }
 
 /** Open the card for a map point (lngLat). */
 export function openAt(ll) { load(`lat=${ll.lat.toFixed(6)}&lon=${ll.lng.toFixed(6)}`, null); }
@@ -34,7 +38,9 @@ export function close() {
   touch();
 }
 export const selected = () => (cur && cur.parcel ? cur.parcel.id : null);
-export function hide(h) { if (map.getLayer("x-pc-line")) map.setLayoutProperty("x-pc-line", "visibility", h ? "none" : "visible"); }
+export function hide(h) {
+  for (const id of ["x-pc-line", "x-pc-ring"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", h ? "none" : "visible");
+}
 
 async function load(q, id) {
   const my = ++seq, box = $("pc-card");
@@ -99,7 +105,7 @@ function show(card) {
   if (card.error) { box.innerHTML = head("פרטי החלקה") + `<p class="notice error">לא ניתן להתחבר כרגע לגרסאות לעם. נסו שוב בעוד רגע.</p>`; bindClose(); outline(null); return; }
   if (!card.parcel) { box.innerHTML = head("פרטי החלקה") + `<p class="notice warn">${esc(card.miss || "לא נמצאה חלקה רשומה בנקודה הזו.")}</p>`; bindClose(); outline(null); return; }
   box.innerHTML = head(`גוש ${card.parcel.gush} חלקה ${card.parcel.helka}`) +
-    identity(card.parcel) + building(card.building) + deals(card.deals) + area(card.area, card.partial) + about(card);
+    identity(card.parcel) + building(card.building) + deals(card.deals) + area(card.area, card.partial, card.parcel) + about(card);
   bindClose();
   const more = box.querySelector(".pc-more");
   if (more) more.onclick = () => { box.querySelectorAll(".pc-deals tr.x").forEach((t) => t.classList.remove("x")); more.remove(); };
@@ -109,10 +115,39 @@ function show(card) {
 }
 function bindClose() { const x = $("pc-card").querySelector(".x"); if (x) x.onclick = close; }
 
+// The parcel's edge twice: a dashed line on the ground (seen from above and where there are
+// no buildings), and a thin red ring floating just above the parcel's tallest roof, drawn as
+// a 3D layer so the buildings in front cannot hide it.
+const RING_W = 1.3, RING_H = 2.2;   // metres
 function outline(geom) {
   if (!map) return;
   const fc = geom ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: geom, properties: {} }] } : emptyFC;
   geojson(map, "x-pc", fc, [{ id: "x-pc-line", type: "line", paint: { "line-color": "#d7191c", "line-width": 2.5, "line-dasharray": [2, 1] } }]);
+  const top = geom && cur && cur.parcel ? (heightOf(cur.parcel.id) || 0) + 1 : 0;
+  const ring = geom ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: ringOf(geom), properties: { b: top, t: top + RING_H } }] } : emptyFC;
+  geojson(map, "x-pc-ring", ring, [{ id: "x-pc-ring", type: "fill-extrusion", paint: {
+    "fill-extrusion-color": "#d7191c", "fill-extrusion-base": ["get", "b"], "fill-extrusion-height": ["get", "t"], "fill-extrusion-opacity": 0.95 } }]);
+}
+
+// a polygon's rings -> a MultiPolygon of thin quads along every edge (plus a square at each corner)
+function ringOf(g) {
+  const rings = g.type === "Polygon" ? g.coordinates : g.type === "MultiPolygon" ? g.coordinates.flat() : [];
+  const out = [];
+  for (const r of rings) {
+    if (!r.length) continue;
+    const lat = r[0][1] * Math.PI / 180, kx = 111320 * Math.cos(lat), ky = 110540;
+    const h = RING_W / 2;
+    for (let i = 0; i + 1 < r.length; i++) {
+      const [x0, y0] = r[i], [x1, y1] = r[i + 1];
+      const dx = (x1 - x0) * kx, dy = (y1 - y0) * ky, L = Math.hypot(dx, dy);
+      if (L < 0.05) continue;
+      const nx = (-dy / L) * h / kx, ny = (dx / L) * h / ky;
+      out.push([[[x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny], [x0 + nx, y0 + ny]]]);
+      const cx = h / kx, cy = h / ky;
+      out.push([[[x1 - cx, y1 - cy], [x1 + cx, y1 - cy], [x1 + cx, y1 + cy], [x1 - cx, y1 + cy], [x1 - cx, y1 - cy]]]);
+    }
+  }
+  return { type: "MultiPolygon", coordinates: out };
 }
 
 // ---------- sections ----------
@@ -206,7 +241,7 @@ function spark(s) {
     `<text x="${P}" y="10">${n(y1)}</text></svg></div>`;
 }
 
-function area(a, partial) {
+function area(a, partial, parcel) {
   let h = `<h3 class="sub">האזור</h3>`;
   if (!a) return h + `<div class="stats pc-s">${row("אזור סטטיסטי", null)}</div>`;
   const so = a.socio;
@@ -215,31 +250,122 @@ function area(a, partial) {
     row("תושבים", a.population ? `<bdi>${n(a.population)}</bdi>` + (a.population_year ? ` <small>(${a.population_year})</small>` : "") : null) +
     row("שימוש עיקרי", a.main_function ? esc(a.main_function) : null) +
     row("אשכול חברתי-כלכלי", so && so.eshkol ? `<bdi>${so.eshkol}</bdi> מתוך 10 <small>(מדד ${so.index_year})</small>` : null) + `</div>`;
-  h += `<h3 class="sub">פשיעה באזור</h3>`;
-  const c = a.crime;
-  if (!c) return h + `<div class="stats pc-s">${row("תיקים פתוחים", null)}</div>` +
+  return h + crime(a.crime, partial, parcel);
+}
+
+// ---------- crime: the area against its neighbourhood, surroundings, city, cluster, country ----------
+const pct = (r) => Math.round(Math.abs(r - 1) * 100);
+// "נמוך ב-13%" / "גבוה פי 2.2" / "דומה" for a ratio area/other
+function rel(r) {
+  if (r == null || !isFinite(r)) return null;
+  if (r >= 1.5) return `גבוה פי <bdi>${n(r, 1)}</bdi>`;
+  if (r >= 1.1) return `גבוה ב-<bdi>${pct(r)}%</bdi>`;
+  if (r > 0.9) return "דומה";
+  return `נמוך ב-<bdi>${pct(r)}%</bdi>`;
+}
+const relCls = (r) => (r == null ? "" : r >= 1.1 ? "hi" : r <= 0.9 ? "lo" : "");
+
+function crime(c, partial, parcel) {
+  let h = `<h3 class="sub">פשיעה באזור</h3>`;
+  if (!c) return h + `<div class="stats pc-s">${row("תיקים", null)}</div>` +
     (partial ? `<p class="fine">נתוני הפשיעה יוצגו כשהשירות יעודכן בגרסאות לעם.</p>` : "");
   const ar = c.area, ct = c.city;
-  const rel = ar.rate_per_1000 != null && ct.rate_per_1000 ? ar.rate_per_1000 / ct.rate_per_1000 : null;
-  const relTxt = rel == null ? null : rel >= 1.15 ? `גבוה פי <bdi>${n(rel, 1)}</bdi> מהיישוב` : rel <= 0.87 ? `נמוך ב-<bdi>${n((1 - rel) * 100)}%</bdi> מהיישוב` : "דומה ליישוב";
+  const cityName = (parcel && parcel.settlement && parcel.settlement.name) || "היישוב";
+  // older OVER answers have no compare list: build it from the city figures
+  const cmp = c.compare || [{ level: "area", rate: ar.rate_per_1000, cases: ar.cases, population: ar.population_est },
+    { level: "city", rate: ct.rate_per_1000, areas: ct.areas_rated }];
+  const by = Object.fromEntries(cmp.map((x) => [x.level, x]));
+  const mine = ar.rate_per_1000;
   const chg = ar.cases_prev_year ? Math.round((ar.cases / ar.cases_prev_year - 1) * 100) : null;
   h += `<div class="stats pc-s">` +
     row(`תיקים ב-${c.year}`, `<bdi>${n(ar.cases)}</bdi>` + (chg != null ? ` <small>(<bdi>${chg > 0 ? "+" : ""}${chg}%</bdi> משנה קודמת)</small>` : "")) +
-    row("ל-1,000 תושבים", ar.rate_per_1000 != null ? `<bdi>${n(ar.rate_per_1000, 1)}</bdi>` : null) +
-    row("ביישוב כולו", ct.rate_per_1000 != null ? `<bdi>${n(ct.rate_per_1000, 1)}</bdi>` : null) +
-    row("ביחס ליישוב", relTxt) +
-    row("דירוג ביישוב", c.rank_pct != null ? `גבוה מ-<bdi>${c.rank_pct}%</bdi> מהאזורים` : null) + `</div>`;
-  if (rel != null) {
-    const pct = Math.min(100, (ar.rate_per_1000 / Math.max(ar.rate_per_1000, ct.rate_per_1000 * 2)) * 100);
-    h += `<div class="pc-gauge" title="השיעור באזור ביחס ליישוב (הקו: היישוב)"><i style="width:${pct.toFixed(0)}%" class="${rel >= 1.15 ? "hi" : rel <= 0.87 ? "lo" : ""}"></i><b style="inset-inline-start:${(Math.min(100, (ct.rate_per_1000 / Math.max(ar.rate_per_1000, ct.rate_per_1000 * 2)) * 100)).toFixed(0)}%"></b></div>`;
+    row("ל-1,000 תושבים", mine != null ? `<bdi>${n(mine, 1)}</bdi>` : null) + `</div>`;
+  if (mine == null) {
+    h += `<p class="fine">באזור פחות מ-300 תושבים (לפי האומדן), ולכן אין לו שיעור לתושב.</p>`;
+  } else {
+    // one sentence: against the neighbourhood (or surroundings), the city and the country
+    const parts = [];
+    const near = by.hood || by.near;
+    if (near && near.rate) parts.push(`${rel(mine / near.rate)} ${by.hood ? "מהשכונה" : "מהסביבה"}`);
+    if (by.city && by.city.rate) parts.push(`${rel(mine / by.city.rate)} מ${esc(cityName)}`);
+    if (by.national && by.national.rate) parts.push(`${rel(mine / by.national.rate)} מהממוצע הארצי`);
+    if (parts.length) h += `<p class="pc-verdict">שיעור התיקים באזור ${parts.join(", ")}.</p>`;
+    h += compareBars(cmp, cityName, ar);
   }
-  const g = (ar.groups || []).slice(0, 6);
+  // ranks
+  const ranks = [];
+  if (c.rank_pct != null) ranks.push(`ב${esc(cityName)}: גבוה מ-<bdi>${c.rank_pct}%</bdi> מהאזורים`);
+  if (c.hood_rank) ranks.push(`בשכונה: מקום <bdi>${c.hood_rank.pos}</bdi> מתוך <bdi>${c.hood_rank.of}</bdi> <small>(1 = השיעור הגבוה)</small>`);
+  if (c.rank_national_pct != null) ranks.push(`בכל הארץ: גבוה מ-<bdi>${c.rank_national_pct}%</bdi> מהאזורים`);
+  if (ranks.length) h += `<ul class="pc-ranks">${ranks.map((r) => `<li>${r}</li>`).join("")}</ul>`;
+  if (c.trend && c.trend.length > 1) h += trendChart(c.trend, cityName);
+  const g = (ar.groups || []).slice(0, 8);
   if (g.length) {
-    h += `<table class="pc-deals pc-crime"><thead><tr><th>סוג עבירה</th><th>תיקים</th><th>ל-1,000</th><th>ביישוב</th></tr></thead><tbody>` +
-      g.map((x) => `<tr><td>${esc(x.group)}</td><td><bdi>${n(x.n)}</bdi></td><td><bdi>${x.rate != null ? n(x.rate, 1) : ""}</bdi></td><td><bdi>${x.city_rate != null ? n(x.city_rate, 1) : ""}</bdi></td></tr>`).join("") + `</tbody></table>`;
+    const hasHood = g.some((x) => x.hood_rate != null), hasNat = g.some((x) => x.national_rate != null);
+    const cell = (v, r) => `<td class="${relCls(r)}"><bdi>${v != null ? n(v, 1) : ""}</bdi></td>`;
+    h += `<table class="pc-deals pc-crime"><thead><tr><th>סוג עבירה</th><th>תיקים</th><th>ל-1,000</th>${hasHood ? "<th>שכונה</th>" : ""}<th>יישוב</th>${hasNat ? "<th>ארץ</th>" : ""}</tr></thead><tbody>` +
+      g.map((x) => {
+        const r = x.rate != null && x.city_rate ? x.rate / x.city_rate : null;
+        return `<tr><td>${esc(x.group.replace(/^עבירות /, ""))}</td><td><bdi>${n(x.n)}</bdi></td>${cell(x.rate, r)}` +
+          (hasHood ? cell(x.hood_rate) : "") + cell(x.city_rate) + (hasNat ? cell(x.national_rate) : "") + `</tr>`;
+      }).join("") + `</tbody></table>`;
+    h += `<p class="fine">צבע בעמודת האזור: גבוה (כתום) או נמוך (ירוק) ב-10% ומעלה מהשיעור ב${esc(cityName)} לאותו סוג עבירה.</p>`;
   }
-  h += `<p class="fine">אזור המשטרה: ${esc(ar.name || "")} (חלוקת ${c.division}). מספר התושבים לאזור הוא אומדן${ar.population_est ? ` (<bdi>${n(ar.population_est)}</bdi>)` : ""}. ${(ct.cases_without_area ? `<bdi>${n(ct.cases_without_area)}</bdi> מתוך <bdi>${n(ct.cases_total)}</bdi> התיקים ביישוב אינם משויכים לאזור.` : "")}</p>`;
-  return h;
+  const notes = [`אזור המשטרה: ${esc(ar.name || "")} (חלוקת ${c.division} של הלמ"ס${ar.main_function ? `, ${esc(ar.main_function)}` : ""}).`,
+    `מספר התושבים לאזור הוא אומדן${ar.population_est ? ` (<bdi>${n(ar.population_est)}</bdi>)` : ""}.`];
+  if (ar.main_function && !/מגורים/.test(ar.main_function)) notes.push("זה אינו אזור מגורים בעיקרו, ולכן השיעור לתושב גבוה מטבעו.");
+  if (ct.cases_without_area) notes.push(`<bdi>${n(ct.cases_without_area)}</bdi> מתוך <bdi>${n(ct.cases_total)}</bdi> התיקים ב${esc(cityName)} אינם משויכים לאזור.`);
+  return h + `<p class="fine">${notes.join(" ")}</p>`;
+}
+
+function compareBars(cmp, cityName, ar) {
+  const names = {
+    area: (x) => "האזור",
+    hood: (x) => `השכונה${x.label ? `: ${esc(String(x.label).split(",")[0])}` : ""}`,
+    near: (x) => `בטווח ק"מ <small>(<bdi>${x.areas}</bdi> אזורים)</small>`,
+    city: () => esc(cityName),
+    socio: (x) => `אשכול <bdi>${x.label}</bdi> בכל הארץ`,
+    national: () => "כל הארץ",
+  };
+  const rows = cmp.filter((x) => x.rate != null);
+  if (rows.length < 2) return "";
+  const max = Math.max(...rows.map((x) => x.rate));
+  return `<div class="pc-cmp" role="list" aria-label="תיקים ל-1,000 תושבים">` + rows.map((x) =>
+    `<div class="pc-cmp-r${x.level === "area" ? " me" : ""}" role="listitem"><span>${(names[x.level] || (() => x.level))(x)}</span>` +
+    `<i><b style="width:${Math.max(2, (x.rate / max) * 100).toFixed(1)}%"></b></i><em><bdi>${n(x.rate, 1)}</bdi></em></div>`).join("") +
+    `<small>תיקים ל-1,000 תושבים (לפי אומדן התושבים)</small></div>`;
+}
+
+// rate per 1,000 by year: the area, its neighbourhood and its city
+function trendChart(t, cityName) {
+  const W = 280, H = 104, P = 22, B = 16;
+  const series = [["rate", "האזור", "#d7191c"], ["hood_rate", "השכונה", "#f29e2e"], ["city_rate", cityName, "#2c7bb6"]]
+    .filter(([k]) => t.filter((r) => r[k] != null).length > 1);
+  if (!series.length) return "";
+  const vals = t.flatMap((r) => series.map(([k]) => r[k]).filter((v) => v != null));
+  const y1 = Math.max(...vals) * 1.1, y0 = 0;
+  const x0 = t[0].year, x1 = t[t.length - 1].year;
+  const X = (y) => W - P - ((y - x0) / Math.max(1, x1 - x0)) * (W - 2 * P);   // RTL: newest at the left
+  const Y = (v) => H - B - ((v - y0) / (y1 - y0)) * (H - B - P);
+  let svg = series.map(([k, , col]) => {
+    const pts = t.filter((r) => r[k] != null);
+    return `<polyline points="${pts.map((r) => `${X(r.year).toFixed(1)},${Y(r[k]).toFixed(1)}`).join(" ")}" style="stroke:${col}"/>` +
+      pts.map((r) => `<circle cx="${X(r.year).toFixed(1)}" cy="${Y(r[k]).toFixed(1)}" r="2.6" style="fill:${col}"><title>${r.year}: ${n(r[k], 1)}</title></circle>`).join("");
+  }).join("");
+  svg += t.map((r) => `<text x="${X(r.year).toFixed(1)}" y="${H - 2}" text-anchor="middle">${r.year}</text>`).join("");
+  const last = t[t.length - 1];
+  // the area's value above each of its points
+  // (below the point when the area is under the other lines that year, so it does not sit on them)
+  svg += t.filter((r) => r.rate != null).map((r) => {
+    const others = [r.hood_rate, r.city_rate].filter((v) => v != null);
+    const below = others.length && r.rate < Math.max(...others);
+    return `<text x="${X(r.year).toFixed(1)}" y="${(Y(r.rate) + (below ? 13 : -6)).toFixed(1)}" text-anchor="middle" style="fill:#d7191c">${n(r.rate, 1)}</text>`;
+  }).join("");
+  // the zero line, so the heights read as rates and not as a zoomed band
+  svg = `<line x1="${P - 14}" x2="${W - P + 14}" y1="${Y(0)}" y2="${Y(0)}" class="base"/>` + svg;
+  const legend = series.map(([, name, col]) => `<span><i style="background:${col}"></i>${esc(name)}</span>`).join("");
+  return `<div class="pc-spark pc-trend"><small>תיקים ל-1,000 תושבים לפי שנה</small>` +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="מגמת הפשיעה">${svg}</svg><div class="pc-leg">${legend}</div></div>`;
 }
 
 function about(card) {
