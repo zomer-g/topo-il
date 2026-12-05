@@ -14,6 +14,39 @@ const cache = new Map();
 
 export function init(m) { map = m; }
 
+// The tiles are decoded and the way is searched in a worker (snapline.worker.js, which
+// loads this same file): on the page it held each click for 0.4 to 0.7 s, 1.3 to 1.5 s
+// on a slow phone (docs/perf-audit.md #15). The page side only finds the tile address.
+const inWorker = typeof window === "undefined";
+let worker = null, wseq = 0, noWorker = false;
+const wpend = new Map();
+function viaWorker(op, args, here) {
+  if (noWorker) return here(...args);
+  if (!worker) {
+    try {
+      worker = new Worker(new URL("./snapline.worker.js", import.meta.url), { type: "module" });
+    } catch (e) { noWorker = true; return here(...args); }
+    worker.onmessage = ({ data: { id, result, error } }) => {
+      const p = wpend.get(id); if (!p) return;
+      wpend.delete(id);
+      error ? p.reject(new Error(error)) : p.resolve(result);
+    };
+    // a browser without module workers: do it here from now on, including what was asked
+    worker.onerror = (e) => {
+      e.preventDefault(); noWorker = true; worker = null;
+      for (const p of wpend.values()) p.retry();
+      wpend.clear();
+    };
+  }
+  return template().then((url) => new Promise((resolve, reject) => {
+    const id = ++wseq;
+    wpend.set(id, { resolve, reject, retry: () => here(...args).then(resolve, reject) });
+    worker.postMessage({ id, op, args, tileUrl: url });
+  }));
+}
+/** In the worker: the tile address the page found. */
+export function setTemplate(u) { tileUrl = u; }
+
 async function template() {
   if (tileUrl) return tileUrl;
   const src = map.getSource("openmaptiles");
@@ -121,7 +154,10 @@ function onSeg(px, py, a, b) {
  * Returns { lng, lat, kind, sig, name, cls, lines } (lines: the whole feature as
  * far as it is loaded, [[lng, lat]...][], for highlighting), or null.
  */
-export async function nearest(ll, tolM, kinds = "rwt") {
+export function nearest(ll, tolM, kinds = "rwt") {
+  return inWorker ? nearestHere(ll, tolM, kinds) : viaWorker("nearestHere", [ll, tolM, kinds], nearestHere);
+}
+export async function nearestHere(ll, tolM, kinds = "rwt") {
   const z = Z, ts = tilesAround(ll.lng, ll.lat, tolM, z);
   const all = (await Promise.all(ts.map(([x, y]) => tile(z, x, y)))).flat();
   const px = gx(ll.lng, z), py = gy(ll.lat, z), u = tolM / mpu(ll.lat, z);
@@ -159,7 +195,10 @@ const near = (bb, x, y, u) => x > bb[0] - u && x < bb[2] + u && y > bb[1] - u &&
  * cost less, so the way keeps to the chosen line rather than cutting across.
  * Returns [[lng, lat]...] from a to b, or null when they do not connect.
  */
-export async function route(a, b) {
+export function route(a, b) {
+  return inWorker ? routeHere(a, b) : viaWorker("routeHere", [a, b], routeHere);
+}
+export async function routeHere(a, b) {
   const kinds = (a.kind || "r") + (b.kind || "r");
   const lat = (a.lat + b.lat) / 2;
   const dist = Math.hypot((b.lng - a.lng) * Math.cos(lat * RAD), b.lat - a.lat) * RAD * 6371008.8;
