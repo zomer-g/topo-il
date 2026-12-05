@@ -593,3 +593,31 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 #tool-chip[hidden],body.flying #tool-chip{display:none}
 /* phones: the nav bar names the running tool */
 @media (max-width:760px){#tool-chip{display:none}}
+
+/* ---------- one card for a click, in the explore panel ---------- */
+#sheet .feat-card{margin:10px 0 0;background:#f1f4f2;border-radius:10px;padding:8px 10px;font-size:13.5px}
+#sheet #ov-card{position:relative;left:auto;right:auto;bottom:auto;z-index:auto;max-height:none;overflow:visible;box-shadow:none}
+#sheet #ov-card-x{position:absolute;top:2px;left:2px;float:none;margin:0;background:none}
+#sheet #ov-card .ov-h{display:block;margin:0 0 6px 26px}
+#sheet #ov-card dl{display:grid;gap:2px 10px;margin:0;font-size:12.5px}
+#sheet #ov-card dd{margin:0;overflow-wrap:anywhere}
+#sheet #ov-card dt{color:var(--muted);overflow-wrap:anywhere}
+#sheet #ov-card .ov-sec+.ov-sec{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+#sheet #ov-card .ov-sep{border:0;border-top:1px dashed var(--line);margin:6px 0}
+#wx-card .wx-t{font-size:22px;font-weight:700}
+#wx-card dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:4px 0}
+#wx-card dt{color:var(--muted)}
+#wx-card dd{margin:0}
+#wx-card .fine{margin:4px 0 0;font-size:11px}
+#sheet .pc-card.feat-card{background:none;padding:6px 0 0}
+
+/* base map choices with a small drawn swatch of each (no extra downloads) */
+#base.thumbs button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 4px 5px;font-size:12.5px;line-height:1.2}
+.bt{display:block;width:100%;max-width:74px;height:34px;border-radius:7px;border:1px solid rgba(0,0,0,.08)}
+#base.thumbs button.on .bt{outline:2px solid var(--accent);outline-offset:1px}
+.bt-terrain{background:repeating-radial-gradient(circle at 70% 60%,transparent 0 6px,rgba(140,110,70,.35) 6px 7px),linear-gradient(135deg,#e8e2cf,#cfd8b4 60%,#b9c79a)}
+.bt-sat{background:radial-gradient(circle at 30% 40%,#6d7a4f 0 18%,transparent 19%),radial-gradient(circle at 75% 70%,#8c7b5a 0 22%,transparent 23%),linear-gradient(135deg,#5b6b44,#9a8f6c 55%,#c7b993)}
+.bt-streets{background:linear-gradient(90deg,transparent 46%,#fff 46% 54%,transparent 54%),linear-gradient(0deg,transparent 40%,#f6d28b 40% 48%,transparent 48%),#ece9e2}
+.bt-osm{background:linear-gradient(60deg,transparent 45%,#f9b26b 45% 52%,transparent 52%),linear-gradient(-20deg,transparent 60%,#fff 60% 65%,transparent 65%),linear-gradient(135deg,#f2efe9,#cfe5c5)}
+.bt-m15{background:radial-gradient(circle at 60% 35%,#b9a98a 0 20%,transparent 21%),linear-gradient(135deg,#7e8a62,#b3a684 60%,#d8cdb0);filter:sepia(.25)}
+.bt-s2{background:linear-gradient(90deg,#6e7f52 0 33%,#9a8d62 33% 66%,#c8b88e 66%);position:relative}

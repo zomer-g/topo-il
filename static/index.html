@@ -96,13 +96,13 @@
 
 <div id="basemap" class="pop" hidden>
   <div class="ph"><b>מפת רקע</b><button id="basemap-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
-  <div class="seg" id="base">
-    <button data-base="terrain" class="on">שטח</button>
-    <button data-base="sat">צילום אוויר</button>
-    <button data-base="streets">רחובות</button>
-    <button data-base="osm">OSM</button>
-    <button data-base="m15" title="צילום אוויר של המרכז למיפוי ישראל משנת 2015, 2 מטר לפיקסל" hidden>צילום 2015</button>
-    <button data-base="s2" title="תמונות לוויין Sentinel-2 בלי עננים, לפי שנה או רבעון מ-2016, 10 מטר לפיקסל">לוויין לאורך זמן</button>
+  <div class="seg thumbs" id="base">
+    <button data-base="terrain" class="on"><i class="bt bt-terrain" aria-hidden="true"></i>שטח</button>
+    <button data-base="sat"><i class="bt bt-sat" aria-hidden="true"></i>צילום אוויר</button>
+    <button data-base="streets"><i class="bt bt-streets" aria-hidden="true"></i>רחובות</button>
+    <button data-base="osm"><i class="bt bt-osm" aria-hidden="true"></i>OSM</button>
+    <button data-base="m15" title="צילום אוויר של המרכז למיפוי ישראל משנת 2015, 2 מטר לפיקסל" hidden><i class="bt bt-m15" aria-hidden="true"></i>צילום 2015</button>
+    <button data-base="s2" title="תמונות לוויין Sentinel-2 בלי עננים, לפי שנה או רבעון מ-2016, 10 מטר לפיקסל"><i class="bt bt-s2" aria-hidden="true"></i>לוויין לאורך זמן</button>
   </div>
   <label class="chk" title="כבויים: צילום אוויר או לוויין נקי, בלי שום דבר מעליו"><input type="checkbox" id="l-roads" checked> כבישים, שמות וגבולות</label>
   <div id="s2-box" hidden>
@@ -138,10 +138,45 @@
   <h3>שכבות מובנות</h3>
   <label class="chk"><input type="checkbox" id="l-contours" checked> קווי גובה</label>
   <label class="chk"><input type="checkbox" id="l-hillshade" checked> הצללת תבליט</label>
-  <label class="chk"><input type="checkbox" id="l-buildings"> בניינים בתלת-ממד</label>
   <label class="chk"><input type="checkbox" id="l-bike"> שבילי אופניים מסומנים (OSM)</label>
   <label class="chk"><input type="checkbox" id="l-weather"> מזג אוויר עכשיו: טמפרטורה ולחות</label>
   <p class="fine" id="wx-info" hidden></p>
+  <h3>עיר ונדל"ן</h3>
+  <label class="chk"><input type="checkbox" id="l-buildings"> בניינים בתלת-ממד</label>
+  <label class="chk" title="צבע לכל בניין לפי גובה הגג, וכרטיס חלקה בלחיצה (גוש וחלקה, עסקאות, נתוני האזור)"><input type="checkbox" id="ly-bld" data-name="גובה בניינים"> גובה בניינים וכרטיס חלקה</label>
+  <div id="ly-bld-opts" class="sat-opts" hidden>
+    <p class="fine" id="bld-status" hidden></p>
+    <div class="legend re-legend" id="bld-legend"></div>
+    <p class="fine">מקורות: קווי הבניינים מ-OpenStreetMap (דרך מפת הבסיס), מספר הקומות מגזטיר הנכסים של רשות המסים וחלקות הקדסטר, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>, וגובה הקרקע ממודל הגבהים של האתר (הנקודה הנמוכה מתחת לבניין). גובה הבניין מוערך: 3 מ' לקומה ועוד 1.5 מ'. מספר הקומות הוא המרבי בחלקה, כך שבחלקה עם כמה בניינים כולם מקבלים אותו.</p>
+  </div>
+  <label class="chk" title="חציון המחיר למ&quot;ר בעסקאות הדיור, לפי שכונה, אזור סטטיסטי, גוש או חלקה"><input type="checkbox" id="ly-re" data-name="מחירי דיור"> מחירי דיור: חציון המחיר למ"ר</label>
+  <div id="ly-re-opts" class="sat-opts" hidden>
+    <div class="seg" id="re-level">
+      <button data-v="hood" class="on">שכונות</button>
+      <button data-v="stat">א"ס</button>
+      <button data-v="gush">גושים</button>
+      <button data-v="parcel">חלקות</button>
+    </div>
+    <div class="seg" id="re-metric">
+      <button data-v="p" class="on">מחיר למ"ר</button>
+      <button data-v="c">שינוי</button>
+      <button data-v="n">מספר עסקאות</button>
+    </div>
+    <div class="seg" id="re-kind">
+      <button data-v="apt" class="on">דירות</button>
+      <button data-v="house">צמודי קרקע</button>
+      <button data-v="res">כל הדיור</button>
+    </div>
+    <div class="seg" id="re-years">
+      <button data-v="1">שנה</button>
+      <button data-v="3" class="on">3 שנים</button>
+      <button data-v="5">5 שנים</button>
+    </div>
+    <div class="progress" id="re-prog" hidden><i></i></div>
+    <p class="fine" id="re-status" hidden></p>
+    <div class="legend re-legend" id="re-legend"></div>
+    <p class="fine">מקור: מאגר עסקאות הנדל"ן של רשות המסים, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. המחיר מנורמל לפי החלק הנמכר. "שינוי" משווה לתקופה באותו אורך שלפניה, רק כשבשתיהן יש 5 עסקאות לפחות. שכונות ואזורים סטטיסטיים כוללים את החלקות שמרכזן בתוכם. זה שווי מדווח ולא הערכת שמאי.</p>
+  </div>
   <h3>שכבות לוויין</h3>
   <label class="chk" title="פסיפס של המעברים הנקיים ביותר מעננים, מזום 9"><input type="checkbox" id="sat-s2" data-name="Sentinel-2"> <span>Sentinel-2 עדכני: צילום ומדדים (<span id="sat-s2-res">10 מ'</span>)</span></label>
   <div id="sat-s2-opts" class="sat-opts" hidden>
@@ -169,7 +204,6 @@
   <p class="fine">חפשו בתיבה למעלה: כ-1,400 שכבות מפה ממשלתיות (GovMap, data.gov.il ועוד) מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. נטען רק מה שבתצוגה, ושכבות גדולות רק בזום קרוב.</p>
 </div>
 
-<div id="ov-card" class="ov-pop" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
 
 <aside id="sheet" aria-live="polite">
   <button id="sheet-grip" aria-label="הקטנה והגדלה של החלונית"></button>
@@ -194,8 +228,8 @@
     </div>
     <h3 class="sub">עיר ונדל"ן</h3>
     <div class="tl-grid">
-      <button class="tl-item" data-mode="realestate"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>נדל"ן</button>
-      <button class="tl-item" data-mode="buildings"><svg viewBox="0 0 24 24"><path d="M4 21V8l6-3v16M10 21V3l10 4v14M2 21h20M13 9h4M13 13h4M13 17h4"/></svg>בניינים</button>
+      <button class="tl-item" data-act="re" title="מחירי דיור: שכבה בחלונית השכבות"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>נדל"ן</button>
+      <button class="tl-item" data-act="bld" title="גובה בניינים וכרטיס חלקה: שכבה בחלונית השכבות"><svg viewBox="0 0 24 24"><path d="M4 21V8l6-3v16M10 21V3l10 4v14M2 21h20M13 9h4M13 13h4M13 17h4"/></svg>בניינים</button>
     </div>
     <h3 class="sub">זמן, ייצוא ותצוגה</h3>
     <div class="tl-grid">
@@ -222,6 +256,12 @@
         <button class="btn quiet end" id="pt-clear">ניקוי</button>
       </div>
     </div>
+    <!-- one card for a click: the point above, then what lies under it (docs/ux-research.md) -->
+    <div id="wx-card" class="feat-card" hidden></div>
+    <div id="ov-card" class="ov-pop feat-card" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
+    <p class="re-info feat-card" id="re-info" hidden></p>
+    <p class="re-info feat-card" id="bld-info" hidden></p>
+    <div class="pc-card" id="pc-card" hidden></div>
     <p class="panel-foot"><a href="/about">אודות האתר ומקור הגבהים</a></p>
   </section>
 
@@ -418,45 +458,6 @@
     </details>
   </section>
 
-  <section data-panel="buildings" hidden>
-    <h2>גובה בניינים</h2>
-    <p class="hint">גובה הגג מעל פני הים: גובה הקרקע מתחת לבניין ועוד גובה הבניין לפי מספר הקומות. לחצו על בניין (או על כל נקודה) כדי לפתוח את כרטיס החלקה: גוש וחלקה, כתובת ומיקוד, עסקאות ומחירים, ונתוני האזור. מספר הקומות מגזטיר הנכסים, ולבניין בלי קומות הגובה לפי OpenStreetMap.</p>
-    <p class="fine" id="bld-status" hidden></p>
-    <div class="legend re-legend" id="bld-legend"></div>
-    <p class="re-info" id="bld-info" hidden></p>
-    <div class="pc-card" id="pc-card" hidden></div>
-    <p class="fine">מקורות: קווי הבניינים מ-OpenStreetMap (דרך מפת הבסיס), מספר הקומות מגזטיר הנכסים של רשות המסים וחלקות הקדסטר, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>, וגובה הקרקע ממודל הגבהים של האתר (הנקודה הנמוכה מתחת לבניין). גובה הבניין מוערך: 3 מ' לקומה ועוד 1.5 מ'. מספר הקומות הוא המרבי בחלקה, כך שבחלקה עם כמה בניינים כולם מקבלים אותו.</p>
-  </section>
-  <section data-panel="realestate" hidden>
-    <h2>מחירי דיור</h2>
-    <p class="hint">חציון המחיר למ"ר בעסקאות הדיור, לפי חלוקה שבוחרים. לחצו על אזור כדי לראות את פרטיו.</p>
-    <div class="seg" id="re-level">
-      <button data-v="hood" class="on">שכונות</button>
-      <button data-v="stat">א"ס</button>
-      <button data-v="gush">גושים</button>
-      <button data-v="parcel">חלקות</button>
-    </div>
-    <div class="seg" id="re-metric">
-      <button data-v="p" class="on">מחיר למ"ר</button>
-      <button data-v="c">שינוי</button>
-      <button data-v="n">מספר עסקאות</button>
-    </div>
-    <div class="seg" id="re-kind">
-      <button data-v="apt" class="on">דירות</button>
-      <button data-v="house">צמודי קרקע</button>
-      <button data-v="res">כל הדיור</button>
-    </div>
-    <div class="seg" id="re-years">
-      <button data-v="1">שנה</button>
-      <button data-v="3" class="on">3 שנים</button>
-      <button data-v="5">5 שנים</button>
-    </div>
-    <div class="progress" id="re-prog" hidden><i></i></div>
-    <p class="fine" id="re-status" hidden></p>
-    <div class="legend re-legend" id="re-legend"></div>
-    <p class="re-info" id="re-info" hidden></p>
-    <p class="fine">מקור: מאגר עסקאות הנדל"ן של רשות המסים, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. המחיר מנורמל לפי החלק הנמכר. "שינוי" משווה לתקופה באותו אורך שלפניה, רק כשבשתיהן יש 5 עסקאות לפחות. שכונות ואזורים סטטיסטיים כוללים את החלקות שמרכזן בתוכם. זה שווי מדווח ולא הערכת שמאי.</p>
-  </section>
 
   <section data-panel="measure" hidden>
     <h2>מדידה</h2>

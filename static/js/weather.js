@@ -114,18 +114,18 @@ export const sync = () => show($("l-weather").checked);
 export function onMapClick(e) {
   if (!$("l-weather").checked) return false;
   const f = map.queryRenderedFeatures(e.point, { layers: ["x-wx-dot"] })[0];
-  if (!f) return false;
+  const card = $("wx-card");
+  if (!f) { card.hidden = true; return false; }
   const p = f.properties;
   const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+  // the station's card is part of the explore panel, under the point (one card for a click)
   popup && popup.remove();
-  popup = new maplibregl.Popup({ closeButton: true, maxWidth: "240px", className: "wx-pop" })
-    .setLngLat(f.geometry.coordinates)
-    .setHTML(`<div dir="rtl">${p.name ? `<b>${p.name}</b>` : ""}<div class="wx-t">${(+p.t).toFixed(1)}°</div><dl>` +
+  card.innerHTML = (`<div dir="rtl">${p.name ? `<b>${p.name}</b>` : ""}<div class="wx-t">${(+p.t).toFixed(1)}°</div><dl>` +
       (p.h !== "null" && p.h != null ? row("לחות", `${p.h}%`) : "") +
       (p.alt !== "null" && p.alt != null ? row("גובה התחנה", `${Math.round(p.alt)} מ'`) : "") +
       row("נמדד", ago(+p.ts)) + `</dl><p class="fine">${+p.ims
         ? "תחנה של השירות המטאורולוגי (מדידה תקנית, 10 דקות)."
-        : "תחנה ביתית ציבורית של Netatmo. המיקום מוצג בקירוב, והדיוק תלוי בהצבת החיישן."}</p></div>`)
-    .addTo(map);
+        : "תחנה ביתית ציבורית של Netatmo. המיקום מוצג בקירוב, והדיוק תלוי בהצבת החיישן."}</p></div>`);
+  card.hidden = false;
   return true;
 }

@@ -214,6 +214,7 @@ Each phase ships on its own. Effort: S = under a day, M = a few days, L = a week
 8. **Active tool chip** with "חזרה" and ✕. *(S once 6 is done)*
 
 ### Phase 3: cards and layers (medium impact, M to L)
+*Status 2026-12-05: built. OVER and weather popups render into the explore panel (small edits in overlayers.js and weather.js); real estate and building heights are layers driven from main.js (`LAYER_MODS`), realestate.js and buildings.js unchanged; base choices have drawn swatches, not real thumbnails (the preview pane could not render maps to capture them). Old `m=realestate` / `m=buildings` links checked.*
 9. **One feature card in explore:** OVER popup, `#ov-card`, weather popup and the point card merge into the explore panel (desktop) / peek sheet (phone). *(M)*
 10. **Real estate and buildings become layers** under "עיר ונדל"ן", their settings expand under the toggle, and their cards show in explore. *(L: realestate.js and buildings.js lose their `activate/deactivate` mode lifecycle and gain a layer lifecycle)*
 11. **Base thumbnails** in the layers sheet. *(S, needs 9 small images)*

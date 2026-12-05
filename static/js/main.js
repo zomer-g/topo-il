@@ -409,13 +409,33 @@ async function explorePoint(ll) {
 $("pt-coord").onclick = () => {
   navigator.clipboard.writeText($("pt-coord").textContent).then(() => toastOk("הנ\"צ הועתק")).catch(() => toastErr("ההעתקה נכשלה"));
 };
-$("pt-clear").onclick = () => { ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true; sheetClose(); state.touch(); };
+$("pt-clear").onclick = () => {
+  ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
+  for (const id of ["wx-card", "ov-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  sheetClose(); state.touch();
+};
 $("pt-view").onclick = () => { setMode("sight"); sight.placeObserver(ptLL); };
 $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
 
 // ---------- modes ----------
-const modules = { ride, sight, dominance, flight, drainage, realestate, sun, buildings, measure };
+const modules = { ride, sight, dominance, flight, drainage, sun, measure };
+// Real estate and building heights are layers, not modes (docs/ux-research.md phase 3):
+// a toggle in the layers panel turns them on in any mode, their settings sit under the
+// toggle, and in explore a click adds their card under the point's card.
+const LAYER_MODS = { realestate: [realestate, "ly-re"], buildings: [buildings, "ly-bld"] };
+const layerOn = { realestate: false, buildings: false };
+function layerMod(k, on) {
+  const [mod, id] = LAYER_MODS[k];
+  $(id).checked = on;
+  $(id + "-opts").hidden = !on;
+  if (layerOn[k] === on) return;
+  layerOn[k] = on;
+  if (on) mod.activate(); else mod.deactivate();
+  if (!on && k === "realestate") $("re-info").hidden = true;
+  if (!on && k === "buildings") { $("bld-info").hidden = true; }
+}
+for (const k of Object.keys(LAYER_MODS)) $(LAYER_MODS[k][1]).onchange = (e) => layerMod(k, e.target.checked);
 let mode = "explore";
 export function setMode(m) {
   if (m === mode) return;
@@ -500,6 +520,9 @@ const ACTS = {
     showPane("mode");
   },
   export() { showPane("export"); },
+  // the two data layers: turn on, and show their settings in the layers pane
+  re() { layerMod("realestate", true); showPane("layers"); $("ly-re").closest("label").scrollIntoView({ block: "start" }); },
+  bld() { layerMod("buildings", true); showPane("layers"); $("ly-bld").closest("label").scrollIntoView({ block: "start" }); },
   cam() { $("btn-cam").click(); showPane("mode"); },
 };
 function wireTools(root) {
@@ -573,10 +596,14 @@ function panesInit() {
 map.on("click", (e) => {
   if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
   if (section.onMapClick(e)) return;
-  if (mode === "explore" && weather.onMapClick(e)) return;
-  if (mode === "explore" && overlayers.onMapClick(e)) return;
-  if (mode === "explore") explorePoint(e.lngLat);
-  else modules[mode].onClick && modules[mode].onClick(e);
+  if (mode === "explore") {
+    // one card: the point, then a station, OVER features, a price area, the parcel
+    weather.onMapClick(e);
+    overlayers.onMapClick(e);
+    if (layerOn.realestate) realestate.onClick(e);
+    if (layerOn.buildings) buildings.onClick(e);
+    explorePoint(e.lngLat);
+  } else modules[mode].onClick && modules[mode].onClick(e);
 });
 // ---------- bottom sheet (phones) ----------
 // Three heights: folded (.min, the title only), half (default) and full (.full, up to the
@@ -778,6 +805,8 @@ state.registerGlobals(() => {
   if (Number.isFinite(g.x)) { $("exag").value = g.x; $("exag").oninput(); }
   if (g.t === 0) set3d(false, !startHash);
   camShow(g.cam === 1);
+  // old links: m=realestate and m=buildings were modes; now they turn the layer on
+  if (LAYER_MODS[g.m]) layerMod(g.m, true);
   if (g.m && (g.m === "explore" || modules[g.m])) setMode(g.m);
 });
 state.register("explore", {
@@ -785,6 +814,16 @@ state.register("explore", {
   setState: (o) => { if (o.p && o.p.lng) explorePoint(o.p); },
 }, { mode: true });
 for (const [k, m] of Object.entries(modules)) state.register(k, m, { mode: true });
+// a layer module is saved while it is on; its key in a link turns it on
+for (const [k, [mod]] of Object.entries(LAYER_MODS)) state.register(k, {
+  getState: () => {
+    if (!layerOn[k]) return null;
+    const o = mod.getState() || {};
+    for (const x of Object.keys(o)) if (o[x] == null) delete o[x];
+    return Object.keys(o).length ? o : { on: 1 };
+  },
+  setState: (o, ctx) => { layerMod(k, true); const { on, ...rest } = o || {}; return mod.setState(rest, ctx); },
+}, { mode: false });
 state.register("sec", section, { mode: false });
 $("btn-share").onclick = state.share;
 exp3d.init(map, { maxzoom: meta.maxzoom });

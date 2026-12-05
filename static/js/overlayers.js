@@ -361,18 +361,11 @@ export function onMapClick(e) {
   if (!sections.length) { cardHide(); return false; }
   const html = `<div dir="rtl">${sections.join("")}` +
     `<p class="fine">מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. ערכים ארוכים מקוצרים.</p></div>`;
+  // the card is part of the explore panel (docs/ux-research.md: one card for a click),
+  // under the point's height and slope, on phones and computers alike
   popup && popup.remove();
-  if (phone.matches) {
-    // phones: a card along the bottom of the screen; a popup beside the point
-    // would run off the narrow screen
-    $("ov-card-body").innerHTML = html;
-    $("ov-card").hidden = false;
-    $("ov-card").scrollTop = 0;
-  } else {
-    cardHide();
-    popup = new maplibregl.Popup({ closeButton: true, maxWidth: "320px", className: "ov-pop" })
-      .setLngLat(e.lngLat).setHTML(html).addTo(map);
-  }
+  $("ov-card-body").innerHTML = html;
+  $("ov-card").hidden = false;
   return true;
 }
 const phone = matchMedia("(max-width: 760px)");
