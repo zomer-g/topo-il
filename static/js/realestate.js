@@ -30,6 +30,7 @@ const METRICS = { p: { prop: "med", ramp: PRICE }, c: { prop: "chg", ramp: CHANG
 let map, active = false;
 let level = "hood", kind = "apt", years = 3, metric = "p", sel = null, linkSel = null;
 const cache = new Map();        // tile url -> features
+let drawQueued = false;
 let ctrl = null, retryT = null;
 
 const K = (v) => (v >= 1000 ? Math.round(v / 1000) + "K" : String(v));
@@ -180,7 +181,11 @@ async function load() {
         if (!r.ok) throw new Error(r.status);
         const j = await r.json();
         cache.set(u, j.features);
-        if (!c.signal.aborted) draw();
+        // keep the newest 400 tiles (Map keeps insertion order); it used to grow all session
+        while (cache.size > 400) cache.delete(cache.keys().next().value);
+        // each draw merges every tile and replaces the layer: one per frame at most, not one
+        // per tile (up to 30) as they land (docs/perf-audit.md #18)
+        if (!c.signal.aborted && !drawQueued) { drawQueued = true; requestAnimationFrame(() => { drawQueued = false; if (!c.signal.aborted) draw(); }); }
       } catch (e) {
         if (c.signal.aborted) return;
         failed++;
