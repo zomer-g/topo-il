@@ -27,6 +27,7 @@
 - Imported route files (`static/js/tracks.js`, key `trk`) put only a thinned copy in the link: the first 4 tracks within ~50 points (`l0..l3`, names `n0..`), and up to 8 waypoints (`w`, names in `wn` joined by `|`). `state.addShareNote()` adds that remark to the "הקישור הועתק" notice.
 
 ## UI helpers
+- North button (`static/js/compass.js`): the arrow is turned by the map bearing, so it always points north. A press sets north up; a second press when already north up looks straight down on computers, and on touch devices follows the device compass (`deviceorientationabsolute`, iOS `webkitCompassHeading` after `requestPermission`), smoothed, at most every 80 ms. A press or a hand rotation ends following. Not in the link.
 - Two panels beside the tool column, one open at a time (`POPS` in main.js): "מפת רקע" (`#basemap`, button `btn-base`: base map, exaggeration, mouse style) and "שכבות מידע" (`#layers`, button `btn-layers`: contours, hillshade, buildings, bike, weather, OVER layers).
 - Every slider whose value shows in an `<output id="<slider id>-v">` gets exact typing from `static/js/numedit.js` (click the value). Plain sliders take the number as their value (step lifted until the next drag); log-scale or ladder sliders register `define(id, {set, get, parse, unit})` or `ladder(id, list, unit)` in their own module.
 - Base maps: terrain, sat, satc (clean imagery: every vector layer hidden), streets, osm. `buildings.js` adds an invisible `x-bld-src` layer so building tiles still load under satc/osm.

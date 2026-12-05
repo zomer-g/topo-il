@@ -19,6 +19,7 @@ import * as imagery from "./imagery.js";
 import * as weather from "./weather.js";
 import * as overlayers from "./overlayers.js";
 import * as measure from "./measure.js";
+import * as compass from "./compass.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -272,7 +273,7 @@ function settleCenter() {
 }
 map.on("moveend", settleCenter);
 map.on("idle", settleCenter);
-$("btn-north").onclick = () => map.easeTo({ bearing: 0, pitch: 0, duration: 600 });
+compass.init(map);
 $("btn-locate").onclick = () => geo.trigger();
 // tilting by hand turns 3D on, so there is no "flat map at an angle" state to get lost in
 map.on("drag", () => { if (base === "osm") attrib._container.classList.add("maplibregl-compact-show"); });
