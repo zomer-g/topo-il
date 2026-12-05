@@ -9,8 +9,9 @@
 // The animation draws each frame as its own raster layer just above "s2". Only the shown one
 // has opacity; the next few are drawn at opacity 0, which still loads their tiles, and the
 // animation moves on only once the next frame is loaded and its time is up. While it plays,
-// a bar at the bottom of the map shows the date and a pause button.
-import { $, toastErr } from "./util.js";
+// a floating window shows the date shown at every moment, with play/pause, and records one
+// round of the animation to a video (MP4 or WebM), with the date drawn on it or without.
+import { $, toast, toastErr } from "./util.js";
 import { touch } from "./state.js";
 import { pcS2Tiles } from "./satlayers.js";
 
@@ -29,7 +30,8 @@ let map, o;   // o from main.js: { years, yearSource(y), getYear(), setYear(y), 
 let unit = "y", qk = QN - 1, speed = "m";
 let ya, yb, qa = QN - 8, qb = QN - 1;
 const frames = new Map();   // frame key -> { born, seen }
-let shown = null, playing = false, run = 0, gen = 0, failed = 0;
+let shown = null, playing = false, open = false, run = 0, gen = 0, failed = 0;
+let rec = null;   // the recording: { mr, draw, tick }
 
 // ---------- frames ----------
 const key = (u, v) => u + v;                 // "y2024", "q8096"
@@ -80,7 +82,7 @@ async function waitFor(k, r) {
     if (r !== run || !o.active()) return false;
     if (!frames.has(k)) addFrame(k).catch(fail);
     if (ready(k)) { $("tl-load").textContent = ""; return true; }
-    if (Date.now() - t0 > 500) $("tl-load").textContent = "טוען...";
+    if (Date.now() - t0 > 500) $("tl-load").textContent = rec ? "טוען (ההקלטה ממתינה)..." : "טוען...";
     await sleep(120);
   }
 }
@@ -102,17 +104,23 @@ function seq() {
 }
 const current = () => (unit === "y" ? key("y", o.getYear()) : key("q", qk));
 
-async function play() {
+const now = (k) => { $("tl-now").textContent = label(k); };
+// Play the range in a loop; with `recording`, from its first frame, once round, into a video.
+// A frame stays its time; if the next is not loaded by then, it waits (and the recording
+// pauses meanwhile, so the video has no waits).
+async function play(recording) {
   const r = ++run, s = seq();
-  if (s.length < 2) return;
-  playing = true; ui();
-  let cur = s.includes(current()) ? current() : s[0];
+  if (s.length < 2) { toast("בחרו טווח של שני תאריכים לפחות"); return; }
+  playing = true; open = true; ui();
+  let cur = recording || !s.includes(current()) ? s[0] : current();
+  now(cur);
   if (!frames.has(cur) || shown !== cur) {
-    $("tl-now").textContent = label(cur);
     if (!(await waitFor(cur, r))) return;
     show(cur);
   }
-  let last = Date.now();
+  sliders(cur);
+  if (recording && !(await startRec(r))) return;
+  let shownFor = 0;
   while (r === run) {
     const i = s.indexOf(cur), next = s[(i + 1) % s.length];
     // load a few frames ahead; a short loop keeps every frame, a long one only these
@@ -120,19 +128,23 @@ async function play() {
     for (let j = 1; j <= Math.min(3, s.length - 1); j++) ahead.add(s[(i + j) % s.length]);
     if (s.length > 8) dropFrames(ahead);
     for (const j of ahead) addFrame(j).catch(fail);
-    if (!(await waitFor(next, r))) return;
-    const rest = SPEED[speed] * 1000 - (Date.now() - last);
-    if (rest > 0) await sleep(rest);
+    await sleep(SPEED[speed] * 1000);
     if (r !== run) return;
-    cur = next; show(cur); last = Date.now();
+    if (rec && ++shownFor >= s.length) { stopRec(true); return; }
+    if (!ready(next)) {
+      recPause(true);
+      if (!(await waitFor(next, r))) return;
+      recPause(false);
+    }
+    cur = next; show(cur);
     if (unit === "q") qk = +cur.slice(1);
-    sliders(cur);
-    $("tl-now").textContent = label(cur);
+    sliders(cur); now(cur);
     touch();
   }
 }
 // pause on the frame shown: years go back to main's own layer, a quarter keeps its frame
 function pause() {
+  if (rec) return stopRec(false);
   if (!playing) return;
   playing = false; run++;
   $("tl-load").textContent = "";
@@ -146,7 +158,93 @@ function pause() {
   }
   ui(); touch();
 }
+
+// ---------- video ----------
+// As in flight.js: the map is copied, on every render, into a second canvas with the credits
+// (and the date, if asked) drawn on it, and that canvas is recorded. A timer asks for renders,
+// since a still map would otherwise give the video no frames.
+async function startRec(r) {
+  if (!window.MediaRecorder) { toast("הדפדפן הזה לא תומך בהקלטת וידאו", { type: "error" }); pause(); return false; }
+  const src = map.getCanvas();
+  const cv = document.createElement("canvas");
+  cv.width = src.width - (src.width % 2); cv.height = src.height - (src.height % 2);
+  const g = cv.getContext("2d");
+  const dpr = devicePixelRatio || 1;
+  const withDate = $("tl-rec-date").checked;
+  const draw = () => {
+    g.drawImage(src, 0, 0, cv.width, cv.height);
+    const credit = [...document.querySelectorAll(".maplibregl-ctrl-attrib-inner")].map((e) => e.textContent).join(" ").replace(/\s+/g, " ").trim();
+    g.direction = "rtl"; g.textAlign = "right";
+    const fs = Math.round(11 * dpr);
+    g.font = `${fs}px system-ui, sans-serif`;
+    const text = "טופו ישראל · " + credit;
+    const w = Math.min(cv.width - 8 * dpr, g.measureText(text).width + 12 * dpr);
+    g.fillStyle = "rgba(255,255,255,.75)";
+    g.fillRect(cv.width - w - 4 * dpr, cv.height - fs - 10 * dpr, w, fs + 8 * dpr);
+    g.fillStyle = "#1d2420";
+    g.fillText(text, cv.width - 10 * dpr, cv.height - 9 * dpr, w - 12 * dpr);
+    if (withDate && shown) {
+      const big = Math.round(Math.max(22, Math.min(40, cv.width / dpr / 28)) * dpr);
+      g.font = `700 ${big}px system-ui, sans-serif`;
+      const t = label(shown), tw = g.measureText(t).width, pad = big * 0.5;
+      const x = cv.width - 16 * dpr, y = 16 * dpr;
+      g.fillStyle = "rgba(255,255,255,.88)";
+      g.beginPath(); g.roundRect(x - tw - 2 * pad, y, tw + 2 * pad, big + pad, big * 0.35); g.fill();
+      g.fillStyle = "#1d2420";
+      g.fillText(t, x - pad, y + big * 0.98);
+    }
+  };
+  const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+  const type = types.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  const mr = new MediaRecorder(cv.captureStream(30), { mimeType: type, videoBitsPerSecond: 12e6 });
+  const chunks = [], s = seq(), name = `topo-il-sentinel-${label(s[0])}-${label(s[s.length - 1])}`.replace(/[^\w֐-׿-]+/g, "-");
+  mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  mr.onstop = () => {
+    if (!mr.keep) return;
+    if (!chunks.length) return toast("ההקלטה נכשלה, לא נקלטו תמונות", { type: "error" });
+    const blob = new Blob(chunks, { type: mr.mimeType || "video/webm" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name + "." + (blob.type.includes("mp4") ? "mp4" : "webm");
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast("הסרטון הורד", { type: "success" });
+  };
+  mr.onerror = () => { toast("ההקלטה נכשלה", { type: "error" }); stopRec(false); };
+  rec = { mr, draw, tick: setInterval(() => map.triggerRepaint(), 33) };
+  map.on("render", draw);
+  ui();
+  // load the first frames (a short round: all of it) before rolling, so the video starts smooth
+  for (const k of s.slice(0, Math.min(s.length, 8))) {
+    addFrame(k).catch(fail);
+    if (!(await waitFor(k, r)) || !rec || rec.mr !== mr) return false;
+  }
+  // let the first frame finish drawing, but never wait for "idle" alone
+  await Promise.race([new Promise((res) => map.once("idle", res)), sleep(4000)]);
+  if (r !== run || !rec || rec.mr !== mr) return false;
+  draw(); mr.start(500);
+  toast("מקליט סבב אחד. הסרטון יורד בסופו.", { type: "loading" });
+  return true;
+}
+function recPause(on) {
+  if (!rec) return;
+  if (on && rec.mr.state === "recording") rec.mr.pause();
+  if (!on && rec.mr.state === "paused") rec.mr.resume();
+}
+// done: true at the end of the round (the video downloads), false when stopped by hand
+function stopRec(done) {
+  if (!rec) return;
+  const { mr, draw, tick } = rec;
+  rec = null;
+  clearInterval(tick);
+  map.off("render", draw);
+  mr.keep = done;
+  if (mr.state !== "inactive") mr.stop();
+  if (!done) toast("ההקלטה בוטלה");
+  pause();
+}
 function reset() {   // leave quarters or the base map: no frames at all
+  if (rec) stopRec(false);
   playing = false; run++; gen++; shown = null;
   dropFrames();
 }
@@ -171,8 +269,12 @@ function ui() {
   $("tl-qbox").hidden = unit !== "q";
   $("s2q").value = qk; $("s2q-v").textContent = qName(qk);
   $("tl-play").textContent = playing ? "⏸ עצירה" : "▶ הנפשה";
-  $("tl-bar").hidden = !(act && playing);
-  $("tl-bar-play").textContent = "⏸";
+  $("tl-bar").hidden = !(act && open);
+  $("tl-bar-play").textContent = playing ? "⏸" : "▶";
+  $("tl-bar-play").title = $("tl-bar-play").ariaLabel = playing ? "עצירה" : "הפעלה";
+  $("tl-rec").classList.toggle("on", !!rec);
+  $("tl-rec").textContent = rec ? "⏹ עצירת ההקלטה" : "⏺ הקלטה";
+  if (open && !playing) now(current());
   zoomNote();
 }
 function zoomNote() {
@@ -206,7 +308,9 @@ export function init(m, opts) {
   $("tl-a").onchange = (e) => { if (unit === "y") ya = +e.target.value; else qa = +e.target.value; if (playing) play(); touch(); };
   $("tl-b").onchange = (e) => { if (unit === "y") yb = +e.target.value; else qb = +e.target.value; if (playing) play(); touch(); };
   $("tl-play").onclick = () => (playing ? pause() : play());
-  $("tl-bar-play").onclick = pause;
+  $("tl-bar-play").onclick = () => (playing ? pause() : play());
+  $("tl-rec").onclick = () => (rec ? stopRec(false) : play(true));
+  $("tl-bar-x").onclick = () => { pause(); open = false; ui(); };
   map.on("sourcedata", (e) => { if (e.tile && e.sourceId.startsWith("x-tl-")) { const f = frames.get(e.sourceId.slice(5)); if (f) f.seen = true; } });
   map.on("zoomend", zoomNote);
   fillRange();
@@ -215,7 +319,7 @@ export function init(m, opts) {
 /** main.js calls this whenever the base map changes */
 export function onBase() {
   if (!o) return;
-  if (!o.active()) { if (frames.size || playing) reset(); }
+  if (!o.active()) { open = false; if (frames.size || playing) reset(); }
   else if (unit === "q" && !frames.size) showQuarter(qk);
   ui();
 }

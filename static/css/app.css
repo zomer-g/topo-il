@@ -530,10 +530,16 @@ body.recording #fly-rec{pointer-events:auto}
 /* time-lapse of the Sentinel-2 base map (timelapse.js) */
 .tl-play{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;margin:10px 0 2px}
 .tl-play select{font:inherit;font-size:12.5px;padding:3px;min-width:0}
-#tl-bar{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);z-index:6;background:var(--bg);box-shadow:var(--shadow);border-radius:20px;padding:4px 14px 4px 6px;display:flex;gap:10px;align-items:center;font-size:15px;white-space:nowrap}
+#tl-bar{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);z-index:6;background:var(--bg);box-shadow:var(--shadow);border-radius:14px;padding:8px 12px 10px;min-width:250px;max-width:calc(100% - 24px)}
 #tl-bar[hidden]{display:none}
-#tl-bar-play{border:0;border-radius:50%;width:32px;height:32px;background:var(--accent);color:#fff;font-size:14px;cursor:pointer}
-#tl-load{font-size:12px;color:var(--muted)}
+#tl-bar .tl-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#tl-now{font-size:19px;white-space:nowrap}
+#tl-load{display:block;font-size:12px;color:var(--muted);min-height:15px}
+#tl-bar .tl-ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#tl-bar-play{border:0;border-radius:50%;width:36px;height:36px;background:var(--accent);color:#fff;font-size:15px;cursor:pointer;flex:none}
+#tl-rec{min-height:32px}
+#tl-rec.on{background:#c0392b;border-color:#c0392b;color:#fff}
+#tl-bar .chk{font-size:12.5px;margin:0}
 /* OVER feature card on phones: a card above the mode bar instead of a popup */
 #ov-card{position:absolute;z-index:6;left:8px;right:8px;bottom:calc(var(--sb,90px) + 8px);max-height:45vh;max-height:45dvh;overflow:auto;
   background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:10px 14px 8px;overscroll-behavior:contain}
