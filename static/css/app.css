@@ -514,6 +514,9 @@ body.recording #fly-rec{pointer-events:auto}
 /* satellite layers (satlayers.js) */
 .sat-opts{margin:0 24px 8px 0}
 .sat-opts select{width:100%;margin:2px 0 4px;font:inherit;font-size:13px;padding:4px}
+.sat-anim{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:4px 8px;font-size:12.5px;margin-top:8px}
+.sat-opts .sat-anim select{margin:0}
+#sat-q-load{font-size:12px}
 .sat-ramp{display:grid;grid-template-columns:1fr 1fr;font-size:11.5px;color:var(--muted);margin-top:4px}
 .sat-ramp i{grid-column:1/3;height:10px;border-radius:3px}
 .sat-ramp span:last-child{text-align:left}
