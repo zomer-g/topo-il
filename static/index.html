@@ -73,6 +73,12 @@
     <button data-base="satc" title="צילום אוויר בלי רחובות, שמות וקווי גובה">צילום נקי</button>
     <button data-base="streets">רחובות</button>
     <button data-base="osm">OSM</button>
+    <button data-base="s2" title="פסיפס שנתי ללא עננים מלוויין Sentinel-2, 10 מטר לפיקסל">לוויין שנתי</button>
+  </div>
+  <div id="s2-box" hidden>
+    <h3>שנת הצילום <output id="s2y-v">2025</output></h3>
+    <input type="range" id="s2y" min="0" max="9" step="1" value="9" aria-label="שנת צילום הלוויין">
+    <p class="fine">פסיפס של כל השנה בלי עננים, מלווייני Sentinel-2 של תוכנית Copernicus, בעיבוד <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOX</a>. פחות חד מצילום האוויר (10 מטר לפיקסל), אבל אחיד, ומאפשר להשוות בין שנים.</p>
   </div>
   <h3>הגזמת גובה <output id="exag-v">1.5×</output></h3>
   <input type="range" id="exag" min="1" max="3" step="0.25" value="1.5" aria-label="הגזמת גובה">

@@ -38,6 +38,25 @@ const libertyP = fetch("https://tiles.openfreemap.org/styles/liberty").then((r) 
 const esriSource = await esriSourceP;
 performance.mark("esri");
 const SAT_ATTR = 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | ' + esriSource;
+// Yearly cloud-free Sentinel-2 mosaics by EOX (WMTS, 10 m, so detail ends near z14).
+// 2016 is CC BY 4.0, 2017 on CC BY-NC-SA 4.0: free for this non-commercial site, with
+// the credit line EOX asks for (cloudless.eox.at/documentation/license). EOX publishes
+// a new year each spring; add it to S2_YEARS once its WMTS layer exists.
+const S2_YEARS = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
+const S2_LAST = S2_YEARS[S2_YEARS.length - 1];
+// a year from the link or typed by hand: the nearest year there is, else the newest
+const s2Year = (v) => (v == null || v === "" || !Number.isFinite(+v) ? S2_LAST
+  : Math.max(S2_YEARS[0], Math.min(S2_LAST, Math.round(+v))));
+function s2Source(y) {
+  const layer = y === 2016 ? "s2cloudless_3857" : `s2cloudless-${y}_3857`;
+  const lic = y === 2016 ? ["CC BY 4.0", "by/4.0"] : ["CC BY-NC-SA 4.0", "by-nc-sa/4.0"];
+  return {
+    type: "raster", tileSize: 256, maxzoom: 14,
+    tiles: [`https://tiles.maps.eox.at/wmts/1.0.0/${layer}/default/g/{z}/{y}/{x}.jpg`],
+    attribution: `<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> ${y} by EOX IT Services GmbH ` +
+      `(Contains modified Copernicus Sentinel data ${y}), <a href="https://creativecommons.org/licenses/${lic[1]}/" target="_blank" rel="noopener">${lic[0]}</a>`,
+  };
+}
 
 maplibregl.setRTLTextPlugin("/static/vendor/mapbox-gl-rtl-text.js", true);
 
@@ -73,6 +92,7 @@ async function buildStyle() {
       })],
     },
     sat: { type: "raster", tiles: [imagery.TILES], tileSize: 256, maxzoom: 19, attribution: SAT_ATTR },
+    s2: s2Source(s2Year(new URLSearchParams(location.search).get("y"))),
     osmr: { type: "raster", tiles: [OSM], tileSize: 256, maxzoom: 19, attribution: OSM_ATTR },
   });
   const at = (id) => s.layers.findIndex((l) => l.id === id);
@@ -80,6 +100,7 @@ async function buildStyle() {
   // base imagery sits over the land/water fills and under roads; relief goes on top of the imagery
   insert("tunnel_motorway_link_casing",
     { id: "sat", type: "raster", source: "sat", layout: { visibility: "none" } },
+    { id: "s2", type: "raster", source: "s2", layout: { visibility: "none" } },
     { id: "osmr", type: "raster", source: "osmr", layout: { visibility: "none" } },
     { id: "hillshade", type: "hillshade", source: "shade",
       paint: { "hillshade-exaggeration": 0.5, "hillshade-shadow-color": "#473b2a", "hillshade-highlight-color": "#fffdf5",
@@ -113,11 +134,12 @@ function earlyView(s) {
   const show = (l0, on) => ((l0.layout = l0.layout || {}).visibility = on ? "visible" : "none");
   for (const l0 of s.layers) {
     if (l0.id === "sat") { show(l0, b === "sat" || b === "satc"); continue; }
+    if (l0.id === "s2") { show(l0, b === "s2"); continue; }
     if (l0.id === "osmr") { show(l0, b === "osm"); continue; }
     if (l0.id === "hillshade") { show(l0, l.includes("h")); continue; }
     if (l0.id.startsWith("contour-")) { show(l0, l.includes("c")); continue; }
     if (l0.id === "bike-osm") { show(l0, l.includes("k")); continue; }
-    if (b === "sat" && (l0.type === "fill" || l0.id === "park_outline" || l0.id === "building")) show(l0, false);
+    if ((b === "sat" || b === "s2") && (l0.type === "fill" || l0.id === "park_outline" || l0.id === "building")) show(l0, false);
     if (b === "osm" && l0.type !== "background") show(l0, false);
     if (b === "satc" && l0.type !== "background" && !(l0.id === "building-3d" && l.includes("d"))) show(l0, false);
     if (l0.id === "building-3d") show(l0, l.includes("d") && b !== "osm");
@@ -167,24 +189,29 @@ if (!startHash) map.fitBounds(ISRAEL, { padding: { top: 40, bottom: 80, left: 40
 
 // ---------- base maps and layers ----------
 const LIBERTY_FILLS = (l) => l.type === "fill" || l.type === "fill-extrusion" || l.id === "park_outline";
-const ours = new Set(["sat", "osmr", "hillshade", "contour-lines", "contour-labels", "bike-osm"]);
+const ours = new Set(["sat", "s2", "osmr", "hillshade", "contour-lines", "contour-labels", "bike-osm"]);
 let base = "terrain";
+let s2y = s2Year(new URLSearchParams(location.search).get("y"));
+// imagery base maps: the vector base keeps its roads and names but not its area fills
+const PHOTO = (b) => b === "sat" || b === "s2";
 function applyBase() {
   const style = map.getStyle();
   const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   for (const l of style.layers) {
     if (ours.has(l.id) || l.id.startsWith("x-")) continue;
     let on = true;
-    if (base === "sat" && (l.type === "fill" || l.id === "park_outline")) on = false;
+    if (PHOTO(base) && (l.type === "fill" || l.id === "park_outline")) on = false;
     if (base === "osm") on = l.type === "background";
     // clean imagery: no streets, names or areas from the vector base, only the photo
     if (base === "satc") on = l.type === "background";
     if (l.id === "building-3d") on = $("l-buildings").checked && base !== "osm";
-    if (l.id === "building" && base === "sat") on = false;
+    if (l.id === "building" && PHOTO(base)) on = false;
     vis(l.id, on);
   }
   vis("sat", base === "sat" || base === "satc");
+  vis("s2", base === "s2");
   vis("osmr", base === "osm");
+  $("s2-box").hidden = base !== "s2";
   // the osm.org tile policy does not allow its credit behind a toggle
   if (base === "osm") attrib._container.classList.add("maplibregl-compact-show");
   vis("hillshade", $("l-hillshade").checked);
@@ -192,7 +219,7 @@ function applyBase() {
   vis("contour-labels", $("l-contours").checked);
   vis("bike-osm", $("l-bike").checked);
   map.setPaintProperty("hillshade", "hillshade-exaggeration", base === "terrain" ? 0.5 : base === "streets" ? 0.3 : 0.22);
-  const dark = base === "sat" || base === "satc";
+  const dark = base === "sat" || base === "satc" || base === "s2";
   map.setPaintProperty("contour-lines", "line-color", ["case", ["==", ["get", "level"], 1],
     dark ? "rgba(255,240,210,.6)" : "rgba(120,80,40,.55)", dark ? "rgba(255,240,210,.3)" : "rgba(120,80,40,.28)"]);
   map.setPaintProperty("contour-labels", "text-color", dark ? "#fff3dc" : "#7a5530");
@@ -206,6 +233,27 @@ document.querySelectorAll("#base button").forEach((b) => b.onclick = () => {
   applyBase();
 });
 ["l-contours", "l-hillshade", "l-buildings", "l-bike"].forEach((id) => ($(id).onchange = applyBase));
+// Sentinel-2 year: the source is swapped whole so the credit line names the year shown
+function setS2Year(y) {
+  y = s2Year(y);
+  $("s2y").value = S2_YEARS.indexOf(y);
+  $("s2y-v").textContent = y;
+  if (y === s2y) return;
+  s2y = y;
+  const layer = map.getStyle().layers.find((l) => l.id === "s2");
+  const above = map.getStyle().layers[map.getStyle().layers.findIndex((l) => l.id === "s2") + 1].id;
+  map.removeLayer("s2");
+  map.removeSource("s2");
+  map.addSource("s2", s2Source(y));
+  map.addLayer(layer, above);
+  // the credits list only sources marked in use, which happens on the next render;
+  // the control does not look again by itself, so ask once the map settles
+  map.once("idle", () => attrib._updateAttributions());
+}
+$("s2y").max = S2_YEARS.length - 1;
+$("s2y").oninput = () => setS2Year(S2_YEARS[+$("s2y").value]);
+setS2Year(s2y);
+numedit.define("s2y", { set: setS2Year, get: () => s2y, parse: (t) => parseInt(t, 10), unit: "" });
 applyBase();
 
 // Two panels beside the tool column, one at a time: base map (btn-base) and
@@ -536,6 +584,7 @@ state.registerGlobals(() => {
   return {
     m: mode === "explore" ? null : mode,
     b: base === "terrain" ? null : base,
+    y: base === "s2" && s2y !== S2_LAST ? s2y : null,
     l: l === "ch" ? null : l,
     x: exag() === 1.5 ? null : exag(),
     t: is3d ? null : 0,
@@ -547,6 +596,7 @@ state.registerGlobals(() => {
     base = g.b;
     document.querySelectorAll("#base button").forEach((x) => x.classList.toggle("on", x.dataset.base === base));
   }
+  if (g.y) setS2Year(g.y);
   const l = g.l == null ? "ch" : String(g.l);
   for (const [k, id] of Object.entries(LAYERS)) $(id).checked = l.includes(k);
   applyBase();

@@ -84,6 +84,9 @@ body.pop-open #cam{display:none}
 .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:7px 4px;font-size:13px;min-width:0}
 .seg button.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.12);font-weight:600}
 .seg.small button{font-size:12px;padding:6px 2px}
+/* six base maps: two rows of three */
+#base{flex-wrap:wrap}
+#base button{flex:1 0 30%}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
 .chips button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 10px;font-size:12px}
 .chips button:hover{border-color:var(--accent)}
