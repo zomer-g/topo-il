@@ -9,6 +9,7 @@
 - The DEM for download (about page) is `downloads/israel-dem-10m-itm.tif` in storage, served at `/download/{name}` (Range, attachment). `pipeline/08_geotiff.py` builds it from the v3 tiles on the 10 m ITM grid of `dem_raw_10m.tif` (Float32, NaN no-data, deflate, overviews 1/4, 1/16, 1/64). Rebuild and re-upload it when the tiles change.
 - The routing graph lives at `routing/bike-graph.npz` (~179 MB, roughly 700 MB in RAM). The server downloads it to /tmp at startup and loads it in a background thread, so tiles are served before routing is ready.
 - Uploads go through `/upload/*` (`python pipeline/upload_tiles.py <file>`; .pmtiles land in tiles/, .npz in routing/, .tif in downloads/) and are accepted only for name:sha256 pairs listed in the `UPLOAD_ALLOW` variable. Update that variable (and redeploy) before uploading a new data file.
+- GitHub (https://github.com/zomer-g/topo-il) is public with its own cleaned history (one root commit of 2026-12-02), not xhostd's. Never push xhostd's main there: replay new commits on top of `origin/main` (cherry-pick in a temp worktree, check them for secrets, fast-forward push) and check that the trees match.
 - Local run: `.claude/launch.json` (TILES_DIR, DEM_NAME, BIKE_GRAPH_PATH point at files in Downloads), venv in `.venv`.
 
 ## Share link / view state (`static/js/state.js`)
@@ -33,14 +34,14 @@
 - Light and shadow borrows the buildings (`buildings.borrow(cb)`) for building shadows: drawn on one canvas overlay `x-sun-bld`, on flat ground at the building base. Link key `b=0` when off.
 
 ## Real-estate mode (`static/js/realestate.js`, key `realestate`)
-- Areas coloured by the median normalised price per sqm of home deals (Tax Authority register). Data comes straight from OVER in the browser: `GET https://www.over.org.il/api/deals/price-map/{level}/{z}/{x}/{y}.geojson?kind=apt|house|res&years=1..5`. That endpoint lives in the OVER repo (`app/api/price_map.py`, `app/services/price_map_index.py`, branch `claude/price-map` until merged and deployed there). It answers each level at one tile zoom only: hood and stat z12, gush z13, parcel z15. An area crossing tiles comes back whole in each, so the client merges by `properties.id`.
+- Areas coloured by the median normalised price per sqm of home deals (Tax Authority register). Data comes straight from OVER in the browser: `GET https://www.over.org.il/api/deals/price-map/{level}/{z}/{x}/{y}.geojson?kind=apt|house|res&years=1..5`. That endpoint lives in the OVER repo (`app/api/price_map.py`, `app/services/price_map_index.py`, OVER PR #82, live). It answers each level at one tile zoom only: hood and stat z12, gush z13, parcel z15. An area crossing tiles comes back whole in each, so the client merges by `properties.id`.
 - Feature properties: `id`, `name`, `n` (deals in the period), `med` (median ₪/sqm), `n0` (deals in the period before), `chg` (% change, only when both periods have 5+ deals). Grey below 3 deals.
 - For local testing without OVER: `localStorage.setItem("re-api", "<base url>")` points the client at another server.
 - Link state: `l` level (default hood), `k` kind (default apt), `y` years (default 3), `v` metric p/c/n (default p), `s` selected area id.
 
 ## Buildings mode (`static/js/buildings.js`, key `buildings`, prototype)
 - Roof height above sea level = DEM ground (lowest point under the footprint, via the worker's `elevations`) + floors x 3 m + 1.5 m. Footprints are the base map's OSM buildings (`querySourceFeatures("openmaptiles", building)`); no floors: OSM `render_height`, drawn grey.
-- Floors per parcel from OVER: `GET /api/buildings/floors/15/{x}/{y}.geojson` (properties `id` gush-parcel, `f`, `y0`, `y1`, `d`; OVER PR #85, not deployed yet). While it answers 404 the client falls back to `static/data/floors-haifa.txt` (central Haifa sample, force-added past the `data/` ignore) plus `/api/tables/append_shape_ff3176b1/features?bbox=` (slow). A click reads `/api/nadlan/parcel/{g}/{h}` (floors, years, dwellings, address) anywhere.
+- Floors per parcel from OVER: `GET /api/buildings/floors/15/{x}/{y}.geojson` (properties `id` gush-parcel, `f`, `y0`, `y1`, `d`; OVER PR #85, live). If it ever answers 404 the client falls back to `static/data/floors-haifa.txt` (central Haifa sample, force-added past the `data/` ignore) plus `/api/tables/append_shape_ff3176b1/features?bbox=` (slow). A click reads `/api/nadlan/parcel/{g}/{h}` (floors, years, dwellings, address) anywhere.
 - Findings and open questions: `docs/building-heights.md`. `localStorage.setItem("bld-api", "<base url>")` points it at another OVER.
 
 ## OVER map layers (`static/js/overlayers.js`, key `ov`)

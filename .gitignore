@@ -17,3 +17,6 @@ __pycache__/
 .claude/
 # demo video renders (large; rebuild with docs/demo-video/tools)
 docs/demo-video/*.mp4
+docs/demo-video/tools/frames/
+docs/demo-video/tools/cards/
+docs/demo-video/tools/segs/
