@@ -34,15 +34,15 @@ const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 // Credits. Esri asks for "Powered by Esri" plus the service's own source line,
 // read from the service since it changes; OSM asks for a link to its copyright page.
 const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+// The map does not wait for it (it took 0.2 to 0.5 s, up to its 3 s timeout, before the
+// map could be built; docs/perf-audit.md #6): the credit starts with the usual line and
+// is updated when the service answers.
 const esriSourceP = fetch("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer?f=json",
-  { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((d) => d.copyrightText)
-  .catch(() => null).then((t) => t || "Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community");
+  { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((d) => d.copyrightText).catch(() => null);
+const satAttr = (src) => 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | ' + src;
 // start the three startup fetches together instead of one after the other
 const metaP = fetch("/api/meta").then((r) => r.json());
 const libertyP = fetch("https://tiles.openfreemap.org/styles/liberty").then((r) => r.json());
-const esriSource = await esriSourceP;
-performance.mark("esri");
-const SAT_ATTR = 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | ' + esriSource;
 // Yearly cloud-free Sentinel-2 mosaics by EOX (WMTS, 10 m, so detail ends near z14).
 // 2016 is CC BY 4.0, 2017 on CC BY-NC-SA 4.0: free for this non-commercial site, with
 // the credit line EOX asks for (cloudless.eox.at/documentation/license). EOX publishes
@@ -96,7 +96,7 @@ async function buildStyle() {
         elevationKey: "ele", levelKey: "level", contourLayer: "contours", overzoom: 1,
       })],
     },
-    sat: { type: "raster", tiles: [imagery.TILES], tileSize: 256, maxzoom: 19, attribution: SAT_ATTR },
+    sat: { type: "raster", tiles: [imagery.TILES], tileSize: 256, maxzoom: 19, attribution: satAttr("Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community") },
     s2: s2Source(s2Year(new URLSearchParams(location.search).get("y"))),
     osmr: { type: "raster", tiles: [OSM], tileSize: 256, maxzoom: 19, attribution: OSM_ATTR },
   });
@@ -193,6 +193,11 @@ map.on("moveend", () => { if (!flight.isPlaying()) scale._onMove(); });
 // once the map is dragged, which the OSM attribution guidelines allow
 const attrib = new maplibregl.AttributionControl();
 map.addControl(attrib, "bottom-right");
+esriSourceP.then((t) => {
+  performance.mark("esri");
+  const src = t && map.getSource("sat");
+  if (src) { src.attribution = satAttr(t); attrib._updateAttributions(); }
+});
 const geo = new maplibregl.GeolocateControl({ trackUserLocation: false, showAccuracyCircle: true, fitBoundsOptions: { maxZoom: 14 } });
 map.addControl(geo, "bottom-right");
 geo._container.style.display = "none"; // driven by our own button
@@ -303,8 +308,11 @@ function setS2Year(y) {
   $("s2y-v").textContent = y;
   if (y === s2y) return;
   s2y = y;
-  const layer = map.getStyle().layers.find((l) => l.id === "s2");
-  const above = map.getStyle().layers[map.getStyle().layers.findIndex((l) => l.id === "s2") + 1].id;
+  // layer ids only, and the layer spec from the layer itself: getStyle() serialised the
+  // whole style three times per change
+  const order = map.getLayersOrder();
+  const above = order[order.indexOf("s2") + 1];
+  const layer = map.getLayer("s2").serialize();
   map.removeLayer("s2");
   map.removeSource("s2");
   map.addSource("s2", s2Source(y));
@@ -314,7 +322,11 @@ function setS2Year(y) {
   map.once("idle", () => attrib._updateAttributions());
 }
 $("s2y").max = S2_YEARS.length - 1;
-$("s2y").oninput = () => setS2Year(S2_YEARS[+$("s2y").value]);
+// dragging shows the year at once and swaps the source when the slider is let go: each
+// swap starts loading a whole year's tiles, dropped again at the next year passed
+// (timelapse.js also listens to "input" here, to pause its playback)
+$("s2y").oninput = () => { $("s2y-v").textContent = S2_YEARS[+$("s2y").value]; };
+$("s2y").onchange = () => setS2Year(S2_YEARS[+$("s2y").value]);
 setS2Year(s2y);
 numedit.define("s2y", { set: setS2Year, get: () => s2y, parse: (t) => parseInt(t, 10), unit: "" });
 applyBase();
@@ -339,12 +351,20 @@ function set3d(on, animate = true) {
   if (animate) map.easeTo({ pitch: on ? Math.max(map.getPitch(), 55) : 0, duration: 700 });
 }
 $("btn-3d").onclick = () => set3d(!is3d);
+// setTerrain builds the terrain and its render targets anew, and a drag sends more input
+// events than the map draws frames: apply the newest value once per frame, and slide the
+// centre to the ground once the slider is let go (docs/perf-audit.md #8)
+let exagRaf = 0;
 $("exag").oninput = () => {
   $("exag-v").textContent = exag() + "×";
-  if (is3d) map.setTerrain({ source: "terrain", exaggeration: exag() });
-  settleCenter();
-  camUpdate();
+  if (exagRaf) return;
+  exagRaf = requestAnimationFrame(() => {
+    exagRaf = 0;
+    if (is3d) map.setTerrain({ source: "terrain", exaggeration: exag() });
+    camUpdate();
+  });
 };
+$("exag").onchange = () => settleCenter();
 
 // The zoom "jump": with centerClampedToGround MapLibre re-reads the ground
 // height under the centre on every frame, so as finer terrain tiles arrive
@@ -726,12 +746,15 @@ map.on("dragstart", () => { if (phone.matches) sheetMin(true); });
 map.on("zoomstart", (e) => { if (phone.matches && e.originalEvent) sheetMin(true); });
 // keep the elevation profile, the credits and the tool column just above the panel,
 // whatever its height; the tool column goes when it has less than two rows of room
+// The observer fires on every frame of the panel's open/close animation: write a variable
+// on :root (a style pass over the whole page) only when its value changed (docs/perf-audit.md #20)
+const rootVar = (k, v) => { if (rootVar[k] !== v) { rootVar[k] = v; document.documentElement.style.setProperty(k, v); } };
 function sheetSpace() {
   const h = sheet.offsetHeight;
-  document.documentElement.style.setProperty("--sheet-h", h + "px");
   // an open dock (profile, section, panorama, flight player) on top of the panel
   const dock = Math.max(0, ...[...document.querySelectorAll(".dock")].map((d) => d.offsetHeight));
-  document.documentElement.style.setProperty("--dock-h", (dock ? dock + 8 : 0) + "px");
+  rootVar("--sheet-h", h + "px");
+  rootVar("--dock-h", (dock ? dock + 8 : 0) + "px");
   // the room between the tool column's top (66 px) and the panel's top, less a 10 px gap
   const r = sheet.getBoundingClientRect();
   document.body.classList.toggle("tools-hide", phone.matches && h > 0 && r.left < 60 && r.top - dock - 76 < 88);
