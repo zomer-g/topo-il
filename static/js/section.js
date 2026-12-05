@@ -14,7 +14,7 @@ let verts = [], markers = [];  // the drawn line
 let routeCoords = null, title = "";
 let data = null, geom = null, hover = -1, hoverMarker = null;
 let ve = VES.includes(localStorage.getItem("topo-sec-ve")) ? localStorage.getItem("topo-sec-ve") : "auto";
-let stroke = null, suppressClickUntil = 0;
+let stroke = null, strokeLL = null, suppressClickUntil = 0;   // the freehand stroke on screen, and on the map
 const phone = matchMedia("(max-width: 760px)");
 
 // ---------- UI ----------
@@ -86,17 +86,22 @@ export function init(m, o = {}) {
     if (!drawing || !freehand || e.button !== 0 || e.target.closest(".maplibregl-marker")) return;
     e.stopPropagation();
     stroke = [xy(e)];
+    strokeLL = [map.unproject(stroke[0]).toArray()];
     cont.setPointerCapture(e.pointerId);
   }, true);
   cont.addEventListener("pointermove", (e) => {
     if (!stroke) return;
     const p = xy(e), q = stroke[stroke.length - 1];
-    if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= 3) stroke.push(p);
-    map.getSource("x-section") && map.getSource("x-section").setData(lineFC([...verts.map((v) => [v.lng, v.lat]), ...stroke.map((s) => map.unproject(s).toArray())]));
+    if (Math.hypot(p[0] - q[0], p[1] - q[1]) < 3) return;
+    stroke.push(p);
+    // each point is placed on the map once: over 3D terrain every unproject reads the GPU,
+    // and redoing the whole stroke on each move grew slower as it got longer (docs/perf-audit.md #10)
+    strokeLL.push(map.unproject(p).toArray());
+    map.getSource("x-section") && map.getSource("x-section").setData(lineFC([...verts.map((v) => [v.lng, v.lat]), ...strokeLL]));
   }, true);
   const end = () => {
     if (!stroke) return;
-    const s = stroke; stroke = null;
+    const s = stroke; stroke = null; strokeLL = null;
     if (s.length < 3) return;
     suppressClickUntil = performance.now() + 400;
     for (const p of simplify(s)) { const ll = map.unproject(p); verts.push({ lng: ll.lng, lat: ll.lat }); }
