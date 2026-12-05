@@ -195,6 +195,15 @@ async function add(id) {
 }
 function rebuild(id) { gen++; remove(id); if (on.has(id)) add(id); }
 
+/** Turn off the layers that cover the base map with a picture of their own (for the
+ *  time-lapse, which they would hide); returns their names, or "" when none was on. */
+export function hidePhotos() {
+  const ids = ["s2", "s1", "wc"].filter((id) => on.has(id));
+  for (const id of ids) { on.delete(id); remove(id); }
+  if (ids.length) { panel(); touch(); }
+  return ids.length ? names(ids) : "";
+}
+
 // ---------- panel ----------
 // Say why a layer that is on may look like nothing: too far out for the service, or so far
 // in past the sensor's detail that the screen shows one or two of its pixels as a flat colour.

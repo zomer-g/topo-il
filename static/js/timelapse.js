@@ -13,7 +13,7 @@
 // round of the animation to a video (MP4 or WebM), with the date drawn on it or without.
 import { $, toast, toastErr } from "./util.js";
 import { touch } from "./state.js";
-import { pcS2Tiles } from "./satlayers.js";
+import { pcS2Tiles, hidePhotos } from "./satlayers.js";
 
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
 const Q0 = 2017 * 4;   // quarter k = year * 4 + (0..3)
@@ -36,7 +36,13 @@ let rec = null;   // the recording: { mr, draw, tick }
 // ---------- frames ----------
 const key = (u, v) => u + v;                 // "y2024", "q8096"
 const fid = (k) => "x-tl-" + k;
-const aboveS2 = () => { const ls = map.getStyle().layers; return ls[ls.findIndex((l) => l.id === "s2") + 1].id; };
+// the first layer above "s2" and its frames: a frame put before it lands on top of the others
+const aboveS2 = () => {
+  const ls = map.getStyle().layers;
+  let i = ls.findIndex((l) => l.id === "s2") + 1;
+  while (ls[i].id.startsWith("x-tl-")) i++;
+  return ls[i].id;
+};
 async function addFrame(k) {
   if (frames.has(k)) return;
   const f = { born: Date.now(), seen: false };
@@ -51,7 +57,7 @@ async function addFrame(k) {
   f.born = Date.now();
   map.addSource(fid(k), src);
   map.addLayer({ id: fid(k), type: "raster", source: fid(k),
-    paint: { "raster-opacity": k === shown ? 1 : 0, "raster-opacity-transition": { duration: 350, delay: 0 }, "raster-fade-duration": 0 } }, aboveS2());
+    paint: { "raster-opacity": k === shown ? 1 : 0, "raster-fade-duration": 0 } }, aboveS2());
 }
 function dropFrame(k) {
   frames.delete(k);
@@ -65,9 +71,20 @@ function ready(k) {
   // right after adding, a source can count as loaded before its tiles were even asked for
   return f.seen || Date.now() - f.born > 800;
 }
+// The new frame goes on top and fades in over the old one, which goes away only after that,
+// so the picture underneath never shows through between two frames.
 function show(k) {
   shown = k;
-  for (const j of frames.keys()) if (map.getLayer(fid(j))) map.setPaintProperty(fid(j), "raster-opacity", j === k ? 1 : 0);
+  if (map.getLayer(fid(k))) {
+    map.moveLayer(fid(k), aboveS2());
+    map.setPaintProperty(fid(k), "raster-opacity-transition", { duration: 300, delay: 0 });
+    map.setPaintProperty(fid(k), "raster-opacity", 1);
+  }
+  for (const j of frames.keys()) {
+    if (j === k || !map.getLayer(fid(j))) continue;
+    map.setPaintProperty(fid(j), "raster-opacity-transition", { duration: 0, delay: 350 });
+    map.setPaintProperty(fid(j), "raster-opacity", 0);
+  }
 }
 function fail(e) {
   console.warn(e);
@@ -112,6 +129,9 @@ async function play(recording) {
   const r = ++run, s = seq();
   if (s.length < 2) { toast("בחרו טווח של שני תאריכים לפחות"); return; }
   playing = true; open = true; ui();
+  // satellite layers from the layers panel lie over the base map and would hide every frame
+  const hid = hidePhotos();
+  if (hid) toast(`כיביתי את ${hid} משכבות המידע, כי היא מכסה את מפת הרקע ומסתירה את ההנפשה.`);
   // quarters exist only from zoom 9: zoomed out, every quarter would show the same yearly mosaic
   if (unit === "q" && map.getZoom() < 9) map.easeTo({ zoom: 10, duration: 800 });
   let cur = recording || !s.includes(current()) ? s[0] : current();
@@ -127,7 +147,7 @@ async function play(recording) {
     const i = s.indexOf(cur), next = s[(i + 1) % s.length];
     // load a few frames ahead; a short loop keeps every frame, a long one only these
     const ahead = new Set([cur]);
-    for (let j = 1; j <= Math.min(3, s.length - 1); j++) ahead.add(s[(i + j) % s.length]);
+    for (let j = 1; j <= Math.min(5, s.length - 1); j++) ahead.add(s[(i + j) % s.length]);
     if (s.length > 8) dropFrames(ahead);
     for (const j of ahead) addFrame(j).catch(fail);
     await sleep(SPEED[speed] * 1000);
