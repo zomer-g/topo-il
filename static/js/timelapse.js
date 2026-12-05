@@ -112,7 +112,12 @@ async function showQuarter(q) {
   qk = q;
   const r = ++run;
   o.setYear(yearOf(q));
-  if (await waitFor(key("q", q), r)) { show(key("q", q)); dropFrames(new Set([shown])); }
+  if (await waitFor(key("q", q), r)) {
+    show(key("q", q));
+    // the old quarter goes once the new one has faded in over it
+    const keep = shown;
+    setTimeout(() => { if (r === run && shown === keep) dropFrames(new Set([keep])); }, 500);
+  }
 }
 function seq() {
   if (unit === "y") return o.years.filter((y) => y >= Math.min(ya, yb) && y <= Math.max(ya, yb)).map((y) => key("y", y));
@@ -148,9 +153,11 @@ async function play(recording) {
     // load a few frames ahead; a short loop keeps every frame, a long one only these
     const ahead = new Set([cur]);
     for (let j = 1; j <= Math.min(5, s.length - 1); j++) ahead.add(s[(i + j) % s.length]);
-    if (s.length > 8) dropFrames(ahead);
     for (const j of ahead) addFrame(j).catch(fail);
     await sleep(SPEED[speed] * 1000);
+    // a long round keeps only these; the frame before goes only now, long after the new one
+    // covered it (dropping it at the switch let the base show through for a moment)
+    if (s.length > 8) dropFrames(ahead);
     if (r !== run) return;
     if (rec && ++shownFor >= s.length) { stopRec(true); return; }
     if (!ready(next)) {
