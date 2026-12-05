@@ -80,6 +80,12 @@
   <label class="chk"><input type="checkbox" id="l-bike"> שבילי אופניים מסומנים (OSM)</label>
   <label class="chk"><input type="checkbox" id="l-weather"> תחנות מזג אוויר: טמפרטורה ולחות עכשיו</label>
   <p class="fine" id="wx-info" hidden></p>
+  <h3>שכבות מ-OVER</h3>
+  <input type="search" id="ov-q" class="ov-q" placeholder="חיפוש שכבה: מעיינות, שמורות, עתיקות..." aria-label="חיפוש שכבות מפה ב-OVER" autocomplete="off" dir="rtl">
+  <ul id="ov-results" class="ov-results" hidden></ul>
+  <div id="ov-on" hidden></div>
+  <p class="fine" id="ov-max" hidden>מוצגות 5 שכבות, המספר המרבי. הסירו שכבה כדי להוסיף אחרת.</p>
+  <p class="fine">כ-1,400 שכבות מפה ממשלתיות (GovMap, data.gov.il ועוד) מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. נטען רק מה שבתצוגה, ושכבות גדולות רק בזום קרוב.</p>
   <h3>הגזמת גובה <output id="exag-v">1.5×</output></h3>
   <input type="range" id="exag" min="1" max="3" step="0.25" value="1.5" aria-label="הגזמת גובה">
   <h3>סיבוב והטיה בעכבר</h3>

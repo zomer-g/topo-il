@@ -420,3 +420,25 @@ body.recording #fly-rec{pointer-events:auto}
 .wx-pop dt{color:var(--muted)}
 .wx-pop dd{margin:0}
 .wx-pop .fine{margin:4px 0 0;font-size:11px;color:var(--muted)}
+
+/* OVER map layers (overlayers.js) */
+.ov-q{width:100%;box-sizing:border-box;height:34px;border:1px solid var(--line);border-radius:10px;padding:5px 10px;font:inherit;font-size:13.5px;background:var(--bg)}
+.ov-results{list-style:none;margin:6px 0 0;padding:0;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.ov-results li{display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}
+.ov-results li:last-child{border-bottom:0}
+.ov-results li.fine{display:block;margin:0}
+.ov-results .t{flex:1;min-width:0;font-size:13px;line-height:1.3}
+.ov-results .t small{display:block;color:var(--muted);font-size:11.5px}
+.ov-results .btn{min-height:28px;padding:3px 9px;font-size:12px;flex:none}
+#ov-on{margin-top:8px}
+.ov-row{display:grid;grid-template-columns:1fr auto;align-items:start;border-top:1px solid var(--line);padding-top:4px}
+.ov-row .chk{margin:4px 0;font-size:13.5px}
+.ov-row .chk span{min-width:0;overflow-wrap:anywhere}
+.ov-row .fine{grid-column:1/-1;margin:0 0 4px}
+.ov-row .ov-note{color:#9a5b00}
+.ov-sw{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none;vertical-align:-1px;margin-inline-end:4px}
+.ov-pop .maplibregl-popup-content{max-height:340px;overflow:auto}
+.ov-pop .ov-h{display:block;margin:0 0 6px 18px}
+.ov-pop dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12.5px}
+.ov-pop dt{color:var(--muted);overflow-wrap:anywhere;max-width:120px}
+.ov-pop dd{margin:0;overflow-wrap:anywhere}

@@ -17,6 +17,7 @@ import * as numedit from "./numedit.js";
 import * as mousemode from "./mousemode.js";
 import * as imagery from "./imagery.js";
 import * as weather from "./weather.js";
+import * as overlayers from "./overlayers.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -338,6 +339,7 @@ map.on("click", (e) => {
   if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
   if (section.onMapClick(e)) return;
   if (mode === "explore" && weather.onMapClick(e)) return;
+  if (mode === "explore" && overlayers.onMapClick(e)) return;
   if (mode === "explore") explorePoint(e.lngLat);
   else modules[mode].onClick && modules[mode].onClick(e);
 });
@@ -518,6 +520,7 @@ buildings.init(map);
 numedit.init();
 mousemode.init(map);
 weather.init(map);
+overlayers.init(map);
 flight.init(map, { sheetMin });
 
 // ---------- view state in the URL (see state.js and CLAUDE.md) ----------
@@ -562,6 +565,7 @@ tracks.init(map, { setMode, bounds: meta.bounds,
   takeDrop: (files) => mode === "flight" && (flightfiles.open(files), true),
   dropText: () => mode === "flight" && "שחררו כדי לטוס לאורך הקובץ" });
 state.register("trk", tracks, { mode: false });
+state.register("ov", overlayers, { mode: false });
 watchPops();
 state.restore({ map, camera: startHash }).then(() => performance.mark("ready"));
 
