@@ -5,10 +5,12 @@
 //   with their shapes (properties id, f, y0, y1, d). Until that is deployed (404), the
 //   fallback is a sample file for central Haifa (static/data/floors-haifa.txt) plus the
 //   slow generic cadastre shapes (/api/tables/append_shape_ff3176b1/features?bbox=).
-//   On click: OVER's public /api/nadlan/parcel/{gush}/{parcel}, which works anywhere.
+//   On click: the parcel card (parcelcard.js, OVER's /api/nadlan/card), which works
+//   anywhere and also fills the clicked building's floors, years and address.
 // Ground: our own DEM through the analysis worker (lowest point under the footprint).
 import { $, geojson, emptyFC, call, latestOnly } from "./util.js";
 import { touch } from "./state.js";
+import * as card from "./parcelcard.js";
 
 const OVER = localStorage.getItem("bld-api") || "https://www.over.org.il";
 const FLOORS_API = OVER + "/api/buildings/floors/15";
@@ -49,6 +51,7 @@ export function borrow(cb) {
 
 export function init(m) {
   map = m;
+  card.init(m, onCard);
   map.on("moveend", () => on() && refresh());
   // the base map's building tiles may arrive after moveend: when the map settles,
   // rebuild if it now holds a different number of building pieces
@@ -64,10 +67,12 @@ export function activate() {
   hideBaseBuildings(true);
   vis(true);
   paint();
+  card.hide(false);
   refresh();
 }
 export function deactivate() {
   active = false;
+  card.hide(true);
   if (lender) { paint(); return; }
   vis(false);
   hideBaseBuildings(false);
@@ -282,28 +287,27 @@ function legend() {
     `<span class="k"><i style="background:${NOFLOORS}"></i>אין מספר קומות, גובה לפי OSM</span>`;
 }
 
-// ---------- click: details, and the parcel's live record from OVER ----------
+// ---------- click: details, and the parcel card from OVER ----------
 export function onClick(e) {
   const f = map.getLayer("x-bld") && map.queryRenderedFeatures(e.point, { layers: ["x-bld"] })[0];
   sel = f ? f.properties.id : null;
   if (map.getLayer("x-bld-sel")) map.setFilter("x-bld-sel", ["==", ["get", "id"], sel || ""]);
   const full = f && blds.find((b) => b.properties.id === sel);
   showInfo(full || f);
-  if (full && full.properties.pk && !live.has(full.properties.pk)) fetchParcel(full.properties.pk);
+  // one request: the card for the parcel under the click (a building or not)
+  card.openAt(e.lngLat);
 }
-async function fetchParcel(pk) {
-  const [g, h] = pk.split("-");
-  live.set(pk, null);
-  try {
-    const r = await fetch(`${OVER}/api/nadlan/parcel/${g}/${h}`);
-    if (!r.ok) throw new Error(r.status);
-    const d = (await r.json()).data[0];
-    const gz = (d && d.sources && d.sources.gazetteer && d.sources.gazetteer.fields) || {};
-    const addr = d && d.identity && d.identity.addresses && d.identity.addresses[0];
-    live.set(pk, { ...gz, address: addr ? `${addr.street} ${addr.house}${addr.suffix || ""}` : "" });
-  } catch (err) { live.set(pk, { error: true }); }
-  // the live floors may differ from the sample (or fill a building that had none): rebuild
-  if (on()) refresh();
+// the card's building section is the parcel's live record: keep it for the heights
+function onCard(c) {
+  const pk = c.parcel && c.parcel.id;
+  if (!pk) return;
+  const gz = c.building || {}, a = (c.parcel.addresses || [])[0];
+  const had = live.has(pk);
+  live.set(pk, { ...gz, address: a ? `${a.street || ""} ${a.house ?? ""}${a.suffix || ""}`.trim() : "" });
+  const b = sel && blds.find((x) => x.properties.id === sel);
+  if (b) showInfo(b);
+  // the live floors may differ from the tiles (or fill a building that had none): rebuild
+  if (!had && on() && gz.floors_max) refresh();
 }
 
 function showInfo(f) {
@@ -322,12 +326,14 @@ function showInfo(f) {
   }
   if (lv && lv.building_year_min) rows.push(`שנת בנייה: ${lv.building_year_min === lv.building_year_max || !lv.building_year_max ? lv.building_year_min : lv.building_year_min + "-" + lv.building_year_max}`);
   if (lv && lv.n_dwellings) rows.push(`${lv.n_dwellings} דירות בחלקה`);
-  if (p.pk && !live.has(p.pk)) rows.push('<span class="fine">טוען את פרטי החלקה...</span>');
   box.innerHTML = rows.join("<br>");
   box.hidden = false;
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-// ---------- share link state: the camera is enough ----------
-export function getState() { return null; }
-export function setState() { refresh(); }
+// ---------- share link state: the open parcel card (p = "gush-helka") ----------
+export function getState() { const p = card.selected(); return p ? { p } : null; }
+export function setState(o) {
+  refresh();
+  if (o && o.p) card.openParcel(String(o.p));
+}
