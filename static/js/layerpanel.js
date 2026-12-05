@@ -48,33 +48,120 @@ function filter() {
   $("ly-none").hidden = !(q.length > 0 && !any);
 }
 
+// ---------- per-layer opacity (Gaia, CalTopo): ◐ on a chip opens a slider ----------
+// The layers each toggle draws; the satellite layers share their own slider (#sat-op).
+// Not in the link: a viewer's setting for this visit.
+const LAYER_IDS = {
+  "l-contours": ["contour-lines", "contour-labels"], "l-hillshade": ["hillshade"], "l-bike": ["bike-osm"],
+  "l-weather": ["x-wx-dot", "x-wx-lbl"], "l-buildings": ["building-3d"], "ly-bld": ["x-bld"], "ly-re": ["x-re-fill", "x-re-line"],
+};
+const OPACITY = { fill: ["fill-opacity"], line: ["line-opacity"], circle: ["circle-opacity", "circle-stroke-opacity"], raster: ["raster-opacity"],
+  "fill-extrusion": ["fill-extrusion-opacity"], symbol: ["text-opacity", "icon-opacity"], hillshade: ["hillshade-exaggeration"] };
+const DEFAULT = { "hillshade-exaggeration": 0.5 };
+let map = null, opKey = null;
+const op = new Map();          // key -> factor 0.1..1
+const orig = new Map();        // "layer|prop" -> the style's own value
+// scale a paint value: numbers, or the outputs of a zoom curve (zoom must stay on top)
+function scaled(v, f) {
+  if (v == null) return null;
+  if (typeof v === "number") return +(v * f).toFixed(3);
+  if (Array.isArray(v) && (v[0] === "interpolate" || v[0] === "step") && JSON.stringify(v[v[0] === "step" ? 1 : 2]) === '["zoom"]') {
+    const out = v.slice();
+    const from = v[0] === "step" ? 2 : 3;
+    out[from] = scaled(v[from], f);
+    for (let k = from + 2; k < v.length; k += 2) out[k] = scaled(v[k], f);
+    return out.some((x) => x === null) ? null : out;
+  }
+  return JSON.stringify(v).includes('"zoom"') ? null : ["*", v, f];
+}
+function layersOf(key) {
+  if (LAYER_IDS[key]) return LAYER_IDS[key];
+  if (key.startsWith("ov:")) {
+    // an OVER layer: its slot is the one drawn in the row's colour
+    const col = key.slice(3);
+    for (const l of map.getStyle().layers) {
+      const m = /^x-ov(\d+)-fill$/.exec(l.id);
+      if (m && map.getPaintProperty(l.id, "fill-color") === col) return ["fill", "line", "pt"].map((t) => `x-ov${m[1]}-${t}`);
+    }
+  }
+  return [];
+}
+function applyOp(key) {
+  const f = op.get(key) ?? 1;
+  for (const id of layersOf(key)) {
+    const l = map.getLayer(id);
+    if (!l) continue;
+    for (const prop of OPACITY[l.type] || []) {
+      const k = id + "|" + prop;
+      const cur = map.getPaintProperty(id, prop);
+      // a module that rebuilt its layer brought back the style's own value
+      if (!orig.has(k) || JSON.stringify(cur) !== JSON.stringify(orig.get(k).set)) orig.set(k, { v: cur ?? DEFAULT[prop] ?? 1, set: undefined });
+      const o = orig.get(k), want = f === 1 ? o.v : scaled(o.v, f);
+      if (want == null) continue;
+      if (JSON.stringify(cur) !== JSON.stringify(want)) map.setPaintProperty(id, prop, want);
+      o.set = want;
+    }
+  }
+}
+function opRow(key, name) {
+  const row = $("ly-op");
+  if (opKey === key || !key) { opKey = null; row.hidden = true; return; }
+  opKey = key;
+  const sat = key.startsWith("sat-");
+  const v = sat ? +$("sat-op").value : Math.round((op.get(key) ?? 1) * 100);
+  row.hidden = false;
+  $("ly-op-n").textContent = sat ? "שכבות הלוויין (כולן יחד)" : name;
+  $("ly-op-r").value = v; $("ly-op-v").textContent = v + "%";
+  $("ly-op-r").oninput = (e) => {
+    const n = +e.target.value;
+    $("ly-op-v").textContent = n + "%";
+    if (sat) { $("sat-op").value = n; $("sat-op").dispatchEvent(new Event("input", { bubbles: true })); $("sat-op").dispatchEvent(new Event("change", { bubbles: true })); }
+    else { op.set(key, n / 100); applyOp(key); }
+  };
+}
+
 function chips() {
   const box = $("ly-chips");
   box.innerHTML = "";
-  const add = (name, off, color) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "on ly-chip";
-    b.title = "כיבוי השכבה";
-    b.setAttribute("aria-label", `כיבוי השכבה ${name}`);
-    b.innerHTML = (color ? `<i style="background:${color}"></i>` : "") + `<span></span> ×`;
+  const keys = [];
+  const add = (key, name, off, color) => {
+    keys.push(key);
+    const w = document.createElement("span");
+    w.className = "ly-chip-w" + (opKey === key ? " sel" : "");
+    const canOp = !!map && (key.startsWith("sat-") || key.startsWith("ov:") || !!LAYER_IDS[key]);
+    w.innerHTML = (canOp ? '<button type="button" class="ly-chip-op"></button>' : '<span class="ly-chip-op"></span>') +
+      '<button type="button" class="x" title="כיבוי השכבה"></button>';
+    const b = w.firstChild;
+    b.innerHTML = (color ? `<i style="background:${color}"></i>` : "") + "<span></span>" + (canOp ? ' <small aria-hidden="true">◐</small>' : "");
     b.querySelector("span").textContent = name;
-    b.onclick = off;
-    box.appendChild(b);
+    if (canOp) { b.title = "שקיפות השכבה"; b.setAttribute("aria-label", `שקיפות השכבה ${name}`); b.onclick = () => { opRow(key, name); chips(); }; }
+    w.lastChild.setAttribute("aria-label", `כיבוי השכבה ${name}`);
+    w.lastChild.onclick = off;
+    box.appendChild(w);
   };
   for (const lab of toggles()) {
     const inp = lab.querySelector("input");
     if (!inp.checked) continue;
-    add(nameOf(lab), () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); });
+    add(inp.id, nameOf(lab), () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); });
   }
   for (const row of document.querySelectorAll("#ov-on .ov-row")) {
     const inp = row.querySelector("input");
     if (!inp || !inp.checked) continue;
-    const sw = row.querySelector(".ov-sw");
-    add(row.querySelector("label span").textContent, () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); },
-      sw && sw.style.background);
+    const sw = row.querySelector(".ov-sw"), col = sw && sw.style.background;
+    add("ov:" + (map && sw ? normColor(col) : ""), row.querySelector("label span").textContent, () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); }, col);
   }
+  if (opKey && !keys.includes(opKey)) { opKey = null; $("ly-op").hidden = true; }
   $("ly-on").hidden = !box.children.length;
+}
+// the swatch's colour comes back from the DOM as rgb(); the layer keeps what overlayers set
+function normColor(c) {
+  for (const l of map.getStyle().layers) {
+    if (!/^x-ov\d+-fill$/.test(l.id)) continue;
+    const pc = map.getPaintProperty(l.id, "fill-color");
+    const probe = document.createElement("i"); probe.style.background = pc;
+    if (probe.style.background === c) return pc;
+  }
+  return c;
 }
 
 // ---------- saved layer sets (Gaia's "map packs"): per viewer, in this browser ----------
@@ -113,8 +200,11 @@ function drawSets() {
   $("ly-sets-box").hidden = !sets.length && $("ly-save-form").hidden;
 }
 
-export function init() {
+export function init(m) {
   panel = $("layers");
+  map = m || null;
+  // a module that rebuilds its layer (buildings, price areas) gets the viewer's opacity back
+  if (map) map.on("styledata", () => { for (const k of op.keys()) applyOp(k); });
   $("ly-save").onclick = () => {
     $("ly-save-form").hidden = false; $("ly-sets-box").hidden = false;
     $("ly-save-n").value = ""; $("ly-save-n").focus();

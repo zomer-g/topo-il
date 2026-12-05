@@ -563,8 +563,17 @@ body.recording #fly-rec{pointer-events:auto}
 #layers.filtering>p.fine,#layers.filtering>h3.sub,#layers.filtering>input[type=range]{display:none}
 #ly-on h3{margin-top:8px}
 #ly-chips{margin:2px 0 4px}
-#ly-chips .ly-chip{display:inline-flex;align-items:center;gap:5px;background:var(--accent-2);border-color:var(--accent);color:var(--fg)}
-#ly-chips .ly-chip i{width:10px;height:10px;border-radius:3px;flex:none}
+.ly-chip-w{display:inline-flex;align-items:center;background:var(--accent-2);border:1px solid var(--accent);border-radius:999px;padding-inline-end:1px}
+.ly-chip-w.sel{box-shadow:0 0 0 2px var(--accent)}
+#ly-chips .ly-chip-op{display:inline-flex;align-items:center;gap:5px;border:0;background:none;padding:3px 4px 3px 10px;font-size:12px;color:var(--fg)}
+#ly-chips .ly-chip-op small{color:var(--accent);font-size:12px}
+#ly-chips .ly-chip-op i{width:10px;height:10px;border-radius:3px;flex:none}
+#ly-chips .ly-chip-w .x{width:22px;height:22px;border:0;padding:0}
+#ly-op{display:flex;align-items:center;gap:8px;font-size:12.5px;margin:2px 0 6px}
+#ly-op[hidden]{display:none}
+#ly-op span{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+#ly-op input{flex:1;min-width:0;accent-color:var(--accent)}
+#ly-op output{flex:none;width:3.2em;font-variant-numeric:tabular-nums}
 
 /* ---------- panes in the side panel (main.js showPane) ---------- */
 #sheet>[data-pane]{display:none}
@@ -634,3 +643,10 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 #tools-hint[hidden]{display:none}
 #tools-hint .btn{align-self:flex-start;color:#fff;border-color:rgba(255,255,255,.6);background:transparent}
 #results li.cmd .t small{color:var(--accent)}
+
+/* phones: a click in explore opens the sheet low ("peek": the title and the height);
+   the hint above the card goes once a point is picked */
+@media (max-width:760px){
+  #sheet.peek{max-height:var(--peek-h,170px);overflow:hidden}
+  section[data-panel=explore]:has(#pt-card:not([hidden])) #pt-hint{display:none}
+}

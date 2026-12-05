@@ -419,7 +419,10 @@ async function explorePoint(ll) {
   if (!ptMarker) ptMarker = new maplibregl.Marker({ color: "#1d2420" });
   ptMarker.setLngLat(ll).addTo(map);
   $("pt-card").hidden = false;
+  // phones: a sheet that was closed or folded opens low, on the card's first lines
+  const low = phone.matches && (document.body.classList.contains("sheet-closed") || sheetState() === "min");
   showPane("mode");
+  if (low) sheetSet("peek");
   $("pt-ele").textContent = "...";
   const p = await call("point", { lng: ll.lng, lat: ll.lat });
   $("pt-ele").textContent = Number.isNaN(p.ele) || p.ele == null ? "אין נתונים" : Math.round(p.ele).toLocaleString("he-IL");
@@ -656,12 +659,13 @@ const sheet = $("sheet");
 const phone = matchMedia("(max-width: 760px)");
 function sheetSet(st) {
   sheet.classList.toggle("min", st === "min");
+  sheet.classList.toggle("peek", st === "peek");   // phones: a click's card, its first lines
   sheet.classList.toggle("full", st === "full");
   document.body.classList.toggle("sheet-min", st === "min");
   document.body.classList.toggle("sheet-full", st === "full");
   if (st === "min") sheet.scrollTop = 0;   // folded, it shows its title
 }
-const sheetState = () => (sheet.classList.contains("min") ? "min" : sheet.classList.contains("full") ? "full" : "half");
+const sheetState = () => (sheet.classList.contains("min") ? "min" : sheet.classList.contains("peek") ? "peek" : sheet.classList.contains("full") ? "full" : "half");
 function sheetMin(on = sheetState() !== "min") { sheetSet(on ? "min" : "half"); }
 function sheetOpen() {
   document.body.classList.remove("sheet-closed");
@@ -706,22 +710,22 @@ gripEl.addEventListener("pointermove", (e) => {
   const top = sheet.getBoundingClientRect().bottom;
   const h = Math.max(52, Math.min(top - 62, grip.h - dy));
   sheet.classList.add("drag");
-  sheet.classList.remove("min", "full");
+  sheet.classList.remove("min", "full", "peek");
   sheet.style.maxHeight = h + "px";
 });
 function gripEnd(e) {
   if (!grip) return;
   const g = grip;
   grip = null;
-  if (!g.moved) { sheetSet(g.st === "min" ? "half" : "min"); return; }
+  if (!g.moved) { sheetSet(g.st === "min" || g.st === "peek" ? "half" : "min"); return; }
   const h = sheet.offsetHeight;
   sheet.style.maxHeight = "";
   sheet.classList.add("drag");
-  const dy = e.clientY - g.y, order = ["min", "half", "full"], i = order.indexOf(g.st);
+  const dy = e.clientY - g.y, order = ["min", "half", "full"], i = Math.max(0, order.indexOf(g.st));
   // measure the height the CSS gives each state (transitions are off while .drag is on)
   const heights = {};
   for (const st of order) { sheetSet(st); heights[st] = sheet.offsetHeight; }
-  sheetSet(g.st);
+  sheetSet(g.st === "peek" ? "min" : g.st);
   // start the transition from where the finger left the panel
   sheet.style.maxHeight = h + "px";
   sheet.offsetHeight;
@@ -815,7 +819,7 @@ mousemode.init(map);
 weather.init(map);
 overlayers.init(map);
 satlayers.init(map, { beforeId: "hillshade" });
-layerpanel.init();
+layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
 flight.init(map, { sheetMin });
 measure.init(map, { sheetMin, maxzoom: meta.maxzoom });
