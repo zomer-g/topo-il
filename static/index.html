@@ -82,7 +82,6 @@
   <div class="seg" id="base">
     <button data-base="terrain" class="on">שטח</button>
     <button data-base="sat">צילום אוויר</button>
-    <button data-base="satc" title="צילום אוויר בלי רחובות, שמות וקווי גובה">צילום נקי</button>
     <button data-base="streets">רחובות</button>
     <button data-base="osm">OSM</button>
     <button data-base="m15" title="צילום אוויר של המרכז למיפוי ישראל משנת 2015, 2 מטר לפיקסל" hidden>צילום 2015</button>
@@ -121,6 +120,7 @@
 <div id="layers" class="pop" hidden>
   <div class="ph"><b>שכבות מידע</b><button id="layers-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
   <h3>שכבות מובנות</h3>
+  <label class="chk" title="כבויים: צילום אוויר או לוויין נקי, בלי שום דבר מעליו"><input type="checkbox" id="l-roads" checked> כבישים, שמות וגבולות</label>
   <label class="chk"><input type="checkbox" id="l-contours" checked> קווי גובה</label>
   <label class="chk"><input type="checkbox" id="l-hillshade" checked> הצללת תבליט</label>
   <label class="chk"><input type="checkbox" id="l-buildings"> בניינים בתלת-ממד</label>

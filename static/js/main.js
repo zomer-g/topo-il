@@ -136,15 +136,20 @@ async function buildStyle() {
   return s;
 }
 
+// "כבישים ושמות" off hides every line, label and point of the vector base, on any base map;
+// its area fills stay (the photo bases hide those anyway), and 3D buildings have their own switch
+const AREA_TYPES = new Set(["background", "fill", "fill-extrusion"]);
 // Apply the link's base map, layers and 3D switch to the style
 // before the map is built, so a ?b=sat link does not first load the vector base
 // (and wait for all of it) and only then start on the imagery. Same rules as applyBase.
 function earlyView(s) {
   const q = new URLSearchParams(location.search);
-  const b = q.get("b") || "terrain", l = q.get("l") || "ch";
+  // "satc" (clean photo) was a base of its own: now it is the photo with roads and names off
+  const b0 = q.get("b") || "terrain", b = b0 === "satc" ? "sat" : b0, l = q.get("l") || "ch";
+  const roads = q.get("v") !== "0" && b0 !== "satc";
   const show = (l0, on) => ((l0.layout = l0.layout || {}).visibility = on ? "visible" : "none");
   for (const l0 of s.layers) {
-    if (l0.id === "sat") { show(l0, b === "sat" || b === "satc" || b === "m15"); continue; }
+    if (l0.id === "sat") { show(l0, b === "sat" || b === "m15"); continue; }
     if (l0.id === "m15") { show(l0, b === "m15"); continue; }
     if (l0.id === "s2") { show(l0, b === "s2"); continue; }
     if (l0.id === "osmr") { show(l0, b === "osm"); continue; }
@@ -153,7 +158,7 @@ function earlyView(s) {
     if (l0.id === "bike-osm") { show(l0, l.includes("k")); continue; }
     if ((b === "sat" || b === "s2" || b === "m15") && (l0.type === "fill" || l0.id === "park_outline" || l0.id === "building")) show(l0, false);
     if (b === "osm" && l0.type !== "background") show(l0, false);
-    if (b === "satc" && l0.type !== "background" && !(l0.id === "building-3d" && l.includes("d"))) show(l0, false);
+    if (!roads && !AREA_TYPES.has(l0.type)) show(l0, false);
     if (l0.id === "building-3d") show(l0, l.includes("d") && b !== "osm");
   }
   if (q.get("t") === "0") delete s.terrain;
@@ -214,13 +219,12 @@ function applyBase() {
     let on = true;
     if (PHOTO(base) && (l.type === "fill" || l.id === "park_outline")) on = false;
     if (base === "osm") on = l.type === "background";
-    // clean imagery: no streets, names or areas from the vector base, only the photo
-    if (base === "satc") on = l.type === "background";
+    if (!$("l-roads").checked && !AREA_TYPES.has(l.type)) on = false;
     if (l.id === "building-3d") on = $("l-buildings").checked && base !== "osm";
     if (l.id === "building" && PHOTO(base)) on = false;
     vis(l.id, on);
   }
-  vis("sat", base === "sat" || base === "satc" || base === "m15");
+  vis("sat", base === "sat" || base === "m15");
   vis("m15", base === "m15");
   vis("x-m15-area", base === "m15");
   vis("s2", base === "s2");
@@ -235,7 +239,7 @@ function applyBase() {
   vis("contour-labels", $("l-contours").checked);
   vis("bike-osm", $("l-bike").checked);
   map.setPaintProperty("hillshade", "hillshade-exaggeration", base === "terrain" ? 0.5 : base === "streets" ? 0.3 : 0.22);
-  const dark = base === "sat" || base === "satc" || base === "s2" || base === "m15";
+  const dark = PHOTO(base);
   map.setPaintProperty("contour-lines", "line-color", ["case", ["==", ["get", "level"], 1],
     dark ? "rgba(255,240,210,.6)" : "rgba(120,80,40,.55)", dark ? "rgba(255,240,210,.3)" : "rgba(120,80,40,.28)"]);
   map.setPaintProperty("contour-labels", "text-color", dark ? "#fff3dc" : "#7a5530");
@@ -246,16 +250,16 @@ document.querySelector('#base button[data-base="m15"]').hidden = !meta.ortho2015
 document.querySelectorAll("#base button").forEach((b) => b.onclick = () => {
   document.querySelectorAll("#base button").forEach((x) => x.classList.toggle("on", x === b));
   base = b.dataset.base;
-  if (base === "streets" || base === "satc") $("l-contours").checked = false;
+  if (base === "streets") $("l-contours").checked = false;
   if (base === "terrain") $("l-contours").checked = true;
   applyBase();
 });
-["l-contours", "l-hillshade", "l-buildings", "l-bike"].forEach((id) => ($(id).onchange = applyBase));
+["l-roads", "l-contours", "l-hillshade", "l-buildings", "l-bike"].forEach((id) => ($(id).onchange = applyBase));
 // A note over the map when an imagery base silently shows something else, each with a
 // one-click way out (each kind dismissed for the session):
 //   s2   past z14.5 the 10 m mosaic is only enlarged, and buildings blur away
 //   m15  outside the sheets built so far, the 2015 layer is empty and today's photo shows,
-//        so it looks just like "צילום נקי"; its covered area is outlined on the map
+//        so it looks just like "צילום אוויר"; its covered area is outlined on the map
 const notesOff = new Set();
 let noteKind = null;
 const m15Area = meta.ortho2015 && meta.ortho2015.bounds;
@@ -273,7 +277,7 @@ function s2Note() {
     $("s2-note-t").textContent = "בזום הזה תמונת הלוויין מטושטשת: כל פיקסל בה הוא 10 על 10 מטר, ולכן בתים לא נראים. צילום אוויר חד בהרבה, אבל רק מהשנים האחרונות.";
     $("s2-note-go").textContent = "הצגת צילום אוויר";
   } else if (noteKind === "m15") {
-    $("s2-note-t").textContent = "צילום 2015 הוכן עד עכשיו רק לאזור ירושלים (המסגרת המקווקוות). כאן מוצג צילום האוויר העדכני, ולכן אין הבדל מ\"צילום נקי\".";
+    $("s2-note-t").textContent = "צילום 2015 הוכן עד עכשיו רק לאזור ירושלים (המסגרת המקווקוות). כאן מוצג צילום האוויר העדכני, ולכן אין הבדל מ\"צילום אוויר\".";
     $("s2-note-go").textContent = "מעבר לירושלים";
   }
 }
@@ -647,19 +651,23 @@ state.registerGlobals(() => {
     b: base === "terrain" ? null : base,
     y: base === "s2" && s2y !== S2_LAST ? s2y : null,
     l: l === "ch" ? null : l,
+    v: $("l-roads").checked ? null : 0,
     x: exag() === 1.5 ? null : exag(),
     t: is3d ? null : 0,
     cam: cam.hidden ? null : 1,
   };
 }, (g) => {
   if (!location.search) return;
-  if (g.b && document.querySelector(`#base button[data-base="${g.b}"]`)) {
-    base = g.b;
+  // old links: "satc" is the photo with roads and names off
+  const gb = g.b === "satc" ? "sat" : g.b;
+  if (gb && document.querySelector(`#base button[data-base="${gb}"]`)) {
+    base = gb;
     document.querySelectorAll("#base button").forEach((x) => x.classList.toggle("on", x.dataset.base === base));
   }
   if (g.y) setS2Year(g.y);
   const l = g.l == null ? "ch" : String(g.l);
   for (const [k, id] of Object.entries(LAYERS)) $(id).checked = l.includes(k);
+  $("l-roads").checked = g.v !== 0 && g.b !== "satc";
   applyBase();
   weather.sync();
   if (Number.isFinite(g.x)) { $("exag").value = g.x; $("exag").oninput(); }
