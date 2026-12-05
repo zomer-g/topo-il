@@ -3,6 +3,7 @@
 // there, where they stand on the horizon.
 import { $, fmt, call, latestOnly, eye, geojson, emptyFC, toast, aspectName } from "./util.js";
 import { decodePoints } from "./mvt.js";
+import * as placenames from "./placenames.js";
 
 let map, shown = false;
 let obs = null, obsMarker = null, res = null, items = [];
@@ -65,7 +66,7 @@ function locate() {
     () => toast("לא הצלחנו לאתר את המיקום", { type: "error" }), { enableHighAccuracy: true, timeout: 15000 });
 }
 
-// ---------- names: peaks and places from the OpenMapTiles vector tiles ----------
+// ---------- names: peaks and places from the OpenMapTiles vector tiles, plus MAPI summits ----------
 const tileCache = new Map();
 let tileUrl = null;
 async function template() {
@@ -109,7 +110,18 @@ async function names(lng, lat, range, places) {
     const key = kind + "|" + nm + "|" + f.lng.toFixed(2) + "," + f.lat.toFixed(2);
     if (!seen.has(key)) seen.set(key, { name: nm, kind, lng: f.lng, lat: f.lat, ele: typeof p.ele === "number" ? p.ele : null });
   }
-  return [...seen.values()];
+  const out = [...seen.values()];
+  // MAPI summits (placenames.js) add the many hills OSM does not name; an OSM peak
+  // within 400 m, or one of the same name within 3 km, is the same summit and wins
+  let mapi = [];
+  try { mapi = await placenames.near(lng, lat, range, ["peak"]); } catch { /* no names file */ }
+  const osmPeaks = out.filter((q) => q.kind === "peak");
+  const close = (a, b, m) => Math.hypot((a.lng - b.lng) * 111320 * Math.cos(a.lat * Math.PI / 180), (a.lat - b.lat) * 111320) < m;
+  for (const m of mapi) {
+    if (osmPeaks.some((q) => close(q, m, 400) || (q.name === m.name && close(q, m, 3000)))) continue;
+    out.push({ name: m.name, kind: "peak", lng: m.lng, lat: m.lat, ele: m.ele, mapi: true });
+  }
+  return out;
 }
 
 // ---------- compute ----------
@@ -132,7 +144,8 @@ const run = latestOnly(async () => {
   st.innerHTML = `גובה הקרקע בנקודה: <b>${fmt.m(r.ground)}</b><br>` +
     `נראות <b>${vp}</b> פסגות` + ($("pk-places").checked ? ` ו-<b>${vis.length - vp}</b> יישובים` : "") +
     ` מתוך ${items.length} ברדיוס` +
-    `<br><small>${Math.round(performance.now() - t0)} מ"ש</small>`;
+    `<br><small>${Math.round(performance.now() - t0)} מ"ש` +
+    (vis.some((p) => p.mapi) ? ` · ${placenames.CREDIT}` : "") + "</small>";
   renderList(vis);
   mapLayers(vis);
   if (shown) { pano.hidden = false; $("pano-open").hidden = false; prerender(); draw(); }

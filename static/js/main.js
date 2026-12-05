@@ -21,6 +21,7 @@ import * as overlayers from "./overlayers.js";
 import * as measure from "./measure.js";
 import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
+import * as placenames from "./placenames.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -96,11 +97,19 @@ async function buildStyle() {
     s2: s2Source(s2Year(new URLSearchParams(location.search).get("y"))),
     osmr: { type: "raster", tiles: [OSM], tileSize: 256, maxzoom: 19, attribution: OSM_ATTR },
   });
+  // MAPI's 2015 aerial photo (2 m, pipeline/09_ortho2015.py): drawn over the Esri photo,
+  // so where no sheet has been processed yet the current photo shows through
+  if (meta.ortho2015) s.sources.m15 = {
+    type: "raster", tiles: [location.origin + meta.ortho2015.url], tileSize: 512,
+    minzoom: meta.ortho2015.minzoom, maxzoom: meta.ortho2015.maxzoom, bounds: meta.ortho2015.bounds,
+    attribution: 'צילום אוויר 2015: <a href="https://data.gov.il/he/datasets?orgs=israel_mapping_center" target="_blank" rel="noopener">המרכז למיפוי ישראל</a>',
+  };
   const at = (id) => s.layers.findIndex((l) => l.id === id);
   const insert = (beforeId, ...layers) => s.layers.splice(at(beforeId), 0, ...layers);
   // base imagery sits over the land/water fills and under roads; relief goes on top of the imagery
   insert("tunnel_motorway_link_casing",
     { id: "sat", type: "raster", source: "sat", layout: { visibility: "none" } },
+    ...(meta.ortho2015 ? [{ id: "m15", type: "raster", source: "m15", layout: { visibility: "none" } }] : []),
     { id: "s2", type: "raster", source: "s2", layout: { visibility: "none" } },
     { id: "osmr", type: "raster", source: "osmr", layout: { visibility: "none" } },
     { id: "hillshade", type: "hillshade", source: "shade",
@@ -134,13 +143,14 @@ function earlyView(s) {
   const b = q.get("b") || "terrain", l = q.get("l") || "ch";
   const show = (l0, on) => ((l0.layout = l0.layout || {}).visibility = on ? "visible" : "none");
   for (const l0 of s.layers) {
-    if (l0.id === "sat") { show(l0, b === "sat" || b === "satc"); continue; }
+    if (l0.id === "sat") { show(l0, b === "sat" || b === "satc" || b === "m15"); continue; }
+    if (l0.id === "m15") { show(l0, b === "m15"); continue; }
     if (l0.id === "s2") { show(l0, b === "s2"); continue; }
     if (l0.id === "osmr") { show(l0, b === "osm"); continue; }
     if (l0.id === "hillshade") { show(l0, l.includes("h")); continue; }
     if (l0.id.startsWith("contour-")) { show(l0, l.includes("c")); continue; }
     if (l0.id === "bike-osm") { show(l0, l.includes("k")); continue; }
-    if ((b === "sat" || b === "s2") && (l0.type === "fill" || l0.id === "park_outline" || l0.id === "building")) show(l0, false);
+    if ((b === "sat" || b === "s2" || b === "m15") && (l0.type === "fill" || l0.id === "park_outline" || l0.id === "building")) show(l0, false);
     if (b === "osm" && l0.type !== "background") show(l0, false);
     if (b === "satc" && l0.type !== "background" && !(l0.id === "building-3d" && l.includes("d"))) show(l0, false);
     if (l0.id === "building-3d") show(l0, l.includes("d") && b !== "osm");
@@ -190,11 +200,11 @@ if (!startHash) map.fitBounds(ISRAEL, { padding: { top: 40, bottom: 80, left: 40
 
 // ---------- base maps and layers ----------
 const LIBERTY_FILLS = (l) => l.type === "fill" || l.type === "fill-extrusion" || l.id === "park_outline";
-const ours = new Set(["sat", "s2", "osmr", "hillshade", "contour-lines", "contour-labels", "bike-osm"]);
+const ours = new Set(["sat", "m15", "s2", "osmr", "hillshade", "contour-lines", "contour-labels", "bike-osm"]);
 let base = "terrain";
 let s2y = s2Year(new URLSearchParams(location.search).get("y"));
 // imagery base maps: the vector base keeps its roads and names but not its area fills
-const PHOTO = (b) => b === "sat" || b === "s2";
+const PHOTO = (b) => b === "sat" || b === "s2" || b === "m15";
 function applyBase() {
   const style = map.getStyle();
   const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
@@ -209,7 +219,8 @@ function applyBase() {
     if (l.id === "building" && PHOTO(base)) on = false;
     vis(l.id, on);
   }
-  vis("sat", base === "sat" || base === "satc");
+  vis("sat", base === "sat" || base === "satc" || base === "m15");
+  vis("m15", base === "m15");
   vis("s2", base === "s2");
   vis("osmr", base === "osm");
   $("s2-box").hidden = base !== "s2";
@@ -221,12 +232,14 @@ function applyBase() {
   vis("contour-labels", $("l-contours").checked);
   vis("bike-osm", $("l-bike").checked);
   map.setPaintProperty("hillshade", "hillshade-exaggeration", base === "terrain" ? 0.5 : base === "streets" ? 0.3 : 0.22);
-  const dark = base === "sat" || base === "satc" || base === "s2";
+  const dark = base === "sat" || base === "satc" || base === "s2" || base === "m15";
   map.setPaintProperty("contour-lines", "line-color", ["case", ["==", ["get", "level"], 1],
     dark ? "rgba(255,240,210,.6)" : "rgba(120,80,40,.55)", dark ? "rgba(255,240,210,.3)" : "rgba(120,80,40,.28)"]);
   map.setPaintProperty("contour-labels", "text-color", dark ? "#fff3dc" : "#7a5530");
   map.setPaintProperty("contour-labels", "text-halo-color", dark ? "rgba(0,0,0,.6)" : "rgba(255,255,255,.85)");
 }
+// the 2015 photo button shows only when the server has its tiles
+document.querySelector('#base button[data-base="m15"]').hidden = !meta.ortho2015;
 document.querySelectorAll("#base button").forEach((b) => b.onclick = () => {
   document.querySelectorAll("#base button").forEach((x) => x.classList.toggle("on", x === b));
   base = b.dataset.base;
@@ -637,8 +650,29 @@ state.register("sat", satlayers, { mode: false });
 watchPops();
 state.restore({ map, camera: startHash }).then(() => performance.mark("ready"));
 
-// ---------- search (Nominatim; one request per submitted query, as its usage policy asks) ----------
+// ---------- search: MAPI names first (local file), then Nominatim (one request per
+// submitted query, as its usage policy asks) ----------
 let results = [];
+function resultItem(ul, { name, sub, lng, lat, bbox }) {
+  const li = document.createElement("li");
+  li.innerHTML = `<div class="t">${esc(name)}<small>${esc(sub || "")}</small></div>`;
+  if (mode === "ride") {
+    for (const [k, label] of [["a", "מוצא"], ["b", "יעד"]]) {
+      const bt = document.createElement("button");
+      bt.className = "btn ghost"; bt.textContent = label; bt.type = "button";
+      bt.onclick = (ev) => { ev.stopPropagation(); ul.hidden = true; ride.setPoint(k, { lng, lat }); map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 12) }); };
+      li.appendChild(bt);
+    }
+  }
+  li.onclick = () => goTo({ lng, lat, name, bbox });
+  ul.appendChild(li);
+}
+function creditItem(ul, html) {
+  const li = document.createElement("li");
+  li.className = "credit"; li.innerHTML = html;
+  ul.appendChild(li);
+  return li;
+}
 $("search").onsubmit = async (e) => {
   e.preventDefault();
   const q = $("q").value.trim();
@@ -654,30 +688,33 @@ $("search").onsubmit = async (e) => {
   });
   const ul = $("results");
   ul.hidden = false; ul.innerHTML = '<li class="loading">מחפש...</li>';
-  try {
-    results = await fetch(url).then((r) => r.json());
-  } catch { ul.innerHTML = '<li class="credit">החיפוש נכשל. בדקו את החיבור ונסו שוב.</li>'; return; }
-  if (!results.length) { ul.innerHTML = '<li class="credit">לא נמצאו תוצאות</li>'; return; }
+  const osmP = fetch(url).then((r) => r.json());
+  osmP.catch(() => {});   // handled below; keeps an early failure from being reported as unhandled
+  let local = [];
+  try { local = await placenames.search(q, 6); } catch { /* names file missing: OSM only */ }
   ul.innerHTML = "";
+  for (const p of local) {
+    resultItem(ul, { name: p.name, lng: p.lng, lat: p.lat,
+      sub: placenames.KIND_HE[p.kind] + (p.ele != null ? `, ${fmt.m(p.ele)}` : "") });
+  }
+  if (local.length) creditItem(ul, placenames.CREDIT);
+  const wait = creditItem(ul, '<span class="loading">מחפש גם ב-OpenStreetMap...</span>');
+  try {
+    results = await osmP;
+  } catch {
+    wait.innerHTML = local.length ? "החיפוש ב-OpenStreetMap נכשל" : "החיפוש נכשל. בדקו את החיבור ונסו שוב.";
+    return;
+  }
+  wait.remove();
+  if (!results.length) {
+    if (!local.length) creditItem(ul, "לא נמצאו תוצאות");
+    return;
+  }
   results.forEach((r) => {
-    const li = document.createElement("li");
     const parts = r.display_name.split(",");
-    li.innerHTML = `<div class="t">${esc(parts[0])}<small>${esc(parts.slice(1, 3).join(","))}</small></div>`;
-    if (mode === "ride") {
-      for (const [k, label] of [["a", "מוצא"], ["b", "יעד"]]) {
-        const bt = document.createElement("button");
-        bt.className = "btn ghost"; bt.textContent = label; bt.type = "button";
-        bt.onclick = (ev) => { ev.stopPropagation(); ul.hidden = true; ride.setPoint(k, { lng: +r.lon, lat: +r.lat }); map.flyTo({ center: [+r.lon, +r.lat], zoom: Math.max(map.getZoom(), 12) }); };
-        li.appendChild(bt);
-      }
-    }
-    li.onclick = () => goTo({ lng: +r.lon, lat: +r.lat, name: parts[0], bbox: r.boundingbox });
-    ul.appendChild(li);
+    resultItem(ul, { name: parts[0], sub: parts.slice(1, 3).join(","), lng: +r.lon, lat: +r.lat, bbox: r.boundingbox });
   });
-  const credit = document.createElement("li");
-  credit.className = "credit";
-  credit.innerHTML = 'חיפוש: Nominatim, ' + OSM_ATTR;
-  ul.appendChild(credit);
+  creditItem(ul, "חיפוש: Nominatim, " + OSM_ATTR);
 };
 function goTo({ lng, lat, name, bbox }) {
   $("results").hidden = true;

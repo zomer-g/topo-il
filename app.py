@@ -5,6 +5,7 @@
 - /help             guide to every tool and how to use it
 - /dem/{v}/{z}/{x}/{y}.webp  DEM tiles (Terrarium), read from the PMTiles archive in
                     object storage, cached in memory and by the browser for a year
+- /ortho/{v}/{z}/{x}/{y}.webp  MAPI's 2015 aerial photo (pipeline/09_ortho2015.py), the same way
 - /api/meta         tile version and bounds, so the viewer can build tile URLs
 - /api/route        bike routing that weighs climbing (see server/router.py)
 - /api/weather/stations  public Netatmo stations over Israel (see server/weather.py)
@@ -21,7 +22,7 @@ listed, anyone may start an upload for it (it is discarded unless the hash
 matches, but it costs storage and bandwidth until then). Files ending in .pmtiles land in tiles/, .npz in routing/,
 .tif in downloads/.
 """
-import hashlib, json, os, re, secrets
+import hashlib, json, os, re, secrets, time
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -45,6 +46,7 @@ async def static_revalidate(request, call_next):
     return resp
 
 DEM = PMTilesSource(os.environ.get("DEM_NAME", "israel-dem.pmtiles"))
+ORTHO = PMTilesSource(os.environ.get("ORTHO_NAME", "mapi-ortho-2015.pmtiles"))
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.(pmtiles|npz|tif)$")
 YEAR = "public, max-age=31536000, immutable"
 
@@ -57,6 +59,10 @@ def startup():
         DEM.header()
     except Exception as e:
         print("dem header failed", repr(e), flush=True)
+    try:
+        ORTHO.header()
+    except Exception as e:
+        print("ortho2015 not available", repr(e), flush=True)
 
 
 def allowed():
@@ -116,7 +122,26 @@ def meta():
         "minzoom": h["min_zoom"], "maxzoom": h["max_zoom"],
         "bounds": [h["min_lon_e7"] / 1e7, h["min_lat_e7"] / 1e7, h["max_lon_e7"] / 1e7, h["max_lat_e7"] / 1e7],
         "routing": router.status(),
+        "ortho2015": _ortho_meta(),
     }
+
+
+_ortho_miss = [0.0]
+
+
+def _ortho_meta():
+    """URL and bounds of the 2015 photo tiles, or None while the archive is not there
+    (a miss is remembered for 10 minutes, so page loads do not each ask the storage)."""
+    if time.time() - _ortho_miss[0] < 600:
+        return None
+    try:
+        h = ORTHO.header()
+    except Exception:
+        _ortho_miss[0] = time.time()
+        return None
+    return {"url": f"/ortho/{ORTHO.version}/{{z}}/{{x}}/{{y}}.webp",
+            "minzoom": h["min_zoom"], "maxzoom": h["max_zoom"],
+            "bounds": [h["min_lon_e7"] / 1e7, h["min_lat_e7"] / 1e7, h["max_lon_e7"] / 1e7, h["max_lat_e7"] / 1e7]}
 
 
 @app.get("/dem/{ver}/{z}/{x}/{y}.webp")
@@ -128,6 +153,20 @@ def dem_tile(ver: str, z: int, x: int, y: int):
                                                   "Access-Control-Allow-Origin": "*"})
     return Response(content=data, media_type="image/webp",
                     headers={"Cache-Control": YEAR if ver == DEM.version else "no-cache",
+                             "Access-Control-Allow-Origin": "*"})
+
+
+@app.get("/ortho/{ver}/{z}/{x}/{y}.webp")
+def ortho_tile(ver: str, z: int, x: int, y: int):
+    try:
+        data = ORTHO.get(z, x, y)
+    except Exception:
+        data = None
+    if not data:
+        return Response(status_code=404, headers={"Cache-Control": "public, max-age=86400",
+                                                  "Access-Control-Allow-Origin": "*"})
+    return Response(content=data, media_type="image/webp",
+                    headers={"Cache-Control": YEAR if ver == ORTHO.version else "no-cache",
                              "Access-Control-Allow-Origin": "*"})
 
 
