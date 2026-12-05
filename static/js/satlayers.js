@@ -261,7 +261,9 @@ export function init(m, { beforeId }) {
     $("sat-op-v").textContent = Math.round(opacity * 100) + "%";
     for (const id of on) if (map.getLayer(lid(id))) map.setPaintProperty(lid(id), "raster-opacity", opacity);
   };
-  map.on("moveend", zoomNote);
+  // only with a layer on (toggling one brings the note up to date): it reads the map's
+  // width, and moveend comes every frame during a flight
+  map.on("moveend", () => on.size && zoomNote());
   panel();
 }
 

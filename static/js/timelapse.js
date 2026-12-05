@@ -37,11 +37,12 @@ let rec = null;   // the recording: { mr, draw, tick }
 const key = (u, v) => u + v;                 // "y2024", "q8096"
 const fid = (k) => "x-tl-" + k;
 // the first layer above "s2" and its frames: a frame put before it lands on top of the others
+// (layer ids only: getStyle() would serialise the whole style for every frame added)
 const aboveS2 = () => {
-  const ls = map.getStyle().layers;
-  let i = ls.findIndex((l) => l.id === "s2") + 1;
-  while (ls[i].id.startsWith("x-tl-")) i++;
-  return ls[i].id;
+  const ls = map.getLayersOrder();
+  let i = ls.indexOf("s2") + 1;
+  while (ls[i].startsWith("x-tl-")) i++;
+  return ls[i];
 };
 async function addFrame(k) {
   if (frames.has(k)) return;
@@ -93,11 +94,19 @@ function fail(e) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // wait until frame k is loaded; false when this run was replaced (pause, another date, base change)
+// A frame whose mosaic could not be set up (the service failed) is asked for again after
+// a pause that doubles each time, from 1 s up to 30 s, not every 120 ms (docs/perf-audit.md #19).
+const retry = new Map();     // frame key -> { at: next try (ms), wait: ms }
 async function waitFor(k, r) {
   const t0 = Date.now();
   for (;;) {
     if (r !== run || !o.active()) return false;
-    if (!frames.has(k)) addFrame(k).catch(fail);
+    const rt = retry.get(k);
+    if (!frames.has(k) && (!rt || Date.now() >= rt.at)) addFrame(k).then(() => retry.delete(k), (e) => {
+      const wait = Math.min(30000, rt ? rt.wait * 2 : 1000);
+      retry.set(k, { at: Date.now() + wait, wait });
+      fail(e);
+    });
     if (ready(k)) { $("tl-load").textContent = ""; return true; }
     if (Date.now() - t0 > 500) $("tl-load").textContent = rec ? "טוען (ההקלטה ממתינה)..." : "טוען...";
     await sleep(120);
@@ -275,6 +284,7 @@ function stopRec(done) {
 function reset() {   // leave quarters or the base map: no frames at all
   if (rec) stopRec(false);
   playing = false; run++; gen++; shown = null;
+  retry.clear();
   dropFrames();
 }
 
@@ -352,7 +362,9 @@ export function init(m, opts) {
   $("tl-rec").onclick = () => (rec ? stopRec(false) : play(true));
   $("tl-bar-x").onclick = () => { pause(); open = false; ui(); };
   map.on("sourcedata", (e) => { if (e.tile && e.sourceId.startsWith("x-tl-")) { const f = frames.get(e.sourceId.slice(5)); if (f) f.seen = true; } });
-  map.on("zoomend", zoomNote);
+  // only while the time-lapse base shows: a flight's jumpTo ends a zoom on every frame,
+  // and this rewrites the panel text (ui() brings it up to date when the base comes on)
+  map.on("zoomend", () => o.active() && zoomNote());
   fillRange();
   ui();
 }
