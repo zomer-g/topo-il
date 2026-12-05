@@ -112,6 +112,8 @@ async function play(recording) {
   const r = ++run, s = seq();
   if (s.length < 2) { toast("בחרו טווח של שני תאריכים לפחות"); return; }
   playing = true; open = true; ui();
+  // quarters exist only from zoom 9: zoomed out, every quarter would show the same yearly mosaic
+  if (unit === "q" && map.getZoom() < 9) map.easeTo({ zoom: 10, duration: 800 });
   let cur = recording || !s.includes(current()) ? s[0] : current();
   now(cur);
   if (!frames.has(cur) || shown !== cur) {
@@ -277,7 +279,18 @@ function ui() {
   if (open && !playing) now(current());
   zoomNote();
 }
+// Say in the floating window when what is shown cannot change from frame to frame.
+function hint() {
+  const z = map.getZoom();
+  let t = "", go = null;
+  if (unit === "q" && z < 9) { t = "רבעונים נראים רק מזום 9 ומעלה. עכשיו כל הרבעונים מציגים את אותו פסיפס שנתי."; go = 10; }
+  else if (unit === "y" && z < 10) { t = "מרחוק כמעט לא רואים הבדל בין השנים. קרבו לאזור שהשתנה, למשל שכונה חדשה או שדות."; go = 12; }
+  $("tl-hint").hidden = !t;
+  $("tl-hint-t").textContent = t;
+  $("tl-hint-go").onclick = () => map.easeTo({ zoom: go, duration: 800 });
+}
 function zoomNote() {
+  hint();
   const low = unit === "q" && map.getZoom() < 9;
   $("tl-about").innerHTML = unit === "y"
     ? 'פסיפס של כל השנה בלי עננים, מלווייני Sentinel-2 של תוכנית Copernicus, בעיבוד <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOX</a>. 10 מטר לפיקסל: פחות חד מצילום האוויר, אבל אחיד, ומאפשר להשוות בין שנים.'

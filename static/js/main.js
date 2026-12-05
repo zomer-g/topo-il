@@ -222,6 +222,7 @@ function applyBase() {
   }
   vis("sat", base === "sat" || base === "satc" || base === "m15");
   vis("m15", base === "m15");
+  vis("x-m15-area", base === "m15");
   vis("s2", base === "s2");
   vis("osmr", base === "osm");
   $("s2-box").hidden = base !== "s2";
@@ -250,14 +251,45 @@ document.querySelectorAll("#base button").forEach((b) => b.onclick = () => {
   applyBase();
 });
 ["l-contours", "l-hillshade", "l-buildings", "l-bike"].forEach((id) => ($(id).onchange = applyBase));
-// The annual mosaic is 10 m a pixel: past z14 it is only enlarged and buildings blur away.
-// Say so, with a one-click way to the aerial photo (dismissed for the session).
-let s2NoteOff = false;
-function s2Note() { $("s2-note").hidden = s2NoteOff || base !== "s2" || map.getZoom() < 14.5; }
-map.on("zoomend", s2Note);
-map.once("idle", s2Note);   // a link may open zoomed in, with no zoomend
-$("s2-note-x").onclick = () => { s2NoteOff = true; s2Note(); };
-$("s2-note-go").onclick = () => document.querySelector('#base button[data-base="sat"]').click();
+// A note over the map when an imagery base silently shows something else, each with a
+// one-click way out (each kind dismissed for the session):
+//   s2   past z14.5 the 10 m mosaic is only enlarged, and buildings blur away
+//   m15  outside the sheets built so far, the 2015 layer is empty and today's photo shows,
+//        so it looks just like "צילום נקי"; its covered area is outlined on the map
+const notesOff = new Set();
+let noteKind = null;
+const m15Area = meta.ortho2015 && meta.ortho2015.bounds;
+function m15Covers() {
+  const [w, s0, e, n] = m15Area, c = map.getCenter();
+  return c.lng >= w && c.lng <= e && c.lat >= s0 && c.lat <= n;
+}
+function s2Note() {
+  noteKind = null;
+  if (base === "s2" && map.getZoom() >= 14.5) noteKind = "s2";
+  else if (base === "m15" && m15Area && !m15Covers()) noteKind = "m15";
+  if (notesOff.has(noteKind)) noteKind = null;
+  $("s2-note").hidden = !noteKind;
+  if (noteKind === "s2") {
+    $("s2-note-t").textContent = "בזום הזה תמונת הלוויין מטושטשת: כל פיקסל בה הוא 10 על 10 מטר, ולכן בתים לא נראים. צילום אוויר חד בהרבה, אבל רק מהשנים האחרונות.";
+    $("s2-note-go").textContent = "הצגת צילום אוויר";
+  } else if (noteKind === "m15") {
+    $("s2-note-t").textContent = "צילום 2015 הוכן עד עכשיו רק לאזור ירושלים (המסגרת המקווקוות). כאן מוצג צילום האוויר העדכני, ולכן אין הבדל מ\"צילום נקי\".";
+    $("s2-note-go").textContent = "מעבר לירושלים";
+  }
+}
+map.on("moveend", s2Note);
+map.once("idle", s2Note);   // a link may open zoomed in, with no move
+$("s2-note-x").onclick = () => { notesOff.add(noteKind); s2Note(); };
+$("s2-note-go").onclick = () => {
+  if (noteKind === "s2") document.querySelector('#base button[data-base="sat"]').click();
+  else if (noteKind === "m15") map.fitBounds([[m15Area[0], m15Area[1]], [m15Area[2], m15Area[3]]], { padding: 40, duration: 1200 });
+};
+if (m15Area) {
+  const [w, s0, e, n] = m15Area;
+  map.addSource("x-m15-area", { type: "geojson", data: { type: "Feature", geometry: { type: "Polygon", coordinates: [[[w, s0], [e, s0], [e, n], [w, n], [w, s0]]] } } });
+  map.addLayer({ id: "x-m15-area", type: "line", source: "x-m15-area", layout: { visibility: "none" },
+    paint: { "line-color": "#fff", "line-width": 2, "line-dasharray": [3, 2], "line-opacity": 0.9 } }, "hillshade");
+}
 // Sentinel-2 year: the source is swapped whole so the credit line names the year shown
 function setS2Year(y) {
   y = s2Year(y);

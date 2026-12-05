@@ -538,6 +538,8 @@ body.recording #fly-rec{pointer-events:auto}
 #tl-bar .tl-ctl{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #tl-bar-play{border:0;border-radius:50%;width:36px;height:36px;background:var(--accent);color:#fff;font-size:15px;cursor:pointer;flex:none}
 #tl-rec{min-height:32px}
+#tl-hint{margin:0 0 8px;font-size:12.5px;max-width:300px;line-height:1.45;background:#fff6dc;border-radius:8px;padding:6px 8px}
+#tl-hint .btn{min-height:26px;padding:2px 10px;font-size:12px;margin-top:4px}
 #tl-rec.on{background:#c0392b;border-color:#c0392b;color:#fff}
 #tl-bar .chk{font-size:12.5px;margin:0}
 /* OVER feature card on phones: a card above the mode bar instead of a popup */
