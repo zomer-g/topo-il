@@ -51,6 +51,13 @@
 - Load protection: tiles only in view and only from the layer's min zoom (from its row estimate, enforced by OVER too); search debounced 300 ms, 2 chars, local; tiles go through the `over-mvt://` protocol: at most 6 in flight, 400-tile LRU, aborts, and a shared pause on 429/5xx (Retry-After, doubling back-off to 5 min). OVER side: per-IP rate limits, a 4-query semaphore, 8 s timeout, 64 MB tile LRU, Cache-Control, and the /api/tables daily byte budget.
 - Link: `ov=i:<table>.<table>;h:<positions turned off, joined by _>`. `localStorage.setItem("ov-api", "<base url ending in /api>")` points it at another OVER (a stub is enough for UI tests).
 
+## Measure mode (`static/js/measure.js`, key `measure`)
+- Distance (`t` absent) or area and perimeter (`t=a`). Each leg is `a` straight ("מרחק אוויר"), `r` along roads and paths ("דרך"), or `l` along any line ("תוואי קיים", chips narrow it, `lk`). The kind is picked before each click, so legs mix.
+- `r`/`l` legs reuse `snapline.js` (`nearest` snaps the click, `route` gives the way); not the bike graph, since snapline works under every base map, knows every road and costs the server nothing. A leg with no connection is drawn straight and dashed. Leg ends that are not snapped are looked up within 80 m.
+- Heights: the whole line goes once through the worker's `profile` and is split back per leg: surface length (sum of the 3D steps), climb and descent (1 m hysteresis, as in the section), low and high. Area is the spherical polygon area (horizontal).
+- Link: `p` points, `k` one leg kind per point (the leg ending there; for an area `k[0]` is the closing leg, which takes the kind of the last point added), `d` kind for new legs, `lk`, `e=1` when drawing was finished. Legs are recomputed on load.
+- "חתך שטח" opens the section along the measured line (`section.openRoute(..., "measure")`).
+
 ## Weather stations (`static/js/weather.js`, `server/weather.py`, layer key `w`)
 - IMS stations (about 78, big dots with a dark ring and names): the public `imslasthour.xml` (no token) is read every 10 minutes; places, heights and Hebrew names come from `server/ims_stations.json` (data.gov.il dataset `ims_stat`, matched by English name; ASHALIM, BEER SHEVA BGU and LEV KINERET are missing there). IMS times are UTC+2 all year. `/api/weather/stations` also has `ti` and `i: [[lng, lat, alt, temp, hum, unix, name]]`.
 - Public Netatmo home stations: latest temperature and humidity as dots coloured by temperature (layers panel "מזג אוויר עכשיו"). The server reads `getpublicdata` over a 0.25 degree grid of Israel (about 100 calls, a full cell is split in four) every 20 minutes and serves `/api/weather/stations` (`{t, s: [[lng, lat, alt, temp, hum, unix]]}`); `/api/weather/status` shows the last pass or error.

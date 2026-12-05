@@ -358,6 +358,36 @@
     <p class="fine">מקור: מאגר עסקאות הנדל"ן של רשות המסים, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. המחיר מנורמל לפי החלק הנמכר. "שינוי" משווה לתקופה באותו אורך שלפניה, רק כשבשתיהן יש 5 עסקאות לפחות. שכונות ואזורים סטטיסטיים כוללים את החלקות שמרכזן בתוכם. זה שווי מדווח ולא הערכת שמאי.</p>
   </section>
 
+  <section data-panel="measure" hidden>
+    <h2>מדידה</h2>
+    <div class="seg" id="ms-type">
+      <button data-t="d" class="on">מרחק</button>
+      <button data-t="a">שטח והיקף</button>
+    </div>
+    <div class="seg small" id="ms-draw">
+      <button data-d="a" class="on" title="קו ישר מנקודה לנקודה">מרחק אוויר</button>
+      <button data-d="r" title="הנקודות נצמדות לכביש או לשביל, והמדידה הולכת לאורך הדרך">דרך</button>
+      <button data-d="l" title="הנקודות נצמדות לכביש, לשביל, לנחל או למסילה, והמדידה הולכת לאורך הקו">תוואי קיים</button>
+    </div>
+    <div class="chips" id="ms-kinds" hidden>
+      <button data-k="rwt" class="on">הכול</button><button data-k="r">דרכים ושבילים</button><button data-k="w">נחלים</button><button data-k="t">מסילות</button>
+    </div>
+    <p class="hint" id="ms-hint">לחצו על המפה כדי לסמן את נקודת ההתחלה.</p>
+    <div class="stats" id="ms-stats" hidden></div>
+    <div id="ms-legs" hidden></div>
+    <div class="actions">
+      <button class="btn" id="ms-done">סיום</button>
+      <button class="btn ghost" id="ms-copy" hidden>העתקת התוצאה</button>
+      <button class="btn ghost" id="ms-section" hidden title="חתך שטח לאורך הקו">חתך שטח</button>
+      <button class="btn quiet" id="ms-undo" hidden>ביטול נקודה</button>
+      <button class="btn quiet end" id="ms-clear" hidden>ניקוי</button>
+    </div>
+    <details class="about"><summary>על החישוב</summary>
+      <p class="fine">"מרחק אוויר" הוא קו ישר. "דרך" ו"תוואי קיים" הולכים לאורך הקווים של המפה (<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> דרך OpenMapTiles), בדרך הקצרה ביניהם, עם העדפה לאותו קו. כשאין חיבור בין שתי נקודות הן מחוברות בקו ישר מקווקו. סוג הקטע נבחר לפני כל לחיצה, כך שאפשר לערבב סוגים בקו אחד.</p>
+      <p class="fine">המרחק "במפה" הוא אופקי. "על פני השטח" מוסיף את העליות והירידות לפי מודל הגבהים של האתר (תא של כ-10 מ'), ולכן הוא מעט ארוך יותר. עלייה וירידה נספרות מ-1 מ' ומעלה, כדי שרעש במודל לא יצטבר. השטח הוא השטח האופקי של המצולע (דונם = 1,000 מ"ר).</p>
+    </details>
+  </section>
+
   <section data-panel="flight" hidden>
     <h2>טיסה</h2>
     <div class="seg" id="fly-view">
@@ -466,6 +496,7 @@
   <button data-mode="sun"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>אור וצל</button>
   <button data-mode="realestate"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>נדל"ן</button>
   <button data-mode="buildings"><svg viewBox="0 0 24 24"><path d="M4 21V8l6-3v16M10 21V3l10 4v14M2 21h20M13 9h4M13 13h4M13 17h4"/></svg>בניינים</button>
+  <button data-mode="measure"><svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg>מדידה</button>
   <button data-mode="flight"><svg viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>טיסה</button>
 </nav>
 

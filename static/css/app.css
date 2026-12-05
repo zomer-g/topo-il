@@ -442,3 +442,20 @@ body.recording #fly-rec{pointer-events:auto}
 .ov-pop dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:0;font-size:12.5px}
 .ov-pop dt{color:var(--muted);overflow-wrap:anywhere;max-width:120px}
 .ov-pop dd{margin:0;overflow-wrap:anywhere}
+/* measure mode */
+.meas-vtx{width:12px;height:12px;border-radius:50%;background:#fff;border:2.5px solid #1f6fd1;box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:grab}
+.meas-vtx.end{width:15px;height:15px;background:#1f6fd1;border-color:#fff}
+.meas-vtx.snapped{box-shadow:0 0 0 2px #e8a33d,0 1px 4px rgba(0,0,0,.35)}
+.meas-lbl{pointer-events:none;background:rgba(255,255,255,.92);color:#123;border-radius:7px;padding:1px 6px;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.25);direction:rtl;font-variant-numeric:tabular-nums}
+.meas-lbl.total{background:#1f6fd1;color:#fff;font-size:13px;padding:2px 8px}
+#ms-kinds button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#ms-stats .big{font-size:26px}
+#ms-stats dl{margin:4px 0 0}
+#ms-stats .loading{padding:0;font-size:12.5px}
+#ms-legs table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+#ms-legs td{padding:3px 4px;border-top:1px solid var(--line)}
+#ms-legs td.mut{color:var(--muted);font-size:12px}
+@media (max-width:760px){
+  .meas-vtx{width:18px;height:18px}
+  .meas-vtx.end{width:21px;height:21px}
+}

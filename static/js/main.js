@@ -18,6 +18,7 @@ import * as mousemode from "./mousemode.js";
 import * as imagery from "./imagery.js";
 import * as weather from "./weather.js";
 import * as overlayers from "./overlayers.js";
+import * as measure from "./measure.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -316,7 +317,7 @@ $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
 
 // ---------- modes ----------
-const modules = { ride, sight, dominance, flight, drainage, realestate, sun, buildings };
+const modules = { ride, sight, dominance, flight, drainage, realestate, sun, buildings, measure };
 let mode = "explore";
 export function setMode(m) {
   if (m === mode) return;
@@ -525,6 +526,7 @@ mousemode.init(map);
 weather.init(map);
 overlayers.init(map);
 flight.init(map, { sheetMin });
+measure.init(map, { sheetMin, maxzoom: meta.maxzoom });
 
 // ---------- view state in the URL (see state.js and CLAUDE.md) ----------
 const LAYERS = { c: "l-contours", h: "l-hillshade", d: "l-buildings", k: "l-bike", w: "l-weather" };
