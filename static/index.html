@@ -38,7 +38,7 @@
     </div>
   </div>
   <form id="search" role="search" autocomplete="off">
-    <input id="q" type="search" placeholder="חיפוש מקום, יישוב או נ&quot;צ" aria-label="חיפוש מקום">
+    <input id="q" type="search" placeholder="חיפוש מקום, נ&quot;צ, כלי או שכבה" aria-label="חיפוש מקום, נקודת ציון, כלי או שכבה" title="חיפוש (Ctrl+K)">
     <ul id="results" hidden></ul>
   </form>
 </header>
@@ -68,6 +68,7 @@
   <button id="btn-export" class="tool" title="ייצוא מודל תלת-ממדי (DXF, OBJ, STL)" aria-label="ייצוא מודל תלת-ממדי">
     <svg viewBox="0 0 24 24"><path d="m3 15 5-6 4 4 3-3 6 5"/><path d="M12 3v7m-3-3 3 3 3-3"/><path d="M3 15v4h18v-4"/></svg></button>
 </div>
+<div id="tools-hint" role="note" hidden><span>כל הכלים כאן: רכיבה, תצפית, ניקוז, טיסה, חתך שטח, לוויין לאורך זמן ועוד.</span><button class="btn ghost" id="tools-hint-ok">הבנתי</button></div>
 <div id="tool-chip" hidden><button id="chip-back" title="חזרה לחלונית הכלי"><span id="chip-ic"></span><b id="chip-name"></b><span class="fine">פעיל</span></button><button class="x" id="chip-x" aria-label="יציאה מהכלי" title="יציאה מהכלי"></button></div>
 
 <div id="cam" class="pop" hidden>
@@ -133,7 +134,10 @@
   <div class="ph"><b>שכבות מידע</b><button id="layers-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
   <input type="search" id="ov-q" class="ov-q" placeholder="חיפוש שכבה: קווי גובה, מעיינות, שמורות..." aria-label="חיפוש שכבה, גם בכ-1,400 שכבות של OVER" autocomplete="off" enterkeyhint="search" dir="rtl">
   <ul id="ov-results" class="ov-results" hidden></ul>
-  <div id="ly-on" hidden><h3>פעילות עכשיו</h3><div class="chips" id="ly-chips"></div></div>
+  <div id="ly-on" hidden><h3>פעילות עכשיו <button type="button" class="link" id="ly-save" title="שמירת השכבות ומפת הרקע של עכשיו בשם, כדי לחזור אליהן בלחיצה">שמירה כצירוף</button></h3><div class="chips" id="ly-chips"></div></div>
+  <div id="ly-sets-box" hidden><h3>צירופים שמורים</h3><div class="chips" id="ly-sets"></div>
+    <form id="ly-save-form" class="row" hidden><input id="ly-save-n" class="ov-q" placeholder="שם לצירוף, למשל: טיול במדבר" maxlength="30" aria-label="שם לצירוף"><button class="btn">שמירה</button><button type="button" class="btn quiet" id="ly-save-cancel">ביטול</button></form>
+    <p class="fine">נשמרים בדפדפן הזה בלבד. בחירה בצירוף טוענת את המפה מחדש עם השכבות שלו, באותו מקום.</p></div>
   <p class="fine" id="ly-none" hidden>אין שכבה מובנית בשם הזה. שכבות מ-OVER מופיעות ברשימה למעלה.</p>
   <h3>שכבות מובנות</h3>
   <label class="chk"><input type="checkbox" id="l-contours" checked> קווי גובה</label>

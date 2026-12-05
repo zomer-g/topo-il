@@ -220,6 +220,7 @@ Each phase ships on its own. Effort: S = under a day, M = a few days, L = a week
 11. **Base thumbnails** in the layers sheet. *(S, needs 9 small images)*
 
 ### Phase 4: polish (lower impact)
+*Status 2026-12-05: built. Saved layer sets in the layers panel ("שמירה כצירוף"; applying one reloads with the set's link keys), a one-time note beside "כלים" on a first visit, and the search box matching tools, layers and base maps as you type, with Ctrl+K.*
 12. "Map packs": save the active layer set to a named preset (Gaia). 13. A first-visit hint pointing at "כלים". 14. Command palette on desktop (Google Earth, Ctrl+K) that searches places, layers and tools in the one search box.
 
 ### Keeping old share links working (`state.js`)

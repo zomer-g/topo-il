@@ -19,6 +19,7 @@ import * as imagery from "./imagery.js";
 import * as weather from "./weather.js";
 import * as overlayers from "./overlayers.js";
 import * as layerpanel from "./layerpanel.js";
+import * as commands from "./commands.js";
 import * as measure from "./measure.js";
 import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
@@ -592,6 +593,28 @@ function panesInit() {
   wireTools($("sheet").querySelector('[data-pane="tools"]'));
   recentDraw();
   navSync();
+  toolsHint();
+}
+// first visit, no link: a note beside "כלים" saying what is in it; once only
+const HINT_KEY = "topo-tools-hint";
+function toolsHint() {
+  let seen = true;
+  try { seen = !!localStorage.getItem(HINT_KEY); } catch {}
+  if (seen || location.search) return;
+  const el = $("tools-hint"), nav = $("modes").querySelector('[data-nav="tools"]');
+  const place = () => {
+    const r = nav.getBoundingClientRect();
+    if (phone.matches) {
+      const w = el.offsetWidth, x = Math.min(Math.max(12, r.left + r.width / 2 - w / 2), innerWidth - w - 12);
+      el.style.top = ""; el.style.bottom = Math.round(innerHeight - r.top + 10) + "px"; el.style.right = ""; el.style.left = Math.round(x) + "px";
+    }
+    else { el.style.bottom = ""; el.style.top = Math.round(r.top) + "px"; el.style.right = Math.round(innerWidth - r.left + 10) + "px"; el.style.left = ""; }
+  };
+  const done = () => { el.hidden = true; try { localStorage.setItem(HINT_KEY, "1"); } catch {} removeEventListener("resize", place); };
+  el.hidden = false; place();
+  addEventListener("resize", place);
+  $("tools-hint-ok").onclick = done;
+  nav.addEventListener("click", done, { once: true });
 }
 map.on("click", (e) => {
   if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
@@ -877,12 +900,15 @@ $("search").onsubmit = async (e) => {
     q, format: "jsonv2", limit: "7", "accept-language": "he", countrycodes: "il,ps", viewbox: "33.9,33.4,36.0,29.4", bounded: "1",
   });
   const ul = $("results");
-  ul.hidden = false; ul.innerHTML = '<li class="loading">מחפש...</li>';
+  ul.hidden = false; ul.innerHTML = "";
+  // the site's own tools and layers first (they matched while typing too)
+  commands.render(ul, q);
+  const wait0 = creditItem(ul, '<span class="loading">מחפש...</span>');
   const osmP = fetch(url).then((r) => r.json());
   osmP.catch(() => {});   // handled below; keeps an early failure from being reported as unhandled
   let local = [];
   try { local = await placenames.search(q, 6); } catch { /* names file missing: OSM only */ }
-  ul.innerHTML = "";
+  wait0.remove();
   for (const p of local) {
     resultItem(ul, { name: p.name, lng: p.lng, lat: p.lat,
       sub: placenames.KIND_HE[p.kind] + (p.ele != null ? `, ${fmt.m(p.ele)}` : "") });
@@ -915,6 +941,15 @@ function goTo({ lng, lat, name, bbox }) {
   map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 14), essential: true });
   if (mode === "explore") explorePoint({ lng, lat });
 }
-$("q").addEventListener("input", () => { if (!$("q").value) $("results").hidden = true; });
+// while typing: the matching tools, layers and base maps (local; places need Enter)
+$("q").addEventListener("input", () => {
+  const q = $("q").value.trim(), ul = $("results");
+  if (!q) { ul.hidden = true; return; }
+  ul.innerHTML = "";
+  const n = commands.render(ul, q);
+  if (n) creditItem(ul, "Enter: חיפוש מקום בשם הזה");
+  ul.hidden = !n;
+});
+commands.init();
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("results").hidden = true; });
 function esc(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }

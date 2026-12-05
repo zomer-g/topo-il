@@ -4,12 +4,14 @@
 // "פעילות עכשיו" lists every layer that is on as a chip; its × turns the layer off.
 // Not in the link: the layers themselves are saved by their own modules.
 
+import * as state from "./state.js";
+
 const $ = (id) => document.getElementById(id);
-const norm = (s) => (s || "").toLowerCase().replace(/[֑-ׇ"'׳״\-–,.()]/g, " ").replace(/\s+/g, " ").trim();
+export const norm = (s) => (s || "").toLowerCase().replace(/[֑-ׇ"'׳״\-–,.()]/g, " ").replace(/\s+/g, " ").trim();
 
 // a Hebrew word ending in ה, ת, ים or ות also matches its other forms
 // ("טמפרטורה" finds "טמפרטורת", "בניין" finds "בניינים")
-const stem = (w) => (w.length >= 5 ? w.replace(/(ים|ות)$/, "") : w).replace(/(?<=..)[הת]$/, "");
+export const stem = (w) => (w.length >= 5 ? w.replace(/(ים|ות)$/, "") : w).replace(/(?<=..)[הת]$/, "");
 
 let panel;
 
@@ -75,8 +77,59 @@ function chips() {
   $("ly-on").hidden = !box.children.length;
 }
 
+// ---------- saved layer sets (Gaia's "map packs"): per viewer, in this browser ----------
+// A set keeps the link keys that describe the map's look, not the place or the mode;
+// choosing one rewrites those keys in the link and reloads, since the link holds the view.
+const SET_KEYS = ["b", "y", "l", "v", "x", "sat", "ov", "realestate", "buildings"];
+const SETS = "topo-layer-sets";
+function setsGet() { try { return JSON.parse(localStorage.getItem(SETS)) || []; } catch { return []; } }
+function setsPut(a) { try { localStorage.setItem(SETS, JSON.stringify(a)); } catch {} drawSets(); }
+function currentQuery() {
+  const q = new URL(state.url()).searchParams, o = {};
+  for (const k of SET_KEYS) if (q.has(k)) o[k] = q.get(k);
+  return o;
+}
+function applySet(o) {
+  const u = new URL(state.url());
+  for (const k of SET_KEYS) u.searchParams.delete(k);
+  for (const [k, v] of Object.entries(o)) u.searchParams.set(k, v);
+  location.replace(u.toString());
+}
+function drawSets() {
+  const sets = setsGet(), box = $("ly-sets");
+  box.innerHTML = "";
+  sets.forEach((st, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ly-set";
+    b.title = "הצגת הצירוף (המפה נטענת מחדש)";
+    b.textContent = st.n;
+    b.onclick = () => applySet(st.q);
+    const x = document.createElement("button");
+    x.type = "button"; x.className = "x"; x.title = "הסרת הצירוף"; x.setAttribute("aria-label", `הסרת הצירוף ${st.n}`);
+    x.onclick = () => setsPut(setsGet().filter((_, j) => j !== i));
+    const w = document.createElement("span"); w.className = "ly-set-w"; w.append(b, x);
+    box.appendChild(w);
+  });
+  $("ly-sets-box").hidden = !sets.length && $("ly-save-form").hidden;
+}
+
 export function init() {
   panel = $("layers");
+  $("ly-save").onclick = () => {
+    $("ly-save-form").hidden = false; $("ly-sets-box").hidden = false;
+    $("ly-save-n").value = ""; $("ly-save-n").focus();
+  };
+  $("ly-save-form").onsubmit = (e) => {
+    e.preventDefault();
+    const n = $("ly-save-n").value.trim();
+    if (!n) return;
+    const sets = setsGet().filter((x) => x.n !== n);
+    sets.unshift({ n: n.slice(0, 30), q: currentQuery() });
+    $("ly-save-form").hidden = true;
+    setsPut(sets.slice(0, 8));
+  };
+  $("ly-save-cancel").onclick = () => { $("ly-save-form").hidden = true; drawSets(); };
+  drawSets();
   $("ov-q").addEventListener("input", filter);
   $("ov-q").addEventListener("keydown", (e) => { if (e.key === "Escape") setTimeout(filter); });
   // a change anywhere in the panel, an OVER layer added or removed, and the panel opening

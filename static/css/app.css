@@ -621,3 +621,16 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 .bt-osm{background:linear-gradient(60deg,transparent 45%,#f9b26b 45% 52%,transparent 52%),linear-gradient(-20deg,transparent 60%,#fff 60% 65%,transparent 65%),linear-gradient(135deg,#f2efe9,#cfe5c5)}
 .bt-m15{background:radial-gradient(circle at 60% 35%,#b9a98a 0 20%,transparent 21%),linear-gradient(135deg,#7e8a62,#b3a684 60%,#d8cdb0);filter:sepia(.25)}
 .bt-s2{background:linear-gradient(90deg,#6e7f52 0 33%,#9a8d62 33% 66%,#c8b88e 66%);position:relative}
+
+/* ---------- phase 4: saved layer sets, the first-visit note, tools in the search ---------- */
+#ly-on h3 .link{direction:rtl;font-size:12.5px;font-weight:600;color:var(--accent)}
+.ly-set-w{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:#fff;padding-inline-end:2px}
+.ly-set-w .ly-set{border:0;background:none;padding:3px 10px;font-size:12.5px;cursor:pointer}
+.ly-set-w .x{width:22px;height:22px}
+#ly-save-form{display:flex;gap:6px;align-items:center;margin:4px 0}
+#ly-save-form[hidden]{display:none}
+#ly-save-form input{flex:1;min-width:0}
+#tools-hint{position:fixed;z-index:9;max-width:260px;background:var(--fg);color:#fff;border-radius:12px;box-shadow:var(--shadow);padding:10px 12px;font-size:13.5px;line-height:1.45;display:flex;flex-direction:column;gap:8px}
+#tools-hint[hidden]{display:none}
+#tools-hint .btn{align-self:flex-start;color:#fff;border-color:rgba(255,255,255,.6);background:transparent}
+#results li.cmd .t small{color:var(--accent)}
