@@ -48,14 +48,14 @@ const WC_CLASSES = [["#006400", "יער"], ["#ffbb22", "שיחים"], ["#ffff4c"
 
 // the layers, bottom to top
 const LAYERS = [
-  { id: "s2", minzoom: 9, maxzoom: 14 },
-  { id: "s1", minzoom: 8, maxzoom: 14, credit: `Contains modified Copernicus Sentinel data ${YEAR}, RTC by Catalyst, via <a href="https://planetarycomputer.microsoft.com" target="_blank" rel="noopener">Microsoft Planetary Computer</a> (CC BY 4.0)` },
-  { id: "wc", minzoom: 6, maxzoom: 14, credit: '© <a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover project</a> 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (CC BY 4.0)' },
-  { id: "lst", minzoom: 0, maxzoom: 7, credit: GIBS_CREDIT + ", MODIS Terra LST (NASA LP DAAC)",
+  { id: "s2", res: 10, minzoom: 9, maxzoom: 14 },
+  { id: "s1", res: 20, minzoom: 8, maxzoom: 14, credit: `Contains modified Copernicus Sentinel data ${YEAR}, RTC by Catalyst, via <a href="https://planetarycomputer.microsoft.com" target="_blank" rel="noopener">Microsoft Planetary Computer</a> (CC BY 4.0)` },
+  { id: "wc", res: 10, minzoom: 6, maxzoom: 14, credit: '© <a href="https://esa-worldcover.org" target="_blank" rel="noopener">ESA WorldCover project</a> 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (CC BY 4.0)' },
+  { id: "lst", res: 1000, minzoom: 0, maxzoom: 7, credit: GIBS_CREDIT + ", MODIS Terra LST (NASA LP DAAC)",
     tiles: `${GIBS}/MODIS_Terra_L3_Land_Surface_Temp_8Day_Day/default/default/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png` },
-  { id: "sst", minzoom: 0, maxzoom: 7, credit: GIBS_CREDIT + ", GHRSST MUR (NASA JPL)",
+  { id: "sst", res: 1000, minzoom: 0, maxzoom: 7, credit: GIBS_CREDIT + ", GHRSST MUR (NASA JPL)",
     tiles: `${GIBS}/GHRSST_L4_MUR_Sea_Surface_Temperature/default/default/GoogleMapsCompatible_Level7/{z}/{y}/{x}.png` },
-  { id: "ai", minzoom: 0, maxzoom: 9, credit: `Contains modified Copernicus Sentinel data ${YEAR}, processed by <a href="https://geoservice.dlr.de" target="_blank" rel="noopener">DLR</a>`,
+  { id: "ai", res: 5500, minzoom: 0, maxzoom: 9, credit: `Contains modified Copernicus Sentinel data ${YEAR}, processed by <a href="https://geoservice.dlr.de" target="_blank" rel="noopener">DLR</a>`,
     tiles: `${DLR}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=S5P_TROPOMI_L3_P1D_AI_v2&STYLES=&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true` },
 ];
 const BY_ID = Object.fromEntries(LAYERS.map((l) => [l.id, l]));
@@ -179,17 +179,26 @@ async function add(id) {
   map.addSource(lid(id), { type: "raster", tiles: [proto(tiles)], tileSize: 256, minzoom: L.minzoom, maxzoom: L.maxzoom,
     attribution: id === "s2" ? S2_CREDIT : L.credit });
   map.addLayer({ id: lid(id), type: "raster", source: lid(id),
-    paint: { "raster-opacity": id === "s2" && (s2view === "tc" || s2view === "cir" || s2view === "swir") ? 1 : opacity,
+    paint: { "raster-opacity": opacity,
              "raster-fade-duration": 150 } }, above(id));
 }
 function rebuild(id) { gen++; remove(id); if (on.has(id)) add(id); }
 
 // ---------- panel ----------
+// Say why a layer that is on may look like nothing: too far out for the service, or so far
+// in past the sensor's detail that the screen shows one or two of its pixels as a flat colour.
+const names = (ids) => ids.map((id) => $("sat-" + id).dataset.name).join(", ");
 function zoomNote() {
   const z = map.getZoom();
   const low = [...on].filter((id) => z < BY_ID[id].minzoom);
-  $("sat-zoom").hidden = !low.length;
-  if (low.length) $("sat-zoom").textContent = `השכבה ${low.map((id) => $("sat-" + id).dataset.name).join(", ")} מופיעה רק מזום ${Math.min(...low.map((id) => BY_ID[id].minzoom))} ומעלה. קרבו את המפה.`;
+  // metres across the map's width; fewer than about 8 sensor pixels across reads as one colour
+  const across = 40075016 * Math.cos(map.getCenter().lat * Math.PI / 180) / (512 * 2 ** z) * map.getContainer().clientWidth;
+  const flat = [...on].filter((id) => across < 8 * BY_ID[id].res);
+  const msg = [];
+  if (low.length) msg.push(`${names(low)}: מופיע רק מזום ${Math.min(...low.map((id) => BY_ID[id].minzoom))} ומעלה. קרבו את המפה.`);
+  if (flat.length) msg.push(`${names(flat)}: בזום הזה כל המסך הוא פיקסל או שניים של החיישן, ולכן רואים צבע כמעט אחיד. התרחקו כדי לראות הבדלים בין אזורים.`);
+  $("sat-zoom").hidden = !msg.length;
+  $("sat-zoom").textContent = msg.join(" ");
 }
 function legend() {
   const v = S2_VIEWS[s2view];
@@ -230,10 +239,9 @@ export function init(m, { beforeId }) {
   $("sat-op").oninput = (e) => {
     opacity = +e.target.value / 100;
     $("sat-op-v").textContent = Math.round(opacity * 100) + "%";
-    for (const id of on) if (map.getLayer(lid(id)) && !(id === "s2" && !S2_VIEWS[s2view].legend))
-      map.setPaintProperty(lid(id), "raster-opacity", opacity);
+    for (const id of on) if (map.getLayer(lid(id))) map.setPaintProperty(lid(id), "raster-opacity", opacity);
   };
-  map.on("zoomend", zoomNote);
+  map.on("moveend", zoomNote);
   panel();
 }
 
