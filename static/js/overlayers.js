@@ -41,10 +41,14 @@ let searchT = null, infoCtrl = null, noteT = null;
 
 // ---------- requests to OVER: pause on 429/5xx ----------
 let pauseUntil = 0, backoff = 0;
+// Requests in flight together (up to 6) often fail together: those that fail
+// while a pause is already running do not double the back-off again, so one
+// brief overload costs seconds, not minutes. A longer Retry-After still wins.
 function failed(r) {
   const ra = +r.headers.get("Retry-After");
-  backoff = Math.min(300, backoff ? backoff * 2 : 5);
-  pauseUntil = Date.now() + 1000 * Math.max(backoff, Number.isFinite(ra) ? ra : 0);
+  const now = Date.now();
+  if (now >= pauseUntil) backoff = Math.min(300, backoff ? backoff * 2 : 5);
+  pauseUntil = Math.max(pauseUntil, now + 1000 * Math.max(backoff, Number.isFinite(ra) ? ra : 0));
   scheduleNote();
 }
 const ok = () => { backoff = 0; };
