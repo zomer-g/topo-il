@@ -317,23 +317,40 @@ export function onMapClick(e) {
   const pad = 4;
   const fs = map.queryRenderedFeatures([[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]], { layers });
   if (!fs.length) return false;
-  const f = fs[0];
-  const o = on.find((x) => ids(x).includes(f.layer.id));
-  const labels = o.info.labels || {};
-  const rows = Object.entries(f.properties)
-    .filter(([k, v]) => !HIDE.test(k) && v != null && String(v).trim() !== "" && String(v) !== "null")
-    .slice(0, 30)
-    .map(([k, v]) => {
-      const s = String(v);
-      const val = /^https?:\/\/\S+$/.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener">קישור</a>` : esc(s);
-      return `<dt>${esc(labels[k] || k)}</dt><dd>${val}</dd>`;
-    }).join("");
-  const more = fs.length > 1 ? `<p class="fine">ועוד ${fs.length - 1} ישויות בנקודה הזו.</p>` : "";
+  // Every layer under the click gets its own section, in the list's order.
+  // A feature is drawn by a fill and a line layer and may come from several
+  // tiles, so features are told apart by their properties.
+  const per = new Map();
+  for (const f of fs) {
+    const o = on.find((x) => ids(x).includes(f.layer.id));
+    if (!o) continue;
+    if (!per.has(o)) per.set(o, new Map());
+    const key = f.id != null ? `#${f.id}` : JSON.stringify(f.properties);
+    if (!per.get(o).has(key)) per.get(o).set(key, f);
+  }
+  const PER_LAYER = 3;
+  const sections = on.filter((o) => per.has(o)).map((o) => {
+    const feats = [...per.get(o).values()];
+    const labels = o.info.labels || {};
+    const cards = feats.slice(0, PER_LAYER).map((f) => {
+      const rows = Object.entries(f.properties)
+        .filter(([k, v]) => !HIDE.test(k) && v != null && String(v).trim() !== "" && String(v) !== "null")
+        .slice(0, 30)
+        .map(([k, v]) => {
+          const s = String(v);
+          const val = /^https?:\/\/\S+$/.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener">קישור</a>` : esc(s);
+          return `<dt>${esc(labels[k] || k)}</dt><dd>${val}</dd>`;
+        }).join("");
+      return rows ? `<dl>${rows}</dl>` : '<p class="fine">אין מאפיינים לישות הזו.</p>';
+    }).join('<hr class="ov-sep">');
+    const more = feats.length > PER_LAYER ? `<p class="fine">ועוד ${feats.length - PER_LAYER} ישויות מהשכבה הזו בנקודה.</p>` : "";
+    return `<section class="ov-sec"><b class="ov-h"><i class="ov-sw" style="background:${o.color}"></i>${esc(o.info.title)}</b>${cards}${more}</section>`;
+  });
+  if (!sections.length) return false;
   popup && popup.remove();
   popup = new maplibregl.Popup({ closeButton: true, maxWidth: "320px", className: "ov-pop" })
     .setLngLat(e.lngLat)
-    .setHTML(`<div dir="rtl"><b class="ov-h"><i class="ov-sw" style="background:${o.color}"></i>${esc(o.info.title)}</b>` +
-      (rows ? `<dl>${rows}</dl>` : '<p class="fine">אין מאפיינים לישות הזו.</p>') + more +
+    .setHTML(`<div dir="rtl">${sections.join("")}` +
       `<p class="fine">מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. ערכים ארוכים מקוצרים.</p></div>`)
     .addTo(map);
   return true;
