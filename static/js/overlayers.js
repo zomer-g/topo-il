@@ -223,10 +223,7 @@ async function add(table, { fit = false, quiet = false } = {}) {
   map.addLayer({ id: ids(o)[2], type: "circle", source: src(o), "source-layer": "f", filter: PT,
     paint: { "circle-color": c, "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 2.5, 12, 4.5, 16, 7],
       "circle-stroke-color": "#fff", "circle-stroke-width": 1, "circle-pitch-alignment": "map" } });
-  for (const id of ids(o)) {
-    map.on("mouseenter", id, () => (map.getCanvas().style.cursor = "pointer"));
-    map.on("mouseleave", id, () => (map.getCanvas().style.cursor = ""));
-  }
+  hover(o, true);
   renderOn();
   touch();
   if (fit && d.bbox) {
@@ -242,6 +239,7 @@ function remove(table) {
   const i = on.findIndex((o) => o.id === table);
   if (i < 0) return;
   const o = on[i];
+  hover(o, false);
   for (const id of ids(o)) if (map.getLayer(id)) map.removeLayer(id);
   if (map.getSource(src(o))) map.removeSource(src(o));
   on.splice(i, 1);
@@ -253,8 +251,21 @@ function remove(table) {
   if (!$("ov-results").hidden) onInput();
 }
 
+// The pointer cursor over features. MapLibre runs a feature query (4 GPU read-backs over
+// 3D terrain) per layer and mouse move for these listeners, hidden layers included, so they
+// live only while the layer shows and go with it (docs/perf-audit.md #3).
+const cursorOn = () => (map.getCanvas().style.cursor = "pointer");
+const cursorOff = () => (map.getCanvas().style.cursor = "");
+function hover(o, v) {
+  if (!!o.hover === v) return;
+  o.hover = v;
+  for (const id of ids(o)) { map[v ? "on" : "off"]("mouseenter", id, cursorOn); map[v ? "on" : "off"]("mouseleave", id, cursorOff); }
+  if (!v) map.getCanvas().style.cursor = "";
+}
+
 function setVisible(o, v) {
   o.visible = v;
+  hover(o, v);
   for (const id of ids(o)) map.setLayoutProperty(id, "visibility", v ? "visible" : "none");
   scheduleNote();
 }

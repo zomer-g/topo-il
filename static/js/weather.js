@@ -52,8 +52,19 @@ async function load() {
   info();
 }
 
+// MapLibre runs a feature query (4 GPU read-backs over 3D terrain) on every mouse move
+// for each layer with mouseenter/mouseleave listeners, even a hidden one, so they are
+// attached only while the stations show (docs/perf-audit.md #3)
+const cursorOn = () => (map.getCanvas().style.cursor = "pointer");
+const cursorOff = () => (map.getCanvas().style.cursor = "");
+let shown = false;
+
 function show(on) {
+  if (on === shown) return;      // init and the link's sync may both ask; load once
+  shown = on;
   for (const id of ["x-wx-dot", "x-wx-lbl"]) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  map[on ? "on" : "off"]("mouseenter", "x-wx-dot", cursorOn);
+  map[on ? "on" : "off"]("mouseleave", "x-wx-dot", cursorOff);
   $("wx-info").hidden = !on;
   clearInterval(timer);
   timer = null;
@@ -91,8 +102,6 @@ export function init(m) {
     },
     paint: { "text-color": "#1d2420", "text-halo-color": "rgba(255,255,255,.9)", "text-halo-width": 1.5 },
   });
-  map.on("mouseenter", "x-wx-dot", () => (map.getCanvas().style.cursor = "pointer"));
-  map.on("mouseleave", "x-wx-dot", () => (map.getCanvas().style.cursor = ""));
   const box = $("l-weather");
   box.addEventListener("change", () => show(box.checked));
   if (box.checked) show(true);
