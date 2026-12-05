@@ -51,8 +51,7 @@ export function borrow(cb) {
 
 export function init(m) {
   map = m;
-  // the card's ring floats just above the tallest building on the parcel
-  card.init(m, onCard, (pk) => Math.max(0, ...blds.filter((b) => b.properties.pk === pk).map((b) => +b.properties.h || 0)));
+  card.init(m, onCard);
   map.on("moveend", () => on() && refresh());
   // the base map's building tiles may arrive after moveend: when the map settles,
   // rebuild if it now holds a different number of building pieces
@@ -251,7 +250,6 @@ async function build() {
     range = [Math.floor(q(0.05)), Math.max(Math.ceil(q(0.95)), Math.floor(q(0.05)) + 10)];
   }
   setFC({ type: "FeatureCollection", features: blds });
-  card.reheight();
   paint();
   legend();
   if (lender) lender(blds);

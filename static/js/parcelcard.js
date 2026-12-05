@@ -16,11 +16,7 @@ const NA = '<span class="pc-na">אין נתון</span>';
 let map, cur = null, seq = 0, onData = null;
 const cache = new Map();   // "gush-helka" -> card
 
-let heightOf = () => 0;     // parcel id -> tallest building on it (m above ground), from buildings.js
-
-export function init(m, cb, heights) { map = m; onData = cb || null; if (heights) heightOf = heights; }
-/** Buildings were rebuilt: lift the ring to the new roof height. */
-export function reheight() { if (cur && cur.parcel && cur.parcel.geometry) outline(cur.parcel.geometry); }
+export function init(m, cb) { map = m; onData = cb || null; }
 
 /** Open the card for a map point (lngLat). */
 export function openAt(ll) { load(`lat=${ll.lat.toFixed(6)}&lon=${ll.lng.toFixed(6)}`, null); }
@@ -39,7 +35,7 @@ export function close() {
 }
 export const selected = () => (cur && cur.parcel ? cur.parcel.id : null);
 export function hide(h) {
-  for (const id of ["x-pc-line", "x-pc-ring"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", h ? "none" : "visible");
+  if (map.getLayer("x-pc-line")) map.setLayoutProperty("x-pc-line", "visibility", h ? "none" : "visible");
 }
 
 async function load(q, id) {
@@ -115,39 +111,11 @@ function show(card) {
 }
 function bindClose() { const x = $("pc-card").querySelector(".x"); if (x) x.onclick = close; }
 
-// The parcel's edge twice: a dashed line on the ground (seen from above and where there are
-// no buildings), and a thin red ring floating just above the parcel's tallest roof, drawn as
-// a 3D layer so the buildings in front cannot hide it.
-const RING_W = 1.3, RING_H = 2.2;   // metres
+// the parcel's edge: a dashed red line on the ground
 function outline(geom) {
   if (!map) return;
   const fc = geom ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: geom, properties: {} }] } : emptyFC;
   geojson(map, "x-pc", fc, [{ id: "x-pc-line", type: "line", paint: { "line-color": "#d7191c", "line-width": 2.5, "line-dasharray": [2, 1] } }]);
-  const top = geom && cur && cur.parcel ? (heightOf(cur.parcel.id) || 0) + 1 : 0;
-  const ring = geom ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: ringOf(geom), properties: { b: top, t: top + RING_H } }] } : emptyFC;
-  geojson(map, "x-pc-ring", ring, [{ id: "x-pc-ring", type: "fill-extrusion", paint: {
-    "fill-extrusion-color": "#d7191c", "fill-extrusion-base": ["get", "b"], "fill-extrusion-height": ["get", "t"], "fill-extrusion-opacity": 0.95 } }]);
-}
-
-// a polygon's rings -> a MultiPolygon of thin quads along every edge (plus a square at each corner)
-function ringOf(g) {
-  const rings = g.type === "Polygon" ? g.coordinates : g.type === "MultiPolygon" ? g.coordinates.flat() : [];
-  const out = [];
-  for (const r of rings) {
-    if (!r.length) continue;
-    const lat = r[0][1] * Math.PI / 180, kx = 111320 * Math.cos(lat), ky = 110540;
-    const h = RING_W / 2;
-    for (let i = 0; i + 1 < r.length; i++) {
-      const [x0, y0] = r[i], [x1, y1] = r[i + 1];
-      const dx = (x1 - x0) * kx, dy = (y1 - y0) * ky, L = Math.hypot(dx, dy);
-      if (L < 0.05) continue;
-      const nx = (-dy / L) * h / kx, ny = (dx / L) * h / ky;
-      out.push([[[x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny], [x0 + nx, y0 + ny]]]);
-      const cx = h / kx, cy = h / ky;
-      out.push([[[x1 - cx, y1 - cy], [x1 + cx, y1 - cy], [x1 + cx, y1 + cy], [x1 - cx, y1 + cy], [x1 - cx, y1 - cy]]]);
-    }
-  }
-  return { type: "MultiPolygon", coordinates: out };
 }
 
 // ---------- sections ----------
