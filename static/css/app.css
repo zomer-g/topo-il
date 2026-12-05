@@ -23,6 +23,17 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #btn-help:hover{filter:brightness(1.1)}
 #btn-about{display:flex;align-items:center;gap:6px;background:var(--bg);color:var(--accent);border-radius:var(--r);box-shadow:var(--shadow);padding:9px 13px;font-weight:700;text-decoration:none;white-space:nowrap;height:42px}
 #btn-about:hover{background:var(--accent-2)}
+/* the header menu (help, about, settings) */
+#menu-wrap{position:relative}
+#btn-help{border:0;font:inherit;font-weight:700;cursor:pointer}
+#btn-help .chev{width:16px;height:16px;margin-inline-start:-2px;transition:transform .15s}
+#btn-help.on .chev{transform:rotate(180deg)}
+#menu{position:absolute;top:48px;right:0;z-index:9;width:280px;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:6px}
+#menu>a{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:9px;color:var(--fg);text-decoration:none;font-size:14px}
+#menu>a:hover{background:var(--accent-2)}
+#menu>a svg{color:var(--accent);flex:none}
+#menu .menu-set{border-top:1px solid var(--line);margin-top:4px;padding:2px 8px 4px}
+#menu h3{font-size:13px;margin:8px 0 4px;color:var(--muted);font-weight:600}
 #q{width:100%;height:42px;border:0;border-radius:var(--r);box-shadow:var(--shadow);padding:11px 14px;font:inherit;outline:none;background:var(--bg)}
 #q:focus{box-shadow:0 0 0 2px var(--accent),var(--shadow)}
 #results{position:absolute;top:48px;right:0;left:0;margin:0;padding:6px;list-style:none;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);max-height:50vh;overflow:auto}
@@ -196,6 +207,8 @@ body.flying #pano,body.flying #profile{display:none}
 #modes button:hover{background:var(--accent-2)}
 #modes button.on{background:var(--accent);color:#fff}
 #modes svg{width:22px;height:22px}
+/* "עוד" opens the full mode list on phones only (see the phone rules) */
+#modes .more{display:none}
 
 #readout{position:absolute;z-index:3;bottom:16px;left:12px;background:rgba(255,255,255,.92);border-radius:10px;padding:5px 10px;font-size:12.5px;font-variant-numeric:tabular-nums;box-shadow:0 1px 6px rgba(0,0,0,.15);pointer-events:none;min-height:1em}
 #readout:empty{display:none}
@@ -295,10 +308,17 @@ body.recording #fly-rec{pointer-events:auto}
   #pano{height:200px;padding:4px 6px 6px}
   .ph .btn{min-height:28px}
   #modes{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100% - 16px);justify-content:space-around}
-  /* the mode bar scrolls sideways once the modes no longer fit */
-  #modes{overflow-x:auto;scrollbar-width:none;gap:2px}
-  #modes::-webkit-scrollbar{display:none}
-  #modes button{min-width:46px;flex:1 0 auto;padding:6px 2px;font-size:11.5px}
+  /* four modes (data-pin) and the active one, then "עוד"; "עוד" opens the whole bar as
+     a grid of five per row (main.js modesOpen), so no mode hides off the edge */
+  #modes{gap:2px}
+  #modes button{min-width:46px;flex:1 1 0;padding:6px 2px;font-size:11.5px;order:2}
+  #modes button[data-pin],#modes button.on{order:1}
+  #modes:not(.open) button:not([data-pin]):not(.on):not(.more){display:none}
+  #modes .more{display:flex;order:3}
+  #modes.open{flex-wrap:wrap;row-gap:4px;justify-content:flex-start}
+  #modes.open button{flex:0 0 calc(20% - 2px);order:0}
+  #modes.open .more{order:3}
+  #menu{position:fixed;top:62px;right:12px;left:12px;width:auto}
   #readout{display:none}
   /* between the tool column and the screen edge, so it does not sit on the tools */
   #toast{top:62px;left:58px;right:12px;transform:none;width:fit-content;max-width:none;margin-inline:auto}
@@ -549,3 +569,16 @@ body.recording #fly-rec{pointer-events:auto}
 #ov-card-x{position:sticky;top:0;float:left;margin:-4px -6px 0 0;background:var(--bg)}
 #ov-card dl{grid-template-columns:minmax(0,38%) minmax(0,1fr)}
 #ov-card dt{max-width:none}
+
+/* layers panel: search on top filters the toggles; chips for the layers that are on (layerpanel.js) */
+#layers>.ov-q{margin:4px 0 2px}
+#layers .ly-miss{display:none}
+#layers.filtering>p.fine,#layers.filtering>h3.sub,#layers.filtering>input[type=range]{display:none}
+#ly-on h3{margin-top:8px}
+#ly-chips{margin:2px 0 4px}
+#ly-chips .ly-chip{display:inline-flex;align-items:center;gap:5px;background:var(--accent-2);border-color:var(--accent);color:var(--fg)}
+#ly-chips .ly-chip i{width:10px;height:10px;border-radius:3px;flex:none}
+/* a short, wide window keeps the bar at the bottom: narrower buttons so all twelve fit */
+@media (min-width:761px) and (max-height:559px){
+  #modes button{min-width:0;padding:6px 8px;font-size:12px}
+}

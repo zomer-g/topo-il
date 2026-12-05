@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>topo-il: הצעת מבנה ממשק</title>
+<style>
+:root{--g:#1f7a4d;--bg:#f4f1ea;--map:#dfe8d6;--line:#c9c3b6;--ink:#222;--mut:#6b6b6b;--card:#fff}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;font:14px/1.45 system-ui,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--ink)}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:16px;margin:28px 0 8px}
+p.lead{color:var(--mut);margin:0 0 12px;max-width:900px}
+.row{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+.cap{font-weight:600;margin:0 0 6px}
+.cap small{font-weight:400;color:var(--mut)}
+/* frames */
+.desk{position:relative;width:640px;height:400px;background:var(--map);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.phone{position:relative;width:240px;height:480px;background:var(--map);border:6px solid #333;border-radius:22px;overflow:hidden}
+.box{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:11px;padding:4px 6px;box-shadow:0 1px 3px #0002}
+.box b{font-size:11.5px}
+.ico{display:block;width:22px;height:22px;border-radius:5px;background:#eee;margin:3px auto;text-align:center;font-size:10px;line-height:22px}
+.ico.on{background:var(--g);color:#fff}
+.desk .ico{width:20px;height:19px;line-height:19px;margin:2px auto;font-size:9px}
+.bad{outline:2px dashed #c0392b;outline-offset:2px}
+.tag{position:absolute;background:#c0392b;color:#fff;border-radius:10px;font-size:10px;padding:1px 6px;white-space:nowrap}
+.tag.ok{background:var(--g)}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:12px;padding:0 6px;margin:1px;font-size:10px;background:#fafafa}
+.chip.on{background:var(--g);color:#fff;border-color:var(--g)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px}
+.grid span{background:#f1f1f1;border-radius:6px;text-align:center;padding:4px 0;font-size:10px}
+.sec{color:var(--mut);font-size:10px;margin-top:4px}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-top:3px}
+.thumbs span{height:24px;border-radius:5px;background:linear-gradient(135deg,#cfd9c3,#9bb08a);font-size:9px;color:#fff;display:flex;align-items:flex-end;justify-content:center;padding-bottom:1px}
+.thumbs span.on{outline:2px solid var(--g)}
+.nav{position:absolute;bottom:0;left:0;right:0;height:46px;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;align-items:center;font-size:9.5px}
+.nav div{text-align:center}
+.nav .on{color:var(--g);font-weight:700}
+.handle{width:30px;height:3px;background:#bbb;border-radius:2px;margin:0 auto 4px}
+ul.k{margin:6px 0;padding-inline-start:18px;max-width:900px}
+</style>
+</head>
+<body>
+<h1>topo-il: הצעת מבנה ממשק</h1>
+<p class="lead">שרטוטים פשוטים, לא עיצוב סופי. אדום: בעיה במצב הנוכחי. ירוק: מה שמשתנה בהצעה. המסמך המלא: <code>docs/ux-research.md</code>.</p>
+
+<h2>1. מחשב: היום מול ההצעה</h2>
+<div class="row">
+<div>
+<p class="cap">היום <small>(1280 רוחב)</small></p>
+<div class="desk">
+  <div class="box" style="top:8px;right:8px;width:300px;height:30px"><b>טופו ישראל</b> · מדריך · אודות · [חיפוש........]</div>
+  <div class="box bad" style="top:8px;left:8px;width:34px;padding:2px"><span class="ico">רקע</span><span class="ico">שכב</span><span class="ico on">3D</span><span class="ico">צפון</span><span class="ico">מיקום</span></div>
+  <div class="box bad" style="top:132px;left:8px;width:34px;padding:2px"><span class="ico">מצל</span><span class="ico">קובץ</span><span class="ico">שתף</span><span class="ico">ייצא</span></div>
+  <div class="box bad" style="top:236px;left:8px;width:60px;padding:2px;display:grid;grid-template-columns:1fr 1fr;gap:1px"><span class="ico on">חק</span><span class="ico">שמש</span><span class="ico">רכב</span><span class="ico">נדל</span><span class="ico">תצפ</span><span class="ico">בנ</span><span class="ico">שלי</span><span class="ico">מדד</span><span class="ico">ניק</span><span class="ico">טיס</span></div>
+  <div class="box" style="top:8px;left:50px;width:150px;height:240px"><b>שכבות מידע</b><div class="sec">מובנות (6) · לוויין (6) · OVER (חיפוש בתחתית)</div><div class="sec">הגזמת גובה וסגנון עכבר נמצאים ב"מפת רקע"</div></div>
+  <div class="box" style="top:46px;right:8px;width:190px;height:250px"><b>ניקוז</b><div class="sec">חלונית המצב (#sheet)</div></div>
+  <div class="box" style="bottom:8px;left:90px;right:210px;height:52px"><b>פרופיל / חתך / פנורמה / נגן טיסה</b></div>
+  <span class="tag" style="top:110px;left:44px">3 עמודות, 19 כפתורים</span>
+  <span class="tag" style="top:255px;left:210px">"לוויין לאורך זמן" חבוי בתוך מפת רקע</span>
+</div>
+</div>
+<div>
+<p class="cap">ההצעה</p>
+<div class="desk">
+  <div class="box" style="top:8px;right:8px;width:250px;height:30px"><b>טופו ישראל</b> · [חיפוש מקום, יישוב או נ"צ....] · ?</div>
+  <div class="box" style="top:46px;right:8px;width:34px;bottom:8px;padding:2px"><span class="ico on">חקר</span><span class="ico">שכב</span><span class="ico">כלים</span><span class="ico">שלי</span><span class="ico">שתף</span></div>
+  <div class="box" style="top:46px;right:48px;width:200px;bottom:8px"><b>כלים</b>
+    <div class="sec">אחרונים</div><span class="chip">ניקוז</span><span class="chip">מדידה</span>
+    <div class="sec">דרכים ותנועה</div><div class="grid"><span>רכיבה</span><span>מדידה</span><span>חתך</span><span>טיסה</span></div>
+    <div class="sec">ניתוח שטח</div><div class="grid"><span>תצפית</span><span>שליטה</span><span>ניקוז</span><span>אור וצל</span></div>
+    <div class="sec">זמן</div><div class="grid"><span>לוויין לאורך זמן</span></div>
+  </div>
+  <div class="box" style="top:8px;left:8px;width:34px;padding:2px"><span class="ico">+</span><span class="ico">−</span><span class="ico">צפון</span><span class="ico on">3D</span><span class="ico">מיקום</span></div>
+  <div class="box" style="top:8px;left:110px;padding:2px 8px;border-radius:14px;background:#eaf4ee"><b>ניקוז פעיל</b> · חזרה · ✕</div>
+  <div class="box" style="bottom:8px;left:8px;right:258px;height:52px"><b>מגש תוצאות</b> <span class="sec">אחד בכל פעם: חתך / פנורמה / נגן</span></div>
+  <span class="tag ok" style="top:300px;right:60px">פס אחד, חלונית אחת</span>
+  <span class="tag ok" style="top:180px;left:46px">בקרות מפה בלבד</span>
+</div>
+</div>
+</div>
+
+<h2>2. טלפון: היום מול ההצעה</h2>
+<div class="row">
+<div>
+<p class="cap">היום <small>(375×812)</small></p>
+<div class="phone">
+  <div class="box" style="top:6px;right:6px;left:6px;height:26px">▲ · ? · i · [חיפוש...]</div>
+  <div class="box bad" style="top:40px;left:6px;width:30px;padding:1px"><span class="ico">רקע</span><span class="ico">שכב</span><span class="ico on">3D</span><span class="ico">צפון</span><span class="ico">מיק</span><span class="ico">מצל</span><span class="ico">קובץ</span><span class="ico">שתף</span><span class="ico">ייצא</span></div>
+  <div class="box bad" style="bottom:4px;left:4px;right:4px;height:40px;display:flex;gap:2px;overflow:hidden;padding:2px"><span class="ico on">חק</span><span class="ico">רכב</span><span class="ico">תצפ</span><span class="ico">שלי</span><span class="ico">ניק</span><span class="ico">שמש</span><span class="ico">נדל</span><span class="ico">ב..</span></div>
+  <span class="tag" style="bottom:48px;left:6px">בניינים, מדידה, טיסה מחוץ למסך</span>
+  <span class="tag" style="top:200px;left:40px">9 כפתורים בעמודה</span>
+</div>
+</div>
+<div>
+<p class="cap">ההצעה: מפה נקייה</p>
+<div class="phone">
+  <div class="box" style="top:6px;right:6px;left:6px;height:26px">[חיפוש מקום, יישוב או נ"צ.....] ☰</div>
+  <div class="box" style="bottom:56px;left:6px;width:30px;padding:1px"><span class="ico">צפון</span><span class="ico on">3D</span><span class="ico">מיק</span></div>
+  <div class="nav"><div class="on">◎<br>חקירה</div><div>≋<br>שכבות</div><div>▦<br>כלים</div><div>📄<br>שלי</div><div>⇪<br>שיתוף</div></div>
+  <span class="tag ok" style="bottom:52px;right:6px">5 יעדים, בלי גלילה</span>
+</div>
+</div>
+<div>
+<p class="cap">ההצעה: "כלים" פתוח</p>
+<div class="phone">
+  <div class="box" style="top:6px;right:6px;left:6px;height:26px">[חיפוש.....] ☰</div>
+  <div class="box" style="bottom:50px;left:0;right:0;height:250px;border-radius:14px 14px 0 0"><div class="handle"></div><b>כלים</b>
+    <div class="sec">אחרונים</div><span class="chip">ניקוז</span><span class="chip">רכיבה</span>
+    <div class="sec">דרכים ותנועה</div><div class="grid"><span>רכיבה</span><span>מדידה</span><span>חתך</span><span>טיסה</span></div>
+    <div class="sec">ניתוח שטח</div><div class="grid"><span>תצפית</span><span>שליטה</span><span>ניקוז</span><span>אור וצל</span></div>
+    <div class="sec">זמן ועיר</div><div class="grid"><span>לוויין בזמן</span><span>בניינים</span><span>מחירי דיור</span></div>
+  </div>
+  <div class="nav"><div>◎<br>חקירה</div><div>≋<br>שכבות</div><div class="on">▦<br>כלים</div><div>📄<br>שלי</div><div>⇪<br>שיתוף</div></div>
+</div>
+</div>
+<div>
+<p class="cap">ההצעה: כלי פעיל (ניקוז)</p>
+<div class="phone">
+  <div class="box" style="top:6px;right:6px;left:6px;height:26px">[חיפוש.....] ☰</div>
+  <div class="box" style="top:38px;right:6px;padding:2px 8px;border-radius:14px;background:#eaf4ee"><b>ניקוז</b> · ✕</div>
+  <div class="box" style="bottom:50px;left:0;right:0;height:150px;border-radius:14px 14px 0 0"><div class="handle"></div><b>ניקוז</b><div class="sec">לחצו על המפה כדי לסמן אגן</div><span class="chip on">האזור המוצג</span><span class="chip">מלבן</span><span class="chip">מצולע</span><div class="sec">[חישוב לאזור המוצג]</div></div>
+  <div class="nav"><div>◎<br>חקירה</div><div>≋<br>שכבות</div><div class="on">⛰<br>ניקוז</div><div>📄<br>שלי</div><div>⇪<br>שיתוף</div></div>
+  <span class="tag ok" style="bottom:205px;left:6px">הכלי תופס את מקום "כלים"</span>
+</div>
+</div>
+</div>
+
+<h2>3. חלונית "שכבות" אחת (מחליפה את "מפת רקע" ו"שכבות מידע")</h2>
+<div class="row">
+<div class="phone" style="height:520px">
+  <div class="box" style="top:6px;bottom:50px;left:0;right:0;border-radius:14px 14px 0 0;overflow:hidden"><div class="handle"></div><b>שכבות</b>
+    <div style="margin:4px 0;border:1px solid var(--line);border-radius:12px;padding:2px 6px;color:var(--mut)">חיפוש שכבה (גם 1,400 שכבות OVER)</div>
+    <div class="sec">פעילות עכשיו</div><span class="chip on">קווי גובה</span><span class="chip on">הצללה</span><span class="chip on">מעיינות (OVER) ◐</span>
+    <div class="sec">רקע</div>
+    <div class="thumbs"><span class="on">שטח</span><span>צילום אוויר</span><span>רחובות</span><span>OSM</span><span>צילום 2015</span><span>לוויין לפי שנה</span></div>
+    <div class="sec">☑ כבישים, שמות וגבולות · הגזמת גובה 1.5×</div>
+    <div class="sec">▸ שטח ותבליט (קווי גובה, הצללה, בניינים)</div>
+    <div class="sec">▸ לוויין עכשיו (Sentinel-2, מכ"ם, טמפרטורה, אבק)</div>
+    <div class="sec">▸ עיר ונדל"ן (מחירי דיור, גובה בניינים)</div>
+    <div class="sec">▸ מזג אוויר ותנועה (תחנות, שבילי אופניים)</div>
+    <div class="sec">▸ מ-OVER (חיפוש, עד 5)</div>
+    <div class="sec">▸ הקבצים שלי (GPX, KML)</div>
+  </div>
+  <div class="nav"><div>◎<br>חקירה</div><div class="on">≋<br>שכבות</div><div>▦<br>כלים</div><div>📄<br>שלי</div><div>⇪<br>שיתוף</div></div>
+</div>
+<ul class="k">
+<li>חיפוש אחד למעלה שמסנן את כל השכבות (מובנות, לוויין ו-OVER), במקום חיפוש OVER בתחתית.</li>
+<li>"פעילות עכשיו": כל שכבה דולקת כשבב, עם שקיפות ו-✕, כמו "Layers in use" ב-CalTopo וב-Felt.</li>
+<li>רקע כתמונות קטנות, כמו בורר הרקע של Google Maps, Gaia ו-onX.</li>
+<li>קבוצות מתקפלות לפי נושא, לא לפי ספק (מובנות / לוויין / OVER).</li>
+<li>"סיבוב והטיה בעכבר" עובר להגדרות בתפריט ☰.</li>
+</ul>
+</div>
+
+<h2>4. כלל החלוניות</h2>
+<ul class="k">
+<li><b>משבצת חלונית אחת</b> (צד ימין במחשב, גיליון תחתון בטלפון): חקירה, שכבות, כלים, כלי פעיל, הקבצים שלי, שיתוף. פתיחה של אחת מחליפה את הקודמת. הכלי הפעיל ממשיך לעבוד על המפה ומופיע כבועה "ניקוז פעיל · חזרה · ✕".</li>
+<li><b>מגש תוצאות אחד</b> בתחתית: חתך, פרופיל, פנורמה או נגן טיסה. חדש מחליף ישן. המגש יכול להיות פתוח לצד החלונית.</li>
+<li><b>כרטיס פריט</b> (נקודה, שכבת OVER, תחנה, חלקה, אזור נדל"ן): במחשב חלון קטן ליד הנקודה; בטלפון תוכן של הגיליון בגובה "הצצה".</li>
+<li><b>חלונות צפים</b> רק לנגן (הנפשת לוויין, טיסה): שורה אחת מעל המגש, לא מעל החלונית.</li>
+</ul>
+</body>
+</html>

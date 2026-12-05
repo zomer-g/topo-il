@@ -18,6 +18,7 @@ import * as mousemode from "./mousemode.js";
 import * as imagery from "./imagery.js";
 import * as weather from "./weather.js";
 import * as overlayers from "./overlayers.js";
+import * as layerpanel from "./layerpanel.js";
 import * as measure from "./measure.js";
 import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
@@ -334,6 +335,15 @@ for (const [p, b] of Object.entries(POPS)) {
   }).observe($(p), { attributes: true, attributeFilter: ["hidden"] });
 }
 map.on("mousedown", () => { popShow("layers", false); popShow("basemap", false); });
+// the header menu: help, about and the mouse setting
+function menuShow(on) {
+  $("menu").hidden = !on;
+  $("btn-help").setAttribute("aria-expanded", String(on));
+  $("btn-help").classList.toggle("on", on);
+}
+$("btn-help").onclick = () => menuShow($("menu").hidden);
+document.addEventListener("pointerdown", (e) => { if (!$("menu").hidden && !e.target.closest("#menu-wrap")) menuShow(false); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("menu").hidden) { menuShow(false); $("btn-help").focus(); } });
 // one floating panel beside the tool column at a time: the camera readout steps
 // aside while the layers or export panel is open (docs/ux-spec.md)
 // On phones a panel that opens folds the mode panel, so the two do not cover each other.
@@ -375,8 +385,14 @@ function settleCenter() {
   const e = map.terrain.getElevationForLngLatZoom(cur.center, cur.tileZoom);
   if (!Number.isFinite(e) || Math.abs(e - cur.elevation) < 2) return;
   // same camera position and direction; only the centre slides along the view ray
-  const tr = map._getTransformForUpdate();
+  const tr = cur.clone();
   tr.recalculateZoomAndCenter(map.terrain);
+  // The ray hit (read from the GPU) and the DEM lookup above can differ by a few metres
+  // for good, so the check above may never pass. When the ray gives the view we already
+  // have, stop: a repaint would bring another "idle" and this would run forever
+  // (about 55 frames a second with no input; docs/perf-audit.md #1).
+  if (Math.abs(tr.zoom - cur.zoom) < 1e-4 && Math.abs(tr.center.lng - cur.center.lng) < 5e-6 &&
+      Math.abs(tr.center.lat - cur.center.lat) < 5e-6) return;
   map._applyUpdatedTransform(tr);
   map.triggerRepaint();
 }
@@ -445,10 +461,40 @@ export function setMode(m) {
 }
 // tapping the active mode again folds or unfolds its panel
 // (a closed panel just opens again)
-document.querySelectorAll("#modes button").forEach((b) => (b.onclick = () => {
+document.querySelectorAll("#modes button[data-mode]").forEach((b) => (b.onclick = () => {
+  modesOpen(false);
   if (b.dataset.mode !== mode) setMode(b.dataset.mode);
   else if (document.body.classList.contains("sheet-closed")) sheetOpen();
   else sheetMin();
+}));
+// Phones show four modes (data-pin) plus the active one, and "עוד" opens the whole bar
+// as a grid, so no mode hides off the edge of a sideways-scrolling bar.
+function modesOpen(on) {
+  $("modes").classList.toggle("open", on);
+  $("modes-more").setAttribute("aria-expanded", String(on));
+  $("modes-more").classList.toggle("on", on);
+}
+$("modes-more").onclick = () => modesOpen(!$("modes").classList.contains("open"));
+map.on("mousedown", () => modesOpen(false));
+map.on("touchstart", () => modesOpen(false));
+addEventListener("keydown", (e) => { if (e.key === "Escape") modesOpen(false); });
+// Shortcuts in the mode list for tools that live elsewhere: the terrain section
+// (drawn in explore) and the Sentinel time-lapse (a base map with its own player).
+const ACTS = {
+  section() {
+    setMode("explore");
+    sheetOpen();
+    if (!$("sec-start").hidden) $("sec-start").click();
+  },
+  timelapse() {
+    const b = document.querySelector('#base button[data-base="s2"]');
+    if (!b.classList.contains("on")) b.click();
+    if ($("tl-bar").hidden) $("tl-play").click();
+  },
+};
+document.querySelectorAll("#modes button[data-act]").forEach((b) => (b.onclick = () => {
+  modesOpen(false);
+  ACTS[b.dataset.act]();
 }));
 map.on("click", (e) => {
   if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
@@ -500,7 +546,7 @@ function measureLeftBar() {
   if (grid) {
     // as many rows as fit above the bottom edge; the rest wrap into a second column
     const b = modesEl.querySelector("button"), bh = b ? b.offsetHeight + 2 : 50;
-    const n = modesEl.querySelectorAll("button").length;
+    const n = modesEl.querySelectorAll("button:not(.more)").length;
     // down to the scale bar at the bottom left
     const sc = document.querySelector(".maplibregl-ctrl-bottom-left"), sb = sc && sc.offsetHeight ? sc.getBoundingClientRect().top : innerHeight - 40;
     const rows = Math.min(n, Math.max(2, Math.floor((sb - 8 - t.bottom - 10 - 8) / bh)));
@@ -638,6 +684,7 @@ mousemode.init(map);
 weather.init(map);
 overlayers.init(map);
 satlayers.init(map, { beforeId: "hillshade" });
+layerpanel.init();
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
 flight.init(map, { sheetMin });
 measure.init(map, { sheetMin, maxzoom: meta.maxzoom });
