@@ -74,9 +74,57 @@ def allowed():
     return out
 
 
+# The viewer's modules and styles under a path that names their content, cached for a year.
+# /static is "no-cache", so every visit re-checked each of ~35 modules, and a module was
+# only found once its importer had arrived: rounds of checks up to 3 deep, ~0.3 s each in
+# production. The page names main.js and the CSS as /v/<hash>/js/... and /v/<hash>/css/...;
+# main.js's relative imports then resolve under the same path, so a visit re-checks only
+# the page itself, and a deploy changes the hash (docs/perf-audit.md #7).
+ASSET_DIRS = ("js", "css")
+_assets = {"key": None, "ver": ""}
+
+
+def asset_version():
+    files = []
+    for d in ASSET_DIRS:
+        root = os.path.join(BASE, "static", d)
+        for f in sorted(os.listdir(root)):
+            st = os.stat(os.path.join(root, f))
+            files.append((d, f, st.st_mtime_ns, st.st_size))
+    key = tuple(files)
+    if key != _assets["key"]:
+        h = hashlib.sha1()
+        for d, f, _, _ in files:
+            h.update(f"{d}/{f}\0".encode())
+            with open(os.path.join(BASE, "static", d, f), "rb") as fh:
+                h.update(fh.read())
+        _assets.update(key=key, ver=h.hexdigest()[:10])
+    return _assets["ver"]
+
+
+@app.get("/v/{ver}/{kind}/{name}")
+def versioned_asset(ver: str, kind: str, name: str):
+    if kind not in ASSET_DIRS or not re.fullmatch(r"[\w.-]+\.(js|css)", name):
+        raise HTTPException(404)
+    path = os.path.join(BASE, "static", kind, name)
+    if not os.path.isfile(path):
+        raise HTTPException(404)
+    # a page from before a deploy may still ask for its old hash: answer with today's
+    # file, but not as a year-long copy under that old name
+    cache = YEAR if ver == asset_version() else "no-cache"
+    return FileResponse(path, headers={"Cache-Control": cache})
+
+
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(BASE, "static", "index.html"), headers={"Cache-Control": "no-cache", **({"Document-Policy": "js-profiling"} if os.environ.get("PERF_PROFILE") else {})})
+    with open(os.path.join(BASE, "static", "index.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    v = asset_version()
+    html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)
+    h = {"Cache-Control": "no-cache"}
+    if os.environ.get("PERF_PROFILE"):
+        h["Document-Policy"] = "js-profiling"
+    return Response(html, media_type="text/html; charset=utf-8", headers=h)
 
 
 @app.get("/about")
