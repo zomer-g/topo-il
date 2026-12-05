@@ -20,6 +20,7 @@ import * as weather from "./weather.js";
 import * as overlayers from "./overlayers.js";
 import * as measure from "./measure.js";
 import * as compass from "./compass.js";
+import * as satlayers from "./satlayers.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -212,6 +213,7 @@ function applyBase() {
   vis("s2", base === "s2");
   vis("osmr", base === "osm");
   $("s2-box").hidden = base !== "s2";
+  s2Note();
   // the osm.org tile policy does not allow its credit behind a toggle
   if (base === "osm") attrib._container.classList.add("maplibregl-compact-show");
   vis("hillshade", $("l-hillshade").checked);
@@ -233,6 +235,14 @@ document.querySelectorAll("#base button").forEach((b) => b.onclick = () => {
   applyBase();
 });
 ["l-contours", "l-hillshade", "l-buildings", "l-bike"].forEach((id) => ($(id).onchange = applyBase));
+// The annual mosaic is 10 m a pixel: past z14 it is only enlarged and buildings blur away.
+// Say so, with a one-click way to the aerial photo (dismissed for the session).
+let s2NoteOff = false;
+function s2Note() { $("s2-note").hidden = s2NoteOff || base !== "s2" || map.getZoom() < 14.5; }
+map.on("zoomend", s2Note);
+map.once("idle", s2Note);   // a link may open zoomed in, with no zoomend
+$("s2-note-x").onclick = () => { s2NoteOff = true; s2Note(); };
+$("s2-note-go").onclick = () => document.querySelector('#base button[data-base="sat"]').click();
 // Sentinel-2 year: the source is swapped whole so the credit line names the year shown
 function setS2Year(y) {
   y = s2Year(y);
@@ -574,6 +584,7 @@ numedit.init();
 mousemode.init(map);
 weather.init(map);
 overlayers.init(map);
+satlayers.init(map, { beforeId: "hillshade" });
 flight.init(map, { sheetMin });
 measure.init(map, { sheetMin, maxzoom: meta.maxzoom });
 
@@ -622,6 +633,7 @@ tracks.init(map, { setMode, bounds: meta.bounds,
   dropText: () => mode === "flight" && "שחררו כדי לטוס לאורך הקובץ" });
 state.register("trk", tracks, { mode: false });
 state.register("ov", overlayers, { mode: false });
+state.register("sat", satlayers, { mode: false });
 watchPops();
 state.restore({ map, camera: startHash }).then(() => performance.mark("ready"));
 
