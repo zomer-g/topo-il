@@ -27,10 +27,11 @@
 - Imported route files (`static/js/tracks.js`, key `trk`) put only a thinned copy in the link: the first 4 tracks within ~50 points (`l0..l3`, names `n0..`), and up to 8 waypoints (`w`, names in `wn` joined by `|`). `state.addShareNote()` adds that remark to the "הקישור הועתק" notice.
 
 ## UI helpers
+- Two panels beside the tool column, one open at a time (`POPS` in main.js): "מפת רקע" (`#basemap`, button `btn-base`: base map, exaggeration, mouse style) and "שכבות מידע" (`#layers`, button `btn-layers`: contours, hillshade, buildings, bike, weather, OVER layers).
 - Every slider whose value shows in an `<output id="<slider id>-v">` gets exact typing from `static/js/numedit.js` (click the value). Plain sliders take the number as their value (step lifted until the next drag); log-scale or ladder sliders register `define(id, {set, get, parse, unit})` or `ladder(id, list, unit)` in their own module.
 - Base maps: terrain, sat, satc (clean imagery: every vector layer hidden), streets, osm. `buildings.js` adds an invisible `x-bld-src` layer so building tiles still load under satc/osm.
 - Imagery (`static/js/imagery.js`, protocol `esri-img://`): Esri tiles are asked with `blankTile=false`; where a level has no photo (a 404 without CORS, seen as a failed fetch) the tile is cut from the level above, up to 3 levels, instead of Esri's grey "Map data not yet available" tile.
-- Mouse style (`static/js/mousemode.js`, layers panel "סיבוב והטיה בעכבר", localStorage `mouse-style`, not in the link): "pointer" turns off MapLibre's dragRotate and makes a right drag (or Ctrl + left drag) orbit around the ground point under the pointer, setting the transform directly so moveend fires once.
+- Mouse style (`static/js/mousemode.js`, base map panel "סיבוב והטיה בעכבר", localStorage `mouse-style`, not in the link): "pointer" turns off MapLibre's dragRotate and makes a right drag (or Ctrl + left drag) orbit around the ground point under the pointer, setting the transform directly so moveend fires once.
 - Light and shadow borrows the buildings (`buildings.borrow(cb)`) for building shadows: drawn on one canvas overlay `x-sun-bld`, on flat ground at the building base. Link key `b=0` when off.
 
 ## Real-estate mode (`static/js/realestate.js`, key `realestate`)
@@ -52,7 +53,7 @@
 
 ## Weather stations (`static/js/weather.js`, `server/weather.py`, layer key `w`)
 - IMS stations (about 78, big dots with a dark ring and names): the public `imslasthour.xml` (no token) is read every 10 minutes; places, heights and Hebrew names come from `server/ims_stations.json` (data.gov.il dataset `ims_stat`, matched by English name; ASHALIM, BEER SHEVA BGU and LEV KINERET are missing there). IMS times are UTC+2 all year. `/api/weather/stations` also has `ti` and `i: [[lng, lat, alt, temp, hum, unix, name]]`.
-- Public Netatmo home stations: latest temperature and humidity as dots coloured by temperature (layers panel "תחנות מזג אוויר"). The server reads `getpublicdata` over a 0.25 degree grid of Israel (about 100 calls, a full cell is split in four) every 20 minutes and serves `/api/weather/stations` (`{t, s: [[lng, lat, alt, temp, hum, unix]]}`); `/api/weather/status` shows the last pass or error.
+- Public Netatmo home stations: latest temperature and humidity as dots coloured by temperature (layers panel "מזג אוויר עכשיו"). The server reads `getpublicdata` over a 0.25 degree grid of Israel (about 100 calls, a full cell is split in four) every 20 minutes and serves `/api/weather/stations` (`{t, s: [[lng, lat, alt, temp, hum, unix]]}`); `/api/weather/status` shows the last pass or error.
 - Auth: Guy's Netatmo app "topo-il weather stations" (dev.netatmo.com/apps). xhostd secrets `NETATMO_CLIENT_ID`, `NETATMO_CLIENT_SECRET`, `NETATMO_REFRESH_TOKEN`. Netatmo rotates the refresh token, so the latest one is kept in storage at `weather/netatmo-refresh.txt` (tagged with a hash of the variable, so setting a new variable wins). Without the variables the layer stays empty (locally too). Limit: 500 requests an hour per user.
 
 ## Data (not in git)

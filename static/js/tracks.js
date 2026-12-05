@@ -57,7 +57,7 @@ export function init(m, o = {}) {
   $("trk-input").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; load(f); };
   $("trk-clear").onclick = () => { files = []; changed(); };
   // the layers and export panels sit in the same place: one at a time
-  for (const id of ["btn-layers", "btn-export"]) $(id).addEventListener("click", () => { if (!pop.hidden) close(); });
+  for (const id of ["btn-base", "btn-layers", "btn-export"]) $(id).addEventListener("click", () => { if (!pop.hidden) close(); });
 
   // drag and drop anywhere on the page
   let depth = 0;
@@ -90,7 +90,7 @@ export function init(m, o = {}) {
 
 function open() {
   pop.hidden = false;
-  $("layers").hidden = true;   // export3d.js closes its own panel on this button
+  $("layers").hidden = $("basemap").hidden = true;   // export3d.js closes its own panel on this button
   $("btn-files").classList.add("on");
   $("btn-files").setAttribute("aria-expanded", "true");
 }

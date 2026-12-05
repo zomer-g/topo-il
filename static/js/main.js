@@ -206,20 +206,23 @@ document.querySelectorAll("#base button").forEach((b) => b.onclick = () => {
 ["l-contours", "l-hillshade", "l-buildings", "l-bike"].forEach((id) => ($(id).onchange = applyBase));
 applyBase();
 
-function layersShow(on) {
-  $("layers").hidden = !on;
-  $("btn-layers").classList.toggle("on", on);
-  $("btn-layers").setAttribute("aria-expanded", String(on));
+// Two panels beside the tool column, one at a time: base map (btn-base) and
+// layers (btn-layers). Other modules (export3d.js, tracks.js) hide them directly.
+const POPS = { basemap: "btn-base", layers: "btn-layers" };
+function popShow(id, on) {
+  for (const [p, b] of Object.entries(POPS)) if (p !== id && on) $(p).hidden = true;
+  $(id).hidden = !on;
 }
-$("btn-layers").onclick = () => layersShow($("layers").hidden);
-$("layers-close").onclick = () => layersShow(false);
-map.on("mousedown", () => layersShow(false));
-// export3d.js hides the layers panel directly when it opens
-new MutationObserver(() => {
-  const on = !$("layers").hidden;
-  $("btn-layers").classList.toggle("on", on);
-  $("btn-layers").setAttribute("aria-expanded", String(on));
-}).observe($("layers"), { attributes: true, attributeFilter: ["hidden"] });
+for (const [p, b] of Object.entries(POPS)) {
+  $(b).onclick = () => popShow(p, $(p).hidden);
+  $(p + "-close").onclick = () => popShow(p, false);
+  new MutationObserver(() => {
+    const on = !$(p).hidden;
+    $(b).classList.toggle("on", on);
+    $(b).setAttribute("aria-expanded", String(on));
+  }).observe($(p), { attributes: true, attributeFilter: ["hidden"] });
+}
+map.on("mousedown", () => { popShow("layers", false); popShow("basemap", false); });
 // one floating panel beside the tool column at a time: the camera readout steps
 // aside while the layers or export panel is open (docs/ux-spec.md)
 // On phones a panel that opens folds the mode panel, so the two do not cover each other.

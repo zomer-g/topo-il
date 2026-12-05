@@ -72,7 +72,7 @@ export function init(m, opts = {}) {
   $("btn-export").onclick = () => (pop.hidden ? open() : close());
   $("exp-close").onclick = close;
   // the layers and route-file pops sit in the same place
-  for (const id of ["btn-layers", "btn-files"]) $(id) && $(id).addEventListener("click", () => { if (!pop.hidden) close(); });
+  for (const id of ["btn-base", "btn-layers", "btn-files"]) $(id) && $(id).addEventListener("click", () => { if (!pop.hidden) close(); });
   $("exp-finish").onclick = finish;
   $("exp-undo").onclick = () => { if (pts.length) { pts.pop(); if (!drawing) startDraw(); redraw(); } };
   $("exp-clear").onclick = clear;
@@ -98,7 +98,7 @@ const seg = (id, on) => document.querySelectorAll(`#${id} button`).forEach((x) =
 function open() {
   $("exp-pop").hidden = false;
   $("btn-export").classList.add("on");
-  $("layers").hidden = true;
+  $("layers").hidden = $("basemap").hidden = true;
   if (!closed) startDraw();
   redraw();
 }

@@ -151,7 +151,7 @@ function renderResults(list, q) {
   }
 }
 
-function onInput() {
+function onInput(e, now = false) {
   clearTimeout(searchT);
   const q = $("ov-q").value.trim();
   if (q.length < 2) { $("ov-results").hidden = true; return; }
@@ -165,8 +165,11 @@ function onInput() {
         : "רשימת השכבות של OVER אינה זמינה כרגע."}</li>`;
       return;
     }
-    if ($("ov-q").value.trim() === q) renderResults(search(q), q);
-  }, 300);
+    if ($("ov-q").value.trim() !== q) return;
+    renderResults(search(q), q);
+    // the list opens below the box: on a short panel (phones) bring it into view
+    ul.scrollIntoView({ block: "nearest" });
+  }, now ? 0 : 300);
 }
 
 // ---------- layers on the map ----------
@@ -356,7 +359,9 @@ export function init(m) {
   maplibregl.addProtocol(PROTO, loadTile);
   $("ov-q").addEventListener("input", onInput);
   $("ov-q").addEventListener("focus", () => { loadCatalogue().catch(() => {}); }, { once: true });
-  $("ov-q").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("ov-q").value = ""; $("ov-results").hidden = true; } });
+  $("ov-q").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); onInput(e, true); return; }
+    if (e.key === "Escape") { $("ov-q").value = ""; $("ov-results").hidden = true; } });
   map.on("moveend", scheduleNote);
   map.on("sourcedata", (e) => { if (e.sourceId && e.sourceId.startsWith("x-ov") && e.isSourceLoaded) scheduleNote(); });
 }
