@@ -318,23 +318,6 @@ setS2Year(s2y);
 numedit.define("s2y", { set: setS2Year, get: () => s2y, parse: (t) => parseInt(t, 10), unit: "" });
 applyBase();
 
-// Two panels beside the tool column, one at a time: base map (btn-base) and
-// layers (btn-layers). Other modules (export3d.js, tracks.js) hide them directly.
-const POPS = { basemap: "btn-base", layers: "btn-layers" };
-function popShow(id, on) {
-  for (const [p, b] of Object.entries(POPS)) if (p !== id && on) $(p).hidden = true;
-  $(id).hidden = !on;
-}
-for (const [p, b] of Object.entries(POPS)) {
-  $(b).onclick = () => popShow(p, $(p).hidden);
-  $(p + "-close").onclick = () => popShow(p, false);
-  new MutationObserver(() => {
-    const on = !$(p).hidden;
-    $(b).classList.toggle("on", on);
-    $(b).setAttribute("aria-expanded", String(on));
-  }).observe($(p), { attributes: true, attributeFilter: ["hidden"] });
-}
-map.on("mousedown", () => { popShow("layers", false); popShow("basemap", false); });
 // the header menu: help, about and the mouse setting
 function menuShow(on) {
   $("menu").hidden = !on;
@@ -344,17 +327,6 @@ function menuShow(on) {
 $("btn-help").onclick = () => menuShow($("menu").hidden);
 document.addEventListener("pointerdown", (e) => { if (!$("menu").hidden && !e.target.closest("#menu-wrap")) menuShow(false); });
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("menu").hidden) { menuShow(false); $("btn-help").focus(); } });
-// one floating panel beside the tool column at a time: the camera readout steps
-// aside while the layers or export panel is open (docs/ux-spec.md)
-// On phones a panel that opens folds the mode panel, so the two do not cover each other.
-function popWatch() {
-  const was = document.body.classList.contains("pop-open");
-  const on = [...document.querySelectorAll(".pop:not(#cam)")].some((p) => !p.hidden);
-  document.body.classList.toggle("pop-open", on);
-  if (on && !was && matchMedia("(max-width: 760px)").matches) sheetMin(true);
-}
-const popObs = new MutationObserver(popWatch);
-const watchPops = () => document.querySelectorAll(".pop:not(#cam)").forEach((p) => popObs.observe(p, { attributes: true, attributeFilter: ["hidden"] }));
 
 // ---------- 3D ----------
 let is3d = true;
@@ -426,7 +398,7 @@ async function explorePoint(ll) {
   if (!ptMarker) ptMarker = new maplibregl.Marker({ color: "#1d2420" });
   ptMarker.setLngLat(ll).addTo(map);
   $("pt-card").hidden = false;
-  sheetOpen();
+  showPane("mode");
   $("pt-ele").textContent = "...";
   const p = await call("point", { lng: ll.lng, lat: ll.lat });
   $("pt-ele").textContent = Number.isNaN(p.ele) || p.ele == null ? "אין נתונים" : Math.round(p.ele).toLocaleString("he-IL");
@@ -452,50 +424,152 @@ export function setMode(m) {
   mode = m;
   section.onMode(m);
   document.body.dataset.mode = m;
-  document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
-  document.querySelectorAll("#sheet section").forEach((s) => (s.hidden = s.dataset.panel !== m));
-  // explore opens its panel only once a point is picked, so the map stays clear
-  if (m !== "explore" || ptLL) sheetOpen(); else sheetClose();
+  document.querySelectorAll("#sheet section[data-panel]").forEach((s) => (s.hidden = s.dataset.panel !== m));
+  if (m !== "explore") recentAdd(m);
+  showPane("mode");
   if (m === "explore" && ptMarker && ptLL) ptMarker.addTo(map);
   modules[m] && modules[m].activate && modules[m].activate();
 }
-// tapping the active mode again folds or unfolds its panel
-// (a closed panel just opens again)
-document.querySelectorAll("#modes button[data-mode]").forEach((b) => (b.onclick = () => {
-  modesOpen(false);
-  if (b.dataset.mode !== mode) setMode(b.dataset.mode);
-  else if (document.body.classList.contains("sheet-closed")) sheetOpen();
-  else sheetMin();
-}));
-// Phones show four modes (data-pin) plus the active one, and "עוד" opens the whole bar
-// as a grid, so no mode hides off the edge of a sideways-scrolling bar.
-function modesOpen(on) {
-  $("modes").classList.toggle("open", on);
-  $("modes-more").setAttribute("aria-expanded", String(on));
-  $("modes-more").classList.toggle("on", on);
+// ---------- panes: one panel slot (docs/ux-research.md §4.3) ----------
+// The side panel (the bottom sheet on phones) shows one pane at a time: "mode" (the active
+// mode's section, explore included), "tools" (the list of all tools), "layers" (base map
+// and data layers), "files" (route files, tracks.js) or "export" (3D model, export3d.js).
+// A mode keeps running on the map while another pane is shown; the nav bar and the tool
+// chip bring its panel back. Graphs and players stay in the dock at the bottom.
+const PANE_POPS = { layers: ["basemap", "layers"], files: ["trk-pop"], export: ["exp-pop"], tools: [], mode: [] };
+const POP_CLOSE = { "trk-pop": "trk-close", "exp-pop": "exp-close" };
+let pane = "mode";
+const popOpen = (id) => $(id) && !$(id).hidden;
+function popHide(id) {
+  if (!popOpen(id)) return;
+  if (POP_CLOSE[id]) $(POP_CLOSE[id]).click();   // the module's own close tidies up (drawing, markers)
+  else $(id).hidden = true;
 }
-$("modes-more").onclick = () => modesOpen(!$("modes").classList.contains("open"));
-map.on("mousedown", () => modesOpen(false));
-map.on("touchstart", () => modesOpen(false));
-addEventListener("keydown", (e) => { if (e.key === "Escape") modesOpen(false); });
-// Shortcuts in the mode list for tools that live elsewhere: the terrain section
-// (drawn in explore) and the Sentinel time-lapse (a base map with its own player).
+// what the explore pane has to show: a picked point or a section being drawn
+const exploreHas = () => !!ptLL || ($("sec-draw") && !$("sec-draw").hidden);
+function showPane(p) {
+  for (const [q, ids] of Object.entries(PANE_POPS)) if (q !== p) ids.forEach(popHide);
+  if (p === "layers") { $("basemap").hidden = false; $("layers").hidden = false; }
+  if (p === "files" && !popOpen("trk-pop")) $("btn-files").click();
+  if (p === "export" && !popOpen("exp-pop")) $("btn-export").click();
+  pane = p;
+  document.body.dataset.pane = p;
+  if (p !== "mode" || mode !== "explore" || exploreHas()) sheetOpen(); else sheetClose();
+  if (p !== "mode") sheet.scrollTop = 0;
+  navSync();
+}
+// a module may open its panel itself (tracks.js on a dropped file, export on a link),
+// and a panel's own × closes it: follow both
+function popsWatch() {
+  for (const [q, ids] of Object.entries(PANE_POPS)) {
+    if (q !== pane && ids.some(popOpen)) return showPane(q);
+  }
+  if (PANE_POPS[pane].length && !PANE_POPS[pane].some(popOpen)) showPane("mode");
+}
+// the tools list: recents first (per viewer, not in the link)
+const RECENT_KEY = "topo-recent-tools";
+function recentGet() { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } }
+function recentAdd(k) {
+  const r = [k, ...recentGet().filter((x) => x !== k)].slice(0, 4);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(r)); } catch {}
+  recentDraw();
+}
+function recentDraw() {
+  const box = $("tl-recent");
+  box.innerHTML = "";
+  for (const k of recentGet()) {
+    const src = document.querySelector(`#sheet [data-pane="tools"] .tl-grid:not(#tl-recent) [data-mode="${k}"], #sheet [data-pane="tools"] .tl-grid:not(#tl-recent) [data-act="${k}"]`);
+    if (!src) continue;
+    const b = src.cloneNode(true);
+    box.appendChild(b);
+  }
+  $("tl-recent-box").hidden = !box.children.length;
+  wireTools(box);
+}
+// shortcuts in the tools list that are not modes
 const ACTS = {
   section() {
     setMode("explore");
-    sheetOpen();
     if (!$("sec-start").hidden) $("sec-start").click();
+    showPane("mode");
   },
   timelapse() {
     const b = document.querySelector('#base button[data-base="s2"]');
     if (!b.classList.contains("on")) b.click();
     if ($("tl-bar").hidden) $("tl-play").click();
+    showPane("mode");
   },
+  export() { showPane("export"); },
+  cam() { $("btn-cam").click(); showPane("mode"); },
 };
-document.querySelectorAll("#modes button[data-act]").forEach((b) => (b.onclick = () => {
-  modesOpen(false);
-  ACTS[b.dataset.act]();
+function wireTools(root) {
+  root.querySelectorAll(".tl-item").forEach((b) => (b.onclick = () => {
+    if (b.dataset.mode) {
+      if (b.dataset.mode === mode) showPane("mode");
+      else setMode(b.dataset.mode);
+    } else {
+      if (!["export", "cam"].includes(b.dataset.act)) recentAdd(b.dataset.act);
+      ACTS[b.dataset.act]();
+    }
+  }));
+}
+// the nav bar (bottom on phones, a rail on the start side on computers)
+const NAV_TOOLS_HTML = $("nav-tool-ic").innerHTML;
+function navSync() {
+  const tool = mode !== "explore";
+  const open = !document.body.classList.contains("sheet-closed");
+  const on = { explore: pane === "mode" && !tool, layers: pane === "layers", files: pane === "files",
+    tools: pane === "tools" || pane === "export" || (pane === "mode" && tool) };
+  document.querySelectorAll("#modes [data-nav]").forEach((b) => {
+    b.classList.toggle("on", !!on[b.dataset.nav]);
+    b.setAttribute("aria-pressed", String(!!on[b.dataset.nav]));
+  });
+  // the tools item names the tool that is running
+  const src = tool && document.querySelector(`#sheet [data-pane="tools"] [data-mode="${mode}"]`);
+  $("nav-tool-ic").innerHTML = src ? src.querySelector("svg").outerHTML : NAV_TOOLS_HTML;
+  $("nav-tool-l").textContent = src ? src.textContent.trim() : "כלים";
+  $("modes").querySelector('[data-nav="tools"]').classList.toggle("running", !!src);
+  // the chip: a tool runs but its panel is not the one in view
+  const chip = tool && (pane !== "mode" || !open);
+  $("tool-chip").hidden = !chip;
+  if (src) { $("chip-ic").innerHTML = src.querySelector("svg").outerHTML; $("chip-name").textContent = src.textContent.trim(); }
+  const xl = src ? `יציאה מ${src.textContent.trim()}` : "יציאה מהכלי";
+  $("chip-x").title = xl; $("chip-x").setAttribute("aria-label", xl);
+}
+document.querySelectorAll("#modes [data-nav]").forEach((b) => (b.onclick = () => {
+  const n = b.dataset.nav, closed = document.body.classList.contains("sheet-closed");
+  if (n === "share") return state.share();
+  if (n === "explore") {
+    if (mode !== "explore") return setMode("explore");
+    if (pane !== "mode") return showPane("mode");
+    if (!closed) return sheetMin();
+    return sheetOpen();
+  }
+  if (n === "tools") {
+    // the running tool's panel, or the list of tools when that panel is already in view
+    if (mode !== "explore" && (pane !== "mode" || closed)) return showPane("mode");
+    return showPane(pane === "tools" && !closed ? "mode" : "tools");
+  }
+  // layers and files: a second press closes the pane
+  showPane(pane === n && !closed ? "mode" : n);
 }));
+$("tools-close").onclick = () => showPane("mode");
+$("basemap-close").onclick = () => showPane("mode");
+$("layers-close").onclick = () => showPane("mode");
+$("chip-back").onclick = () => showPane("mode");
+$("chip-x").onclick = () => setMode("explore");
+// the old buttons (#legacy-tools) still open their panels when a module clicks them
+$("btn-base").onclick = $("btn-layers").onclick = () => showPane("layers");
+function panesInit() {
+  // the floating panels move into the side panel, where they are panes
+  for (const ids of Object.values(PANE_POPS)) for (const id of ids) if ($(id)) sheet.appendChild($(id));
+  const obs = new MutationObserver(popsWatch);
+  for (const ids of Object.values(PANE_POPS)) for (const id of ids) $(id) && obs.observe($(id), { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(navSync).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  wireTools($("sheet").querySelector('[data-pane="tools"]'));
+  recentDraw();
+  navSync();
+}
 map.on("click", (e) => {
   if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
   if (section.onMapClick(e)) return;
@@ -536,29 +610,13 @@ function measureModes() {
   if (r.height) document.documentElement.style.setProperty("--sheet-bot", Math.round(Math.max(innerHeight, vh) - r.top + 8) + "px");
 }
 new ResizeObserver(measureModes).observe(modesEl);
-// desktop: the modes column starts under the tool column; panels open beside both
+// desktop: docks and the tool chip start beside the tool column (the map controls)
 const toolsEl = $("tools");
 function measureLeftBar() {
   if (phone.matches) return;
-  const t = toolsEl.getBoundingClientRect(), root = document.documentElement.style;
-  root.setProperty("--modes-top", Math.round(t.bottom + 10) + "px");
-  const grid = getComputedStyle(modesEl).display === "grid";
-  if (grid) {
-    // as many rows as fit above the bottom edge; the rest wrap into a second column
-    const b = modesEl.querySelector("button"), bh = b ? b.offsetHeight + 2 : 50;
-    const n = modesEl.querySelectorAll("button:not(.more)").length;
-    // down to the scale bar at the bottom left
-    const sc = document.querySelector(".maplibregl-ctrl-bottom-left"), sb = sc && sc.offsetHeight ? sc.getBoundingClientRect().top : innerHeight - 40;
-    const rows = Math.min(n, Math.max(2, Math.floor((sb - 8 - t.bottom - 10 - 8) / bh)));
-    // even columns: 10 buttons in 2 columns of 5 rather than 9 and 1
-    const cols = Math.ceil(n / rows), even = Math.ceil(n / cols);
-    root.setProperty("--mode-rows", String(even));
-  }
-  const m = modesEl.getBoundingClientRect();
-  root.setProperty("--lbar-w", Math.round(Math.max(t.right, m.width && grid ? m.right : 0) + 10) + "px");
+  document.documentElement.style.setProperty("--lbar-w", Math.round(toolsEl.getBoundingClientRect().right + 10) + "px");
 }
 new ResizeObserver(measureLeftBar).observe(toolsEl);
-new ResizeObserver(measureLeftBar).observe(modesEl);
 addEventListener("resize", measureLeftBar);
 measureLeftBar();
 addEventListener("resize", measureModes);
@@ -720,7 +778,7 @@ state.registerGlobals(() => {
   if (Number.isFinite(g.x)) { $("exag").value = g.x; $("exag").oninput(); }
   if (g.t === 0) set3d(false, !startHash);
   camShow(g.cam === 1);
-  if (g.m && document.querySelector(`#modes button[data-mode="${g.m}"]`)) setMode(g.m);
+  if (g.m && (g.m === "explore" || modules[g.m])) setMode(g.m);
 });
 state.register("explore", {
   getState: () => ptLL && { p: ptLL },
@@ -740,7 +798,7 @@ state.register("trk", tracks, { mode: false });
 state.register("ov", overlayers, { mode: false });
 state.register("sat", satlayers, { mode: false });
 state.register("tl", timelapse, { mode: false });
-watchPops();
+panesInit();
 state.restore({ map, camera: startHash }).then(() => performance.mark("ready"));
 
 // ---------- search: MAPI names first (local file), then Nominatim (one request per

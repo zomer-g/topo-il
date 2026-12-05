@@ -208,6 +208,7 @@ Each phase ships on its own. Effort: S = under a day, M = a few days, L = a week
 5. **Phone header:** fold "מדריך" and "אודות" into one ? menu, giving the search ~80 px more. *(S)*
 
 ### Phase 2: one panel rule and the tools launcher (high impact, M)
+*Status 2026-12-05: built. `showPane` in main.js; nav items חקירה, שכבות, כלים, קבצים, שיתוף (rail on computers, bottom bar on phones); the tools list with recents replaces the mode bar; chip `#tool-chip` on computers only (on phones the nav item names the tool). 13 old links (every mode, `fly=`, `tl`, `sec`, `explore`, `v=0`) checked to restore. Landscape phone not checked.*
 6. `panel.open(id)` in main.js replaces `POPS`, the export3d.js and tracks.js listeners and the `#cam` special case. `.pop` panels render inside the sheet slot. *(M)*
 7. **Tools launcher** replaces `#modes`: grid with recents (localStorage, per viewer, not in the link). Desktop rail with 5 icons on the start side; phone bottom nav with 5. Map controls alone on the end side. *(M)*
 8. **Active tool chip** with "חזרה" and ✕. *(S once 6 is done)*

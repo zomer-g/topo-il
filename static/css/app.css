@@ -207,8 +207,9 @@ body.flying #pano,body.flying #profile{display:none}
 #modes button:hover{background:var(--accent-2)}
 #modes button.on{background:var(--accent);color:#fff}
 #modes svg{width:22px;height:22px}
-/* "עוד" opens the full mode list on phones only (see the phone rules) */
-#modes .more{display:none}
+/* the tools item names the running tool; its label may be long */
+#modes button>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#nav-tool-ic{display:contents}
 
 #readout{position:absolute;z-index:3;bottom:16px;left:12px;background:rgba(255,255,255,.92);border-radius:10px;padding:5px 10px;font-size:12.5px;font-variant-numeric:tabular-nums;box-shadow:0 1px 6px rgba(0,0,0,.15);pointer-events:none;min-height:1em}
 #readout:empty{display:none}
@@ -308,16 +309,9 @@ body.recording #fly-rec{pointer-events:auto}
   #pano{height:200px;padding:4px 6px 6px}
   .ph .btn{min-height:28px}
   #modes{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100% - 16px);justify-content:space-around}
-  /* four modes (data-pin) and the active one, then "עוד"; "עוד" opens the whole bar as
-     a grid of five per row (main.js modesOpen), so no mode hides off the edge */
+  /* five fixed destinations (Material and the iOS HIG cap a bottom bar at five) */
   #modes{gap:2px}
-  #modes button{min-width:46px;flex:1 1 0;padding:6px 2px;font-size:11.5px;order:2}
-  #modes button[data-pin],#modes button.on{order:1}
-  #modes:not(.open) button:not([data-pin]):not(.on):not(.more){display:none}
-  #modes .more{display:flex;order:3}
-  #modes.open{flex-wrap:wrap;row-gap:4px;justify-content:flex-start}
-  #modes.open button{flex:0 0 calc(20% - 2px);order:0}
-  #modes.open .more{order:3}
+  #modes button{min-width:0;flex:1 1 0;padding:6px 2px;font-size:11.5px}
   #menu{position:fixed;top:62px;right:12px;left:12px;width:auto}
   #readout{display:none}
   /* between the tool column and the screen edge, so it does not sit on the tools */
@@ -409,28 +403,21 @@ body.recording #fly-rec{pointer-events:auto}
 .re-legend .re-ends{display:flex;justify-content:space-between;width:100%;flex-direction:row-reverse}
 .re-info{background:#f1f4f2;border-radius:10px;padding:8px 10px;font-size:13.5px;line-height:1.55;margin:10px 0 0}
 
-/* ---------- desktop and tablet: the modes stand in a column under the tools ----------
-   main.js sets --modes-top (just under the tool column) and --lbar-w (the left column's
-   width), so floating panels and the dock open beside the column. A short window first
-   shrinks the buttons, then wraps the column into a second one. Below 560 px of height
-   (a phone on its side) the bar stays at the bottom. */
-@media (min-width:761px) and (min-height:560px){
-  /* modes: a third card, labelled buttons; main.js sets --mode-rows so a short
-     window wraps it into a second column (a grid, so the card grows with it) */
-  #modes{top:var(--modes-top,430px);bottom:auto;left:12px;transform:none;display:grid;grid-auto-flow:column;
-    grid-template-rows:repeat(var(--mode-rows,10),auto);direction:ltr;gap:2px;padding:4px;border-radius:14px}
-  #modes button{direction:rtl;width:54px;min-width:0;padding:6px 2px 5px;gap:1px;font-size:11.5px;border-radius:10px}
+/* ---------- computers: the nav bar is a rail on the start side, the panel beside it ----------
+   (docs/ux-research.md §4.2). main.js sets --lbar-w (the map controls' width), so the
+   dock and the tool chip start beside them. */
+@media (min-width:761px){
+  #modes{top:66px;right:12px;left:auto;bottom:auto;transform:none;flex-direction:column;gap:2px;padding:4px;border-radius:14px}
+  #modes button{width:62px;min-width:0;padding:7px 2px 6px;gap:2px;font-size:11.5px;border-radius:10px}
   #modes svg{width:20px;height:20px}
+  #sheet{right:90px;top:66px}
   #tools{width:62px}
   .tgroup .tool{width:62px}
-  .pop{left:var(--lbar-w,80px)}
-  .dock{left:var(--lbar-w,80px);bottom:48px}
+  .dock{left:var(--lbar-w,80px);right:434px;bottom:48px}
   .maplibregl-ctrl-bottom-right{max-width:calc(100% - 120px)}
 }
-@media (min-width:761px) and (min-height:560px) and (max-height:860px){
-  #tools{gap:8px}
-  .tgroup .tool{height:36px}
-  #modes button{width:54px;padding:4px 2px 3px;font-size:11px}
+@media (min-width:761px) and (max-height:700px){
+  #modes button{padding:4px 2px 3px;font-size:11px}
   #modes svg{width:18px;height:18px}
 }
 /* light and shadow mode */
@@ -578,7 +565,31 @@ body.recording #fly-rec{pointer-events:auto}
 #ly-chips{margin:2px 0 4px}
 #ly-chips .ly-chip{display:inline-flex;align-items:center;gap:5px;background:var(--accent-2);border-color:var(--accent);color:var(--fg)}
 #ly-chips .ly-chip i{width:10px;height:10px;border-radius:3px;flex:none}
-/* a short, wide window keeps the bar at the bottom: narrower buttons so all twelve fit */
-@media (min-width:761px) and (max-height:559px){
-  #modes button{min-width:0;padding:6px 8px;font-size:12px}
-}
+
+/* ---------- panes in the side panel (main.js showPane) ---------- */
+#sheet>[data-pane]{display:none}
+body[data-pane=tools] #sheet>[data-pane=tools]{display:block}
+body:not([data-pane=mode]) #sheet>section[data-panel]{display:none}
+body:not([data-pane=mode]) #sheet-close{display:none}
+/* the old floating panels, now panes: no frame of their own */
+#sheet>.pop{position:static;width:auto;max-height:none;overflow:visible;box-shadow:none;border-radius:0;padding:0;z-index:auto;background:none}
+#sheet>.pop+.pop:not([hidden]){border-top:1px solid var(--line);margin-top:12px;padding-top:4px}
+#sheet>.pop .ph,#sheet>[data-pane] .ph{padding-top:6px}
+#sheet>[data-pane] .ph b{font-size:17px}
+/* the tools list */
+.tl-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:4px 0 6px}
+.tl-item{border:0;background:#f1f4f2;border-radius:11px;padding:8px 2px 7px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;line-height:1.2;min-width:0;text-align:center}
+.tl-item:hover{background:var(--accent-2)}
+.tl-item svg{width:22px;height:22px}
+body[data-mode=ride] .tl-item[data-mode=ride],body[data-mode=sight] .tl-item[data-mode=sight],body[data-mode=dominance] .tl-item[data-mode=dominance],
+body[data-mode=drainage] .tl-item[data-mode=drainage],body[data-mode=sun] .tl-item[data-mode=sun],body[data-mode=realestate] .tl-item[data-mode=realestate],
+body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] .tl-item[data-mode=measure],body[data-mode=flight] .tl-item[data-mode=flight]{background:var(--accent);color:#fff}
+/* the running tool, when its panel is not the one in view */
+#tool-chip{position:absolute;z-index:6;top:12px;left:var(--lbar-w,80px);display:flex;align-items:center;gap:2px;background:var(--accent-2);border-radius:999px;box-shadow:var(--shadow);padding:3px 4px 3px 6px}
+#chip-back{display:flex;align-items:center;gap:6px;border:0;background:none;font:inherit;font-size:14px;padding:4px 6px;cursor:pointer;color:var(--fg)}
+#chip-back svg{width:18px;height:18px;color:var(--accent)}
+#chip-back .fine{margin:0;color:var(--muted)}
+#tool-chip .x{position:static}
+#tool-chip[hidden],body.flying #tool-chip{display:none}
+/* phones: the nav bar names the running tool */
+@media (max-width:760px){#tool-chip{display:none}}
