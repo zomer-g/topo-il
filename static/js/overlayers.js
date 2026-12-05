@@ -3,7 +3,7 @@
 // Layers panel, section "שכבות מ-OVER"; link key "ov" (i: the table ids joined by ".").
 //
 // Depends on OVER's map-layer endpoints (app/api/geo_layers.py in the OVER repo,
-// branch claude/geo-layers until merged and deployed there):
+// branch claude/geo-layers, PR zomer-g/ckan-version-tracker#86, until merged and deployed there):
 //   GET /api/tables/geo/layers                       compact catalogue, fetched once
 //   GET /api/tables/{table}/geo-info                 geometry type, extent, min zoom
 //   GET /api/tables/{table}/tiles/{z}/{x}/{y}.mvt    vector tile, source layer "f"
