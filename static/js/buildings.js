@@ -52,15 +52,22 @@ export function borrow(cb) {
 export function init(m) {
   map = m;
   card.init(m, onCard);
-  map.on("moveend", () => on() && refresh());
-  // the base map's building tiles may arrive after moveend: when the map settles,
-  // rebuild if it now holds a different number of building pieces
+  // A rebuild reads every building piece in view, sends their points to the worker and
+  // replaces the layer, so it waits until the map has stopped for a moment (a run of
+  // short moves, or the compass following on a phone, gives one rebuild, not many).
+  let wait = 0;
+  map.on("moveend", () => { if (!on()) return; clearTimeout(wait); wait = setTimeout(refresh, 300); });
+  // the base map's tiles may arrive after that: note when they do, and rebuild once the
+  // map settles; reading all building pieces on every "idle" to count them cost a full
+  // query each time (docs/perf-audit.md #12)
+  map.on("sourcedata", (e) => { if (e.sourceId === "openmaptiles" && e.tile && on()) tilesNew = true; });
   map.on("idle", () => {
-    if (!on() || refresh.busy || map.getZoom() < MINZ) return;
-    if (map.querySourceFeatures("openmaptiles", { sourceLayer: "building" }).length !== lastRaw) refresh();
+    if (!on() || !tilesNew || refresh.busy || map.getZoom() < MINZ) return;
+    tilesNew = false;
+    refresh();
   });
 }
-let lastRaw = -1;
+let tilesNew = false;            // base-map tiles arrived since the last rebuild read them
 
 export function activate() {
   active = true;
@@ -134,7 +141,10 @@ function parcelTile(x, y) {
       .catch(() => { ptiles.delete(k); return []; });
     ptiles.set(k, p);
   }
-  return ptiles.get(k);
+  // keep the newest 64 tiles (Map keeps insertion order); a long session used to keep them all
+  const out = ptiles.get(k);
+  while (ptiles.size > 64) ptiles.delete(ptiles.keys().next().value);
+  return out;
 }
 function prepParcel(f) {
   const g = f.geometry; if (!g) return null;
@@ -188,8 +198,8 @@ async function build() {
   if (!on()) return;
 
   // OSM footprints from the base map's vector tiles (pieces cut at tile edges are kept)
+  tilesNew = false;
   const raw = map.querySourceFeatures("openmaptiles", { sourceLayer: "building" });
-  lastRaw = raw.length;
   const seen = new Set(), items = [];
   const b = map.getBounds().toArray();
   for (const f of raw) {
@@ -303,6 +313,7 @@ function onCard(c) {
   if (!pk) return;
   const gz = c.building || {}, a = (c.parcel.addresses || [])[0];
   const had = live.has(pk);
+  if (live.size > 2000) live.delete(live.keys().next().value);
   live.set(pk, { ...gz, address: a ? `${a.street || ""} ${a.house ?? ""}${a.suffix || ""}`.trim() : "" });
   const b = sel && blds.find((x) => x.properties.id === sel);
   if (b) showInfo(b);
