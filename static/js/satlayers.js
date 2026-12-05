@@ -1,9 +1,8 @@
 // Satellite layers from other sensors, in the layers panel ("שכבות לוויין"); link key "sat".
 // Everything is read by the browser straight from open services, no key and no load on
 // our server:
-//   s2   Sentinel-2 L2A, a mosaic of the clearest passes of the last 30 or 90 days, or of
-//        one quarter since 2017, in one of several band views (10 m; the short-wave
-//        infrared views 20 m). Quarters can be played as an animation (see "quarters").
+//   s2   Sentinel-2 L2A, a mosaic of the clearest passes of the last 30 or 90 days, in one
+//        of several band views (10 m; the short-wave infrared views 20 m)
 //   s1   Sentinel-1 radar (RTC by Catalyst), the passes of the last 12 days (about 20 m)
 //   wc   ESA WorldCover 2021 land cover (10 m)
 //   lst  land surface temperature by day, MODIS Terra 8-day mean (1 km, NASA GIBS)
@@ -62,19 +61,7 @@ const LAYERS = [
 const BY_ID = Object.fromEntries(LAYERS.map((l) => [l.id, l]));
 
 let map, before = null;
-let s2view = "tc", s2days = 30, opacity = 0.85;   // s2days: 30, 90 or "q" (one quarter)
-
-// ---------- quarters ----------
-// A quarter is k = year * 4 + (0..3). Sentinel-2 covers Israel every 5 days or so from 2017.
-const Q0 = 2017 * 4;
-const QN = new Date().getUTCFullYear() * 4 + Math.floor(new Date().getUTCMonth() / 3);   // the current one
-const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
-const qName = (k) => `${MONTHS[(k % 4) * 3]} עד ${MONTHS[(k % 4) * 3 + 2]} ${Math.floor(k / 4)}` + (k === QN ? " (עד היום)" : "");
-const qShort = (k) => `רבעון ${(k % 4) + 1}, ${Math.floor(k / 4)}`;
-const qIso = (k) => `${Math.floor(k / 4)}-${String((k % 4) * 3 + 1).padStart(2, "0")}-01T00:00:00Z`;
-const qCode = (k) => Math.floor(k / 4) * 10 + (k % 4) + 1;          // 2024 Q1 -> 20241, for the link
-const qParse = (c) => { const y = Math.floor(c / 10), q = c % 10; const k = y * 4 + q - 1; return q >= 1 && q <= 4 && k >= Q0 && k <= QN ? k : null; };
-let qk = QN - 1, qa = QN - 8, qb = QN - 1, qs = 1.5;   // shown quarter, animation range, seconds per quarter
+let s2view = "tc", s2days = 30, opacity = 0.85;
 const on = new Set();
 let gen = 0;   // bumped on every rebuild, so a slow registration does not add a stale source
 
@@ -153,11 +140,10 @@ function query(q) {
   for (const [k, v] of Object.entries(q)) for (const x of [].concat(v)) p.append(k, String(x));
   return p.toString();
 }
-async function pcTiles(id, k) {
+async function pcTiles(id) {
   if (id === "s2") {
-    const when = k == null ? [{ op: ">=", args: [{ property: "datetime" }, day(s2days) + "T00:00:00Z"] }]
-      : [{ op: ">=", args: [{ property: "datetime" }, qIso(k)] }, { op: "<", args: [{ property: "datetime" }, qIso(k + 1)] }];
-    const sid = await register("sentinel-2-l2a", [...when, { op: "<=", args: [{ property: "eo:cloud_cover" }, 20] }],
+    const sid = await register("sentinel-2-l2a",
+      [{ op: ">=", args: [{ property: "datetime" }, day(s2days) + "T00:00:00Z"] }, { op: "<=", args: [{ property: "eo:cloud_cover" }, 20] }],
       [{ field: "eo:cloud_cover", direction: "asc" }]);
     return `${PC}/mosaic/${sid}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x?collection=sentinel-2-l2a&format=png&${query(S2_VIEWS[s2view].q)}`;
   }
@@ -170,10 +156,20 @@ async function pcTiles(id, k) {
   return `${PC}/mosaic/${sid}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x?collection=esa-worldcover&format=png&assets=map&colormap_name=esa-worldcover`;
 }
 
+/** Tiles of a natural-colour Sentinel-2 mosaic of the clearest passes between two ISO times
+ *  (for timelapse.js), through this module's throttled protocol. WebP keeps them small and
+ *  transparent where there is no picture. */
+export async function pcS2Tiles(from, to) {
+  const sid = await register("sentinel-2-l2a",
+    [{ op: ">=", args: [{ property: "datetime" }, from] }, { op: "<", args: [{ property: "datetime" }, to] },
+     { op: "<=", args: [{ property: "eo:cloud_cover" }, 20] }],
+    [{ field: "eo:cloud_cover", direction: "asc" }]);
+  return proto(`${PC}/mosaic/${sid}/tiles/WebMercatorQuad/{z}/{x}/{y}@1x?collection=sentinel-2-l2a&format=webp&${query(S2_VIEWS.tc.q)}`);
+}
+
 // ---------- layers on the map ----------
 const lid = (id) => "x-sat-" + id;
 function remove(id) {
-  if (id === "s2") dropFrames();
   if (map.getLayer(lid(id))) map.removeLayer(lid(id));
   if (map.getSource(lid(id))) map.removeSource(lid(id));
 }
@@ -183,7 +179,6 @@ function above(id) {
   return before;
 }
 async function add(id) {
-  if (id === "s2" && s2days === "q") return showQuarter(qk);
   const g = gen, L = BY_ID[id];
   let tiles = L.tiles;
   if (!tiles) {
@@ -199,109 +194,6 @@ async function add(id) {
              "raster-fade-duration": 150 } }, above(id));
 }
 function rebuild(id) { gen++; remove(id); if (on.has(id)) add(id); }
-
-// ---------- quarter frames and the animation ----------
-// In quarter mode Sentinel-2 is drawn as one layer per quarter ("frames"). Only the shown one
-// has opacity; the others are drawn at opacity 0, which still loads their tiles, so the next
-// quarters are ready before the animation switches to them.
-const fid = (k) => "x-sat-s2q-" + k;
-const frames = new Map();   // k -> { born, seen }
-let shown = null, playing = false, run = 0, lastSwitch = 0;
-async function addFrame(k) {
-  if (frames.has(k)) return;
-  const f = { born: Date.now(), seen: false };
-  frames.set(k, f);
-  const g = gen;
-  let tiles;
-  try { tiles = await pcTiles("s2", k); }
-  catch (e) { if (frames.get(k) === f) frames.delete(k); throw e; }
-  if (g !== gen || frames.get(k) !== f || !on.has("s2")) return;
-  f.born = Date.now();
-  map.addSource(fid(k), { type: "raster", tiles: [proto(tiles)], tileSize: 256, minzoom: 9, maxzoom: 14,
-    attribution: S2_CREDIT.replace(String(YEAR), String(Math.floor(k / 4))) });
-  map.addLayer({ id: fid(k), type: "raster", source: fid(k),
-    paint: { "raster-opacity": k === shown ? opacity : 0, "raster-opacity-transition": { duration: 350, delay: 0 }, "raster-fade-duration": 0 } }, above("s2"));
-}
-function dropFrame(k) {
-  frames.delete(k);
-  if (map.getLayer(fid(k))) map.removeLayer(fid(k));
-  if (map.getSource(fid(k))) map.removeSource(fid(k));
-}
-function dropFrames(keep) { for (const k of [...frames.keys()]) if (!keep || !keep.has(k)) dropFrame(k); }
-const ready = (k) => {
-  const f = frames.get(k);
-  if (!f || !map.getSource(fid(k)) || !map.isSourceLoaded(fid(k))) return false;
-  // right after adding, the source can count as loaded before its tiles were even asked for
-  return f.seen || Date.now() - f.born > 800;
-};
-function show(k) {
-  shown = k;
-  for (const j of frames.keys()) if (map.getLayer(fid(j))) map.setPaintProperty(fid(j), "raster-opacity", j === k ? opacity : 0);
-}
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// wait until quarter k is loaded; false when this run was replaced (stop, another quarter, a new view)
-async function waitFor(k, r, quiet) {
-  const t0 = Date.now();
-  for (;;) {
-    if (r !== run || !on.has("s2") || s2days !== "q") return false;
-    if (!frames.has(k)) addFrame(k).catch(fail);
-    if (ready(k)) { $("sat-q-load").textContent = ""; return true; }
-    if (!quiet || Date.now() - t0 > 400) $("sat-q-load").textContent = "טוען את " + qShort(k) + "...";
-    await sleep(120);
-  }
-}
-let failed = 0;
-function fail(e) {
-  console.warn(e);
-  if (Date.now() - failed > 10000) toastErr("שכבת הלוויין לא נטענה. השירות לא זמין כרגע, נסו שוב מאוחר יותר.");
-  failed = Date.now();
-}
-// show quarter k (from the slider or a link): load it, then swap, then let the others go
-async function showQuarter(k) {
-  qk = k;
-  const r = ++run;
-  if (playing) { playing = false; playBtn(); }
-  if (await waitFor(k, r)) { show(k); dropFrames(new Set([k])); }
-}
-const seq = () => { const a = Math.min(qa, qb), b = Math.max(qa, qb); return Array.from({ length: b - a + 1 }, (_, i) => a + i); };
-async function play() {
-  playing = true; playBtn();
-  const r = ++run, s = seq();
-  if (!s.includes(qk)) {
-    qk = s[0]; qPanel();
-    if (!(await waitFor(qk, r))) return;
-    show(qk);
-  }
-  lastSwitch = Date.now();
-  while (r === run && playing) {
-    const i = s.indexOf(qk), next = s[(i + 1) % s.length];
-    // keep loading a few quarters ahead; a short loop keeps every quarter, a long one only these
-    const ahead = new Set([qk]);
-    for (let j = 1; j <= Math.min(3, s.length - 1); j++) ahead.add(s[(i + j) % s.length]);
-    if (s.length > 8) dropFrames(ahead);
-    for (const j of ahead) addFrame(j).catch(fail);
-    if (!(await waitFor(next, r, true))) return;
-    const rest = qs * 1000 - (Date.now() - lastSwitch);
-    if (rest > 0) await sleep(rest);
-    if (r !== run || !playing) return;
-    qk = next; show(qk); lastSwitch = Date.now();
-    qPanel(); touch();
-  }
-}
-function stop() {
-  playing = false; run++; playBtn();
-  $("sat-q-load").textContent = "";
-  if (shown != null) { qk = shown; dropFrames(new Set([qk])); }
-  qPanel(); touch();
-}
-function playBtn() { $("sat-play").textContent = playing ? "⏸ עצירה" : "▶ הפעלה"; }
-function qPanel() {
-  $("sat-q-box").hidden = !(on.has("s2") && s2days === "q");
-  $("sat-q").min = Q0; $("sat-q").max = QN; $("sat-q").value = qk;
-  $("sat-q-v").textContent = qName(qk);
-  $("sat-qa").value = qa; $("sat-qb").value = qb;
-  $("sat-qs").value = qs; $("sat-qs-v").textContent = qs + " ש'";
-}
 
 // ---------- panel ----------
 // Say why a layer that is on may look like nothing: too far out for the service, or so far
@@ -333,8 +225,7 @@ function panel() {
     if (opts) opts.hidden = !on.has(L.id);
   }
   $("sat-s2-view").value = s2view;
-  document.querySelectorAll("#sat-s2-days button").forEach((b) => b.classList.toggle("on", b.dataset.days === String(s2days)));
-  qPanel();
+  document.querySelectorAll("#sat-s2-days button").forEach((b) => b.classList.toggle("on", +b.dataset.days === s2days));
   $("sat-op").value = Math.round(opacity * 100);
   $("sat-op-v").textContent = Math.round(opacity * 100) + "%";
   legend();
@@ -348,40 +239,18 @@ export function init(m, { beforeId }) {
   $("sat-s2-view").innerHTML = Object.entries(S2_VIEWS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join("");
   for (const L of LAYERS) {
     $("sat-" + L.id).onchange = (e) => {
-      if (e.target.checked) { on.add(L.id); add(L.id); }
-      else { on.delete(L.id); if (L.id === "s2" && playing) stop(); remove(L.id); }
+      if (e.target.checked) { on.add(L.id); add(L.id); } else { on.delete(L.id); remove(L.id); }
       panel(); touch();
     };
   }
-  $("sat-s2-view").onchange = (e) => {
-    s2view = e.target.value;
-    const p = playing;
-    rebuild("s2"); panel(); touch();
-    if (p && s2days === "q") play();
-  };
+  $("sat-s2-view").onchange = (e) => { s2view = e.target.value; rebuild("s2"); panel(); touch(); };
   document.querySelectorAll("#sat-s2-days button").forEach((b) => b.onclick = () => {
-    const d = b.dataset.days === "q" ? "q" : +b.dataset.days;
-    if (d === s2days) return;
-    if (playing) stop();
-    s2days = d; rebuild("s2"); panel(); touch();
-  });
-  const opts = [];
-  for (let k = QN; k >= Q0; k--) opts.push(`<option value="${k}">${qShort(k)}</option>`);
-  $("sat-qa").innerHTML = $("sat-qb").innerHTML = opts.join("");
-  $("sat-q").oninput = (e) => { qk = +e.target.value; $("sat-q-v").textContent = qName(qk); };
-  $("sat-q").onchange = (e) => { showQuarter(+e.target.value); qPanel(); touch(); };
-  $("sat-qa").onchange = (e) => { qa = +e.target.value; if (playing) play(); };
-  $("sat-qb").onchange = (e) => { qb = +e.target.value; if (playing) play(); };
-  $("sat-qs").oninput = (e) => { qs = +e.target.value; $("sat-qs-v").textContent = qs + " ש'"; };
-  $("sat-play").onclick = () => { if (playing) stop(); else play(); touch(); };
-  map.on("sourcedata", (e) => {
-    if (e.tile && e.sourceId.startsWith("x-sat-s2q-")) { const f = frames.get(+e.sourceId.slice(10)); if (f) f.seen = true; }
+    s2days = +b.dataset.days; rebuild("s2"); panel(); touch();
   });
   $("sat-op").oninput = (e) => {
     opacity = +e.target.value / 100;
     $("sat-op-v").textContent = Math.round(opacity * 100) + "%";
     for (const id of on) if (map.getLayer(lid(id))) map.setPaintProperty(lid(id), "raster-opacity", opacity);
-    if (shown != null) show(shown);
   };
   map.on("moveend", zoomNote);
   panel();
@@ -392,27 +261,14 @@ export function getState() {
   return {
     on: LAYERS.filter((l) => on.has(l.id)).map((l) => l.id).join("."),
     v: on.has("s2") && s2view !== "tc" ? s2view : null,
-    d: on.has("s2") && s2days === 90 ? 90 : null,
-    // quarters: the shown one, the animation range, its speed, and whether it is playing
-    q: on.has("s2") && s2days === "q" ? qCode(qk) : null,
-    qa: on.has("s2") && s2days === "q" ? qCode(Math.min(qa, qb)) : null,
-    qb: on.has("s2") && s2days === "q" ? qCode(Math.max(qa, qb)) : null,
-    qs: on.has("s2") && s2days === "q" && qs !== 1.5 ? qs : null,
-    pl: on.has("s2") && s2days === "q" && playing ? 1 : null,
+    d: on.has("s2") && s2days !== 30 ? s2days : null,
     o: Math.round(opacity * 100) !== 85 ? Math.round(opacity * 100) : null,
   };
 }
 export function setState(s) {
   if (S2_VIEWS[s.v]) s2view = s.v;
   if (s.d === 90) s2days = 90;
-  if (qParse(s.q) != null) {
-    s2days = "q"; qk = qParse(s.q);
-    if (qParse(s.qa) != null) qa = qParse(s.qa);
-    if (qParse(s.qb) != null) qb = qParse(s.qb);
-    if (s.qs >= 0.5 && s.qs <= 5) qs = s.qs;
-  }
   if (Number.isFinite(s.o)) opacity = Math.max(0.1, Math.min(1, s.o / 100));
   for (const id of String(s.on || "").split(".")) if (BY_ID[id] && !on.has(id)) { on.add(id); add(id); }
   panel();
-  if (s.pl && on.has("s2") && s2days === "q") play();
 }

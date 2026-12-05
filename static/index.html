@@ -65,7 +65,8 @@
   <p class="fine" id="cam-note" hidden></p>
 </div>
 
-<div id="s2-note" role="status" hidden><span>לוויין שנתי: 10 מטר לפיקסל, ולכן בזום כזה לא רואים מבנים.</span><button class="go" id="s2-note-go">לצילום אוויר</button><button class="x" id="s2-note-x" aria-label="סגירה" title="סגירה">✕</button></div>
+<div id="tl-bar" role="status" hidden><button id="tl-bar-play" aria-label="עצירה" title="עצירה">⏸</button><b id="tl-now"></b><span id="tl-load"></span></div>
+<div id="s2-note" role="status" hidden><span>בזום הזה תמונת הלוויין מטושטשת: כל פיקסל בה הוא 10 על 10 מטר, ולכן בתים לא נראים. צילום אוויר חד בהרבה, אבל רק מהשנים האחרונות.</span><button class="go" id="s2-note-go">הצגת צילום אוויר</button><button class="x" id="s2-note-x" aria-label="סגירה" title="סגירה"></button></div>
 
 <div id="basemap" class="pop" hidden>
   <div class="ph"><b>מפת רקע</b><button id="basemap-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
@@ -76,12 +77,26 @@
     <button data-base="streets">רחובות</button>
     <button data-base="osm">OSM</button>
     <button data-base="m15" title="צילום אוויר של המרכז למיפוי ישראל משנת 2015, 2 מטר לפיקסל" hidden>צילום 2015</button>
-    <button data-base="s2" title="פסיפס שנתי ללא עננים מלוויין Sentinel-2, 10 מטר לפיקסל">לוויין שנתי</button>
+    <button data-base="s2" title="תמונות לוויין Sentinel-2 בלי עננים, לפי שנה או רבעון מ-2016, 10 מטר לפיקסל">לוויין לאורך זמן</button>
   </div>
   <div id="s2-box" hidden>
-    <h3>שנת הצילום <output id="s2y-v">2025</output></h3>
-    <input type="range" id="s2y" min="0" max="9" step="1" value="9" aria-label="שנת צילום הלוויין">
-    <p class="fine">פסיפס של כל השנה בלי עננים, מלווייני Sentinel-2 של תוכנית Copernicus, בעיבוד <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOX</a>. פחות חד מצילום האוויר (10 מטר לפיקסל), אבל אחיד, ומאפשר להשוות בין שנים.</p>
+    <div class="seg small" id="tl-unit"><button data-unit="y" class="on">לפי שנה</button><button data-unit="q">לפי רבעון</button></div>
+    <div id="tl-ybox">
+      <h3>שנה <output id="s2y-v">2025</output></h3>
+      <input type="range" id="s2y" min="0" max="9" step="1" value="9" aria-label="שנת צילום הלוויין">
+    </div>
+    <div id="tl-qbox" hidden>
+      <h3>רבעון <output id="s2q-v"></output></h3>
+      <input type="range" id="s2q" min="0" max="0" step="1" value="0" aria-label="רבעון" data-noedit>
+    </div>
+    <div class="tl-play">
+      <button class="btn" id="tl-play">▶ הנפשה</button>
+      <span>מ-</span><select id="tl-a" aria-label="תחילת ההנפשה"></select>
+      <span>עד</span><select id="tl-b" aria-label="סוף ההנפשה"></select>
+    </div>
+    <h3 class="sub">קצב ההנפשה</h3>
+    <div class="seg small" id="tl-speed"><button data-speed="s">איטי</button><button data-speed="m" class="on">רגיל</button><button data-speed="f">מהיר</button></div>
+    <p class="fine" id="tl-about"></p>
   </div>
   <h3>הגזמת גובה <output id="exag-v">1.5×</output></h3>
   <input type="range" id="exag" min="1" max="3" step="0.25" value="1.5" aria-label="הגזמת גובה">
@@ -104,22 +119,10 @@
   <label class="chk"><input type="checkbox" id="l-weather"> מזג אוויר עכשיו: טמפרטורה ולחות</label>
   <p class="fine" id="wx-info" hidden></p>
   <h3>שכבות לוויין</h3>
-  <label class="chk" title="פסיפס של המעברים הנקיים ביותר מעננים, של הימים האחרונים או של רבעון לבחירה מ-2017, מזום 9"><input type="checkbox" id="sat-s2" data-name="Sentinel-2"> <span>Sentinel-2: צילום ומדדים, עדכני או לפי רבעון (<span id="sat-s2-res">10 מ'</span>)</span></label>
+  <label class="chk" title="פסיפס של המעברים הנקיים ביותר מעננים, מזום 9"><input type="checkbox" id="sat-s2" data-name="Sentinel-2"> <span>Sentinel-2 עדכני: צילום ומדדים (<span id="sat-s2-res">10 מ'</span>)</span></label>
   <div id="sat-s2-opts" class="sat-opts" hidden>
     <select id="sat-s2-view" aria-label="תצוגת Sentinel-2"></select>
-    <div class="seg small" id="sat-s2-days"><button data-days="30" class="on">30 יום אחרונים</button><button data-days="90">90 יום אחרונים</button><button data-days="q">לפי רבעון</button></div>
-    <div id="sat-q-box" hidden>
-      <h3 class="sub">רבעון <output id="sat-q-v"></output></h3>
-      <input type="range" id="sat-q" min="0" max="0" step="1" value="0" aria-label="רבעון" data-noedit>
-      <div class="sat-anim">
-        <span>הנפשה מ-</span><select id="sat-qa" aria-label="רבעון ראשון בהנפשה"></select>
-        <span>עד</span><select id="sat-qb" aria-label="רבעון אחרון בהנפשה"></select>
-      </div>
-      <h3 class="sub">קצב: שנייה לרבעון <output id="sat-qs-v">1.5 ש'</output></h3>
-      <input type="range" id="sat-qs" min="0.5" max="5" step="0.5" value="1.5" aria-label="שניות לכל רבעון">
-      <div class="actions"><button class="btn" id="sat-play">▶ הפעלה</button><span class="count" id="sat-q-load"></span></div>
-      <p class="fine">פסיפס של המעברים הנקיים מעננים בכל רבעון. כל תמונה מחושבת בזמן אמת, ולכן לפני כל מעבר מחכים שהרבעון הבא ייטען. בשטח קטן ההנפשה מהירה יותר.</p>
-    </div>
+    <div class="seg small" id="sat-s2-days"><button data-days="30" class="on">30 הימים האחרונים</button><button data-days="90">90 הימים האחרונים</button></div>
     <div id="sat-s2-legend" class="sat-ramp" hidden></div>
   </div>
   <label class="chk" title="מכ&quot;ם רואה דרך עננים ובלילה. המעברים של 12 הימים האחרונים, מזום 8"><input type="checkbox" id="sat-s1" data-name="מכ&quot;ם Sentinel-1"> מכ"ם Sentinel-1: רואה דרך עננים (כ-20 מ')</label>

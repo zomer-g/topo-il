@@ -21,6 +21,7 @@ import * as overlayers from "./overlayers.js";
 import * as measure from "./measure.js";
 import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
+import * as timelapse from "./timelapse.js";
 import * as placenames from "./placenames.js";
 
 // load performance notes: docs/perf-research.md
@@ -225,6 +226,7 @@ function applyBase() {
   vis("osmr", base === "osm");
   $("s2-box").hidden = base !== "s2";
   s2Note();
+  timelapse.onBase();
   // the osm.org tile policy does not allow its credit behind a toggle
   if (base === "osm") attrib._container.classList.add("maplibregl-compact-show");
   vis("hillshade", $("l-hillshade").checked);
@@ -600,6 +602,7 @@ mousemode.init(map);
 weather.init(map);
 overlayers.init(map);
 satlayers.init(map, { beforeId: "hillshade" });
+timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
 flight.init(map, { sheetMin });
 measure.init(map, { sheetMin, maxzoom: meta.maxzoom });
 
@@ -649,6 +652,7 @@ tracks.init(map, { setMode, bounds: meta.bounds,
 state.register("trk", tracks, { mode: false });
 state.register("ov", overlayers, { mode: false });
 state.register("sat", satlayers, { mode: false });
+state.register("tl", timelapse, { mode: false });
 watchPops();
 state.restore({ map, camera: startHash }).then(() => performance.mark("ready"));
 
