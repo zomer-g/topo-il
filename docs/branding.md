@@ -114,21 +114,29 @@ About the parallel name: OVER's domain is the English brand "OVER", not a transl
 so a strict parallel would be an English short brand. A subdomain of over.org.il (#12) is the closest
 parallel and could serve as a free extra address that redirects to the main one.
 
-**Recommendation:** buy `mapalaam.org.il` as the main address, and if the budget allows also
-`mapalaam.com` (about $10) to point at it. Optionally add `mapa.over.org.il` at no cost.
+**Recommendation at the time:** `mapalaam.org.il`, plus `mapalaam.com` as a redirect.
 
-## 4. Attaching the domain to xhostd (not done, needs Guy)
+**Chosen (Guy, 2026-12-06): `omap.org.il`** ("O" as in OVER, so it sits next to over.org.il, octopus.org.il,
+ocoi.org.il). Registered at InterSpace (internic.co.il) on 2026-12-06, valid to 2027-12-06.
 
-1. Guy buys the domain at a registrar.
-2. Attach it: `add_custom_domain(project="topo-il", environment="prod", domain="mapalaam.org.il")`
-   (and once more for `www.mapalaam.org.il` if wanted; up to 5 domains per environment). The answer has
-   an `instructions` text with the exact records: a TXT record with a verification token and one routing
-   record (CNAME or A/AAAA as xhostd says for the DNS provider).
-3. Guy adds those records at the DNS provider. If the DNS is on Cloudflare (as over.org.il is), the
-   routing record must be "DNS only" (grey cloud), or verify reports `dns_proxied`.
-4. Verify: `add_custom_domain(..., verify=True)` until `verified`; HTTPS is issued within about a minute.
-5. `XHOSTD_DOMAINS` changes at the next deploy; topo-il does not check the Host header, so no deploy is
-   needed for the domain itself to work.
+## 4. The domain on xhostd (done 2026-12-06)
+
+Set up like Guy's other domains: registrar InterSpace, DNS on Cloudflare (account zomerg, Free plan),
+records "DNS only" as xhostd asks.
+
+| Where | What |
+|---|---|
+| Internic portal, "DNS שינוי" | nameservers `naya.ns.cloudflare.com`, `zod.ns.cloudflare.com` (were `ns1/ns2.sitesdepot.com`) |
+| Cloudflare zone `omap.org.il` | `CNAME omap.org.il -> cname.xhostd.app` (DNS only, flattened at the apex) |
+| | `CNAME www.omap.org.il -> cname.xhostd.app` (DNS only) |
+| | `TXT _xhost.omap.org.il` and `TXT _xhost.www.omap.org.il`: xhostd verification tokens |
+| xhostd | `add_custom_domain(project="topo-il", environment="prod", domain=...)` for `omap.org.il` and `www.omap.org.il` |
+
+Then `add_custom_domain(..., verify=True)` for each, once the .il registry publishes the delegation
+(ISOC updates its zone periodically; Cloudflare says up to 24 hours). HTTPS is issued at verification.
+Keep the routing records grey-cloud: proxying them makes verify fail with `dns_proxied`.
+`XHOSTD_DOMAINS` changes at the next deploy; topo-il does not check the Host header, so the domain
+works without a deploy. The old address `topo-il-zomerg.xhostd.app` keeps working.
 
 ## 5. Rename checklist
 
@@ -158,11 +166,11 @@ Kept unchanged on purpose (old links, files and settings keep working):
   and a namespace URI is a name, not an address that must resolve
 - xhostd project, git repos, storage paths, `pipeline/` User-Agent strings, code comments
 
-Still to do once the domain exists:
+Still to do now that the domain is `omap.org.il` (after it verifies):
 
 - [ ] `pipeline/upload_tiles.py` default `TOPO_BASE` can move to the new domain (the old one keeps working)
 - [ ] Redirect the old address: a small middleware in `app.py` that answers 301 to
-  `https://<new domain><path>?<query>` when the Host is `topo-il-zomerg.xhostd.app`, for page routes only
+  `https://omap.org.il<path>?<query>` when the Host is `topo-il-zomerg.xhostd.app`, for page routes only
   (`/`, `/about`, `/help`), not `/api`, `/dem`, `/ortho`, `/tiles`, `/download`, `/upload`. Browsers keep the
   `#map=` fragment across a redirect, so shared links keep their camera. Old flight files keep loading
   because nothing reads their address.
