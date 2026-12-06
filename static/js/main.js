@@ -141,6 +141,10 @@ async function buildStyle() {
   for (const l of s.layers) {
     if (l.type === "symbol" && l.layout && l.layout["text-field"] && !/shield|one_way/.test(l.id)) l.layout["text-field"] = HE_NAME;
     if (l.id === "building-3d") (l.layout = l.layout || {}).visibility = "none";
+    // liberty draws flat buildings only to z14 and leaves the rest to building-3d, which
+    // is off by default here: without this, every street map past z14 had no buildings
+    // at all, and a new neighbourhood (Nurit, Rishon LeZion) looked empty beside the photo
+    if (l.id === "building") delete l.maxzoom;
   }
   // US road shields never match in Israel, but each still runs its filter on every tile
   s.layers = s.layers.filter((l) => !DROP_LAYERS.has(l.id));
@@ -312,6 +316,7 @@ function applyBase() {
   vis("contour-labels", $("l-contours").checked);
   vis("bike-osm", $("l-bike").checked);
   map.setPaintProperty("hillshade", "hillshade-exaggeration", base === "terrain" ? 0.5 : base === "streets" || base === "osm" ? 0.3 : 0.22);
+  roadsSync();
   const dark = PHOTO(base);
   map.setPaintProperty("contour-lines", "line-color", ["case", ["==", ["get", "level"], 1],
     dark ? "rgba(255,240,210,.6)" : "rgba(120,80,40,.55)", dark ? "rgba(255,240,210,.3)" : "rgba(120,80,40,.28)"]);
@@ -328,6 +333,20 @@ document.querySelectorAll("#base button").forEach((b) => b.onclick = () => {
   applyBase();
 });
 ["l-roads", "l-contours", "l-hillshade", "l-buildings", "l-bike"].forEach((id) => ($(id).onchange = applyBase));
+// Roads, names and borders: people did not find how to hide them, so the switch says its
+// state in words, and the map controls carry a one-tap button for it (btn-labels)
+function roadsSync() {
+  const on = $("l-roads").checked;
+  $("l-roads-s").textContent = on ? "מוצגים מעל המפה. כבו כדי לראות צילום או מפה נקיים." : "מוסתרים: המפה נקייה. הדליקו כדי להחזיר אותם.";
+  $("btn-labels").classList.toggle("on", on);
+  $("btn-labels").setAttribute("aria-pressed", String(on));
+  $("btn-labels").title = on ? "הסתרת הכבישים, השמות והגבולות" : "הצגת הכבישים, השמות והגבולות";
+}
+$("btn-labels").onclick = () => {
+  $("l-roads").checked = !$("l-roads").checked;
+  $("l-roads").dispatchEvent(new Event("change", { bubbles: true }));
+  toast($("l-roads").checked ? "הכבישים, השמות והגבולות מוצגים" : "הכבישים, השמות והגבולות מוסתרים");
+};
 // A note over the map when an imagery base silently shows something else, each with a
 // one-click way out (each kind dismissed for the session):
 //   s2   past z14.5 the 10 m mosaic is only enlarged, and buildings blur away
