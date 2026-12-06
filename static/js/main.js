@@ -30,9 +30,9 @@ import * as placenames from "./placenames.js";
 maplibregl.setMaxParallelImageRequests(32);
 imagery.init();
 const ISRAEL = [[33.6, 29.3], [36.3, 33.5]];
-const OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 // Credits. Esri asks for "Powered by Esri" plus the service's own source line,
-// read from the service since it changes; OSM asks for a link to its copyright page.
+// read from the service since it changes; OSM asks for a link to its copyright page
+// (used for Nominatim; the vector base brings its own OpenMapTiles / OSM credit).
 const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
 // The map does not wait for it (it took 0.2 to 0.5 s, up to its 3 s timeout, before the
 // map could be built; docs/perf-audit.md #6): the credit starts with the usual line and
@@ -77,6 +77,63 @@ const dem = new mlcontour.DemSource({
 dem.setupMaplibre(maplibregl);
 
 // ---------- style: OpenFreeMap "liberty" + our terrain layers ----------
+// Label trimming (docs/perf-audit.md #4b): symbol placement is 12% to 16% of frame time.
+const DROP_LAYERS = new Set(["natural_earth", "highway-shield-us-interstate", "road_shield_us"]);
+// transit stops had no min zoom, so bus stops of a whole city were placed at z12
+const MINZ_LABELS = { poi_transit: 15 };
+// on photo base maps these add clutter over the photo and cost placement time
+const PHOTO_HIDDEN = new Set(["poi_r1", "poi_r7", "poi_r20", "poi_transit", "highway-name-path", "highway-name-minor"]);
+// The "OSM" base: the same vector tiles in the colours of the openstreetmap.org map
+// (OSM Carto). It used raster tiles from tile.openstreetmap.org, whose usage policy
+// does not fit a public site's load and wants its credit always open; those tiles were
+// also blurry in 3D and loaded about 390 requests on a short flight.
+const cls = (pairs, other) => ["match", ["get", "class"], ...pairs, other];
+const OSM_LOOK = {
+  background: { "background-color": "#f2efe9" },
+  park: { "fill-color": "#c8facc" },
+  park_outline: { "line-color": "#a7d9a5" },
+  landuse_residential: { "fill-color": "#e0dfdf" },
+  landcover_wood: { "fill-color": "#add19e" },
+  landcover_grass: { "fill-color": "#cdebb0" },
+  landcover_sand: { "fill-color": "#f5e9c6" },
+  landuse_cemetery: { "fill-color": "#aacbaf" },
+  landuse_hospital: { "fill-color": "#ffffe5" },
+  landuse_school: { "fill-color": "#ffffe5" },
+  landuse_pitch: { "fill-color": "#aae0cb" },
+  landuse_track: { "fill-color": "#aae0cb" },
+  water: { "fill-color": "#aad3df" },
+  waterway_river: { "line-color": "#aad3df" },
+  waterway_other: { "line-color": "#aad3df" },
+  waterway_tunnel: { "line-color": "#aad3df" },
+  aeroway_fill: { "fill-color": "#e9e7e2" },
+  aeroway_runway: { "line-color": "#bbbbcc" },
+  aeroway_taxiway: { "line-color": "#bbbbcc" },
+  building: { "fill-color": "#d9d0c9" },
+  "building-3d": { "fill-extrusion-color": "#d9d0c9" },
+  boundary_2: { "line-color": "#8d618b" },
+  boundary_3: { "line-color": "#a58ca4" },
+  boundary_disputed: { "line-color": "#8d618b" },
+};
+for (const k of ["road", "bridge", "tunnel"]) Object.assign(OSM_LOOK, {
+  [k + "_motorway"]: { "line-color": "#e892a2" },
+  [k + "_motorway_casing"]: { "line-color": "#dc2a67" },
+  [k + "_motorway_link"]: { "line-color": "#e892a2" },
+  [k + "_motorway_link_casing"]: { "line-color": "#dc2a67" },
+  [k + "_trunk_primary"]: { "line-color": cls(["trunk", "#f9b29c"], "#fcd6a4") },
+  [k + "_trunk_primary_casing"]: { "line-color": cls(["trunk", "#c84e2f"], "#a06b00") },
+  [k + "_secondary_tertiary"]: { "line-color": cls(["secondary", "#f7fabf"], "#ffffff") },
+  [k + "_secondary_tertiary_casing"]: { "line-color": cls(["secondary", "#707d05"], "#8f8f8f") },
+  [k + "_link"]: { "line-color": "#fcd6a4" },
+  [k + "_link_casing"]: { "line-color": "#a06b00" },
+  [k + "_major_rail"]: { "line-color": "#707070" },
+  [k + "_transit_rail"]: { "line-color": "#707070" },
+});
+const LIBERTY_PAINT = {};
+// put the OSM colours (on) or liberty's (off) into style layers (early) or the live map
+function osmLookStyle(layers, on) {
+  for (const l of layers) if (OSM_LOOK[l.id])
+    for (const [p, v] of Object.entries(OSM_LOOK[l.id])) (l.paint = l.paint || {})[p] = on ? v : LIBERTY_PAINT[l.id + "|" + p];
+}
 const HE_NAME = ["coalesce", ["get", "name:he"], ["get", "name"], ["get", "name_en"]];
 async function buildStyle() {
   const s = await libertyP;
@@ -84,7 +141,13 @@ async function buildStyle() {
     if (l.type === "symbol" && l.layout && l.layout["text-field"] && !/shield|one_way/.test(l.id)) l.layout["text-field"] = HE_NAME;
     if (l.id === "building-3d") (l.layout = l.layout || {}).visibility = "none";
   }
-  s.layers = s.layers.filter((l) => l.id !== "natural_earth");
+  // US road shields never match in Israel, but each still runs its filter on every tile
+  s.layers = s.layers.filter((l) => !DROP_LAYERS.has(l.id));
+  for (const l of s.layers) {
+    if (MINZ_LABELS[l.id]) l.minzoom = Math.max(l.minzoom || 0, MINZ_LABELS[l.id]);
+    // liberty's own colours, to go back to when leaving the "OSM" look
+    if (OSM_LOOK[l.id]) for (const p in OSM_LOOK[l.id]) LIBERTY_PAINT[l.id + "|" + p] = l.paint?.[p];
+  }
   const b = meta.bounds;
   Object.assign(s.sources, {
     terrain: { type: "raster-dem", tiles: [demTemplate], tileSize: 512, encoding: "terrarium", minzoom: meta.minzoom, maxzoom: 12, bounds: b },
@@ -98,7 +161,6 @@ async function buildStyle() {
     },
     sat: { type: "raster", tiles: [imagery.TILES], tileSize: 256, maxzoom: 19, attribution: satAttr("Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community") },
     s2: s2Source(s2Year(new URLSearchParams(location.search).get("y"))),
-    osmr: { type: "raster", tiles: [OSM], tileSize: 256, maxzoom: 19, attribution: OSM_ATTR },
   });
   // MAPI's 2015 aerial photo (2 m, pipeline/09_ortho2015.py): drawn over the Esri photo,
   // so where no sheet has been processed yet the current photo shows through
@@ -114,7 +176,6 @@ async function buildStyle() {
     { id: "sat", type: "raster", source: "sat", layout: { visibility: "none" } },
     ...(meta.ortho2015 ? [{ id: "m15", type: "raster", source: "m15", layout: { visibility: "none" } }] : []),
     { id: "s2", type: "raster", source: "s2", layout: { visibility: "none" } },
-    { id: "osmr", type: "raster", source: "osmr", layout: { visibility: "none" } },
     { id: "hillshade", type: "hillshade", source: "shade",
       paint: { "hillshade-exaggeration": 0.5, "hillshade-shadow-color": "#473b2a", "hillshade-highlight-color": "#fffdf5",
                "hillshade-accent-color": "#5b4f3d", "hillshade-illumination-anchor": "map" } },
@@ -154,15 +215,15 @@ function earlyView(s) {
     if (l0.id === "sat") { show(l0, b === "sat" || b === "m15"); continue; }
     if (l0.id === "m15") { show(l0, b === "m15"); continue; }
     if (l0.id === "s2") { show(l0, b === "s2"); continue; }
-    if (l0.id === "osmr") { show(l0, b === "osm"); continue; }
     if (l0.id === "hillshade") { show(l0, l.includes("h")); continue; }
     if (l0.id.startsWith("contour-")) { show(l0, l.includes("c")); continue; }
     if (l0.id === "bike-osm") { show(l0, l.includes("k")); continue; }
     if ((b === "sat" || b === "s2" || b === "m15") && (l0.type === "fill" || l0.id === "park_outline" || l0.id === "building")) show(l0, false);
-    if (b === "osm" && l0.type !== "background") show(l0, false);
+    if ((b === "sat" || b === "s2" || b === "m15") && PHOTO_HIDDEN.has(l0.id)) show(l0, false);
     if (!roads && !AREA_TYPES.has(l0.type)) show(l0, false);
-    if (l0.id === "building-3d") show(l0, l.includes("d") && b !== "osm");
+    if (l0.id === "building-3d") show(l0, l.includes("d"));
   }
+  if (b === "osm") osmLookStyle(s.layers, true);
   if (q.get("t") === "0") delete s.terrain;
 }
 
@@ -213,8 +274,10 @@ if (!startHash) map.fitBounds(ISRAEL, { padding: { top: 40, bottom: 80, left: 40
 
 // ---------- base maps and layers ----------
 const LIBERTY_FILLS = (l) => l.type === "fill" || l.type === "fill-extrusion" || l.id === "park_outline";
-const ours = new Set(["sat", "m15", "s2", "osmr", "hillshade", "contour-lines", "contour-labels", "bike-osm"]);
+const ours = new Set(["sat", "m15", "s2", "hillshade", "contour-lines", "contour-labels", "bike-osm"]);
 let base = "terrain";
+// whether the live map wears the OSM colours (earlyView may have put them in already)
+let osmLooked = new URLSearchParams(location.search).get("b") === "osm";
 let s2y = s2Year(new URLSearchParams(location.search).get("y"));
 // imagery base maps: the vector base keeps its roads and names but not its area fills
 const PHOTO = (b) => b === "sat" || b === "s2" || b === "m15";
@@ -225,9 +288,9 @@ function applyBase() {
     if (ours.has(l.id) || l.id.startsWith("x-")) continue;
     let on = true;
     if (PHOTO(base) && (l.type === "fill" || l.id === "park_outline")) on = false;
-    if (base === "osm") on = l.type === "background";
+    if (PHOTO(base) && PHOTO_HIDDEN.has(l.id)) on = false;
     if (!$("l-roads").checked && !AREA_TYPES.has(l.type)) on = false;
-    if (l.id === "building-3d") on = $("l-buildings").checked && base !== "osm";
+    if (l.id === "building-3d") on = $("l-buildings").checked;
     if (l.id === "building" && PHOTO(base)) on = false;
     vis(l.id, on);
   }
@@ -235,17 +298,19 @@ function applyBase() {
   vis("m15", base === "m15");
   vis("x-m15-area", base === "m15");
   vis("s2", base === "s2");
-  vis("osmr", base === "osm");
+  if (osmLooked !== (base === "osm")) {
+    osmLooked = base === "osm";
+    for (const id in OSM_LOOK) if (map.getLayer(id))
+      for (const [p, v] of Object.entries(OSM_LOOK[id])) map.setPaintProperty(id, p, osmLooked ? v : LIBERTY_PAINT[id + "|" + p]);
+  }
   $("s2-box").hidden = base !== "s2";
   s2Note();
   timelapse.onBase();
-  // the osm.org tile policy does not allow its credit behind a toggle
-  if (base === "osm") attrib._container.classList.add("maplibregl-compact-show");
   vis("hillshade", $("l-hillshade").checked);
   vis("contour-lines", $("l-contours").checked);
   vis("contour-labels", $("l-contours").checked);
   vis("bike-osm", $("l-bike").checked);
-  map.setPaintProperty("hillshade", "hillshade-exaggeration", base === "terrain" ? 0.5 : base === "streets" ? 0.3 : 0.22);
+  map.setPaintProperty("hillshade", "hillshade-exaggeration", base === "terrain" ? 0.5 : base === "streets" || base === "osm" ? 0.3 : 0.22);
   const dark = PHOTO(base);
   map.setPaintProperty("contour-lines", "line-color", ["case", ["==", ["get", "level"], 1],
     dark ? "rgba(255,240,210,.6)" : "rgba(120,80,40,.55)", dark ? "rgba(255,240,210,.3)" : "rgba(120,80,40,.28)"]);
@@ -394,7 +459,6 @@ map.on("idle", settleCenter);
 compass.init(map);
 $("btn-locate").onclick = () => geo.trigger();
 // tilting by hand turns 3D on, so there is no "flat map at an angle" state to get lost in
-map.on("drag", () => { if (base === "osm") attrib._container.classList.add("maplibregl-compact-show"); });
 map.on("pitchend", () => { if (!is3d && map.getPitch() > 20) set3d(true, false); });
 
 // ---------- hover readout ----------
