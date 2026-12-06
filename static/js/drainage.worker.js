@@ -59,7 +59,8 @@
     return max;
   }
 
-  async function compute({ bounds, polygon, water, maxPx = 1100 }, progress) {
+  // keepS: compute a grid without making it the current one (for the whole catchment)
+  async function compute({ bounds, polygon, water, maxPx = 1100, keepS = false }, progress) {
     const t0 = Date.now();
     const [w, s, e, n] = bounds;
     let z = MAXZ, a, b;
@@ -71,6 +72,34 @@
     const g = await mosaic(z, a[0], a[1], b[0], b[1]);
     progress(0.3);
     const { W, H } = g, N = W * H, raw = g.data;
+    // The DEM marks every lake as no-data (blue byte 1), reservoirs too, which would
+    // end the river there (the Sorek at the Beit Zayit dam). Holes inside the area
+    // smaller than 3 km2 are filled at the height of their lowest rim cell, so the
+    // flow crosses them, as it crosses the small lakes of the base map. The sea,
+    // the edge of the survey and big lakes stay no-data.
+    {
+      const cellKm2 = metersPerPx(pxToLngLat(0, g.y0 + H / 2, z)[1], z) ** 2 / 1e6, maxCells = 3 / cellKm2;
+      const seen = new Uint8Array(N), st = new Int32Array(N), comp = [];
+      for (let i0 = 0; i0 < N; i0++) {
+        if (seen[i0] || !Number.isNaN(raw[i0])) continue;
+        let n = 0, sp = 0, edge = false, rim = Infinity;
+        comp.length = 0;
+        st[sp++] = i0; seen[i0] = 1;
+        while (sp) {
+          const c = st[--sp], cx = c % W, cy = (c - cx) / W;
+          comp.push(c); n++;
+          if (cx === 0 || cy === 0 || cx === W - 1 || cy === H - 1) edge = true;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = cx + dx, ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            const ni = ny * W + nx;
+            if (!Number.isNaN(raw[ni])) { if (raw[ni] < rim) rim = raw[ni]; continue; }
+            if (!seen[ni]) { seen[ni] = 1; st[sp++] = ni; }
+          }
+        }
+        if (!edge && n <= maxCells && rim < Infinity) for (const c of comp) raw[c] = rim;
+      }
+    }
     // sea and large lakes from the basemap are no-data: the coarser DEM
     // tiles carry invented heights over water, and water is where flow ends
     if (water && water.length) {
@@ -238,10 +267,11 @@
 
     let area = 0;
     for (let i = 0; i < N; i++) if (valid[i]) area += rowA[(i / W) | 0];
-    S = { z, x0: g.x0, y0: g.y0, W, H, raw, dem, valid, dir, acc, L, order: order.subarray(0, qt), root, rowM, OFF, polygon: !!polygon };
+    const st = { z, x0: g.x0, y0: g.y0, W, H, raw, dem, valid, dir, acc, L, order: order.subarray(0, qt), root, rowM, OFF, polygon: !!polygon };
+    if (!keepS) S = st;
     const tl = pxToLngLat(g.x0, g.y0, z), br = pxToLngLat(g.x0 + W, g.y0 + H, z);
     return { W, H, z, cellM: rowM[H >> 1], areaKm2: area / 1e6, flatFrac: nFlat / nValid, ms: Date.now() - t0,
-             bbox: [tl[0], br[1], br[0], tl[1]] };
+             bbox: [tl[0], br[1], br[0], tl[1]], ...(keepS ? { st } : {}) };
   }
 
   // ---------- geometry helpers ----------
@@ -496,15 +526,32 @@
   }
 
   // ---------- the catchment above a point ----------
-  async function catchment({ lng, lat, streamKm2, snapM = 80 }) {
+  // the catchment above a point, on the current grid or on grid T. Synchronous up to
+  // the PNG, so a grid swapped in for T is back before anything else can run.
+  async function catchment(args, T) {
+    const S0 = S;
+    if (T) S = T;
+    let r;
+    try { r = catchSync(args); } finally { S = S0; }
+    if (r.outside) return r;
+    r.fill = await png(r.img);
+    delete r.img;
+    return r;
+  }
+  // minAcc: snap to the nearest cell draining at least this many m2 (the same channel
+  // traced on a finer grid), instead of the nearest stream
+  // nearM: within this distance the largest channel wins (a click on a river takes the
+  // river, not a gully beside it); past it, the nearest stream up to snapM
+  function catchSync({ lng, lat, streamKm2, snapM = 80, nearM = 0, minAcc = 0 }) {
     if (!S) throw new Error("אין חישוב");
     const { W, H, valid, dir, acc, L, dem, raw, rowM, OFF } = S;
     const p = lngLatToPx(lng, lat, S.z);
     let x = Math.floor(p[0] - S.x0), y = Math.floor(p[1] - S.y0);
     if (x < 0 || y < 0 || x >= W || y >= H || !valid[y * W + x]) return { outside: true };
     // a click is rarely right on the channel: snap to the nearest stream cell
-    const r = Math.min(60, Math.max(2, Math.round(snapM / rowM[y]))), thr = streamKm2 * 1e6;
-    let o = y * W + x, bestD = Infinity, bestA = -1;
+    const r = Math.min(60, Math.max(2, Math.round(snapM / rowM[y]))), thr = minAcc || streamKm2 * 1e6;
+    const rn = Math.round(nearM / rowM[y]);
+    let o = y * W + x, bestD = Infinity, bestA = -1, oN = -1, accN = -1;
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const d2 = dx * dx + dy * dy;
       if (d2 > r * r) continue;
@@ -513,7 +560,9 @@
       const j = ny * W + nx;
       if (!valid[j] || acc[j] < thr) continue;
       if (d2 < bestD || (d2 === bestD && acc[j] > bestA)) { bestD = d2; bestA = acc[j]; o = j; }
+      if (d2 <= rn * rn && acc[j] > accN) { accN = acc[j]; oN = j; }
     }
+    if (oN >= 0) o = oN;
     x = o % W; y = (o - x) / W;
     // upstream cells: those whose flow leads to o
     const mask = new Uint8Array(W * H), st = [o];
@@ -575,11 +624,33 @@
       bbox: [tl[0], br[1], br[0], tl[1]],
       outline: { type: "FeatureCollection", features: chain(E, VW).map((l) => lineFeat(l, {}, 2)) },
       path: { type: "FeatureCollection", features: path.length > 1 ? [lineFeat(path, {}, 2)] : [] },
-      fill: await png(img), coordinates: corners(bx0, by0, bx1 + 1, by1 + 1),
+      img, coordinates: corners(bx0, by0, bx1 + 1, by1 + 1),
     };
   }
 
   handlers.drainage = (args, id) => compute(args, (f) => postMessage({ id, progress: f }));
   handlers.drainageNet = (args) => network(args);
   handlers.drainageCatch = (args) => catchment(args);
+
+  // ---------- the whole catchment, past the computed area ----------
+  // The grid of the area in view stays as it is (the diagram of streams and basins);
+  // the catchment is traced again on temporary grids around it, each about 2.6 times
+  // wider (coarser cells), until it no longer reaches their edge.
+  const GROW_MAX = 6, GROW_DEG = 1.6;
+  const grow = ([w, s, e, n]) => { const dw = (e - w) * 0.8 + 0.02, dh = (n - s) * 0.8 + 0.02; return [w - dw, s - dh, e + dw, n + dh]; };
+  async function whole({ lng, lat, minAcc, bbox, water }, progress) {
+    let b = grow(bbox), r = null;
+    for (let k = 0; k < GROW_MAX; k++) {
+      const g = await compute({ bounds: b, water, maxPx: 1400, keepS: true }, (f) => progress(Math.min(0.99, (k + f) / 3)));
+      const rr = await catchment({ lng, lat, snapM: 300, minAcc: minAcc * 0.8 }, g.st);
+      if (rr.outside) break;
+      r = rr; r.cellM = g.cellM;
+      if (!r.truncated) break;
+      const [w, s, e, n] = r.bbox;
+      if (Math.max(e - w, n - s) > GROW_DEG) break;
+      b = grow(r.bbox);
+    }
+    return r;
+  }
+  handlers.drainageWhole = (args, id) => whole(args, (f) => postMessage({ id, progress: f }));
 })();

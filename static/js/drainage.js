@@ -47,7 +47,7 @@ export function init(m) {
     document.querySelectorAll("#dr-level button").forEach((x) => x.classList.toggle("on", x === b));
     refreshNet();
   }));
-  $("dr-expand").onclick = expand;
+  $("dr-expand").onclick = fitWhole;
   map.on("dblclick", (e) => { if (active && draw && draw.kind === "poly") { e.preventDefault(); finishPoly(); } });
   map.on("mousemove", (e) => { if (active && draw && draw.pts.length) drawPreview([e.lngLat.lng, e.lngLat.lat]); });
   labels();
@@ -274,13 +274,12 @@ function showLayers() {
 }
 
 // ---------- catchment above a point ----------
-let lastResult = null;
-async function traceCatchment(ll, quiet) {
-  // snap to a stream within ~22 screen pixels of the click
-  const mPerPx = 40075016.7 * Math.cos(ll[1] * Math.PI / 180) / (512 * 2 ** map.getZoom());
-  const r = await call("drainageCatch", { lng: ll[0], lat: ll[1], streamKm2: streamKm2(), snapM: Math.max(60, 22 * mPerPx) });
-  if (r.outside) { if (!quiet) toast("הנקודה מחוץ לאזור שחושב. חשבו מחדש לאזור שכולל אותה.", { type: "error" }); return; }
-  lastCatch = ll;
+// The click is traced on the grid of the computed area, the one the diagram of
+// streams and basins comes from, and shown at once. When the catchment runs past
+// that area, the worker traces the same channel again on larger temporary grids
+// until the whole catchment is in, and that replaces it; the diagram is untouched.
+let lastResult = null, catchSeq = 0;
+function drawCatch(r) {
   lastResult = r;
   const url = URL.createObjectURL(r.fill);
   setOverlay(map, "x-dr-catch", url, r.coordinates, before(), 0.3);
@@ -307,13 +306,39 @@ async function traceCatchment(ll, quiet) {
     `<dt>גובה המוצא</dt><dd>${fmt.m(r.outletE)}</dd>` +
     `<dt>הנקודה הגבוהה</dt><dd>${fmt.m(r.maxE)}</dd>` +
     `<dt>שיפוע ממוצע במסלול</dt><dd>${fmt.pct(slope, slope < 10 ? 1 : 0)}</dd>`;
-  $("dr-trunc").hidden = !r.truncated;
+}
+const note = (t, btn) => { $("dr-trunc").hidden = !t; $("dr-trunc-t").textContent = t || ""; $("dr-expand").hidden = !btn; };
+async function traceCatchment(ll, quiet) {
+  const seq = ++catchSeq;
+  // snap: the largest channel within ~8 screen pixels, else the nearest stream within ~22
+  const mPerPx = 40075016.7 * Math.cos(ll[1] * Math.PI / 180) / (512 * 2 ** map.getZoom());
+  const r = await call("drainageCatch", { lng: ll[0], lat: ll[1], streamKm2: streamKm2(), snapM: Math.max(60, 22 * mPerPx), nearM: Math.max(30, 8 * mPerPx) });
+  if (seq !== catchSeq) return;
+  if (r.outside) { if (!quiet) toast("הנקודה מחוץ לאזור שחושב. חשבו מחדש לאזור שכולל אותה.", { type: "error" }); return; }
+  lastCatch = ll;
+  drawCatch(r);
+  note(r.truncated ? "האגן נמשך אל מחוץ לאזור שחושב. משלימים את האגן כולו..." : "");
   syncClear();
   touch();
   // scroll only the panel (scrollIntoView would also shift the page on phones)
   if (!quiet) { const sh = $("sheet"), c = $("dr-catch"); sh.scrollTo({ top: Math.max(0, c.offsetTop - 50), behavior: "smooth" }); }
+  if (!r.truncated) return;
+  let w = null;
+  try {
+    const [bw, bs, be, bn] = r.bbox;
+    w = await call("drainageWhole", { lng: r.outlet[0], lat: r.outlet[1], minAcc: r.areaKm2 * 1e6, bbox: r.bbox,
+      water: waterPolygons([bw - 1, bs - 1, be + 1, bn + 1]) });
+  } catch (e) { console.warn("drainage whole", e); }
+  if (seq !== catchSeq) return;
+  if (!w || w.areaKm2 <= r.areaKm2) { note("האגן נמשך אל מחוץ לאזור שחושב, ולכן הוא חלקי."); return; }
+  w.rank = r.rank;   // the rank in the diagram's hierarchy
+  drawCatch(w);
+  note(w.truncated ? `האגן גדול מדי להשלמה, ומוצג ממנו ${KM2(w.areaKm2)}.`
+    : `האגן כולו, גם מה שמחוץ לאזור שחושב (תא של ${Math.round(w.cellM)} מ').`, !inView(w.bbox));
 }
+const inView = ([w, s, e, n]) => { const b = map.getBounds(); return w >= b.getWest() && e <= b.getEast() && s >= b.getSouth() && n <= b.getNorth(); };
 function clearCatch() {
+  catchSeq++;
   lastCatch = null; lastResult = null;
   $("dr-catch").hidden = true;
   if (outletMarker) outletMarker.remove();
@@ -321,18 +346,13 @@ function clearCatch() {
   removeLayer(map, "x-dr-catch");
   syncClear();
 }
-// the catchment runs past the computed area: recompute around it, larger, and trace again
-function expand() {
+// the camera only: show the whole catchment (the diagram stays as computed)
+function fitWhole() {
   if (!lastResult) return;
-  const [w, s, e, n] = lastResult.bbox, ll = lastCatch;
-  const dw = (e - w) * 0.8 + 0.02, dh = (n - s) * 0.8 + 0.02;
-  const bounds = [w - dw, s - dh, e + dw, n + dh];
-  map.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]], {
+  const [w, s, e, n] = lastResult.bbox;
+  map.fitBounds([[w, s], [e, n]], {
     padding: matchMedia("(max-width: 760px)").matches ? 30 : { top: 60, bottom: 90, left: 70, right: 360 },
     pitch: map.getPitch(), bearing: map.getBearing(), duration: 800 });
-  setArea("view");
-  // wait for the basemap there, for its water polygons
-  map.once("idle", () => run({ bounds }, () => traceCatchment(ll)));
 }
 
 // ---------- share link state (see state.js) ----------

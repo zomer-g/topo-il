@@ -421,12 +421,12 @@
 
   <section data-panel="drainage" hidden>
     <h2>ניקוז</h2>
-    <p class="hint">נחלים, אגני ניקוז וקווי פרשת מים. לחצו על המפה כדי לסמן את האגן שמתנקז לנקודה (היא נצמדת לנחל הקרוב).</p>
+    <p class="hint">נחלים, אגני ניקוז וקווי פרשת מים. לחצו על המפה כדי לסמן את כל האגן שמתנקז לנקודה, עם כל המקורות שלו (היא נצמדת לנחל הקרוב). אם האגן נמשך מעבר לאזור שחושב, הוא מושלם בנפרד והתרשים נשאר כמו שהוא.</p>
     <div class="stats" id="dr-catch" hidden>
       <b>האגן שמתנקז לנקודה</b>
       <dl id="dr-catch-stats"></dl>
-      <p class="fine" id="dr-trunc" hidden>האגן נמשך אל מחוץ לאזור שחושב, ולכן הוא חלקי.
-        <button class="btn ghost" id="dr-expand">הרחבת האזור והשלמת האגן</button></p>
+      <p class="fine" id="dr-trunc" hidden><span id="dr-trunc-t"></span>
+        <button class="btn ghost" id="dr-expand" hidden>הצגת האגן כולו במפה</button></p>
     </div>
     <h3 class="sub">אזור החישוב</h3>
     <div class="seg" id="dr-area">
