@@ -1,0 +1,125 @@
+"""Link preview image (Open Graph) for omap.org.il: static/og.jpg, 1200x630.
+
+Shaded relief of the Judean hills down to the Dead Sea, drawn from our own DEM
+tiles (Terrarium WebP in the PMTiles archive), with the brand panel on the right.
+
+    python pipeline/12_og_image.py C:/Users/zomer/Downloads/israel-dem-v3.pmtiles
+
+Needs Pillow, numpy, pmtiles and the Rubik TTF (Windows fonts folder by default,
+or RUBIK_DIR). Pillow here has no raqm, so Hebrew lines are written reversed.
+"""
+import io, math, os, sys
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from pmtiles.reader import MmapSource, Reader
+
+W, H = 1200, 630
+Z = 10
+CENTER = (35.50, 31.68)          # lon, lat: Judean hills and the Dead Sea shore in the open left part
+SCALE = 1.0                      # output pixels per tile pixel at Z
+FONT_DIR = os.environ.get("RUBIK_DIR", "C:/Windows/Fonts")
+BRAND = (4, 78, 102)             # #044E66
+OUT = os.path.join(os.path.dirname(__file__), "..", "static", "og.jpg")
+
+
+def tile_xy(lon, lat, z):
+    n = 2 ** z
+    x = (lon + 180) / 360 * n
+    y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+    return x, y
+
+
+def mosaic(path):
+    with open(path, "rb") as f:
+        r = Reader(MmapSource(f))
+        cx, cy = tile_xy(*CENTER, Z)
+        ts = 512
+        half_w, half_h = W / 2 / ts / SCALE, H / 2 / ts / SCALE
+        x0, x1 = math.floor(cx - half_w) - 1, math.floor(cx + half_w) + 1
+        y0, y1 = math.floor(cy - half_h) - 1, math.floor(cy + half_h) + 1
+        big = np.zeros(((y1 - y0 + 1) * ts, (x1 - x0 + 1) * ts, 3), np.uint8)
+        big[..., 2] = 1                            # missing tiles count as no-data
+        for ty in range(y0, y1 + 1):
+            for tx in range(x0, x1 + 1):
+                data = r.get(Z, tx, ty)
+                if not data:
+                    continue
+                im = np.asarray(Image.open(io.BytesIO(data)).convert("RGB"))
+                big[(ty - y0) * ts:(ty - y0 + 1) * ts, (tx - x0) * ts:(tx - x0 + 1) * ts] = im
+    px, py = (cx - x0) * ts, (cy - y0) * ts
+    a = big[int(py - H / 2):int(py - H / 2) + H, int(px - W / 2):int(px - W / 2) + W].astype(np.float64)
+    h = a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
+    water = a[..., 2] == 1                         # v3 no-data mark (sea, lakes, outside the survey)
+    if water.any():                                # fill no-data from the nearest land, so no false cliffs
+        from scipy.ndimage import distance_transform_edt
+        idx = distance_transform_edt(water, return_distances=False, return_indices=True)
+        h = h[tuple(idx)]
+    return h, water
+
+
+def shade(h, water):
+    lat = math.radians(CENTER[1])
+    cell = 40075016.7 * math.cos(lat) / (2 ** Z * 512) / SCALE
+    gy, gx = np.gradient(h, cell)
+    slope = np.arctan(1.6 * np.hypot(gx, gy))
+    aspect = np.arctan2(-gx, gy)
+    az, alt = math.radians(315), math.radians(42)
+    hs = np.sin(alt) * np.cos(slope) + np.cos(alt) * np.sin(slope) * np.cos(az - aspect)
+    hs = np.clip(hs, 0, 1)
+    # hypsometric tint: low desert sand to hill green-grey to pale tops
+    stops = [(-430, (196, 178, 140)), (-200, (214, 196, 156)), (0, (226, 214, 178)),
+             (300, (205, 208, 170)), (600, (180, 192, 160)), (850, (214, 214, 200)), (1100, (240, 238, 232))]
+    hv = np.clip(h, stops[0][0], stops[-1][0])
+    col = np.zeros(h.shape + (3,))
+    for c in range(3):
+        col[..., c] = np.interp(hv, [s[0] for s in stops], [s[1][c] for s in stops])
+    img = col * (0.25 + 0.85 * hs[..., None])
+    img[water] = (120, 176, 196)
+    return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
+
+
+def rtl(s):
+    return s[::-1]
+
+
+def panel(img):
+    img = img.convert("RGBA")
+    over = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(over)
+    pw = 560
+    for i in range(pw + 160):                       # fade from clear to brand teal at the right
+        a = min(1, max(0, (i - 0) / 220))
+        d.line([(W - pw - 160 + i, 0), (W - pw - 160 + i, H)], fill=BRAND + (int(235 * a),))
+    img = Image.alpha_composite(img, over)
+    d = ImageDraw.Draw(img)
+    bold = ImageFont.truetype(os.path.join(FONT_DIR, "Rubik-Bold.ttf"), 112)
+    reg = ImageFont.truetype(os.path.join(FONT_DIR, "Rubik-Regular.ttf"), 38)
+    small = ImageFont.truetype(os.path.join(FONT_DIR, "Rubik-Regular.ttf"), 32)
+    right = W - 64
+    t = rtl("מפה לעם")
+    tw = d.textlength(t, font=bold)
+    d.text((right - tw, 150), t, font=bold, fill="white")
+    for i, line in enumerate(["מפה טופוגרפית תלת-ממדית", "של ישראל, בדפדפן ובטלפון"]):
+        s = rtl(line)
+        d.text((right - d.textlength(s, font=reg), 305 + i * 54), s, font=reg, fill=(214, 238, 245))
+    url = "omap.org.il"
+    d.text((right - d.textlength(url, font=small), 480), url, font=small, fill=(156, 217, 234))
+    # the logo glyph: mountain with a snow cap
+    k, ox, oy = 4.2, right - 24 * 4.2, 64
+    P = lambda pts: [(ox + x * k, oy + y * k) for x, y in pts]
+    d.rounded_rectangle([ox, oy, ox + 24 * k, oy + 24 * k], radius=5 * k, fill=(6, 91, 118), outline=(156, 217, 234), width=3)
+    d.polygon(P([(3, 19), (9.5, 7.5), (13.1, 13.8), (15.8, 10.2), (21, 19)]), fill="white")
+    d.polygon(P([(8.2, 9.8), (9.5, 7.5), (10.8, 9.8), (9.5, 10.7)]), fill=(156, 217, 234))
+    return img.convert("RGB")
+
+
+def main():
+    h, water = mosaic(sys.argv[1])
+    img = shade(h, water).filter(ImageFilter.UnsharpMask(radius=1.2, percent=60))
+    panel(img).save(OUT, quality=84, optimize=True, progressive=True)
+    print(OUT, os.path.getsize(OUT), "bytes")
+
+
+if __name__ == "__main__":
+    main()

@@ -166,18 +166,40 @@ Kept unchanged on purpose (old links, files and settings keep working):
   and a namespace URI is a name, not an address that must resolve
 - xhostd project, git repos, storage paths, `pipeline/` User-Agent strings, code comments
 
-Still to do now that the domain is `omap.org.il` (after it verifies):
+Done on 2026-12-06 (domain verified, both certificates ready):
+
+- [x] Redirect: `canonical_host` middleware in `app.py` answers 301 to `https://omap.org.il<path>?<query>`
+  when the Host (or X-Forwarded-Host) is in `REDIRECT_HOSTS` (default `topo-il-zomerg.xhostd.app`,
+  `www.omap.org.il`), for GET/HEAD of the page routes only (`/`, `/about`, `/help`). `/api`, `/dem`,
+  `/ortho`, `/tiles`, `/download`, `/upload`, `/static`, `/v` stay served on every host. Browsers keep the
+  `#map=` fragment across a redirect, so shared links keep their camera. `CANONICAL_HOST` overrides the target.
+- [x] Link preview: `<link rel="canonical">`, `og:url`, `og:type`, `og:image` (`/static/og.jpg`, 1200x630,
+  about 125 KB, well under WhatsApp's ~300 KB limit), `og:image:alt` and `twitter:card` on the three pages.
+  The image is built by `pipeline/12_og_image.py` from the v3 DEM tiles (Judean hills and the Dead Sea,
+  hillshade with a hypsometric tint, brand panel in Rubik). WhatsApp caches a preview per URL, so a link
+  shared before the change can keep its old (empty) preview for a while.
+- [x] Google Analytics 4: account Z-G, property "מפה לעם", measurement ID `G-TRY95KSB35`, loaded by
+  `static/js/analytics.js` (see below). Privacy policy on the about page updated to match.
+
+Still to do:
 
 - [ ] `pipeline/upload_tiles.py` default `TOPO_BASE` can move to the new domain (the old one keeps working)
-- [ ] Redirect the old address: a small middleware in `app.py` that answers 301 to
-  `https://omap.org.il<path>?<query>` when the Host is `topo-il-zomerg.xhostd.app`, for page routes only
-  (`/`, `/about`, `/help`), not `/api`, `/dem`, `/ortho`, `/tiles`, `/download`, `/upload`. Browsers keep the
-  `#map=` fragment across a redirect, so shared links keep their camera. Old flight files keep loading
-  because nothing reads their address.
-- [ ] `<link rel="canonical">` on the three pages pointing at the new domain, and `og:url`
 - [ ] Netatmo app name "topo-il weather stations" (cosmetic, at dev.netatmo.com)
 - [ ] GitHub repo description (the repo name `topo-il` can stay)
 - [ ] Optional: "אתר אחות של גרסאות לעם" line on the about page, and a link back from OVER
+
+### Analytics
+
+`static/js/analytics.js` (index, about, help; not main.js) loads gtag only off localhost, and not at all
+when the browser sends Do Not Track or Global Privacy Control, or after the about page opt-out button
+(localStorage `topo-no-ga`, which also clears the `_ga` cookies). It sends `page_location` as origin plus
+path only, without the query and `#map=` hash, and `page_referrer` without its query, so no places,
+routes or files from a link reach Google. Google signals and ad personalisation are off. Stream settings:
+page views on page load only (history-based off, since the link is rewritten with `replaceState` all the
+time), site search off, form interactions off, scrolls and outbound clicks on. Custom events by click
+delegation: `nav_open` (`item` = data-nav), `share`, `tool_open` (`tool` = data-mode or data-act),
+`file_download` (`file_name`, the DEM download). To see them as dimensions, register `item`, `tool` and
+`file_name` as event-scoped custom dimensions in GA (Admin, Custom definitions).
 
 SEO: the site has had a short life under the xhostd address, so there is little ranking to lose. A
 permanent (301) redirect passes what there is; keep it for at least a year. OVER's own API answers CORS

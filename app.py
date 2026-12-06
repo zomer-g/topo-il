@@ -45,6 +45,23 @@ async def static_revalidate(request, call_next):
         resp.headers["Cache-Control"] = "no-cache"
     return resp
 
+CANONICAL = os.environ.get("CANONICAL_HOST", "omap.org.il")
+OLD_HOSTS = {h.strip() for h in os.environ.get("REDIRECT_HOSTS", "topo-il-zomerg.xhostd.app,www.omap.org.il").split(",") if h.strip()}
+PAGES = {"/", "/about", "/help"}
+
+
+@app.middleware("http")
+async def canonical_host(request, call_next):
+    # pages on the old address (or www) move to omap.org.il; the browser keeps
+    # the #map= camera across a redirect. Tiles, API and assets stay served on
+    # every host, so old clients and cached links keep working.
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip().split(":")[0].lower()
+    if host in OLD_HOSTS and request.method in ("GET", "HEAD") and request.url.path in PAGES:
+        q = request.url.query
+        return Response(status_code=301, headers={"Location": f"https://{CANONICAL}{request.url.path}" + (f"?{q}" if q else ""), "Cache-Control": "public, max-age=86400"})
+    return await call_next(request)
+
+
 DEM = PMTilesSource(os.environ.get("DEM_NAME", "israel-dem.pmtiles"))
 ORTHO = PMTilesSource(os.environ.get("ORTHO_NAME", "mapi-ortho-2015.pmtiles"))
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.(pmtiles|npz|tif)$")
