@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>מדריך למפה לעם: כל הכלים ואיך מפעילים</title>
-<meta name="description" content="מדריך לכל הכלים במפה לעם: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, חתך, קבצי מסלול, ייצוא מודל ושיתוף.">
+<title>מדריך למפה לעם: הכלים, ואיך הם מחשבים</title>
+<meta name="description" content="מדריך לכל הכלים במפה לעם ואיך כל אחד מחשב: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, חתך, ייצוא מודל ושיתוף, ומקור הגבהים והנתונים.">
 <link rel="icon" href="/static/icons/favicon.ico" sizes="48x48">
 <link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <meta name="theme-color" content="#044E66">
 <link rel="canonical" href="https://omap.org.il/help">
 <meta property="og:site_name" content="מפה לעם">
-<meta property="og:title" content="מדריך למפה לעם: כל הכלים ואיך מפעילים">
-<meta property="og:description" content="מדריך לכל הכלים במפה לעם: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, חתך, קבצי מסלול, ייצוא מודל ושיתוף.">
+<meta property="og:title" content="מדריך למפה לעם: הכלים, ואיך הם מחשבים">
+<meta property="og:description" content="מדריך לכל הכלים במפה לעם ואיך כל אחד מחשב: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, חתך, ייצוא מודל ושיתוף, ומקור הגבהים והנתונים.">
 <meta property="og:locale" content="he_IL">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://omap.org.il/help">
@@ -58,6 +58,11 @@
   .k{display:inline-block;background:#F1F5F9;border-radius:7px;padding:0 7px;font-weight:600;font-size:14.5px}
   svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
   a{color:var(--accent)}
+  .how{border-inline-start:3px solid var(--accent);background:#FAFBFC;border-radius:8px;padding:2px 14px 6px;margin:12px 0 4px}
+  .how h4{margin-top:8px}
+  .how p{margin:4px 0}
+  .cta{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600;margin:6px 0 4px}
+  .muted{color:var(--muted);font-size:14px}
   footer{text-align:center;color:var(--muted);font-size:13px;padding:0 20px 30px}
   @media (max-width:600px){ section{padding:4px 16px 14px} nav.toc{grid-template-columns:1fr 1fr} }
 </style>
@@ -65,8 +70,9 @@
 <body>
 <header><div class="in">
   <img src="/static/icons/icon-192.png" alt="">
-  <h1>מדריך: כל הכלים ואיך מפעילים</h1>
-  <a class="back" href="/">חזרה למפה</a>
+  <h1>מדריך: הכלים, ואיך הם מחשבים</h1>
+  <a class="back" href="/about">אודות</a>
+  <a class="back" href="/" style="margin-inline-start:0">חזרה למפה</a>
 </div></header>
 
 <main>
@@ -93,6 +99,8 @@
   <a href="#export"><svg viewBox="0 0 24 24"><path d="m3 15 5-6 4 4 3-3 6 5"/><path d="M12 3v7m-3-3 3 3 3-3"/><path d="M3 15v4h18v-4"/></svg>ייצוא מודל</a>
   <a href="#share"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4m-7.6 6.8 7.6 4.4"/></svg>שיתוף</a>
   <a href="#cam"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>נקודת הצפייה</a>
+  <a href="#dem"><svg viewBox="0 0 24 24"><path d="M2 20 9 7l4 7 3-4 6 10z"/><path d="M2 20h20"/></svg>מודל הגבהים</a>
+  <a href="#sources"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>מקורות</a>
 </nav>
 
 <h2 class="group">בסיס</h2>
@@ -199,6 +207,7 @@
     <li><span class="k">הורדת GPX</span> שומר את המסלול לשעון או לאפליקציית ניווט. <span class="k">חתך שטח</span> פותח את <a href="#section">החתך</a>.</li>
   </ol>
   <p class="note">המסלול מבוסס על דרכים ושבילים מ-OpenStreetMap. זו הצעה, ולא ערובה שהדרך עבירה, פתוחה או בטוחה.</p>
+  <div class="how"><h4>איך זה מחושב</h4><p>חיפוש הדרך הזולה ביותר ברשת הדרכים והשבילים של OpenStreetMap. המחיר של כל קטע הוא האורך שלו, מוכפל לפי סוג הדרך, ועוד משקל לעלייה. עלייה תלולה נספרת ככבדה יותר מאותה עלייה במתינות. הגובה לאורך כל דרך נלקח ממודל הגבהים של האתר. החישוב רץ בשרת שלנו (אלגוריתם Dijkstra) על עותק של רשת הדרכים שהוכן מראש, בלי כבישים מהירים, ולא בשירות ניתוב חיצוני.</p></div>
 </section>
 
 <section id="sight">
@@ -218,6 +227,7 @@
     <li>בכל אחד משלושת הכלים <span class="k">ניקוי</span> מוחק את מה שסימנתם בו.</li>
   </ol>
   <p class="note">החישוב כולל עקמומיות כדור הארץ ושבירת האור. בניינים וצמחייה אינם במודל.</p>
+  <div class="how"><h4>איך זה מחושב</h4><p>קרני ראייה מהצופה לכל הכיוונים, על פני מודל הגבהים, כולל עקמומיות כדור הארץ ושבירת האור באטמוספרה. החישוב רץ בדפדפן.</p></div>
 </section>
 
 <section id="peaks">
@@ -241,6 +251,7 @@
     <li>שתי שיטות: <b>גובה יחסי</b> משווה כל נקודה לממוצע סביבתה, והוא מהיר. <b>מדד ראייה</b> מחשב איזה חלק מהסביבה נראה מכל נקודה, בגובה עין, והוא איטי יותר.</li>
     <li>"קנה מידה" קובע עד כמה רחוק משווים. כש"עדכון אוטומטי" מסומן, החישוב מתעדכן כשמזיזים את המפה.</li>
   </ol>
+  <div class="how"><h4>איך זה מחושב</h4><p>"גובה יחסי" משווה כל נקודה לממוצע הגבהים סביבה בקנה המידה שנבחר. "מדד ראייה" מחשב איזה חלק מהשטח בקנה המידה שנבחר נראה מהנקודה, בגובה עין.</p></div>
 </section>
 
 <section id="drainage">
@@ -256,6 +267,7 @@
     <li><span class="k">ניקוי</span> מסיר את האגן שסימנתם ואת המלבן או המצולע שבציור. הנחלים והאגנים של האזור שחושב נשארים.</li>
   </ol>
   <p class="note">החישוב לפי פני הקרקע בלבד. בערים הניקוז עובר בצינורות ובתעלות ואין במודל בניינים, ולכן שם התוצאה מתארת את הטופוגרפיה ולא את מסלול המים בפועל.</p>
+  <div class="how"><h4>איך זה מחושב</h4><p>מילוי שקעים במודל, כיוון זרימה מכל תא אל אחד משמונת שכניו, בירידה התלולה ביותר (D8), וצבירת השטח שמתנקז לכל תא. ממנה נגזרים הנחלים, האגנים וקווי פרשת המים.</p></div>
 </section>
 
 <section id="sun">
@@ -269,6 +281,7 @@
     <li>בפאנל: שעות הזריחה והשקיעה, אורך היום, גובה השמש מעל האופק, הכיוון שלה, וכמה מהשטח המוצג בצל.</li>
   </ol>
   <p class="note">מיקום השמש מחושב למרכז המפה, בשעון ישראל. הזריחה והשקיעה הן לאופק פתוח, ולכן בעמק עמוק השמש נראית מאוחר יותר ונעלמת מוקדם יותר. בניינים וצמחייה אינם במודל.</p>
+  <div class="how"><h4>איך זה מחושב</h4><p>מיקום השמש (גובה וכיוון) מחושב מהתאריך והשעה בנוסחאות אסטרונומיות מקובלות. אחר כך עוברים על המודל בקווים מקבילים בכיוון האור, ובכל צעד שומרים את הגובה המינימלי שעוד מקבל שמש: נקודה שנמוכה ממנו נמצאת בצל של שטח שבינה לבין השמש. החישוב רץ בדפדפן.</p></div>
 </section>
 
 <section id="realestate">
@@ -288,7 +301,6 @@
   <p class="where">בחלונית <span class="k">שכבות</span>, "גובה בניינים וכרטיס חלקה" בקבוצה "עיר ונדל"ן" (או "בניינים" ברשימת הכלים). במצב חקירה כל לחיצה מוסיפה לכרטיס את כרטיס החלקה. <b>מה עושים:</b> רואים את הבניינים בתלת-ממד, צבועים לפי גובה הגג מעל פני הים.</p>
   <ol>
     <li>מתקרבים לרמת שכונה. הבניינים עולים מהקרקע לגובה שלהם, והמקרא מראה את טווח הגבהים.</li>
-    <li>גובה הגג הוא גובה הקרקע מתחת לבניין (הנקודה הנמוכה שלו, ממודל הגבהים) ועוד 3 מ' לכל קומה ועוד 1.5 מ'.</li>
     <li>לחיצה על בניין (או על כל נקודה) פותחת את <b>כרטיס החלקה</b>, והחלקה מסומנת על המפה בקו אדום מקווקו. בכרטיס:
       <ul>
         <li><b>זיהוי:</b> יישוב, גוש וחלקה, כתובת, מיקוד, שטח רשום.</li>
@@ -302,6 +314,7 @@
   </ol>
   <p class="note">מספר הקומות מגזטיר הנכסים של רשות המסים לפי חלקה, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. זה המספר המרבי בחלקה, כך שבחלקה עם כמה בניינים כולם מקבלים אותו. קווי הבניינים מ-OpenStreetMap. הכלי עדיין בפיתוח, והכיסוי חלקי.</p>
   <p class="note">כרטיס החלקה: חלקות ממפ"י, מיקוד מדואר ישראל, עסקאות ממאגר רשות המסים (לפי גוש וחלקה, מחיר למ"ר מנורמל לפי החלק הנמכר), אזורים סטטיסטיים ואשכול מהלמ"ס, ותיקי פשיעה ממשטרת ישראל לפי האזור הסטטיסטי (חלוקת 2011). נספרים תיקים, לא עבירות (בתיק אחד יכולות להיות כמה). השכונות מהשכבה של מפ"י, והמגמה מתחילה ב-2023 כי בקבצים של 2021 ו-2022 פורסמו כמחצית מהתיקים. מספר התושבים לאזור של המשטרה הוא אומדן, ובאזורי מסחר ובילוי השיעור לתושב גבוה מטבעו.</p>
+  <div class="how"><h4>איך זה מחושב</h4><p>גובה הקרקע מתחת לבניין (הנקודה הנמוכה בתוך קווי הבניין, ממודל הגבהים) ועוד 3 מטר לכל קומה ועוד 1.5 מטר. מספר הקומות הוא המרבי בחלקה.</p></div>
 </section>
 
 <section id="measure">
@@ -407,9 +420,51 @@
   <p>פותח חלונית קטנה עם כיוון המבט (מצפן), הזווית מתחת לאופק, גובה המצלמה מעל פני הים ומעל הקרקע, והנ"צ שלה. החלונית מתעדכנת תוך כדי תנועה, וגם בזמן טיסה. לחיצה על הנ"צ מעתיקה אותו.</p>
 </section>
 
-<p class="note" style="text-align:center;margin-top:24px">מאיפה הגבהים ואיך החישובים נעשים: <a href="/about">אודות האתר</a>.</p>
+<h2 class="group">מתודולוגיה ומקורות</h2>
+
+<section id="dem">
+  <h3><span class="ic"><svg viewBox="0 0 24 24"><path d="M2 20 9 7l4 7 3-4 6 10z"/><path d="M2 20h20"/></svg></span>מודל הגבהים: מקור, בנייה והורדה</h3>
+  <p>הגבהים באתר מבוססים על שכבת קווי הגובה של המרכז למיפוי ישראל: קווים כל 5 מטר גובה לכל שטח המדינה. הקובץ זמין להורדה בגרסאות לעם:</p>
+  <a class="cta" href="https://www.over.org.il/versions/45197489-1ecf-4698-846f-2cbe2c010889" target="_blank" rel="noopener">לקובץ קווי הגובה</a>
+  <h4>איך נבנה המודל התלת-ממדי</h4>
+  <ol>
+    <li><b>רסטר:</b> קווי הגובה הוטלו לרשת ישראל (ITM) ונצרבו לרשת תאים של 10 מטר.</li>
+    <li><b>ים ושטח מחוץ למיפוי:</b> שטח רחוק יותר מקילומטר מקו גובה סומן כ"אין נתון", כדי שלא יומצאו בו גבעות.</li>
+    <li><b>משולשים (TIN):</b> בין נקודות הקווים נבנתה רשת משולשים, וכל תא קיבל את גובהו מהמשולש שהוא נופל בו, עם החלקה קלה. בין שני קווים השטח עולה בקו ישר, ולכן מה שביניהם הוא הערכה ופרטים קטנים מ-5 מטר גובה לא נמצאים במודל.</li>
+    <li><b>אריחים:</b> המודל עוגל ל-25 ס"מ, הוטל לרשת של מפות הרשת (Web Mercator) ונארז לאריחי תמונה (Terrarium WebP) בזומים 5 עד 13, בקובץ PMTiles אחד. כל פיקסל בלי נתון מסומן באריח, ומים מוצגים שטוחים בגובה החוף (הים כ-0, הכנרת כ-210-, ים המלח כ-420-). השרת שולף מהקובץ כל אריח בנפרד, והדפדפן מבקש רק את האריחים של האזור שמוצג ושומר אותם במטמון.</li>
+    <li><b>ציור:</b> MapLibre מצייר מהאריחים את התבליט ואת ההצללה, והספרייה maplibre-contour מחשבת מהם את קווי הגובה שבמפה. החתך, הראייה, השליטה, הניקוז והצללים מחושבים בדפדפן מאותם אריחים. גובה הדרכים לניתוב נדגם מאותו מודל כשהוכנה רשת הדרכים.</li>
+  </ol>
+  <h4>הורדת מודל הגבהים</h4>
+  <p>המודל של כל הארץ, כקובץ GeoTIFF אחד: תאים של 10 מטר ברשת ישראל (<span dir="ltr">ITM, EPSG:2039</span>), גובה במטרים מעל פני הים, Float32. בים, באגמים ומחוץ לשטח המיפוי אין ערך (NaN). הקובץ כולל שכבות מוקטנות, כך שתוכנות GIS כמו <span dir="ltr">QGIS, ArcGIS ו-Global Mapper</span> מציגות אותו מהר.</p>
+  <a class="cta" href="/download/israel-dem-10m-itm.tif" download>להורדת המודל (GeoTIFF, 188 MB)</a>
+  <p class="muted">לאזור מסוים, גם ב-UTM או כמודל תלת-ממדי (DXF, OBJ, STL), השתמשו בכלי הייצוא במפה. מקור הנתונים: קווי הגובה של המרכז למיפוי ישראל. בשימוש בקובץ ציינו את המקור.</p>
+  <h4>איפה רץ החישוב, ומה המגבלות</h4>
+  <p>כל הניתוחים חוץ ממסלול הרכיבה רצים בדפדפן, על אריחי הגבהים של האתר, ולא נשלחים לשום שרת.</p>
+  <p class="note">מגבלות: בניינים, צמחייה וגשרים אינם במודל, ולכן בעיר ובחורש הראייה בפועל קטנה יותר. מחוץ לשטח המיפוי אין נתוני גובה. מסלול שהאתר מציע אינו ערובה שהדרך עבירה, פתוחה או בטוחה.</p>
+</section>
+
+<section id="sources">
+  <h3><span class="ic"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>מקורות הנתונים והתוכנה</h3>
+  <ul>
+    <li>מפת בסיס: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, נתונים מ-<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>. מאותה מפה גם שמות הפסגות והמקומות בכלי הפסגות ושבילי האופניים המסומנים.</li>
+    <li>רשת הדרכים לניתוב: נתוני <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> ברישיון ODbL, מקובץ של <a href="https://download.geofabrik.de" target="_blank" rel="noopener">Geofabrik</a>. הגרף לניתוב נבנה מהם מראש.</li>
+    <li>חיפוש מקומות: קודם שמות גיאוגרפיים של <a href="https://www.govmap.gov.il/?lay=45" target="_blank" rel="noopener">המרכז למיפוי ישראל</a> (כ-10,500 הרים, מעיינות, חורבות, מערות ומעלות, מקובץ שנשמר באתר; משמשים גם במוצא הפסגות), ואחריהם שירות הגאוקודינג <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a> של OpenStreetMap, שמתרגם שם של מקום למיקום.</li>
+    <li>מפת OSM: אריחי המפה של <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</li>
+    <li>מחירי דיור: מאגר עסקאות הנדל"ן של רשות המסים, שכבות שכונות, גושים וחלקות של המרכז למיפוי ישראל ואזורים סטטיסטיים של הלמ"ס, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>.</li>
+    <li>תחנות מזג אוויר: <a href="https://ims.gov.il" target="_blank" rel="noopener">השירות המטאורולוגי</a> (קובץ התצפיות הציבורי של השעה האחרונה), עם מיקומי התחנות ממאגר תחנות השירות ב-<a href="https://data.gov.il" target="_blank" rel="noopener">data.gov.il</a>, ותחנות ביתיות ציבוריות של <a href="https://weathermap.netatmo.com" target="_blank" rel="noopener">Netatmo</a> דרך ה-API שלה.</li>
+    <li>גובה בניינים: מספר הקומות מגזטיר הנכסים של רשות המסים לפי חלקות הקדסטר של המרכז למיפוי ישראל, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. קווי הבניינים מ-OpenStreetMap, דרך מפת הבסיס.</li>
+    <li>שכבות מ-OVER: שכבות המפה של GovMap, data.gov.il ומקורות ממשלתיים נוספים כפי שנשמרו ב-<a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>, כאריחים וקטוריים.</li>
+    <li>שכבות לוויין: Contains modified Copernicus Sentinel data 2026, דרך <a href="https://planetarycomputer.microsoft.com" target="_blank" rel="noopener">Microsoft Planetary Computer</a> (Sentinel-2, ו-Sentinel-1 בתיקון RTC של Catalyst ברישיון CC BY 4.0); © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, ברישיון CC BY 4.0; טמפרטורות מ-<a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> (MODIS ו-GHRSST MUR); אירוסולים של Sentinel-5P בעיבוד <a href="https://geoservice.dlr.de" target="_blank" rel="noopener">DLR</a>.</li>
+    <li>צילום אוויר: Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>. Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community.</li>
+    <li>צילום 2015: צילום האוויר של <a href="https://data.gov.il/he/datasets?orgs=israel_mapping_center" target="_blank" rel="noopener">המרכז למיפוי ישראל</a> משנת 2015, 2 מטר לפיקסל, מ-data.gov.il. נשמר באתר ולא נטען מאתר אחר.</li>
+    <li>לוויין שנתי: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016-2025). שנת 2016 ברישיון <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, והשנים 2017 עד 2025 ברישיון <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> לשימוש לא מסחרי.</li>
+    <li>תוכנה: <a href="https://maplibre.org" target="_blank" rel="noopener">MapLibre GL JS</a>, <a href="https://github.com/onthegomap/maplibre-contour" target="_blank" rel="noopener">maplibre-contour</a> ו-<a href="https://github.com/mapbox/mapbox-gl-rtl-text" target="_blank" rel="noopener">mapbox-gl-rtl-text</a> בדפדפן, ו-<a href="https://fastapi.tiangolo.com" target="_blank" rel="noopener">FastAPI</a>, <a href="https://scipy.org" target="_blank" rel="noopener">SciPy</a> (חיפוש המסלול) ו-<a href="https://github.com/protomaps/PMTiles" target="_blank" rel="noopener">PMTiles</a> בשרת.</li>
+  </ul>
+</section>
+
+<p class="note" style="text-align:center;margin-top:24px">למה נבנה האתר, מדיניות פרטיות והצהרת נגישות: <a href="/about">אודות</a>.</p>
 </main>
 
-<footer><a href="/">חזרה למפה</a></footer>
+<footer><a href="#dem">מודל הגבהים</a> · <a href="#sources">מקורות</a> · <a href="/about">אודות, פרטיות ונגישות</a> · <a href="/">חזרה למפה</a></footer>
 </body>
 </html>

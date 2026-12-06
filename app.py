@@ -1,7 +1,7 @@
 """topo-il: 3D topographic map of Israel.
 
 - /                 the viewer (static/)
-- /about            about page: what the site does, where the heights come from
+- /about            about page: why the site exists, privacy, accessibility
 - /help             guide to every tool and how to use it
 - /dem/{v}/{z}/{x}/{y}.webp  DEM tiles (Terrarium), read from the PMTiles archive in
                     object storage, cached in memory and by the browser for a year
