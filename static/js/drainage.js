@@ -47,7 +47,7 @@ export function init(m) {
     document.querySelectorAll("#dr-level button").forEach((x) => x.classList.toggle("on", x === b));
     refreshNet();
   }));
-  $("dr-expand").onclick = () => { growing = true; growN = 0; expand(); };
+  $("dr-expand").onclick = expand;
   map.on("dblclick", (e) => { if (active && draw && draw.kind === "poly") { e.preventDefault(); finishPoly(); } });
   map.on("mousemove", (e) => { if (active && draw && draw.pts.length) drawPreview([e.lngLat.lng, e.lngLat.lat]); });
   labels();
@@ -77,7 +77,7 @@ export function onClick(e) {
     } else drawPreview();
     return;
   }
-  if (grid) { growing = true; growN = 0; traceCatchment(ll); }
+  if (grid) traceCatchment(ll);
 }
 
 // ---------- area selection ----------
@@ -275,19 +275,10 @@ function showLayers() {
 
 // ---------- catchment above a point ----------
 let lastResult = null;
-// A clicked catchment that runs past the computed area grows the area by itself
-// (each step about 2.6 times wider, coarser cells) until the whole basin is in,
-// up to GROW_MAX steps or a basin GROW_DEG degrees across. Not for link loads.
-const GROW_MAX = 6, GROW_DEG = 1.6;
-let growing = false, growN = 0, snapM = 150;
 async function traceCatchment(ll, quiet) {
-  // snap to a stream within ~22 screen pixels of the click, at the zoom of the click
-  // (the area may grow and zoom out after it, which must not widen the snap)
-  if (!growing || !growN) {
-    const mPerPx = 40075016.7 * Math.cos(ll[1] * Math.PI / 180) / (512 * 2 ** map.getZoom());
-    snapM = Math.max(60, 22 * mPerPx);
-  }
-  const r = await call("drainageCatch", { lng: ll[0], lat: ll[1], streamKm2: streamKm2(), snapM });
+  // snap to a stream within ~22 screen pixels of the click
+  const mPerPx = 40075016.7 * Math.cos(ll[1] * Math.PI / 180) / (512 * 2 ** map.getZoom());
+  const r = await call("drainageCatch", { lng: ll[0], lat: ll[1], streamKm2: streamKm2(), snapM: Math.max(60, 22 * mPerPx) });
   if (r.outside) { if (!quiet) toast("הנקודה מחוץ לאזור שחושב. חשבו מחדש לאזור שכולל אותה.", { type: "error" }); return; }
   lastCatch = ll;
   lastResult = r;
@@ -317,15 +308,6 @@ async function traceCatchment(ll, quiet) {
     `<dt>הנקודה הגבוהה</dt><dd>${fmt.m(r.maxE)}</dd>` +
     `<dt>שיפוע ממוצע במסלול</dt><dd>${fmt.pct(slope, slope < 10 ? 1 : 0)}</dd>`;
   $("dr-trunc").hidden = !r.truncated;
-  if (r.truncated) {
-    const [w, s, e, n] = r.bbox;
-    const more = growing && !quiet && growN < GROW_MAX && Math.max(e - w, n - s) < GROW_DEG;
-    $("dr-trunc-t").textContent = more ? "האגן נמשך אל מחוץ לאזור שחושב. מרחיבים את האזור ומשלימים אותו..."
-      : "האגן נמשך אל מחוץ לאזור שחושב, ולכן הוא חלקי.";
-    $("dr-expand").hidden = more;
-    if (more) { growN++; setTimeout(expand, 300); }
-    else growing = false;
-  } else growing = false;
   syncClear();
   touch();
   // scroll only the panel (scrollIntoView would also shift the page on phones)
