@@ -73,3 +73,24 @@ Order in cut.py: intro, layers, explore, weather, section, ride, viewshed, los, 
   on tilted terrain is not exact.
 - The phone cut is the desktop UI scaled into a 9:16 frame, not a recording of the phone layout.
 - The flight video recorder is shown being started and stopped; its output file is not shown.
+
+## December 2026 cut: "מפה לעם" (`scenes2.py`, `cards2.py`, `cut2.py`)
+
+Outputs `mapa-laam-demo.mp4` (1920x1080, 3:13, 20 features) and `mapa-laam-demo-9x16.mp4`. Brand colours
+(`#044E66` caption chip, `#065B76` pills), Rubik font, address omap.org.il on the opening and closing cards.
+No per-feature title cards any more (they took about 50 s); each scene opens with its caption chip instead.
+`scenes2.py` reuses the link-driven scenes of `scenes.py` and rewrites the ones that used the old floating
+buttons for the nav bar (`#modes [data-nav=...]`, tools list `section[data-pane=tools]`, closing with
+`#tools-close` / `#basemap-close`). It sets `topo-tools-hint` in localStorage so the first-visit tip stays away.
+
+Order: intro, ui (nav, tools list, search "עין עבדת": Enter, then the first MAPI result), bases (photo, OSM,
+2015 photo, terrain over Tel Aviv), timelapse (Harish, 2016 on), satlayers (Sentinel-2 NDVI over the Jezreel
+valley), explore, weather, section, measure (road legs in Jerusalem), ride, viewshed, peaks, drainage, sun,
+realestate (layer on, click opens the parcel card), buildings, over (OVER "מעיינות" over the Jerusalem hills),
+flightsnap, export (STL), share.
+
+```
+python scenes2.py            # or names
+python cards2.py
+python cut2.py
+```
