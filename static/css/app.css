@@ -141,6 +141,14 @@ select{font:inherit;font-size:13.5px;padding:5px 8px;border:1px solid var(--line
 #sheet h3.sub{font-size:13px;color:var(--muted);font-weight:600;margin:14px 0 2px}
 #sheet-grip{display:none}
 #sheet-close{position:absolute;top:8px;left:8px;z-index:2}
+#sheet-tools{position:absolute;top:10px;left:44px;z-index:2;display:none;align-items:center;gap:2px;border:1px solid var(--line,#E5E7EB);background:#fff;color:var(--accent,#065B76);border-radius:999px;padding:3px 10px 3px 8px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+#sheet-tools svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#sheet-tools:hover{background:var(--accent-2,#E8F5F9)}
+body[data-pane=mode]:not([data-mode=explore]) #sheet-tools{display:inline-flex}
+#tl-running{background:var(--accent-2,#E8F5F9);border-radius:10px;padding:7px 10px;font-size:13.5px;margin:4px 0 8px}
+#tl-running b{font-weight:600}
+#tl-running .linkbtn{border:0;background:none;padding:0;font:inherit;color:var(--accent,#065B76);font-weight:600;text-decoration:underline;cursor:pointer}
+.tl-item.running{box-shadow:0 0 0 2px var(--accent,#065B76) inset}
 body.sheet-closed #sheet{display:none}
 .hint{color:var(--muted);font-size:13.5px;line-height:1.45;margin:4px 0 10px}
 .fine{color:var(--muted);font-size:12px;line-height:1.45;margin:10px 0 0}
@@ -305,6 +313,7 @@ body.recording #fly-rec{pointer-events:auto}
   #sheet-grip::before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:#CBD5E1;margin:10px auto 0}
   #sheet.min h2{margin-top:2px}
   #sheet-close{top:2px}
+  #sheet-tools{top:4px}
   /* the dock sits on the sheet and covers the tool column, never the other way round */
   .dock{left:8px;right:8px;bottom:calc(var(--sb) + var(--sheet-h,42vh) + 8px);max-height:calc(100dvh - 62px - var(--sb) - var(--sheet-h,42vh) - 8px)}
   /* the dock never runs up under the search bar: it gets shorter instead */
@@ -600,14 +609,18 @@ body[data-mode=ride] .tl-item[data-mode=ride],body[data-mode=sight] .tl-item[dat
 body[data-mode=drainage] .tl-item[data-mode=drainage],body[data-mode=sun] .tl-item[data-mode=sun],body[data-mode=realestate] .tl-item[data-mode=realestate],
 body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] .tl-item[data-mode=measure],body[data-mode=flight] .tl-item[data-mode=flight]{background:var(--accent);color:#fff}
 /* the running tool, when its panel is not the one in view */
-#tool-chip{position:absolute;z-index:6;top:12px;left:var(--lbar-w,80px);display:flex;align-items:center;gap:2px;background:var(--accent-2);border-radius:999px;box-shadow:var(--shadow);padding:3px 4px 3px 6px}
+#tool-chip{position:absolute;z-index:6;top:62px;right:8px;display:flex;align-items:center;gap:2px;background:var(--accent-2);border-radius:999px;box-shadow:var(--shadow);padding:3px 4px 3px 6px}
 #chip-back{display:flex;align-items:center;gap:6px;border:0;background:none;font:inherit;font-size:14px;padding:4px 6px;cursor:pointer;color:var(--fg)}
 #chip-back svg{width:18px;height:18px;color:var(--accent)}
 #chip-back .fine{margin:0;color:var(--muted)}
 #tool-chip .x{position:static}
 #tool-chip[hidden],body.flying #tool-chip{display:none}
 /* phones: the nav bar names the running tool */
-@media (max-width:760px){#tool-chip{display:none}}
+/* computers: on the start side, beside the nav rail, or left of the panel while another pane is open */
+@media (min-width:761px){
+  #tool-chip{top:66px;right:90px}
+  body:not(.sheet-closed) #tool-chip{right:432px}
+}
 
 /* ---------- one card for a click, in the explore panel ---------- */
 #sheet .feat-card{margin:10px 0 0;background:var(--surface-2);border-radius:10px;padding:8px 10px;font-size:13.5px}

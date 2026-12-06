@@ -649,16 +649,17 @@ const NAV_TOOLS_HTML = $("nav-tool-ic").innerHTML;
 function navSync() {
   const tool = mode !== "explore";
   const open = !document.body.classList.contains("sheet-closed");
-  const on = { explore: pane === "mode" && !tool, layers: pane === "layers", files: pane === "files",
-    tools: pane === "tools" || pane === "export" || (pane === "mode" && tool) };
+  // an item is lit only while its panel is open; with the panel closed the bar is at rest (explore lit when no tool runs)
+  const on = !open ? { explore: !tool } : { explore: pane === "mode" && !tool, layers: pane === "layers", files: pane === "files",
+    tools: pane === "tools" || pane === "export" };
   document.querySelectorAll("#modes [data-nav]").forEach((b) => {
     b.classList.toggle("on", !!on[b.dataset.nav]);
     b.setAttribute("aria-pressed", String(!!on[b.dataset.nav]));
   });
-  // the tools item names the tool that is running
+  // the tools item stays "כלים" and always opens the list; the chip is the way back to a running tool
   const src = tool && document.querySelector(`#sheet [data-pane="tools"] [data-mode="${mode}"]`);
-  $("nav-tool-ic").innerHTML = src ? src.querySelector("svg").outerHTML : NAV_TOOLS_HTML;
-  $("nav-tool-l").textContent = src ? src.textContent.trim() : "כלים";
+  $("nav-tool-ic").innerHTML = NAV_TOOLS_HTML;
+  $("nav-tool-l").textContent = "כלים";
   $("modes").querySelector('[data-nav="tools"]').classList.toggle("running", !!src);
   // the chip: a tool runs but its panel is not the one in view
   const chip = tool && (pane !== "mode" || !open);
@@ -666,6 +667,10 @@ function navSync() {
   if (src) { $("chip-ic").innerHTML = src.querySelector("svg").outerHTML; $("chip-name").textContent = src.textContent.trim(); }
   const xl = src ? `יציאה מ${src.textContent.trim()}` : "יציאה מהכלי";
   $("chip-x").title = xl; $("chip-x").setAttribute("aria-label", xl);
+  // the tools list says which tool is running, with a way back to it and a way out
+  $("tl-running").hidden = !src;
+  if (src) $("tl-run-name").innerHTML = `<b>${src.textContent.trim()}</b>`;
+  document.querySelectorAll('#sheet [data-pane="tools"] .tl-item[data-mode]').forEach((b) => b.classList.toggle("running", tool && b.dataset.mode === mode));
 }
 document.querySelectorAll("#modes [data-nav]").forEach((b) => (b.onclick = () => {
   const n = b.dataset.nav, closed = document.body.classList.contains("sheet-closed");
@@ -677,9 +682,10 @@ document.querySelectorAll("#modes [data-nav]").forEach((b) => (b.onclick = () =>
     return sheetOpen();
   }
   if (n === "tools") {
-    // the running tool's panel, or the list of tools when that panel is already in view
-    if (mode !== "explore" && (pane !== "mode" || closed)) return showPane("mode");
-    return showPane(pane === "tools" && !closed ? "mode" : "tools");
+    // always the list of tools (a running tool keeps running; the chip brings its panel back);
+    // a second press closes the list
+    if (pane === "tools" && !closed) return mode !== "explore" ? sheetClose() : showPane("mode");
+    return showPane("tools");
   }
   // layers and files: a second press closes the pane
   showPane(pane === n && !closed ? "mode" : n);
@@ -689,6 +695,9 @@ $("basemap-close").onclick = () => showPane("mode");
 $("layers-close").onclick = () => showPane("mode");
 $("chip-back").onclick = () => showPane("mode");
 $("chip-x").onclick = () => setMode("explore");
+$("sheet-tools").onclick = () => showPane("tools");
+$("tl-run-back").onclick = () => showPane("mode");
+$("tl-run-x").onclick = () => { setMode("explore"); showPane("tools"); };
 // the old buttons (#legacy-tools) still open their panels when a module clicks them
 $("btn-base").onclick = $("btn-layers").onclick = () => showPane("layers");
 function panesInit() {

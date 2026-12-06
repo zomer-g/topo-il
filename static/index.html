@@ -260,9 +260,11 @@
 <aside id="sheet" aria-live="polite">
   <button id="sheet-grip" aria-label="הקטנה והגדלה של החלונית"></button>
   <button id="sheet-close" class="x" aria-label="סגירה" title="סגירה (לחיצה על המצב בסרגל פותחת שוב)"></button>
+  <button id="sheet-tools" type="button" title="לרשימת הכלים. הכלי הזה ממשיך לפעול על המפה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>כל הכלים</button>
 
   <section data-pane="tools">
     <div class="ph"><b>כלים</b><button id="tools-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+    <div id="tl-running" hidden><span id="tl-run-name"></span> פעיל על המפה. <button type="button" class="linkbtn" id="tl-run-back">חזרה אליו</button> · <button type="button" class="linkbtn" id="tl-run-x">יציאה ממנו</button></div>
     <div id="tl-recent-box" hidden><h3 class="sub">אחרונים</h3><div class="tl-grid" id="tl-recent"></div></div>
     <h3 class="sub">דרכים ותנועה</h3>
     <div class="tl-grid">
