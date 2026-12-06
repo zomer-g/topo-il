@@ -2,18 +2,38 @@
 // Privacy: the page address is sent without its query and #map= hash (so no places,
 // routes or files from the link), no ads features, and nothing at all when the browser
 // asks for Do Not Track / Global Privacy Control, or after the opt-out on the about page
-// (localStorage "topo-no-ga"). Tool clicks are counted by event delegation, so the map
-// modules need no changes.
+// (localStorage "topo-no-ga"). Feature use is counted here, by event delegation and by
+// watching body[data-mode], so the map modules need no changes. Only names of tools,
+// controls, layers and file types are sent: never what was typed, clicked on the map
+// (places) or the content of files.
+//
+// Events (each param is registered in GA Admin as an event-scoped custom dimension):
+//   tool_open      tool, via (list | search | card | link | other)   a mode or shortcut opened
+//   tool_used      tool                     first map click in a tool since it opened
+//   tool_action    tool, control            a button, chip, select or switch inside a tool panel
+//   layer_toggle   layer, on (1/0)          a layers-panel switch
+//   base_change    base                     a base map button
+//   over_layer_add layer                    an OVER catalogue layer added (its public title)
+//   search_submit  kind (text | coords)     Enter in the search box (no text sent)
+//   search_pick    kind (place | command)   a search result chosen
+//   file_open      tool, ext                a route or flight file opened (type only)
+//   file_export    tool, ext                a file saved from a tool (GPX, KML, STL, PNG, video...)
+//   file_download  file_name                the DEM GeoTIFF
+//   nav_open       item                     a nav bar item; share: method
 (function () {
   var ID = "G-TRY95KSB35";
   var host = location.hostname;
-  if (host === "localhost" || host === "127.0.0.1" || host.endsWith(".localhost")) return;
+  var local = host === "localhost" || host === "127.0.0.1" || host.endsWith(".localhost");
+  // locally nothing is sent; localStorage "topo-ga-debug" = "1" logs the events to the console instead
+  var debug = false;
+  try { debug = local && localStorage.getItem("topo-ga-debug") === "1"; } catch (e) {}
+  if (local && !debug) return;
   var off = false;
   try { off = localStorage.getItem("topo-no-ga") === "1"; } catch (e) {}
   if (off || navigator.doNotTrack === "1" || window.doNotTrack === "1" || navigator.globalPrivacyControl) return;
 
   window.dataLayer = window.dataLayer || [];
-  function gtag() { dataLayer.push(arguments); }
+  function gtag() { if (debug) console.log("[ga]", arguments[1], JSON.stringify(arguments[2] || {})); else dataLayer.push(arguments); }
   window.gtag = gtag;
   gtag("js", new Date());
   gtag("config", ID, {
@@ -25,14 +45,115 @@
   var s = document.createElement("script");
   s.async = true;
   s.src = "https://www.googletagmanager.com/gtag/js?id=" + ID;
-  document.head.appendChild(s);
+  if (!debug) document.head.appendChild(s);
 
+  function mode() { return (document.body && document.body.dataset.mode) || ""; }
+  function clip(t) { return String(t || "").replace(/\s+/g, " ").trim().slice(0, 60); }
+  function ext(name) { var m = /\.([a-z0-9]{1,5})$/i.exec(name || ""); return m ? m[1].toLowerCase() : ""; }
+
+  // --- which tool opened, and from where
+  var lastVia = "", lastViaAt = 0, used = false;
+  var linkMode = (/[?&]m=([a-z]+)/.exec(location.search) || [])[1] || "";  // a shared link that opens straight into a tool
+  function via(v) { lastVia = v; lastViaAt = Date.now(); }
+  function onMode(m, how) {
+    used = false;
+    if (!m || m === "explore") return;
+    if (!how && linkMode === m) how = "link";
+    linkMode = "";
+    gtag("event", "tool_open", { tool: m, via: how || (Date.now() - lastViaAt < 2000 ? lastVia : "other") });
+  }
+  if (document.body) {
+    var cur = mode();
+    new MutationObserver(function () { var m = mode(); if (m !== cur) { cur = m; onMode(m); } })
+      .observe(document.body, { attributes: true, attributeFilter: ["data-mode"] });
+    if (cur !== "explore") onMode(cur);
+  }
+
+  // --- first real use of the tool: a click on the map
   document.addEventListener("click", function (e) {
-    var b = e.target.closest && e.target.closest("[data-nav], .tl-item, a[href^='/download/']");
-    if (!b) return;
-    if (b.dataset.nav === "share") gtag("event", "share", { method: "link" });
-    else if (b.dataset.nav) gtag("event", "nav_open", { item: b.dataset.nav });
-    else if (b.dataset.mode || b.dataset.act) gtag("event", "tool_open", { tool: b.dataset.mode || b.dataset.act });
-    else gtag("event", "file_download", { file_name: b.getAttribute("href").split("/").pop() });
+    if (used || !e.target.closest || !e.target.closest(".maplibregl-canvas-container")) return;
+    var m = mode();
+    if (m && m !== "explore") { used = true; gtag("event", "tool_used", { tool: m }); }
   }, true);
+
+  // --- clicks: nav, tools list, search, base maps, OVER, buttons inside a tool
+  var PANEL = "[data-panel], #tl-bar, #exp-pop, #trk-pop, #cam";
+  function panelName(p) { return p.dataset.panel || ({ "tl-bar": "timelapse", "exp-pop": "export", "trk-pop": "files", "cam": "camera" })[p.id] || p.id; }
+  function control(b) {
+    if (b.id) return b.id;
+    for (var k in b.dataset) if (k !== "tip") return k + ":" + b.dataset[k];
+    return clip(b.getAttribute("aria-label") || b.title || b.textContent);
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest && e.target.closest("button, a, [role=button], li");
+    if (!t) return;
+    if (t.matches("a[href^='/download/']")) { gtag("event", "file_download", { file_name: t.getAttribute("href").split("/").pop() }); return; }
+    if (t.dataset.nav === "share") { gtag("event", "share", { method: "link" }); return; }
+    if (t.dataset.nav) { gtag("event", "nav_open", { item: t.dataset.nav }); return; }
+    if (t.classList.contains("tl-item")) {
+      if (t.dataset.mode) via("list");
+      else if (t.dataset.act) gtag("event", "tool_open", { tool: t.dataset.act, via: "list" });
+      return;
+    }
+    if (t.closest("#results")) {
+      var li = t.closest("li");
+      if (li) { var cmd = li.classList.contains("cmd"); via("search"); gtag("event", "search_pick", { kind: cmd ? "command" : "place" }); }
+      return;
+    }
+    if (t.matches("#base button[data-base]")) { gtag("event", "base_change", { base: t.dataset.base }); return; }
+    if (t.closest("#ov-results") && t.tagName === "BUTTON") {
+      var row = t.closest("li"), b = row && row.querySelector("b");
+      gtag("event", "over_layer_add", { layer: clip(b && b.textContent) });
+      return;
+    }
+    if (/^pt-(view|from|to)$/.test(t.id)) via("card");
+    var p = t.closest(PANEL);
+    if (p && (t.tagName === "BUTTON" || t.getAttribute("role") === "button"))
+      gtag("event", "tool_action", { tool: panelName(p), control: control(t) });
+  }, true);
+
+  // --- switches and selects: layers panel, and settings inside a tool
+  document.addEventListener("change", function (e) {
+    var el = e.target;
+    if (!el || !el.matches) return;
+    if (el.matches("input[type=file]")) {
+      var exts = [].slice.call(el.files || []).map(function (f) { return ext(f.name); }).filter(Boolean);
+      if (exts.length) gtag("event", "file_open", { tool: el.id === "fly-input" ? "flight" : "files", ext: exts.join(",") });
+      return;
+    }
+    if (el.matches("#layers input[type=checkbox], #basemap input[type=checkbox]")) {
+      if (el.id) gtag("event", "layer_toggle", { layer: el.id, on: el.checked ? 1 : 0 });
+      return;
+    }
+    var p = el.closest(PANEL);
+    if (p && el.id && (el.matches("select, input[type=checkbox], input[type=radio]")))
+      gtag("event", "tool_action", { tool: panelName(p), control: el.id + (el.tagName === "SELECT" ? ":" + clip(el.value) : el.checked ? ":on" : ":off") });
+  }, true);
+
+  // files dropped on the map (route files, or a flight path in flight mode)
+  addEventListener("drop", function (e) {
+    var fs = e.dataTransfer && e.dataTransfer.files;
+    if (!fs || !fs.length) return;
+    var exts = [].slice.call(fs).map(function (f) { return ext(f.name); }).filter(Boolean);
+    if (exts.length) gtag("event", "file_open", { tool: mode() === "flight" ? "flight" : "files", ext: exts.join(",") });
+  }, true);
+
+  // --- search: Enter in the box (only whether it looked like coordinates)
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || !e.target || e.target.id !== "q") return;
+    var v = e.target.value.trim();
+    if (!v) return;
+    via("search");
+    gtag("event", "search_submit", { kind: /^-?\d+(\.\d+)?\s*[, ]\s*-?\d+(\.\d+)?$/.test(v) ? "coords" : "text" });
+  }, true);
+
+  // --- files saved by a tool: modules save through a temporary <a download>
+  var aClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () {
+    try {
+      if (this.hasAttribute("download") && !/^\/download\//.test(this.getAttribute("href") || ""))
+        gtag("event", "file_export", { tool: mode() || "explore", ext: ext(this.download) || "file" });
+    } catch (e) {}
+    return aClick.apply(this, arguments);
+  };
 })();
