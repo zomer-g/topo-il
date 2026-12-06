@@ -238,7 +238,26 @@
 
     let area = 0;
     for (let i = 0; i < N; i++) if (valid[i]) area += rowA[(i / W) | 0];
-    S = { z, x0: g.x0, y0: g.y0, W, H, raw, dem, valid, dir, acc, L, order: order.subarray(0, qt), root, rowM, OFF, polygon: !!polygon };
+    // "open": cells whose upstream reaches the edge of the area (the same edge the
+    // catchment calls truncated), so part of what drains to them lies outside it.
+    // A river entering from outside looks small here; the click snap prefers it.
+    const open = new Uint8Array(N);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let i = y * W + x;
+      if (!valid[i] || open[i]) continue;
+      let border = x === 0 || y === 0 || x === W - 1 || y === H - 1;
+      for (let k = 0; !border && k < 8; k++) { const ni = i + OFF[k]; if (!valid[ni] && !Number.isNaN(raw[ni])) border = true; }
+      if (!border) continue;
+      // walk downstream from the edge cell, stopping where an earlier walk passed
+      for (let n = 0; n < N; n++) {
+        const k = dir[i];
+        if (k >= 8) break;
+        i += OFF[k];
+        if (open[i]) break;
+        open[i] = 1;
+      }
+    }
+    S = { z, x0: g.x0, y0: g.y0, W, H, raw, dem, valid, dir, acc, L, open, order: order.subarray(0, qt), root, rowM, OFF, polygon: !!polygon };
     const tl = pxToLngLat(g.x0, g.y0, z), br = pxToLngLat(g.x0 + W, g.y0 + H, z);
     return { W, H, z, cellM: rowM[H >> 1], areaKm2: area / 1e6, flatFrac: nFlat / nValid, ms: Date.now() - t0,
              bbox: [tl[0], br[1], br[0], tl[1]] };
@@ -498,13 +517,15 @@
   // ---------- the catchment above a point ----------
   async function catchment({ lng, lat, streamKm2, snapM = 80 }) {
     if (!S) throw new Error("אין חישוב");
-    const { W, H, valid, dir, acc, L, dem, raw, rowM, OFF } = S;
+    const { W, H, valid, dir, acc, L, dem, raw, rowM, OFF, open } = S;
     const p = lngLatToPx(lng, lat, S.z);
     let x = Math.floor(p[0] - S.x0), y = Math.floor(p[1] - S.y0);
     if (x < 0 || y < 0 || x >= W || y >= H || !valid[y * W + x]) return { outside: true };
-    // a click is rarely right on the channel: snap to the nearest stream cell
+    // a click is rarely right on the channel: snap to the cell that drains the most
+    // within the radius (as GIS "snap pour point" does), so a click by a river or on
+    // a dam takes the river itself, not a gully that happens to be closer
     const r = Math.min(60, Math.max(2, Math.round(snapM / rowM[y]))), thr = streamKm2 * 1e6;
-    let o = y * W + x, bestD = Infinity, bestA = -1;
+    let o = y * W + x, bestD = Infinity, bestA = -1, bestO = -1;
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const d2 = dx * dx + dy * dy;
       if (d2 > r * r) continue;
@@ -512,7 +533,9 @@
       if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
       const j = ny * W + nx;
       if (!valid[j] || acc[j] < thr) continue;
-      if (d2 < bestD || (d2 === bestD && acc[j] > bestA)) { bestD = d2; bestA = acc[j]; o = j; }
+      // a channel fed from outside the area first (its true size is unknown here), then the largest
+      const oj = open[j];
+      if (oj > bestO || (oj === bestO && (acc[j] > bestA || (acc[j] === bestA && d2 < bestD)))) { bestO = oj; bestD = d2; bestA = acc[j]; o = j; }
     }
     x = o % W; y = (o - x) / W;
     // upstream cells: those whose flow leads to o
