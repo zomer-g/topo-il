@@ -209,6 +209,19 @@
   <input type="range" id="sat-op" min="10" max="100" step="5" value="85" aria-label="שקיפות שכבות הלוויין">
   <p class="fine" id="sat-zoom" hidden></p>
   <p class="fine">נקרא ישירות מ-Microsoft Planetary Computer, NASA GIBS ו-DLR. הרזולוציה בסוגריים היא הפרט הקטן ביותר שהחיישן רואה.</p>
+  <h3>משרד החקלאות</h3>
+  <label class="chk" title="כ-200 אלף חלקות: גידול, ענף, כיסוי וסוג המים, מזום 13"><input type="checkbox" id="moag-ag" data-name="חלקות חקלאיות"> חלקות חקלאיות: מה גדל ואיך (מזום 13)</label>
+  <div id="moag-ag-opts" class="sat-opts" hidden><div id="moag-ag-legend" class="sat-classes"></div></div>
+  <label class="chk" title="שמורות היער שהוכרזו לפי פקודת היערות, אוקטובר 2025"><input type="checkbox" id="moag-fr" data-name="שמורות יער"> שמורות יער מוכרזות</label>
+  <label class="chk" title="רצועות בין יישובים לשטחים פתוחים, צבועות לפי רמת הסיכון לשריפה, מזום 9"><input type="checkbox" id="moag-fb" data-name="חיץ שריפות"> אזורי חיץ למניעת שריפות</label>
+  <div id="moag-fb-opts" class="sat-opts" hidden><div id="moag-fb-legend" class="sat-ramp"></div></div>
+  <label class="chk" title="קווי תת-האגנים של רשויות הניקוז, עם שטח ואחוז שטח בנוי, מזום 9"><input type="checkbox" id="moag-sb" data-name="תת-אגני ניקוז"> תת-אגני ניקוז</label>
+  <label class="chk" title="מפעלי ניקוז שאושרו לפי חוק הניקוז, מזום 9"><input type="checkbox" id="moag-dw" data-name="מפעלי ניקוז"> מפעלי ניקוז מאושרים</label>
+  <label class="chk" title="כ-2,500 עצים ותיקים, עם מין, גיל משוער, גובה וסיפור"><input type="checkbox" id="moag-ht" data-name="עצי מורשת"> עצי מורשת</label>
+  <label class="chk" title="מפת חבורות הקרקע 1:250,000 (דן וראז, 1970)"><input type="checkbox" id="moag-sl" data-name="חבורות קרקע"> חבורות קרקע</label>
+  <div id="moag-sl-opts" class="sat-opts" hidden><div id="moag-sl-legend" class="sat-classes"></div><p class="fine">8 החבורות הנפוצות. לחיצה על המפה מראה את החבורה במקום.</p></div>
+  <p class="fine" id="moag-zoom" hidden></p>
+  <p class="fine">נקרא ישירות מ<a href="https://data1-moag.opendata.arcgis.com" target="_blank" rel="noopener">אתר המידע הגיאוגרפי הפתוח</a> של משרד החקלאות וביטחון המזון. השכבות אינן מהוות אסמכתא לכל עניין, והמשרד לא נותן חסות לאתר הזה.</p>
   <h3>שכבות מ-OVER</h3>
   <div id="ov-on" hidden></div>
   <p class="fine" id="ov-max" hidden>מוצגות 5 שכבות, המספר המרבי. הסירו שכבה כדי להוסיף אחרת.</p>
@@ -270,6 +283,7 @@
     <!-- one card for a click: the point above, then what lies under it (docs/ux-research.md) -->
     <div id="wx-card" class="feat-card" hidden></div>
     <div id="ov-card" class="ov-pop feat-card" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
+    <div id="moag-card" class="ov-pop feat-card" hidden><button class="x" id="moag-card-x" aria-label="סגירה"></button><div id="moag-card-body"></div></div>
     <p class="re-info feat-card" id="re-info" hidden></p>
     <p class="re-info feat-card" id="bld-info" hidden></p>
     <div class="pc-card" id="pc-card" hidden></div>

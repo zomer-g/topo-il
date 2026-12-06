@@ -5,6 +5,7 @@
 // Not in the link: the layers themselves are saved by their own modules.
 
 import * as state from "./state.js";
+import { LAYERS as MOAG, layerIds as moagIds } from "./moag.js";
 
 const $ = (id) => document.getElementById(id);
 export const norm = (s) => (s || "").toLowerCase().replace(/[֑-ׇ"'׳״\-–,.()]/g, " ").replace(/\s+/g, " ").trim();
@@ -54,6 +55,7 @@ function filter() {
 const LAYER_IDS = {
   "l-contours": ["contour-lines", "contour-labels"], "l-hillshade": ["hillshade"], "l-bike": ["bike-osm"],
   "l-weather": ["x-wx-dot", "x-wx-lbl"], "l-buildings": ["building-3d"], "ly-bld": ["x-bld"], "ly-re": ["x-re-fill", "x-re-line"],
+  ...Object.fromEntries(MOAG.map((l) => ["moag-" + l.id, moagIds(l.id)])),
 };
 const OPACITY = { fill: ["fill-opacity"], line: ["line-opacity"], circle: ["circle-opacity", "circle-stroke-opacity"], raster: ["raster-opacity"],
   "fill-extrusion": ["fill-extrusion-opacity"], symbol: ["text-opacity", "icon-opacity"], hillshade: ["hillshade-exaggeration"] };
@@ -167,7 +169,7 @@ function normColor(c) {
 // ---------- saved layer sets (Gaia's "map packs"): per viewer, in this browser ----------
 // A set keeps the link keys that describe the map's look, not the place or the mode;
 // choosing one rewrites those keys in the link and reloads, since the link holds the view.
-const SET_KEYS = ["b", "y", "l", "v", "x", "sat", "ov", "realestate", "buildings"];
+const SET_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "ov", "realestate", "buildings"];
 const SETS = "topo-layer-sets";
 function setsGet() { try { return JSON.parse(localStorage.getItem(SETS)) || []; } catch { return []; } }
 function setsPut(a) { try { localStorage.setItem(SETS, JSON.stringify(a)); } catch {} drawSets(); }

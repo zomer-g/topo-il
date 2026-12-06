@@ -560,8 +560,8 @@ body.recording #fly-rec{pointer-events:auto}
   background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:10px 14px 8px;overscroll-behavior:contain}
 #ov-card[hidden]{display:none}
 #ov-card-x{position:sticky;top:0;float:left;margin:-4px -6px 0 0;background:var(--bg)}
-#ov-card dl{grid-template-columns:minmax(0,38%) minmax(0,1fr)}
-#ov-card dt{max-width:none}
+#ov-card dl,#moag-card dl{grid-template-columns:minmax(0,38%) minmax(0,1fr)}
+#ov-card dt,#moag-card dt{max-width:none}
 
 /* layers panel: search on top filters the toggles; chips for the layers that are on (layerpanel.js) */
 #layers>.ov-q{margin:4px 0 2px}
@@ -612,13 +612,21 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 /* ---------- one card for a click, in the explore panel ---------- */
 #sheet .feat-card{margin:10px 0 0;background:var(--surface-2);border-radius:10px;padding:8px 10px;font-size:13.5px}
 #sheet #ov-card{position:relative;left:auto;right:auto;bottom:auto;z-index:auto;max-height:none;overflow:visible;box-shadow:none}
+#sheet #moag-card{position:relative;left:auto;right:auto;bottom:auto;z-index:auto;max-height:none;overflow:visible;box-shadow:none}
 #sheet #ov-card-x{position:absolute;top:2px;left:2px;float:none;margin:0;background:none}
+#sheet #moag-card-x{position:absolute;top:2px;left:2px;float:none;margin:0;background:none}
 #sheet #ov-card .ov-h{display:block;margin:0 0 6px 26px}
+#sheet #moag-card .ov-h{display:block;margin:0 0 6px 26px}
 #sheet #ov-card dl{display:grid;gap:2px 10px;margin:0;font-size:12.5px}
+#sheet #moag-card dl{display:grid;gap:2px 10px;margin:0;font-size:12.5px}
 #sheet #ov-card dd{margin:0;overflow-wrap:anywhere}
+#sheet #moag-card dd{margin:0;overflow-wrap:anywhere}
 #sheet #ov-card dt{color:var(--muted);overflow-wrap:anywhere}
+#sheet #moag-card dt{color:var(--muted);overflow-wrap:anywhere}
 #sheet #ov-card .ov-sec+.ov-sec{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+#sheet #moag-card .ov-sec+.ov-sec{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
 #sheet #ov-card .ov-sep{border:0;border-top:1px dashed var(--line);margin:6px 0}
+#sheet #moag-card .ov-sep{border:0;border-top:1px dashed var(--line);margin:6px 0}
 #wx-card .wx-t{font-size:22px;font-weight:700}
 #wx-card dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:4px 0}
 #wx-card dt{color:var(--muted)}

@@ -52,6 +52,11 @@
 - Link: `sat=on:<ids joined by .>;v:<s2 view>;d:90;o:<opacity %>` (defaults tc, 30, 85 left out).
 - The annual Sentinel base map (`b=s2`) shows `#s2-note` past z14.5 ("10 מטר לפיקסל", button to the aerial photo), since 10 m is the sensor's limit.
 
+## Ministry of Agriculture layers (`static/js/moag.js`, key `moag`, prototype)
+- Layers panel "משרד החקלאות": agricultural plots (`ag`, from z13), forest reserves (`fr`), fire buffers (`fb`), drainage sub-basins (`sb`), approved drainage works (`dw`), heritage trees (`ht`), soil groups (`sl`). Read live from the ministry's ArcGIS Online feature services (`services3.arcgis.com/Fqk0gVrfcnumlR5m`, CORS *, no key), the open-data Hub behind magal.moag.gov.il "מידע חופשי", listed on data.gov.il as `ministry_of_agriculture/gis` under the data.gov.il licence (credit required, no endorsement).
+- Each layer is fetched in fixed-zoom cells (`tz`) in view, envelope queries as GeoJSON, thinned per cell, paged past `maxRecordCount`, merged by OBJECTID; 4 in flight, 400-cell LRU, shared back-off on 429/5xx. Click card `#moag-card` in the explore panel. Heritage tree reporter name and e-mail are never requested.
+- Link: `moag=on:ag.fr`. Findings, terms and the layer list: `docs/moag-layers.md`.
+
 ## Real-estate layer (`static/js/realestate.js`, key `realestate`)
 - A layer, not a mode (phase 3): "מחירי דיור" (`#ly-re`) in the layers panel group "עיר ונדל"ן", its settings in `#ly-re-opts` under the toggle. main.js `LAYER_MODS`/`layerMod` calls the module's `activate`/`deactivate`, routes explore clicks to `onClick`, and registers the key with `mode: false`, saved while on (`realestate=on:1` when everything is default). Old links `m=realestate` open explore with the layer on.
 - Areas coloured by the median normalised price per sqm of home deals (Tax Authority register). Data comes straight from OVER in the browser: `GET https://www.over.org.il/api/deals/price-map/{level}/{z}/{x}/{y}.geojson?kind=apt|house|res&years=1..5`. That endpoint lives in the OVER repo (`app/api/price_map.py`, `app/services/price_map_index.py`, OVER PR #82, live). It answers each level at one tile zoom only: hood and stat z12, gush z13, parcel z15. An area crossing tiles comes back whole in each, so the client merges by `properties.id`.
