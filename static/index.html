@@ -25,6 +25,19 @@
 <meta property="og:image:alt" content="מפה לעם: תבליט הרי יהודה וים המלח, מפה טופוגרפית תלת-ממדית של ישראל">
 <meta name="twitter:card" content="summary_large_image">
 <script src="/static/js/analytics.js" defer></script>
+<script>
+// a clean link (no query, no #map= camera) opens on one of a few chosen views, a
+// different one than last time; main.js then reads it as the start camera
+(function () {
+  if (location.search.length > 1 || location.hash.length > 3) return;
+  var V = ["13.31/32.81583/34.98351/171.1/68", "12.82/31.77925/35.21516/-35.3/65", "12.43/32.56637/35.13001/167.1/64"];
+  var last = -1, i;
+  try { var s = localStorage.getItem("topo-start-view"); if (s !== null) last = +s; } catch (e) {}
+  do { i = Math.floor(Math.random() * V.length); } while (V.length > 1 && i === last);
+  try { localStorage.setItem("topo-start-view", i); } catch (e) {}
+  history.replaceState(null, "", location.pathname + "#map=" + V[i]);
+})();
+</script>
 <link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
 <link rel="stylesheet" href="/static/css/fonts.css">
 <link rel="stylesheet" href="/static/css/app.css">

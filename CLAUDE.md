@@ -16,6 +16,7 @@
 
 ## Share link / view state (`static/js/state.js`)
 - The URL always holds the whole view, kept live with `history.replaceState` (so a reload restores it too). The nav bar's "שיתוף" (`data-nav=share`, which calls `state.share`) copies it (toast "הקישור הועתק"), or opens `navigator.share` on touch phones.
+- Start views: a clean link (no query, no hash) gets one of a few chosen `#map=` views from an inline script in the head of `static/index.html` (list `V`), never the same one twice in a row (localStorage `topo-start-view`), before main.js reads the camera. Links with any query keep the old whole-country fit.
 - Camera: MapLibre's own `#map=` hash. Everything else is in the query: `?m=ride&b=sat&l=chd&x=2&t=0&cam=1&ride=a:31.7683,35.2137;b:31.73,35.15;u:1;r:2`. Top-level keys are main.js's (m mode, b base, y Sentinel-2 year, l layers c/h/d/k or "-", x exaggeration, t=0 for 3D off, cam=1); only non-defaults are written.
 - A module plugs in with `state.register(key, module, { mode })` in main.js. Map modes (`mode: true`) are saved only while active; other modules always. The module exports:
   - `getState()`: a small plain object, or null for nothing to save. Values: numbers, booleans, short strings, points `{lng, lat}` (written as `lat,lng` at 5 decimals) or arrays of points. null/empty values are dropped, so skip defaults.
