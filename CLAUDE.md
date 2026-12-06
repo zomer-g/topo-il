@@ -1,6 +1,6 @@
 # topo-il
 
-3D topographic map of Israel. Owner: Guy Zomer. Talk to him in Hebrew; any Hebrew UI text must be RTL. Never use the em dash character in any text.
+3D topographic map of Israel, public name "מפה לעם" (was "טופו ישראל"; the project id stays `topo-il`, and so do link keys, localStorage keys and the flight file KML/GPX ids). Colours and font follow Guy's "גרסאות לעם" (OVER): see `docs/branding.md`. Owner: Guy Zomer. Talk to him in Hebrew; any Hebrew UI text must be RTL. Never use the em dash character in any text.
 
 ## Hosting
 - xhostd project `topo-il` (template `app`, Python/FastAPI), prod at https://topo-il-zomerg.xhostd.app

@@ -215,7 +215,7 @@ async function startRec(r) {
     g.direction = "rtl"; g.textAlign = "right";
     const fs = Math.round(11 * dpr);
     g.font = `${fs}px system-ui, sans-serif`;
-    const text = "טופו ישראל · " + credit;
+    const text = "מפה לעם · " + credit;
     const w = Math.min(cv.width - 8 * dpr, g.measureText(text).width + 12 * dpr);
     g.fillStyle = "rgba(255,255,255,.75)";
     g.fillRect(cv.width - w - 4 * dpr, cv.height - fs - 10 * dpr, w, fs + 8 * dpr);
@@ -235,7 +235,7 @@ async function startRec(r) {
   const types = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
   const type = types.find((t) => MediaRecorder.isTypeSupported(t)) || "";
   const mr = new MediaRecorder(cv.captureStream(30), { mimeType: type, videoBitsPerSecond: 12e6 });
-  const chunks = [], s = seq(), name = `topo-il-sentinel-${label(s[0])}-${label(s[s.length - 1])}`.replace(/[^\w֐-׿-]+/g, "-");
+  const chunks = [], s = seq(), name = `mapa-laam-sentinel-${label(s[0])}-${label(s[s.length - 1])}`.replace(/[^\w֐-׿-]+/g, "-");
   mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   mr.onstop = () => {
     if (!mr.keep) return;

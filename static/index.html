@@ -3,14 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>טופו ישראל, מפה טופוגרפית תלת-ממדית</title>
+<title>מפה לעם, מפה טופוגרפית תלת-ממדית של ישראל</title>
 <meta name="description" content="מפה טופוגרפית תלת-ממדית של ישראל: תבליט, קווי גובה, מסלולי אופניים עם מינימום עליות וניתוח שטח שולט ונשלט.">
 <link rel="icon" href="/static/icons/favicon.ico" sizes="48x48">
 <link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="manifest" href="/static/manifest.webmanifest">
-<meta name="theme-color" content="#1f7a4d">
+<meta name="theme-color" content="#044E66">
+<meta name="apple-mobile-web-app-title" content="מפה לעם">
+<meta property="og:site_name" content="מפה לעם">
+<meta property="og:title" content="מפה לעם, מפה טופוגרפית תלת-ממדית של ישראל">
+<meta property="og:description" content="מפה טופוגרפית תלת-ממדית של ישראל: תבליט, קווי גובה, מסלולי אופניים עם מינימום עליות וניתוח שטח שולט ונשלט.">
+<meta property="og:locale" content="he_IL">
 <link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
+<link rel="stylesheet" href="/static/css/fonts.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <link rel="stylesheet" href="/static/css/section.css">
 <link rel="preconnect" href="https://tiles.openfreemap.org">
@@ -20,7 +26,7 @@
 <div id="map" aria-label="מפה"></div>
 
 <header id="top">
-  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20 9 7l4 7 3-4 6 10z"/></svg><span>טופו ישראל</span></div>
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 20 9 7l4 7 3-4 6 10z"/><path class="snow" d="M7.4 10 9 7l1.6 3-1.6 1.1z"/></svg><span>מפה לעם</span></div>
   <!-- one menu for help, about and settings (docs/ux-research.md, phase 1) -->
   <div id="menu-wrap">
     <button id="btn-help" type="button" title="מדריך, אודות והגדרות" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.3a2.8 2.8 0 1 1 3.8 2.6c-.7.3-1.1.9-1.1 1.6v.6"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></svg><span>מדריך</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>

@@ -905,7 +905,7 @@ function record() {
     g.drawImage(src, 0, 0, cv.width, cv.height);
     const fs = Math.round(11 * dpr);
     g.font = `${fs}px system-ui, sans-serif`;
-    const text = "טופו ישראל · " + credit;
+    const text = "מפה לעם · " + credit;
     const w = Math.min(cv.width - 8 * dpr, g.measureText(text).width + 12 * dpr);
     g.fillStyle = "rgba(255,255,255,.75)";
     g.fillRect(cv.width - w - 4 * dpr, cv.height - fs - 10 * dpr, w, fs + 8 * dpr);
@@ -924,7 +924,7 @@ function record() {
     const blob = new Blob(chunks, { type: mr.mimeType || "video/webm" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "topo-il-flight." + (blob.type.includes("mp4") ? "mp4" : "webm");
+    a.download = "mapa-laam-flight." + (blob.type.includes("mp4") ? "mp4" : "webm");
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast("הסרטון הורד", { type: "success" });

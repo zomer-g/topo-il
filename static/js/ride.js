@@ -246,10 +246,10 @@ function gpx() {
   const r = routes[sel];
   if (!r) return;
   const pts = r.coords.map((p) => `<trkpt lat="${p[1]}" lon="${p[0]}"><ele>${p[2]}</ele></trkpt>`).join("\n");
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="topo-il" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><copyright author="OpenStreetMap contributors"><license>https://opendatacommons.org/licenses/odbl/</license></copyright><link href="https://www.openstreetmap.org/copyright"><text>Route based on OpenStreetMap data</text></link></metadata>\n<trk><name>${r.label}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="mapa-laam" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><copyright author="OpenStreetMap contributors"><license>https://opendatacommons.org/licenses/odbl/</license></copyright><link href="https://www.openstreetmap.org/copyright"><text>Route based on OpenStreetMap data</text></link></metadata>\n<trk><name>${r.label}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>`;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([xml], { type: "application/gpx+xml" }));
-  a.download = "topo-il-route.gpx";
+  a.download = "mapa-laam-route.gpx";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast("קובץ ה-GPX הורד", { type: "success" });

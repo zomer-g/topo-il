@@ -312,7 +312,7 @@ function download(kind) {
   const text = kind === "kml" ? kml(P) : gpx(P);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: kind === "kml" ? "application/vnd.google-earth.kml+xml" : "application/gpx+xml" }));
-  a.download = "topo-il-flight." + kind;
+  a.download = "mapa-laam-flight." + kind;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toastOk(kind === "kml" ? "קובץ ה-KML הורד" : "קובץ ה-GPX הורד");
@@ -342,7 +342,7 @@ function stops(P) {
 }
 const n6 = (v) => +v.toFixed(6), n1 = (v) => +v.toFixed(1);
 const esc = (s) => String(s).replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
-const TITLE = "טיסה בטופו ישראל";
+const TITLE = "טיסה במפה לעם";
 
 function kml(P) {
   const line = cams(P, 1500).map((c) => `${n6(c.lng)},${n6(c.lat)},${n1(c.alt)}`).join(" ");
@@ -363,7 +363,7 @@ function kml(P) {
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
 <Document>
   <name>${TITLE}</name>
-  <description>${esc(`אורך ${fmt.km(P.L)}, משך ${clock(P.T)}. בגוגל ארץ: לחיצה כפולה על "סיור הטיסה" מפעילה אותו. נוצר בטופו ישראל, ${location.origin}`)}</description>
+  <description>${esc(`אורך ${fmt.km(P.L)}, משך ${clock(P.T)}. בגוגל ארץ: לחיצה כפולה על "סיור הטיסה" מפעילה אותו. נוצר במפה לעם, ${location.origin}`)}</description>
   <ExtendedData><Data name="${KEY}"><value>${esc(JSON.stringify({ ver: 1, ...P.state }))}</value></Data></ExtendedData>
   <Style id="path"><LineStyle><color>ffa03f6b</color><width>3</width></LineStyle></Style>
   <Style id="pt"><IconStyle><scale>0.7</scale></IconStyle></Style>
@@ -393,7 +393,7 @@ function gpx(P) {
   const trk = cams(P, 1500).map((c) => `<trkpt lat="${n6(c.lat)}" lon="${n6(c.lng)}"><ele>${n1(c.alt)}</ele><time>${time(c.d)}</time></trkpt>`).join("\n");
   const wpt = P.points.map((q, i) => `<wpt lat="${n6(q.lat)}" lon="${n6(q.lng)}"><ele>${n1(P.camera(Math.min(q.d, P.L)).alt)}</ele><name>${i + 1}</name></wpt>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="topo-il" xmlns="http://www.topografix.com/GPX/1/1" xmlns:topoil="${NS}">
+<gpx version="1.1" creator="mapa-laam" xmlns="http://www.topografix.com/GPX/1/1" xmlns:topoil="${NS}">
 <metadata><name>${TITLE}</name><extensions><topoil:flight>${esc(JSON.stringify({ ver: 1, ...P.state }))}</topoil:flight></extensions></metadata>
 ${wpt}
 <trk><name>${TITLE}</name><trkseg>

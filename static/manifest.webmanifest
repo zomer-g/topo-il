@@ -1,12 +1,13 @@
 {
-  "name": "טופו ישראל",
-  "short_name": "טופו ישראל",
+  "name": "מפה לעם",
+  "short_name": "מפה לעם",
+  "description": "מפה טופוגרפית תלת-ממדית של ישראל",
   "lang": "he",
   "dir": "rtl",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6f4ef",
-  "theme_color": "#1f7a4d",
+  "background_color": "#F6F6F6",
+  "theme_color": "#044E66",
   "icons": [
     { "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

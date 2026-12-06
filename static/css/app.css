@@ -1,10 +1,13 @@
 /* topo-il interface. The rules for what goes where, button types, wording and
    notices are in docs/ux-spec.md; shared pieces are marked "shared". */
 :root{
-  --bg:#ffffff; --fg:#1d2420; --muted:#5f6b64; --line:#e3e7e4; --accent:#1f7a4d; --accent-2:#e8f3ed;
-  --soft:#f4f7f5; --danger:#b3261e; --danger-bg:#fbe9e7; --ok-bg:#e5f5ea; --ok-fg:#1b6b3a; --warn-bg:#fdf1e3; --warn-fg:#8a4b0c;
+  /* "לעם" family palette (as on over.org.il, docs/branding.md): --brand is the
+     header teal, --accent the key brand teal for buttons, links and focus */
+  --bg:#ffffff; --fg:#111827; --muted:#464F5E; --line:#E5E7EB; --accent:#065B76; --accent-2:#E8F5F9;
+  --brand:#044E66; --brand-deep:#003647; --surface-2:#F1F5F9;
+  --soft:#F1F5F9; --danger:#b3261e; --danger-bg:#fbe9e7; --ok-bg:#e5f5ea; --ok-fg:#1b6b3a; --warn-bg:#fdf1e3; --warn-fg:#8a4b0c;
   --shadow:0 4px 18px rgba(20,30,25,.18); --r:14px; --btn-h:34px;
-  font-family:system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif;
+  font-family:"Rubik",system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -12,12 +15,15 @@ html,body{margin:0;height:100%;overflow:hidden;color:var(--fg)}
 #map{position:absolute;inset:0}
 button{font:inherit;color:inherit;cursor:pointer}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+/* links inside panel text (menu links keep their own colour) */
+.fine a,.panel-foot a{color:var(--accent)}
 
 /* ---------- top bar (start side) ---------- */
 #top{position:absolute;top:12px;right:12px;z-index:5;display:flex;gap:10px;align-items:flex-start;max-width:calc(100% - 90px)}
-.brand{display:flex;align-items:center;gap:6px;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:9px 12px;font-weight:700;white-space:nowrap;height:42px}
-.brand svg{fill:var(--accent);stroke:none}
+.brand{display:flex;align-items:center;gap:6px;background:var(--brand);color:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:9px 12px;font-weight:700;white-space:nowrap;height:42px}
+.brand svg{fill:#fff;stroke:none}
+.brand svg .snow{fill:#9CD9EA}
 #search{position:relative;width:320px;max-width:100%}
 #btn-help{display:flex;align-items:center;gap:6px;background:var(--accent);color:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:9px 13px;font-weight:700;text-decoration:none;white-space:nowrap;height:42px}
 #btn-help:hover{filter:brightness(1.1)}
@@ -58,7 +64,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .tgroup .tool:hover{background:var(--accent-2)}
 .tgroup .tool.on,.tgroup .tool.on:hover{background:var(--accent);color:#fff}
 /* value beside a slider: click to type an exact number (numedit.js) */
-output.editable{cursor:text;border-bottom:1px dashed #b9c3bd;padding:0 2px;border-radius:3px}
+output.editable{cursor:text;border-bottom:1px dashed #94A3B8;padding:0 2px;border-radius:3px}
 output.editable:hover,output.editable:focus-visible{background:var(--accent-2);color:var(--fg);outline:none}
 input.numedit{width:76px;font:inherit;font-size:13px;padding:1px 4px;border:1px solid var(--accent);border-radius:6px;text-align:left;color:var(--fg)}
 .numedit-u{margin-inline-start:4px;color:var(--muted)}
@@ -91,7 +97,7 @@ body.pop-open #cam{display:none}
 .x:hover{background:var(--accent-2);color:var(--fg)}
 
 /* ---------- shared: controls ---------- */
-.seg{display:flex;background:#f1f4f2;border-radius:11px;padding:3px;gap:2px;margin:6px 0}
+.seg{display:flex;background:var(--surface-2);border-radius:11px;padding:3px;gap:2px;margin:6px 0}
 .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:7px 4px;font-size:13px;min-width:0}
 .seg button.on{background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.12);font-weight:600}
 .seg.small button{font-size:12px;padding:6px 2px}
@@ -159,7 +165,7 @@ dt{color:var(--muted)} dd{margin:0}
 .notice.error{background:var(--danger-bg);color:var(--danger)}
 .notice.warn{background:var(--warn-bg);color:var(--warn-fg);font-size:12.5px}
 /* shared: loading. .loading for short waits, .progress when progress is known */
-.progress{height:6px;background:#eef1ef;border-radius:3px;overflow:hidden;margin:8px 0}
+.progress{height:6px;background:#E5E7EB;border-radius:3px;overflow:hidden;margin:8px 0}
 .progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
 .progress.indet i{width:35%!important;animation:indet 1.1s ease-in-out infinite}
 @keyframes indet{from{transform:translateX(100%)}to{transform:translateX(-300%)}}
@@ -215,7 +221,7 @@ body.flying #pano,body.flying #profile{display:none}
 #readout:empty{display:none}
 
 /* ---------- shared: notices (util.js notify) ---------- */
-#toast{position:absolute;z-index:20;top:66px;left:50%;transform:translateX(-50%);max-width:min(460px,calc(100% - 130px));background:#1d2420;color:#fff;border-radius:12px;padding:9px 15px;font-size:14px;line-height:1.4;box-shadow:var(--shadow);cursor:pointer;text-align:center}
+#toast{position:absolute;z-index:20;top:66px;left:50%;transform:translateX(-50%);max-width:min(460px,calc(100% - 130px));background:#111827;color:#fff;border-radius:12px;padding:9px 15px;font-size:14px;line-height:1.4;box-shadow:var(--shadow);cursor:pointer;text-align:center}
 #toast.t-success{background:var(--ok-fg)}
 #toast.t-success::before{content:"✓";font-weight:700;margin-left:7px}
 #toast.t-error{background:var(--danger)}
@@ -237,7 +243,7 @@ body.flying #pano,body.flying #profile{display:none}
 
 /* ---------- flight player ---------- */
 #fly-bar{max-width:720px;margin-inline-start:auto;flex-direction:row;gap:10px;align-items:center;padding:8px 10px}
-#fly-bar .tool{box-shadow:none;background:#f1f4f2}
+#fly-bar .tool{box-shadow:none;background:var(--surface-2)}
 #fly-bar .tool.on{background:var(--accent);color:#fff}
 #fly-play .i-pause,#fly-play.on .i-play{display:none}
 #fly-play.on .i-pause{display:block}
@@ -296,7 +302,7 @@ body.recording #fly-rec{pointer-events:auto}
   #sheet.drag{transition:none;overflow:hidden}
   /* the handle is the whole top strip: tap toggles, swipe down closes, swipe up opens */
   #sheet-grip{display:block;position:sticky;top:0;z-index:1;width:calc(100% + 32px);height:30px;margin:0 -16px -6px;border:0;padding:0;background:var(--bg);touch-action:none}
-  #sheet-grip::before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:#b9c2bd;margin:10px auto 0}
+  #sheet-grip::before{content:"";display:block;width:44px;height:5px;border-radius:3px;background:#CBD5E1;margin:10px auto 0}
   #sheet.min h2{margin-top:2px}
   #sheet-close{top:2px}
   /* the dock sits on the sheet and covers the tool column, never the other way round */
@@ -365,7 +371,7 @@ body.recording #fly-rec{pointer-events:auto}
 .trk-line .btn,.trk-act .btn{min-height:30px;padding:3px 10px;font-size:12.5px}
 .trk-file .notice{margin:6px 0;padding:6px 9px}
 .trk-file>.fine{margin:4px 0}
-#trk-drop{position:fixed;inset:0;z-index:30;background:rgba(31,122,77,.18);border:4px dashed var(--accent);display:grid;place-items:center;pointer-events:none}
+#trk-drop{position:fixed;inset:0;z-index:30;background:rgba(6,91,118,.18);border:4px dashed var(--accent);display:grid;place-items:center;pointer-events:none}
 #trk-drop div{background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:14px 22px;font-weight:700;font-size:16px}
 #fly-sel button.on,#fly-file .chips button.on,#fly-snap-kinds button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 #fly-sel button.own{font-weight:700}
@@ -377,10 +383,10 @@ body.recording #fly-rec{pointer-events:auto}
 #fly-dial{width:140px;height:140px;flex:none;touch-action:none;cursor:grab;user-select:none}
 #fly-dial:active{cursor:grabbing}
 #fly-dial:focus-visible{outline:2px solid var(--accent);border-radius:50%}
-#fly-dial .dial-face{fill:#f1f4f2;stroke:#cfd8d3;stroke-width:1.5}
-#fly-dial .tick{stroke:#9aa8a0;stroke-width:1}
-#fly-dial .tick.major{stroke:#1d2420;stroke-width:2}
-#fly-dial .tick-l{font-size:9px;fill:#4a5650;text-anchor:middle;dominant-baseline:middle}
+#fly-dial .dial-face{fill:var(--surface-2);stroke:#CBD5E1;stroke-width:1.5}
+#fly-dial .tick{stroke:#94A3B8;stroke-width:1}
+#fly-dial .tick.major{stroke:#111827;stroke-width:2}
+#fly-dial .tick-l{font-size:9px;fill:#464F5E;text-anchor:middle;dominant-baseline:middle}
 #fly-dial .dial-plane{fill:#6b3fa0}
 #fly-dial .dial-needle{stroke:var(--accent);stroke-width:3;stroke-linecap:round}
 #fly-dial .dial-knob{fill:#fff;stroke:var(--accent);stroke-width:3}
@@ -401,7 +407,7 @@ body.recording #fly-rec{pointer-events:auto}
 .re-legend .re-unit{width:100%}
 .re-legend .re-ramp{min-width:100%;direction:ltr}
 .re-legend .re-ends{display:flex;justify-content:space-between;width:100%;flex-direction:row-reverse}
-.re-info{background:#f1f4f2;border-radius:10px;padding:8px 10px;font-size:13.5px;line-height:1.55;margin:10px 0 0}
+.re-info{background:var(--surface-2);border-radius:10px;padding:8px 10px;font-size:13.5px;line-height:1.55;margin:10px 0 0}
 
 /* ---------- computers: the nav bar is a rail on the start side, the panel beside it ----------
    (docs/ux-research.md §4.2). main.js sets --lbar-w (the map controls' width), so the
@@ -422,7 +428,7 @@ body.recording #fly-rec{pointer-events:auto}
 }
 /* light and shadow mode */
 .sun-date{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px}
-.sun-date input{flex:1;min-width:0;font:inherit;padding:6px 8px;border:1px solid #d5dbd7;border-radius:9px;background:#fff}
+.sun-date input{flex:1;min-width:0;font:inherit;padding:6px 8px;border:1px solid #CBD5E1;border-radius:9px;background:#fff}
 
 .wx-pop .maplibregl-popup-content{padding:10px 12px 10px 26px;font:13px/1.4 inherit}
 .wx-pop .wx-t{font-size:22px;font-weight:700}
@@ -587,7 +593,7 @@ body:not([data-pane=mode]) #sheet-close{display:none}
 #sheet>[data-pane] .ph b{font-size:17px}
 /* the tools list */
 .tl-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:4px 0 6px}
-.tl-item{border:0;background:#f1f4f2;border-radius:11px;padding:8px 2px 7px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;line-height:1.2;min-width:0;text-align:center}
+.tl-item{border:0;background:var(--surface-2);border-radius:11px;padding:8px 2px 7px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;line-height:1.2;min-width:0;text-align:center}
 .tl-item:hover{background:var(--accent-2)}
 .tl-item svg{width:22px;height:22px}
 body[data-mode=ride] .tl-item[data-mode=ride],body[data-mode=sight] .tl-item[data-mode=sight],body[data-mode=dominance] .tl-item[data-mode=dominance],
@@ -604,7 +610,7 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 @media (max-width:760px){#tool-chip{display:none}}
 
 /* ---------- one card for a click, in the explore panel ---------- */
-#sheet .feat-card{margin:10px 0 0;background:#f1f4f2;border-radius:10px;padding:8px 10px;font-size:13.5px}
+#sheet .feat-card{margin:10px 0 0;background:var(--surface-2);border-radius:10px;padding:8px 10px;font-size:13.5px}
 #sheet #ov-card{position:relative;left:auto;right:auto;bottom:auto;z-index:auto;max-height:none;overflow:visible;box-shadow:none}
 #sheet #ov-card-x{position:absolute;top:2px;left:2px;float:none;margin:0;background:none}
 #sheet #ov-card .ov-h{display:block;margin:0 0 6px 26px}

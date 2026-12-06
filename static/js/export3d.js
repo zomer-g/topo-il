@@ -268,11 +268,11 @@ async function run() {
     progress(0.75); await tick();
 
     const cx = p.r.reduce((s, q) => s + q[0], 0) / p.r.length, cy = p.r.reduce((s, q) => s + q[1], 0) / p.r.length;
-    const name = `topo-il_${crsKey === "itm" ? "ITM" : "UTM36N"}_${Math.round(cx)}_${Math.round(cy)}_${cell}m.${FMT[fmt].ext}`;
+    const name = `mapa-laam_${crsKey === "itm" ? "ITM" : "UTM36N"}_${Math.round(cx)}_${Math.round(cy)}_${cell}m.${FMT[fmt].ext}`;
     const local = fmt === "stl" || (fmt !== "tif" && $("exp-local").checked);
     const off = local ? [g.x0, g.y0] : [0, 0];
     const info = [
-      "topo-il terrain model - https://topo-il-zomerg.xhostd.app",
+      "mapa-laam terrain model - " + location.origin,
       "CRS: " + crs.name + ", units: metres",
       local ? `Local origin: add X=${off[0]} Y=${off[1]} to get ${crs.name.split(" (")[0]} coordinates` : "Coordinates are true map coordinates (no offset)",
       "Heights: metres above mean sea level, no vertical exaggeration",

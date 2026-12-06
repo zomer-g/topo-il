@@ -419,7 +419,7 @@ export function writeSTL(mesh, { off = [0, 0], base }) {
   }
   const n = 2 * (T.length / 3) + walls.length;   // top + bottom + 2 per outline edge
   const buf = new ArrayBuffer(84 + 50 * n), dv = new DataView(buf);
-  const head = "topo-il terrain solid, metres";
+  const head = "mapa-laam terrain solid, metres";
   for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i));
   dv.setUint32(80, n, true);
   let o = 84;

@@ -300,7 +300,7 @@ async function gpx(f) {
   };
   const wpt = f.points.map((p) => `<wpt lat="${+p.lat.toFixed(7)}" lon="${+p.lng.toFixed(7)}">${p.name ? `<name>${x(p.name)}</name>` : ""}</wpt>`);
   const trk = f.lines.map((l) => `<trk>${l.name ? `<name>${x(l.name)}</name>` : ""}\n${l.parts.map((p) => `<trkseg>\n${p.map(trkpt).join("\n")}\n</trkseg>`).join("\n")}\n</trk>`);
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="topo-il" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${x(f.name)}</name></metadata>\n${[...wpt, ...trk].join("\n")}\n</gpx>`;
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="mapa-laam" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>${x(f.name)}</name></metadata>\n${[...wpt, ...trk].join("\n")}\n</gpx>`;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([xml], { type: "application/gpx+xml" }));
   a.download = (f.name.replace(/[\\/:*?"<>|]+/g, "_") || "track") + ".gpx";

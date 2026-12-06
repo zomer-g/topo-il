@@ -3,19 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>מדריך לטופו ישראל: כל הכלים ואיך מפעילים</title>
-<meta name="description" content="מדריך לכל הכלים בטופו ישראל: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, חתך, קבצי מסלול, ייצוא מודל ושיתוף.">
+<title>מדריך למפה לעם: כל הכלים ואיך מפעילים</title>
+<meta name="description" content="מדריך לכל הכלים במפה לעם: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, חתך, קבצי מסלול, ייצוא מודל ושיתוף.">
 <link rel="icon" href="/static/icons/favicon.ico" sizes="48x48">
 <link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
-<meta name="theme-color" content="#1f7a4d">
+<meta name="theme-color" content="#044E66">
+<link rel="stylesheet" href="/static/css/fonts.css">
 <style>
-  :root{--fg:#1d2420;--muted:#5f6b64;--line:#e3e7e4;--accent:#1f7a4d;--accent-2:#e8f3ed;
-    font-family:system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif}
+  :root{--fg:#111827;--muted:#464F5E;--line:#E5E7EB;--accent:#065B76;--accent-2:#E8F5F9;--brand:#044E66;
+    font-family:"Rubik",system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif}
   *{box-sizing:border-box}
   html{scroll-behavior:smooth;scroll-padding-top:12px}
-  body{margin:0;color:var(--fg);background:#f6f4ef;line-height:1.65}
-  header{background:var(--accent);color:#fff}
+  body{margin:0;color:var(--fg);background:#F6F6F6;line-height:1.65}
+  header{background:var(--brand);color:#fff}
   header .in{max-width:860px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;gap:12px}
   header img{width:36px;height:36px;border-radius:8px;box-shadow:0 0 0 1px rgba(255,255,255,.35)}
   header a.back{margin-inline-start:auto;color:#fff;background:rgba(255,255,255,.16);padding:7px 14px;border-radius:10px;text-decoration:none;font-weight:600;white-space:nowrap}
@@ -40,7 +41,7 @@
   .tip{background:var(--accent-2);border-radius:10px;padding:8px 12px;font-size:14.5px;margin:10px 0 4px}
   .note{color:var(--muted);font-size:14px;margin:8px 0 0}
   kbd{font:inherit;font-size:13px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:0 6px;background:#fafbfa}
-  .k{display:inline-block;background:#f1f4f2;border-radius:7px;padding:0 7px;font-weight:600;font-size:14.5px}
+  .k{display:inline-block;background:#F1F5F9;border-radius:7px;padding:0 7px;font-weight:600;font-size:14.5px}
   svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
   a{color:var(--accent)}
   footer{text-align:center;color:var(--muted);font-size:13px;padding:0 20px 30px}
@@ -327,7 +328,7 @@
         <li><b>סיור של Google Earth</b> (Tour עם FlyTo): כל מבט בסיור הופך לנקודה עם גובה, זווית מתחת לאופק ומהירות משלה, וכיוון המבט נקבע לפי המבטים: קדימה, לצד, או אל נקודה כשהמצלמה מקיפה מקום אחד. סיור שחוזר לנקודת ההתחלה הופך למסלול סגור.</li>
       </ul>
     </li>
-    <li><span class="k">הורדת KML</span> שומר את מסלול המצלמה בגובה האמיתי שלה וגם סיור שמתנגן בגוגל ארץ (לחיצה כפולה על "סיור הטיסה"). <span class="k">הורדת GPX</span> שומר את מסלול המצלמה עם הגובה מעל פני הים והזמן. פתיחה של קובץ כזה בטופו ישראל מחזירה את הטיסה בדיוק כמו שהייתה, עם הערכים של כל נקודה. הסרטון נשמר בנפרד, בכפתור ההקלטה.</li>
+    <li><span class="k">הורדת KML</span> שומר את מסלול המצלמה בגובה האמיתי שלה וגם סיור שמתנגן בגוגל ארץ (לחיצה כפולה על "סיור הטיסה"). <span class="k">הורדת GPX</span> שומר את מסלול המצלמה עם הגובה מעל פני הים והזמן. פתיחה של קובץ כזה במפה לעם מחזירה את הטיסה בדיוק כמו שהייתה, עם הערכים של כל נקודה. הסרטון נשמר בנפרד, בכפתור ההקלטה.</li>
   </ol>
   <div class="tip">רעיון: מסלול סגור בתוך מכתש, עם מבט "אל נקודה" במרכזו. המצלמה מקיפה את המכתש מבפנים וצופה כל הזמן על הדפנות.</div>
   <p class="note">מקש הרווח מפעיל ועוצר, ולחיצה על המפה עוצרת. מקרוב רואים שהמודל בנוי מקווי גובה כל 5 מטר. מגובה של כמה מאות מטרים הוא נראה טוב יותר.</p>

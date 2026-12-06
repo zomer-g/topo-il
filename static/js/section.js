@@ -397,7 +397,7 @@ function exportPng() {
   drawLegend(g, W - 24, H - foot / 2 - 4, 12.5);
   g.direction = "ltr"; g.textAlign = "left"; g.textBaseline = "middle"; g.fillStyle = "#9aa39d"; g.font = "12px system-ui, sans-serif";
   g.fillText(location.host + "  ·  MAPI contours", 24, H - foot / 2 - 4);
-  c.toBlob((b) => { download(b, "topo-il-section.png"); toast("תמונת החתך הורדה", { type: "success" }); }, "image/png");
+  c.toBlob((b) => { download(b, "mapa-laam-section.png"); toast("תמונת החתך הורדה", { type: "success" }); }, "image/png");
 }
 function exportCsv() {
   if (!data) return;
@@ -405,7 +405,7 @@ function exportCsv() {
   const rows = ["distance_m,lon,lat,elevation_m,grade_pct"];
   for (let i = 0; i < dist.length; i++)
     rows.push([dist[i].toFixed(1), pts[i][0].toFixed(6), pts[i][1].toFixed(6), Number.isNaN(ele[i]) ? "" : ele[i].toFixed(2), grade[i].toFixed(2)].join(","));
-  download(new Blob(["﻿" + rows.join("\r\n")], { type: "text/csv" }), "topo-il-section.csv");
+  download(new Blob(["﻿" + rows.join("\r\n")], { type: "text/csv" }), "mapa-laam-section.csv");
   toast("קובץ ה-CSV הורד", { type: "success" });
 }
 
