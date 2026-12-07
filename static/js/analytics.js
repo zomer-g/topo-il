@@ -26,6 +26,7 @@
 //   file_export    tool, ext                a file saved from a tool (GPX, KML, STL, PNG, video...)
 //   file_download  file_name                the DEM GeoTIFF
 //   nav_open       item                     a nav bar item; share: method
+//                  item profile_page, profile   the ↗ beside a profile in the menu (its landing page)
 //   profile_set    profile, prev, via (menu | link)   a profile chosen (profiles.js; ids such as ride, hydro)
 //   profile_clear  profile                  the profile given up ("בלי התאמה", or a link with ?p=)
 // User property (registered in GA Admin as a user-scoped custom dimension):
@@ -104,6 +105,7 @@
     if (t.matches("a[href^='/download/']")) { gtag("event", "file_download", { file_name: t.getAttribute("href").split("/").pop() }); return; }
     if (t.dataset.nav === "share") { gtag("event", "share", { method: "link" }); return; }
     if (t.dataset.nav) { gtag("event", "nav_open", { item: t.dataset.nav }); return; }
+    if (t.classList.contains("prof-page")) { gtag("event", "nav_open", { item: "profile_page", profile: t.dataset.page }); return; }
     if (t.classList.contains("tl-item")) {
       // the search box opens a tool by clicking its item in the list: keep "search"
       var fromSearch = lastVia === "search" && Date.now() - lastViaAt < 500;

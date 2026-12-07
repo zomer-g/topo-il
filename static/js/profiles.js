@@ -22,10 +22,12 @@ import * as overlayers from "./overlayers.js";
 
 const KEY = "topo-profile";
 
+// page: its landing page (server/landing.py), linked from the menu chips.
 // tools: data-mode or data-act of the tools list; layers: an input id in the layers panel
 // (or [id, short name]), or ["ov:<table>", short name]. Start views and link defaults live in index.html.
 export const PROFILES = {
   ride: {
+    page: "/ride",
     name: "רכיבה",
     tools: ["ride", "measure", "section", "flight"],
     layers: ["l-bike", "l-hillshade", "l-contours",
@@ -36,6 +38,7 @@ export const PROFILES = {
       ["ov:govmap_243555_d6b0b679_7b7178ca", "שטחי אש"]],
   },
   tree: {
+    page: "/trees",
     name: "עצים ויער",
     tools: ["timelapse", "sun", "measure", "section"],
     layers: ["moag-ht", "moag-fr",
@@ -47,6 +50,7 @@ export const PROFILES = {
       "moag-fb"],
   },
   agri: {
+    page: "/farm",
     name: "חקלאות",
     tools: ["measure", "drainage", "sun", "timelapse"],
     layers: ["moag-ag", ["sat-s2", "Sentinel-2 עדכני: מצב הצמחייה"], "moag-sl",
@@ -57,6 +61,7 @@ export const PROFILES = {
       "sat-s1"],
   },
   hydro: {
+    page: "/water",
     name: "מים וניקוז",
     tools: ["drainage", "section", "measure", "sight"],
     layers: ["moag-sb", "moag-dw",
@@ -68,6 +73,7 @@ export const PROFILES = {
       ["ov:govmap_228288_301da1fd_a8f5472b", "מפלס מי תהום"]],
   },
   hike: {
+    page: "/hike",
     name: "טיולים",
     tools: ["measure", "sight", "section", "flight"],
     layers: ["l-hillshade", "l-contours",
@@ -80,6 +86,7 @@ export const PROFILES = {
       "moag-ht"],
   },
   plan: {
+    page: "/plan",
     name: "תכנון ונדל\"ן",
     tools: ["re", "bld", "sun", "sight", "measure"],
     layers: ["ly-re", "ly-bld", "l-buildings",
@@ -90,6 +97,7 @@ export const PROFILES = {
       ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"]],
   },
   edu: {
+    page: "/teach",
     name: "חינוך",
     tools: ["flight", "measure", "section", "timelapse", "export"],
     layers: [["ov:govmap_17_ff5573d4_1264a87f", "בתי ספר"],
@@ -100,6 +108,7 @@ export const PROFILES = {
       ["ov:govmap_244250_6b05264f_7cc1242c", "רמת השכלה לפי אזור"]],
   },
   geo: {
+    page: "/earth",
     name: "גיאוגרפיה",
     tools: ["flight", "section", "timelapse", "export"],
     layers: ["l-hillshade", "l-contours",
@@ -109,6 +118,7 @@ export const PROFILES = {
       ["sat-wc", "כיסוי קרקע WorldCover"], "moag-sl", "sat-lst"],
   },
   eco: {
+    page: "/nature",
     name: "טבע",
     tools: ["timelapse", "dominance", "sight", "measure"],
     layers: [["ov:govmap_235798_f59d9ecb_05fae5af", "שמורות טבע וגנים לאומיים"],
@@ -150,7 +160,7 @@ function menuDraw() {
     box = document.createElement("div");
     box.id = "prof-menu";
     box.className = "menu-set";
-    box.innerHTML = '<h3>התאמה אישית</h3><p class="fine">הכלים והשכבות של התחום שלכם יופיעו ראשונים. שום דבר לא מוסתר.</p><div class="chips" id="prof-chips" role="group" aria-label="התאמה אישית"></div>';
+    box.innerHTML = '<h3>התאמה אישית</h3><p class="fine">הכלים והשכבות של התחום שלכם יופיעו ראשונים. שום דבר לא מוסתר. <span aria-hidden="true">↗</span> פותח דף קצר על התחום.</p><div class="chips" id="prof-chips" role="group" aria-label="התאמה אישית"></div>';
     const mouse = $("menu").querySelector(".menu-set");
     $("menu").insertBefore(box, mouse);
   }
@@ -170,7 +180,19 @@ function menuDraw() {
       if (id) toastOk(`הותאם ל${p.name}. הכלים שלכם בראש "כלים", והשכבות בראש "שכבות".`);
       else toastOk("ההתאמה בוטלה. הסדר חזר לרגיל.");
     };
-    chips.appendChild(b);
+    if (!p.page) { chips.appendChild(b); continue; }
+    // the chip and a small link to the field's landing page, side by side
+    const item = document.createElement("span");
+    item.className = "prof-item";
+    const a = document.createElement("a");
+    a.className = "prof-page";
+    a.href = p.page;
+    a.dataset.page = id;
+    a.textContent = "↗";
+    a.title = `על התחום: ${p.name}`;
+    a.setAttribute("aria-label", `דף על התחום ${p.name}`);
+    item.append(b, a);
+    chips.appendChild(item);
   }
 }
 

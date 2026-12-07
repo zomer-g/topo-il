@@ -13,3 +13,7 @@
 #ly-prof label.chk{display:flex;align-items:center;gap:4px}
 #ly-prof .prof-src{margin-inline-start:auto;color:var(--muted);font-size:10.5px;border:1px solid var(--line);border-radius:6px;padding:0 4px}
 #ly-prof .prof-apply{margin-top:6px;width:100%}
+#prof-chips .prof-item{display:inline-flex;align-items:center;gap:2px}
+#prof-chips .prof-page{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:24px;border-radius:6px;color:var(--accent);text-decoration:none;font-size:13px;font-weight:600}
+#prof-chips .prof-page:hover,#prof-chips .prof-page:focus-visible{background:var(--accent-2, #E8F5F9);outline:2px solid var(--accent);outline-offset:0}
+@media (pointer:coarse){#prof-chips .prof-page{min-width:30px;height:30px}}
