@@ -16,7 +16,6 @@ let moved = true;   // the map moved since the last computed area
 let playing = false, hsSaved = null, timeMin = 720;   // minutes after midnight, Israel time
 let lightSaved = null;   // the map's light for 3D buildings, put back when the mode ends
 let blds = [];           // buildings lent by buildings.js (street zoom), for their shadows
-let bldUrl = null;
 
 // ---------- sun position ----------
 const RAD = Math.PI / 180, DAY = 86400000, J1970 = 2440588, J2000 = 2451545, E = RAD * 23.4397;
@@ -85,7 +84,8 @@ export function init(m) {
   $("sun-date").value = todayIL();
   $("sun-date").onchange = () => { if (!$("sun-date").value) $("sun-date").value = todayIL(); newDay(); compute(); };
   $("sun-today").onclick = () => { $("sun-date").value = todayIL(); newDay(); setTime(nowOrNoon()); compute(); };
-  $("sun-t").oninput = () => { stop(); timeMin = +$("sun-t").value; showSun(); compute(); };
+  // building shadows are drawn at once (about 2 ms), not after the terrain's worker pass
+  $("sun-t").oninput = () => { stop(); timeMin = +$("sun-t").value; drawBuildings(showSun()); compute(); };
   $("sun-play").onclick = () => (playing ? stop() : play());
   // a typed time: "14:30", "14.30" or "14"
   define("sun-t", { parse: (t) => { const m = String(t).trim().match(/^(\d{1,2})(?:[:.](\d{1,2}))?$/); return m && +m[1] < 24 && +(m[2] || 0) < 60 ? +m[1] * 60 + +(m[2] || 0) : null; } });
@@ -230,65 +230,89 @@ function lendBuildings() {
 const mx = (lng) => (lng + 180) / 360;
 const my = (lat) => { const r = lat * RAD; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
 const myInv = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD;
-// One canvas for every frame. While its picture is still being encoded, a newer sun
-// position waits and only the newest is drawn, so playback does not queue up frames
-// (docs/perf-audit.md #11).
-let shadowCv = null, encoding = false, nextSun = null;
-function drawBuildings(s) {
-  if (encoding) { nextSun = s; return; }
-  const show = active && $("sun-bld").checked && s.alt > 0.5 && blds.length > 0;
-  if (!show) { if (map.getLayer("x-sun-bld")) map.setLayoutProperty("x-sun-bld", "visibility", "none"); return; }
-  const tan = Math.tan(s.alt * RAD), sa = Math.sin(s.az * RAD), ca = Math.cos(s.az * RAD);
+// Footprints in Mercator units, worked out once per list of buildings; only the sweep
+// away from the sun is redone for each sun position.
+let fpCache = null;
+function footprints() {
+  if (fpCache && fpCache.list === blds) return fpCache;
   const lat0 = blds[0].geometry.coordinates[0][0][1];
-  const kx = 111320 * Math.cos(lat0 * RAD), ky = 110540;
-  // shadow pieces in Mercator units: footprint, footprint moved, and each wall's sweep
-  const shapes = [];
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const items = [];
   for (const f of blds) {
     const h = f.properties.h;
     if (!(h > 0)) continue;
-    const len = Math.min(h / tan, 1500);   // metres; a low sun casts very long shadows
-    const dlng = (-sa * len) / kx, dlat = (-ca * len) / ky;
     const ring = f.geometry.coordinates[0];
-    const a = ring.map(([x, y]) => [mx(x), my(y)]), b = ring.map(([x, y]) => [mx(x + dlng), my(y + dlat)]);
-    shapes.push(a, b);
-    for (let i = 0; i + 1 < a.length; i++) shapes.push([a[i], a[i + 1], b[i + 1], b[i]]);
-    for (const p of a.concat(b)) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    const a = new Float64Array(ring.length * 2);
+    ring.forEach(([x, y], i) => { a[2 * i] = mx(x); a[2 * i + 1] = my(y); });
+    items.push({ h, a });
   }
-  if (!shapes.length) return;
-  // about half a metre per pixel, at most 2048 pixels a side (still finer than the screen
-  // from zoom 15, where buildings show; 4096 was a 64 MB canvas to fill and encode)
-  const mPerUnit = 40075016 * Math.cos(lat0 * RAD);
-  const scale = Math.min(mPerUnit / 0.5, 2048 / Math.max(x1 - x0, 1e-12), 2048 / Math.max(y1 - y0, 1e-12));
+  return (fpCache = { list: blds, lat0, mPerUnit: 40075016 * Math.cos(lat0 * RAD), items });
+}
+// The picture is drawn straight into the canvas of a MapLibre canvas source and handed
+// to the GPU as it is, with no PNG encoding: the encoded pictures (toBlob, done by the
+// browser in idle time) came 0.6 to 2 s apart during playback, so the shadows jumped.
+let shadowCv = null, shadowCoords = "";
+function drawBuildings(s) {
+  const show = active && $("sun-bld").checked && s.alt > 0.5 && blds.length > 0;
+  if (!show) { if (map.getLayer("x-sun-bld")) map.setLayoutProperty("x-sun-bld", "visibility", "none"); return; }
+  const { items, mPerUnit } = footprints();
+  if (!items.length) return;
+  const tan = Math.tan(s.alt * RAD), sa = Math.sin(s.az * RAD), ca = Math.cos(s.az * RAD);
+  // the shadow's offset per metre of length, in Mercator units (y grows southward)
+  const ux = -sa / mPerUnit, uy = ca / mPerUnit;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const offs = new Float64Array(items.length * 2);
+  items.forEach(({ h, a }, k) => {
+    const len = Math.min(h / tan, 1500);   // metres; a low sun casts very long shadows
+    const dx = ux * len, dy = uy * len;
+    offs[2 * k] = dx; offs[2 * k + 1] = dy;
+    for (let i = 0; i < a.length; i += 2) {
+      const x = a[i], y = a[i + 1];
+      x0 = Math.min(x0, x, x + dx); x1 = Math.max(x1, x, x + dx);
+      y0 = Math.min(y0, y, y + dy); y1 = Math.max(y1, y, y + dy);
+    }
+  });
+  // about half a metre per pixel, at most one picture pixel per screen pixel at this zoom
+  // and at most 2048 pixels a side (a canvas to clear and upload on every frame)
+  const screen = 512 * Math.pow(2, map.getZoom()) * (window.devicePixelRatio || 1);
+  const scale = Math.min(mPerUnit / 0.5, screen, 2048 / Math.max(x1 - x0, 1e-12), 2048 / Math.max(y1 - y0, 1e-12));
   const W = Math.max(1, Math.ceil((x1 - x0) * scale)), H = Math.max(1, Math.ceil((y1 - y0) * scale));
   const cv = shadowCv || (shadowCv = document.createElement("canvas"));
-  cv.width = W; cv.height = H;     // also clears it
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   const ctx = cv.getContext("2d");
+  ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = "rgb(22,26,62)";
-  for (const sh of shapes) {
-    ctx.beginPath();
-    sh.forEach(([x, y], i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, (x - x0) * scale, (y - y0) * scale));
-    ctx.closePath();
-    ctx.fill();
-  }
+  // per building: the footprint, the footprint moved, and each wall's sweep, each filled
+  // on its own (one path with all of them would cut holes where windings differ)
+  const poly = (pts) => { ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]); ctx.closePath(); ctx.fill(); };
+  items.forEach(({ a }, k) => {
+    const dx = offs[2 * k], dy = offs[2 * k + 1], n = a.length;
+    const A = new Float64Array(n), B = new Float64Array(n);
+    for (let i = 0; i < n; i += 2) {
+      A[i] = (a[i] - x0) * scale; A[i + 1] = (a[i + 1] - y0) * scale;
+      B[i] = (a[i] + dx - x0) * scale; B[i + 1] = (a[i + 1] + dy - y0) * scale;
+    }
+    poly(A); poly(B);
+    for (let i = 0; i + 3 < n; i += 2) poly([A[i], A[i + 1], A[i + 2], A[i + 3], B[i + 2], B[i + 3], B[i], B[i + 1]]);
+  });
   const X1 = x0 + W / scale, Y1 = y0 + H / scale;
   const coords = [[x0 * 360 - 180, myInv(y0)], [X1 * 360 - 180, myInv(y0)], [X1 * 360 - 180, myInv(Y1)], [x0 * 360 - 180, myInv(Y1)]];
-  encoding = true;
-  cv.toBlob((blob) => {
-    encoding = false;
-    // Show this picture even when a newer sun is waiting: it is still newer than the one
-    // on the map. Dropping it (as before) meant that during playback or a slider drag,
-    // where a new sun always arrived before the encoding ended, no picture was ever shown
-    // and the shadows stayed as they were.
-    if (blob && active) {
-      const url = URL.createObjectURL(blob);
-      setOverlay(map, "x-sun-bld", url, coords, map.getLayer(BEFORE) ? BEFORE : undefined, 0.62);
-      map.setLayoutProperty("x-sun-bld", "visibility", active && $("sun-bld").checked ? "visible" : "none");
-      if (bldUrl) setTimeout(((u) => () => URL.revokeObjectURL(u))(bldUrl), 1500);
-      bldUrl = url;
-    }
-    if (nextSun) { const n = nextSun; nextSun = null; drawBuildings(n); }
-  });
+  const src = map.getSource("x-sun-bld");
+  if (!src) {
+    map.addSource("x-sun-bld", { type: "canvas", canvas: cv, coordinates: coords, animate: false });
+    map.addLayer({ id: "x-sun-bld", type: "raster", source: "x-sun-bld", paint: { "raster-opacity": 0.62, "raster-fade-duration": 0, "raster-resampling": "linear" } }, map.getLayer(BEFORE) ? BEFORE : undefined);
+  } else {
+    const key = JSON.stringify(coords);
+    if (key !== shadowCoords) src.setCoordinates(coords);
+    // play() then pause() uploads the canvas to the GPU at once (pause runs prepare)
+    if (src.play) { src.play(); src.pause(); }
+    // with 3D terrain, raster layers are drawn into textures that are kept until a source
+    // says it changed; a canvas source does not, so drop them (an image source did this)
+    const tm = map.terrain && (map.terrain.tileManager || map.terrain.sourceCache);
+    if (tm && tm.freeRtt) tm.freeRtt();
+    map.triggerRepaint();
+  }
+  shadowCoords = JSON.stringify(coords);
+  map.setLayoutProperty("x-sun-bld", "visibility", "visible");
 }
 
 // ---------- time-lapse ----------
