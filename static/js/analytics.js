@@ -13,9 +13,13 @@
 //   tool_action    tool, control            a button, chip, select or switch inside a tool panel
 //   layer_toggle   layer, on (1/0)          a layers-panel switch
 //   base_change    base                     a base map button
-//   over_layer_add layer                    an OVER catalogue layer added (its public title)
+//   over_layer_add layer, via (search)      an OVER catalogue layer picked in the search box (its public title)
 //   search_submit  kind (text | coords)     Enter in the search box (no text sent)
-//   search_pick    kind (place | command)   a search result chosen
+//   search_pick    kind, pos, via (click | key)   a search result chosen: kind is tool, base, layer,
+//                                          over, place_mapi, place_osm, feature, coords, more, or recent_*;
+//                                          pos its place in the list (no text, no place)
+//   search_scope   scope                    a filter chip (all | place | tool | layer | over | org:<tag>)
+//   search_empty   (none)                   typing found nothing local (counted, nothing else sent)
 //   file_open      tool, ext                a route or flight file opened (type only)
 //   file_export    tool, ext                a file saved from a tool (GPX, KML, STL, PNG, video...)
 //   file_download  file_name                the DEM GeoTIFF
@@ -91,21 +95,29 @@
     if (t.dataset.nav === "share") { gtag("event", "share", { method: "link" }); return; }
     if (t.dataset.nav) { gtag("event", "nav_open", { item: t.dataset.nav }); return; }
     if (t.classList.contains("tl-item")) {
-      if (t.dataset.mode) via("list");
-      else if (t.dataset.act) gtag("event", "tool_open", { tool: t.dataset.act, via: "list" });
+      // the search box opens a tool by clicking its item in the list: keep "search"
+      var fromSearch = lastVia === "search" && Date.now() - lastViaAt < 500;
+      if (t.dataset.mode) { if (!fromSearch) via("list"); }
+      else if (t.dataset.act) gtag("event", "tool_open", { tool: t.dataset.act, via: fromSearch ? "search" : "list" });
       return;
     }
+    if (t.closest("#sr-scopes") && t.dataset.scope) { gtag("event", "search_scope", { scope: t.dataset.scope }); return; }
     if (t.closest("#results")) {
-      var li = t.closest("li");
-      if (li) { var cmd = li.classList.contains("cmd"); via("search"); gtag("event", "search_pick", { kind: cmd ? "command" : "place" }); }
+      var li = t.closest("li.opt");
+      if (!li || (t.tagName === "BUTTON" && t !== li)) {
+        // the start and end buttons beside a place in ride mode
+        if (li && t.tagName === "BUTTON") gtag("event", "search_pick", { kind: "ride_point", pos: +li.dataset.pos || 0, via: "click" });
+        return;
+      }
+      var k = li.dataset.kind || "";
+      var how = li.dataset.via || "click";
+      delete li.dataset.via;
+      if (k !== "more") via("search");
+      gtag("event", "search_pick", { kind: k, pos: +li.dataset.pos || 0, via: how });
+      if (k === "over" || k === "recent_over") gtag("event", "over_layer_add", { layer: clip(li.dataset.title), via: "search" });
       return;
     }
     if (t.matches("#base button[data-base]")) { gtag("event", "base_change", { base: t.dataset.base }); return; }
-    if (t.closest("#ov-results") && t.tagName === "BUTTON") {
-      var row = t.closest("li"), b = row && row.querySelector("b");
-      gtag("event", "over_layer_add", { layer: clip((row && row.dataset.title) || (b && b.textContent)) });
-      return;
-    }
     if (/^pt-(view|from|to)$/.test(t.id)) via("card");
     var p = t.closest(PANEL);
     if (p && (t.tagName === "BUTTON" || t.getAttribute("role") === "button"))
@@ -138,9 +150,10 @@
     if (exts.length) gtag("event", "file_open", { tool: mode() === "flight" ? "flight" : "files", ext: exts.join(",") });
   }, true);
 
-  // --- search: Enter in the box (only whether it looked like coordinates)
+  // --- search: Enter in the box (only whether it looked like coordinates); not when Enter picks a highlighted row
+  document.addEventListener("topo:search-empty", function () { gtag("event", "search_empty", {}); });
   document.addEventListener("keydown", function (e) {
-    if (e.key !== "Enter" || !e.target || e.target.id !== "q") return;
+    if (e.key !== "Enter" || !e.target || e.target.id !== "q" || e.target.getAttribute("aria-activedescendant")) return;
     var v = e.target.value.trim();
     if (!v) return;
     via("search");
