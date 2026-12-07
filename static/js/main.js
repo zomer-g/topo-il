@@ -19,12 +19,11 @@ import * as imagery from "./imagery.js";
 import * as weather from "./weather.js";
 import * as overlayers from "./overlayers.js";
 import * as layerpanel from "./layerpanel.js";
-import * as commands from "./commands.js";
+import * as search from "./search.js";
 import * as measure from "./measure.js";
 import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
 import * as timelapse from "./timelapse.js";
-import * as placenames from "./placenames.js";
 import * as moag from "./moag.js";
 
 // load performance notes: docs/perf-research.md
@@ -32,9 +31,7 @@ maplibregl.setMaxParallelImageRequests(32);
 imagery.init();
 const ISRAEL = [[33.6, 29.3], [36.3, 33.5]];
 // Credits. Esri asks for "Powered by Esri" plus the service's own source line,
-// read from the service since it changes; OSM asks for a link to its copyright page
-// (used for Nominatim; the vector base brings its own OpenMapTiles / OSM credit).
-const OSM_ATTR = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+// read from the service since it changes (Nominatim's OSM credit is in search.js).
 // The map does not wait for it (it took 0.2 to 0.5 s, up to its 3 s timeout, before the
 // map could be built; docs/perf-audit.md #6): the credit starts with the usual line and
 // is updated when the service answers.
@@ -986,93 +983,19 @@ state.register("tl", timelapse, { mode: false });
 panesInit();
 state.restore({ map, camera: startHash }).then(() => performance.mark("ready"));
 
-// ---------- search: MAPI names first (local file), then Nominatim (one request per
-// submitted query, as its usage policy asks) ----------
-let results = [];
-function resultItem(ul, { name, sub, lng, lat, bbox }) {
-  const li = document.createElement("li");
-  li.innerHTML = `<div class="t">${esc(name)}<small>${esc(sub || "")}</small></div>`;
-  if (mode === "ride") {
-    for (const [k, label] of [["a", "מוצא"], ["b", "יעד"]]) {
-      const bt = document.createElement("button");
-      bt.className = "btn ghost"; bt.textContent = label; bt.type = "button";
-      bt.onclick = (ev) => { ev.stopPropagation(); ul.hidden = true; ride.setPoint(k, { lng, lat }); map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 12) }); };
-      li.appendChild(bt);
-    }
-  }
-  li.onclick = () => goTo({ lng, lat, name, bbox });
-  ul.appendChild(li);
-}
-function creditItem(ul, html) {
-  const li = document.createElement("li");
-  li.className = "credit"; li.innerHTML = html;
-  ul.appendChild(li);
-  return li;
-}
-$("search").onsubmit = async (e) => {
-  e.preventDefault();
-  const q = $("q").value.trim();
-  if (!q) return;
-  const coord = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if (coord) {
-    let [a, b] = [parseFloat(coord[1]), parseFloat(coord[2])];
-    const ll = a > b ? { lng: b, lat: a } : { lng: a, lat: b };   // in Israel lat (29-33) > lng (34-36)
-    return goTo({ lng: ll.lng, lat: ll.lat, name: fmt.coord(ll.lng, ll.lat) });
-  }
-  const url = "https://nominatim.openstreetmap.org/search?" + new URLSearchParams({
-    q, format: "jsonv2", limit: "7", "accept-language": "he", countrycodes: "il,ps", viewbox: "33.9,33.4,36.0,29.4", bounded: "1",
-  });
-  const ul = $("results");
-  ul.hidden = false; ul.innerHTML = "";
-  // the site's own tools and layers first (they matched while typing too)
-  commands.render(ul, q);
-  const wait0 = creditItem(ul, '<span class="loading">מחפש...</span>');
-  const osmP = fetch(url).then((r) => r.json());
-  osmP.catch(() => {});   // handled below; keeps an early failure from being reported as unhandled
-  let local = [];
-  try { local = await placenames.search(q, 6); } catch { /* names file missing: OSM only */ }
-  wait0.remove();
-  for (const p of local) {
-    resultItem(ul, { name: p.name, lng: p.lng, lat: p.lat,
-      sub: placenames.KIND_HE[p.kind] + (p.ele != null ? `, ${fmt.m(p.ele)}` : "") });
-  }
-  if (local.length) creditItem(ul, placenames.CREDIT);
-  const wait = creditItem(ul, '<span class="loading">מחפש גם ב-OpenStreetMap...</span>');
-  try {
-    results = await osmP;
-  } catch {
-    wait.innerHTML = local.length ? "החיפוש ב-OpenStreetMap נכשל" : "החיפוש נכשל. בדקו את החיבור ונסו שוב.";
-    return;
-  }
-  wait.remove();
-  if (!results.length) {
-    if (!local.length) creditItem(ul, "לא נמצאו תוצאות");
-    return;
-  }
-  results.forEach((r) => {
-    const parts = r.display_name.split(",");
-    resultItem(ul, { name: parts[0], sub: parts.slice(1, 3).join(","), lng: +r.lon, lat: +r.lat, bbox: r.boundingbox });
-  });
-  creditItem(ul, "חיפוש: Nominatim, " + OSM_ATTR);
-};
-function goTo({ lng, lat, name, bbox }) {
-  $("results").hidden = true;
+// ---------- search: one box for places, tools and layers (search.js) ----------
+function goTo({ lng, lat, name, bbox, zoom }) {
   if (bbox) {
     const [s, n, w, e] = bbox.map(Number);
     if (n - s > 0.02) { map.fitBounds([[w, s], [e, n]], { padding: 60, pitch: map.getPitch(), maxZoom: 15 }); return; }
   }
-  map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 14), essential: true });
+  map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom || 14), essential: true });
   if (mode === "explore") explorePoint({ lng, lat });
 }
-// while typing: the matching tools, layers and base maps (local; places need Enter)
-$("q").addEventListener("input", () => {
-  const q = $("q").value.trim(), ul = $("results");
-  if (!q) { ul.hidden = true; return; }
-  ul.innerHTML = "";
-  const n = commands.render(ul, q);
-  if (n) creditItem(ul, "Enter: חיפוש מקום בשם הזה");
-  ul.hidden = !n;
+search.init(map, {
+  goTo,
+  mode: () => mode,
+  ridePoint(k, ll) { ride.setPoint(k, ll); map.flyTo({ center: [ll.lng, ll.lat], zoom: Math.max(map.getZoom(), 12) }); },
+  // a layer that is already on: the layers pane, with its chip flashing
+  openLayers(key) { showPane("layers"); setTimeout(() => layerpanel.highlight(key), 50); },
 });
-commands.init();
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("results").hidden = true; });
-function esc(s) { return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }

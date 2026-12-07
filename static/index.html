@@ -67,8 +67,13 @@
     </div>
   </div>
   <form id="search" role="search" autocomplete="off">
-    <input id="q" type="search" placeholder="חיפוש מקום, נ&quot;צ, כלי או שכבה" aria-label="חיפוש מקום, נקודת ציון, כלי או שכבה" title="חיפוש (Ctrl+K)">
-    <ul id="results" hidden></ul>
+    <input id="q" type="search" placeholder="חיפוש מקום, נ&quot;צ, כלי או שכבה" aria-label="חיפוש מקום, נקודת ציון, כלי או שכבה" title="חיפוש (Ctrl+K)"
+      role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list" enterkeyhint="search">
+    <div id="sr" hidden>
+      <div id="sr-scopes" role="toolbar" aria-label="סינון התוצאות לפי סוג"></div>
+      <ul id="results" role="listbox" aria-label="תוצאות החיפוש"></ul>
+    </div>
+    <p id="sr-live" class="sr-only" aria-live="polite"></p>
   </form>
 </header>
 
@@ -166,14 +171,12 @@
 
 <div id="layers" class="pop" hidden>
   <div class="ph"><b>שכבות מידע</b><button id="layers-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
-  <input type="search" id="ov-q" class="ov-q" placeholder="חיפוש שכבה: קווי גובה, מעיינות, שמורות..." aria-label="חיפוש שכבה, גם בכ-1,400 שכבות של OVER" autocomplete="off" enterkeyhint="search" dir="rtl">
-  <ul id="ov-results" class="ov-results" hidden></ul>
+  <button type="button" id="ly-find" class="ov-q ly-find" title="פותח את תיבת החיפוש הראשית על השכבות (Ctrl+K)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>חיפוש שכבה, גם ב-OVER</button>
   <div id="ly-on" hidden><h3>פעילות עכשיו <button type="button" class="link" id="ly-save" title="שמירת השכבות ומפת הרקע של עכשיו בשם, כדי לחזור אליהן בלחיצה">שמירה כצירוף</button></h3><div class="chips" id="ly-chips"></div>
     <div id="ly-op" hidden><span id="ly-op-n"></span><input type="range" id="ly-op-r" min="10" max="100" step="5" aria-label="שקיפות השכבה"><output id="ly-op-v"></output></div></div>
   <div id="ly-sets-box" hidden><h3>צירופים שמורים</h3><div class="chips" id="ly-sets"></div>
     <form id="ly-save-form" class="row" hidden><input id="ly-save-n" class="ov-q" placeholder="שם לצירוף, למשל: טיול במדבר" maxlength="30" aria-label="שם לצירוף"><button class="btn">שמירה</button><button type="button" class="btn quiet" id="ly-save-cancel">ביטול</button></form>
     <p class="fine">נשמרים בדפדפן הזה בלבד. בחירה בצירוף טוענת את המפה מחדש עם השכבות שלו, באותו מקום.</p></div>
-  <p class="fine" id="ly-none" hidden>אין שכבה מובנית בשם הזה. שכבות מ-OVER מופיעות ברשימה למעלה.</p>
   <h3>שכבות מובנות</h3>
   <label class="chk"><input type="checkbox" id="l-contours" checked> קווי גובה</label>
   <label class="chk"><input type="checkbox" id="l-hillshade" checked> הצללת תבליט</label>
@@ -250,10 +253,10 @@
   <div id="moag-sl-opts" class="sat-opts" hidden><div id="moag-sl-legend" class="sat-classes"></div><p class="fine">8 החבורות הנפוצות. לחיצה על המפה מראה את החבורה במקום.</p></div>
   <p class="fine" id="moag-zoom" hidden></p>
   <p class="fine">נקרא ישירות מ<a href="https://data1-moag.opendata.arcgis.com" target="_blank" rel="noopener">אתר המידע הגיאוגרפי הפתוח</a> של משרד החקלאות וביטחון המזון. השכבות אינן מהוות אסמכתא לכל עניין, והמשרד לא נותן חסות לאתר הזה.</p>
-  <h3>שכבות מ-OVER</h3>
+  <h3 id="ov-head">שכבות מ-OVER</h3>
   <div id="ov-on" hidden></div>
   <p class="fine" id="ov-max" hidden>מוצגות 5 שכבות, המספר המרבי. הסירו שכבה כדי להוסיף אחרת.</p>
-  <p class="fine">חפשו בתיבה למעלה: כ-1,400 שכבות מפה ממשלתיות (GovMap, data.gov.il ועוד) מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. נטען רק מה שבתצוגה, ושכבות גדולות רק בזום קרוב.</p>
+  <p class="fine">מוצאים אותן בתיבת החיפוש הראשית (או ב"חיפוש שכבה" למעלה): כ-1,500 שכבות מפה ממשלתיות ועירוניות (GovMap, data.gov.il, ה-GIS של עיריית ירושלים ועוד) מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. נטען רק מה שבתצוגה, ושכבות גדולות רק בזום קרוב.</p>
 </div>
 
 

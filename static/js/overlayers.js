@@ -1,19 +1,21 @@
-// Map layers from OVER (over.org.il): search the ~1,400 tables there that carry a
-// geometry (GovMap layers, data.gov.il shapefiles and more) and draw any of them.
-// Layers panel, section "שכבות מ-OVER"; link key "ov" (i: the table ids joined by ".").
+// Map layers from OVER (over.org.il): the ~1,500 tables there that carry a geometry
+// (GovMap layers, data.gov.il shapefiles, municipal GIS servers) and draw any of them.
+// They are found in the main search box (search.js); the layers panel's section
+// "שכבות מ-OVER" lists those on the map. Link key "ov" (i: the table ids joined by ".").
 //
 // Depends on OVER's map-layer endpoints (app/api/geo_layers.py in the OVER repo,
 // PR zomer-g/ckan-version-tracker#86, live):
 //   GET /api/tables/geo/layers                       compact catalogue, fetched once
 //   GET /api/tables/{table}/geo-info                 geometry type, extent, min zoom
 //   GET /api/tables/{table}/tiles/{z}/{x}/{y}.mvt    vector tile, source layer "f"
+//   GET /api/tables/geo/search?q=&bbox=&tables=      features by name (findFeatures; optional)
 // geo-info's "labels" map column names to their captions (GovMap fields are value0,
 // value1, ...), used in the feature card.
 // For local testing: localStorage.setItem("ov-api", "<base url ending in /api>").
 //
 // Load protection (OVER and this client both bound the work):
-// - the catalogue is one cached document searched here, so typing sends nothing;
-//   search waits 300 ms after the last key and needs 2 characters
+// - the catalogue is one cached document searched in the browser, so typing sends nothing;
+//   the search inside features is asked only on Enter
 // - features come only as vector tiles of what is in view, and only from the
 //   layer's minimum zoom (set by OVER from its size; OVER answers empty below it)
 // - OVER caps a tile at 2000 features and marks a capped tile (layer "_over"),
@@ -28,7 +30,8 @@ import { touch } from "./state.js";
 
 const API = (localStorage.getItem("ov-api") || "https://www.over.org.il/api").replace(/\/$/, "");
 const PROTO = "over-mvt";
-const MAX_ON = 5, MAX_INFLIGHT = 6, MAX_RESULTS = 40, TILE_CACHE = 400, MAX_Z = 16;
+export const MAX_ON = 5;
+const MAX_INFLIGHT = 6, TILE_CACHE = 400, MAX_Z = 16;
 const COLORS = ["#d7301f", "#2b6cb0", "#8e24aa", "#d69e00", "#1b8a5a"];
 const SRC_NAME = { govmap: "GovMap", ckan: "data.gov.il", scraper: "אתר ממשלתי", over: "OVER", odata: "OData" };
 // Sources that get their own tag in the list. A tag click (or typing the tag) lists all of
@@ -37,20 +40,20 @@ const SRC_NAME = { govmap: "GovMap", ckan: "data.gov.il", scraper: "אתר ממ�
 // jerusalem_gis: tables append_jerusalem_gis_layer_*, org "jerusalem-municipality", titles
 // "עיריית ירושלים", a dash, then the layer (that prefix is dropped next to the tag). New layers OVER adds
 // there are picked up by themselves.
-const ORGS = [
+export const ORGS = [
   { tag: "GIS ירושלים", name: "שרת ה-GIS של עיריית ירושלים", credit: "עיריית ירושלים",
     test: (l) => l.org === "jerusalem-municipality" || /^append_jerusalem_gis_/.test(l.id || ""),
     prefix: /^עיריית ירושלים\s*[‐-―-]\s*/ },
 ];
-const orgOf = (l) => ORGS.find((o) => o.test(l));
-const shortTitle = (l) => { const o = orgOf(l); return o ? l.title.replace(o.prefix, "") || l.title : l.title; };
+export const orgOf = (l) => ORGS.find((o) => o.test(l));
+export const shortTitle = (l) => { const o = orgOf(l); return o ? l.title.replace(o.prefix, "") || l.title : l.title; };
 const GT_NAME = { POINT: "נקודות", MULTIPOINT: "נקודות", LINESTRING: "קווים", MULTILINESTRING: "קווים",
   POLYGON: "שטחים", MULTIPOLYGON: "שטחים" };
 
 let map, catalogue = null, catalogueP = null, popup = null;
 const on = [];                 // [{id, info, color, slot, visible, dense}]
 const infoCache = new Map();   // table -> geo-info
-let searchT = null, infoCtrl = null, noteT = null;
+let infoCtrl = null, noteT = null;
 
 // ---------- requests to OVER: pause on 429/5xx ----------
 let pauseUntil = 0, backoff = 0;
@@ -65,7 +68,7 @@ function failed(r) {
   scheduleNote();
 }
 const ok = () => { backoff = 0; };
-const pausedFor = () => Math.max(0, Math.ceil((pauseUntil - Date.now()) / 1000));
+export const pausedFor = () => Math.max(0, Math.ceil((pauseUntil - Date.now()) / 1000));
 async function waitPause(signal) {
   while (Date.now() < pauseUntil) {
     if (signal && signal.aborted) throw new DOMException("aborted", "AbortError");
@@ -111,102 +114,45 @@ async function loadTile(params, abort) {
   } finally { release(); }
 }
 
-// ---------- the catalogue and its search ----------
-function loadCatalogue() {
+// ---------- the catalogue (searched by search.js, the main search box) ----------
+let catFailed = false;
+export function loadCatalogue() {
   if (catalogue) return Promise.resolve(catalogue);
   if (!catalogueP) {
     catalogueP = getJSON(`${API}/tables/geo/layers`)
-      .then((d) => {
-        catalogue = (d.layers || []).map((l) => {
-          const o = orgOf(l);
-          return { ...l, hay: `${l.title} ${l.org} ${l.id}${o ? ` ${o.tag} ${o.name}` : ""}`.toLowerCase() };
-        });
-        return catalogue;
-      })
-      .catch((e) => { catalogueP = null; throw e; });
+      .then((d) => { catalogue = d.layers || []; catFailed = false; return catalogue; })
+      .catch((e) => { catalogueP = null; catFailed = true; throw e; });
   }
   return catalogueP;
 }
-
-// the source whose tag is the whole query, if any
-const tagQuery = (q) => ORGS.find((o) => o.tag.toLowerCase() === q.trim().toLowerCase().replace(/\s+/g, " "));
-
-function search(q) {
-  const t = tagQuery(q);
-  if (t) return catalogue.filter((l) => t.test(l)).sort((a, b) => shortTitle(a).localeCompare(shortTitle(b), "he"));
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = [];
-  for (const l of catalogue) {
-    if (words.every((w) => l.hay.includes(w))) hits.push(l);
-  }
-  const first = words[0] || "";
-  hits.sort((a, b) => (shortTitle(b).toLowerCase().startsWith(first) - shortTitle(a).toLowerCase().startsWith(first))
-    || ((b.n || 0) > 0) - ((a.n || 0) > 0));
-  return hits;
-}
+export const catalogueFailed = () => catFailed;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = (n) => Math.round(n).toLocaleString("he-IL");
-const srcName = (l) => (orgOf(l) || {}).name || SRC_NAME[l.src] || l.org || l.src || "";
+export const srcName = (l) => (orgOf(l) || {}).name || SRC_NAME[l.src] || l.org || l.src || "";
 const tagHtml = (l) => { const o = orgOf(l); return o ? `<span class="ov-tag" role="button" tabindex="0" data-tag="${esc(o.tag)}" title="כל השכבות מ${esc(o.name)}">${esc(o.tag)}</span>` : ""; };
 
-function renderResults(list, q) {
-  const ul = $("ov-results");
-  ul.innerHTML = "";
-  ul.hidden = false;
-  if (!list.length) { ul.innerHTML = `<li class="fine">לא נמצאו שכבות עבור "${esc(q)}".</li>`; return; }
-  const t = tagQuery(q);
-  const cap = t ? Infinity : MAX_RESULTS;
-  if (t) {
-    const head = document.createElement("li");
-    head.className = "fine";
-    head.textContent = `${list.length} שכבות מ${t.name}, דרך גרסאות לעם.`;
-    ul.appendChild(head);
-  }
-  for (const l of list.slice(0, cap)) {
-    const li = document.createElement("li");
-    li.dataset.title = l.title;
-    const isOn = on.some((o) => o.id === l.id);
-    const og = orgOf(l);
-    li.innerHTML = `<div class="t"><b>${esc(shortTitle(l))}</b><small>${og ? tagHtml(l) : esc(srcName(l))}` +
-      (l.n ? ` · ${l.n >= 100 ? "כ-" : ""}${num(l.n)} ישויות` : "") + `</small></div>`;
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "btn ghost";
-    b.textContent = isOn ? "מוצגת" : "הצגה";
-    b.disabled = isOn;
-    b.onclick = () => add(l.id, { fit: true }).then(() => { b.textContent = "מוצגת"; b.disabled = true; });
-    li.appendChild(b);
-    ul.appendChild(li);
-  }
-  if (list.length > cap) {
-    const li = document.createElement("li");
-    li.className = "fine";
-    li.textContent = `ועוד ${list.length - MAX_RESULTS} שכבות. חדדו את החיפוש.`;
-    ul.appendChild(li);
-  }
+// Search inside the layers' features (OVER /api/tables/geo/search, a name index; asked once
+// per submitted search, never while typing). null while OVER does not have it (404), so the
+// map works with an OVER that predates it.
+let featGone = false;
+export async function findFeatures(q, { bbox, tables, limit = 8 } = {}) {
+  if (featGone) return null;
+  const p = new URLSearchParams({ q, limit: String(limit) });
+  if (bbox) p.set("bbox", bbox.map((v) => v.toFixed(4)).join(","));
+  if (tables && tables.length) p.set("tables", tables.slice(0, 200).join(","));
+  if (pausedFor() > 0) throw new Error("paused");
+  const r = await fetch(`${API}/tables/geo/search?${p}`);
+  if (r.status === 404 || r.status === 405) { featGone = true; return null; }
+  if (r.status === 429 || r.status >= 500) { failed(r); throw new Error(`OVER ${r.status}`); }
+  if (!r.ok) throw new Error(`OVER ${r.status}`);
+  ok();
+  const d = await r.json();
+  return { results: Array.isArray(d.results) ? d.results.filter((f) => f && f.t && f.name && Number.isFinite(f.lng) && Number.isFinite(f.lat)) : [], partial: !!d.partial };
 }
 
-function onInput(e, now = false) {
-  clearTimeout(searchT);
-  const q = $("ov-q").value.trim();
-  if (q.length < 2) { $("ov-results").hidden = true; return; }
-  searchT = setTimeout(async () => {
-    const ul = $("ov-results");
-    if (!catalogue) { ul.hidden = false; ul.innerHTML = '<li class="fine">טוען את רשימת השכבות...</li>'; }
-    try { await loadCatalogue(); }
-    catch (e) {
-      ul.hidden = false;
-      ul.innerHTML = `<li class="fine">${pausedFor() ? `OVER עמוס כרגע. נסו שוב בעוד ${pausedFor()} שניות.`
-        : "רשימת השכבות של OVER אינה זמינה כרגע."}</li>`;
-      return;
-    }
-    if ($("ov-q").value.trim() !== q) return;
-    renderResults(search(q), q);
-    // the list opens below the box: on a short panel (phones) bring it into view
-    ul.scrollIntoView({ block: "nearest" });
-  }, now ? 0 : 300);
-}
+export const isOn = (table) => on.some((o) => o.id === table);
+export const count = () => on.length;
 
 // ---------- layers on the map ----------
 const ids = (o) => [`x-ov${o.slot}-fill`, `x-ov${o.slot}-line`, `x-ov${o.slot}-pt`];
@@ -223,7 +169,7 @@ async function info(table) {
   return d;
 }
 
-async function add(table, { fit = false, quiet = false } = {}) {
+export async function add(table, { fit = false, quiet = false } = {}) {
   if (on.some((o) => o.id === table)) return;
   if (on.length >= MAX_ON) {
     if (!quiet) toastErr(`אפשר להציג עד ${MAX_ON} שכבות מ-OVER בבת אחת. הסירו שכבה כדי להוסיף אחרת.`);
@@ -280,7 +226,6 @@ function remove(table) {
   cardHide();
   renderOn();
   touch();
-  if (!$("ov-results").hidden) onInput();
 }
 
 // The pointer cursor over features. MapLibre runs a feature query (4 GPU read-backs over
@@ -309,6 +254,7 @@ function renderOn() {
   for (const o of on) {
     const row = document.createElement("div");
     row.className = "ov-row";
+    row.dataset.table = o.id;
     const d = o.info;
     const gt = GT_NAME[(d.gt || "").toUpperCase()] || "";
     row.innerHTML = `<label class="chk"><input type="checkbox" ${o.visible ? "checked" : ""}>` +
@@ -426,20 +372,15 @@ export async function setState(s) {
 export function init(m) {
   map = m;
   maplibregl.addProtocol(PROTO, loadTile);
-  // a source tag lists all that source's layers
+  // a source tag opens the main search box on all that source's layers
   const byTag = (e) => {
     const t = e.target.closest && e.target.closest(".ov-tag");
     if (!t || (e.type === "keydown" && e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
-    $("ov-q").value = t.dataset.tag;
-    $("ov-q").dispatchEvent(new Event("input", { bubbles: true }));
+    document.dispatchEvent(new CustomEvent("topo:search-open", { detail: { scope: "org:" + t.dataset.tag } }));
   };
-  for (const id of ["ov-results", "ov-on"]) { $(id).addEventListener("click", byTag); $(id).addEventListener("keydown", byTag); }
-  $("ov-q").addEventListener("input", onInput);
-  $("ov-q").addEventListener("focus", () => { loadCatalogue().catch(() => {}); }, { once: true });
-  $("ov-q").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); onInput(e, true); return; }
-    if (e.key === "Escape") { $("ov-q").value = ""; $("ov-results").hidden = true; } });
+  $("ov-on").addEventListener("click", byTag);
+  $("ov-on").addEventListener("keydown", byTag);
   map.on("moveend", scheduleNote);
   map.on("sourcedata", (e) => { if (e.sourceId && e.sourceId.startsWith("x-ov") && e.isSourceLoaded) scheduleNote(); });
 }

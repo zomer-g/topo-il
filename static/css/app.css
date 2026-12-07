@@ -42,13 +42,33 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #menu h3{font-size:13px;margin:8px 0 4px;color:var(--muted);font-weight:600}
 #q{width:100%;height:42px;border:0;border-radius:var(--r);box-shadow:var(--shadow);padding:11px 14px;font:inherit;outline:none;background:var(--bg)}
 #q:focus{box-shadow:0 0 0 2px var(--accent),var(--shadow)}
-#results{position:absolute;top:48px;right:0;left:0;margin:0;padding:6px;list-style:none;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);max-height:50vh;overflow:auto}
-#results li{padding:8px 10px;border-radius:9px;cursor:pointer;display:flex;gap:6px;align-items:center}
-#results li:hover,#results li.sel{background:var(--accent-2)}
-#results li .t{flex:1}
-#results li small{color:var(--muted);display:block}
-#results li.credit{font-size:11px;color:var(--muted);cursor:default;padding-top:6px;border-top:1px solid var(--line)}
-#results li.credit:hover{background:none}
+/* the one search list (search.js): filter chips, then groups of options */
+#sr{position:absolute;top:48px;right:0;width:max(100%,420px);max-width:calc(100vw - 24px);background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);max-height:60vh;display:flex;flex-direction:column;overflow:hidden}
+#sr[hidden]{display:none}
+#sr-scopes{display:flex;gap:5px;padding:8px 8px 6px;overflow-x:auto;scrollbar-width:none;flex:none;border-bottom:1px solid var(--line)}
+#sr-scopes::-webkit-scrollbar{display:none}
+.sr-scope{flex:none;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:999px;padding:3px 11px;font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.sr-scope:hover{border-color:var(--accent)}
+.sr-scope.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#results{margin:0;padding:4px 6px 6px;list-style:none;overflow:auto;overscroll-behavior:contain}
+#results ul{margin:0;padding:0;list-style:none}
+#results .grp{margin:0 0 2px}
+#results .gh{position:sticky;top:-4px;z-index:1;background:var(--bg);font-size:11.5px;font-weight:700;color:var(--muted);padding:7px 10px 3px;display:flex;justify-content:space-between}
+#results .gh span{font-weight:400}
+#results li.opt{padding:7px 10px;border-radius:9px;cursor:pointer;display:flex;gap:6px;align-items:center;min-height:38px;box-sizing:border-box}
+#results li.opt.sel{background:var(--accent-2);box-shadow:inset 0 0 0 1px var(--accent)}
+@media (hover:hover){#results li.opt:hover{background:var(--accent-2)}}
+#results li .t{flex:1;min-width:0}
+#results li .t>span{display:block;overflow:hidden;text-overflow:ellipsis}
+#results li small{color:var(--muted);display:block;font-size:12px}
+#results li.opt[data-kind=tool] .t small,#results li.opt[data-kind=base] .t small,#results li.opt[data-kind=layer] .t small{color:var(--accent)}
+#results li.more{color:var(--accent);font-size:13px;min-height:30px;font-weight:600}
+#results li.credit{font-size:11px;color:var(--muted);cursor:default;padding:6px 10px 2px;border-top:1px solid var(--line)}
+#results li.note,#results li.hint{font-size:12.5px;color:var(--muted);padding:6px 10px;cursor:default}
+#results li.hint{border-top:1px solid var(--line);margin-top:4px}
+#results li .acts{display:flex;gap:4px;flex:none}
+#results kbd{font:inherit;font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 
 /* ---------- tool column (end side, since the UI reads right to left) ---------- */
 #tools{position:absolute;top:12px;left:12px;z-index:5;display:flex;flex-direction:column;gap:10px}
@@ -283,7 +303,10 @@ body.recording #fly-rec{pointer-events:auto}
   :root{--btn-h:40px;--sb:var(--sheet-bot,calc(74px + max(10px,env(safe-area-inset-bottom))))}
   /* search results drop over the tool column and stop above the mode panel */
   #top{left:12px;right:12px;max-width:none;z-index:8}
-  #results{max-height:max(160px,calc(100dvh - 72px - var(--sb) - var(--sheet-h,0px)))}
+  /* the list spans the whole top row (brand and menu included), not just the box */
+  #search{position:static}
+  #sr{left:0;right:0;width:auto;max-height:max(180px,calc(100dvh - 72px - var(--sb) - var(--sheet-h,0px)))}
+  #results li.opt{min-height:44px}
   .brand span{display:none}
   #btn-help{padding:9px 10px}
   #btn-help span{display:none}
@@ -356,7 +379,7 @@ body.recording #fly-rec{pointer-events:auto}
 }
 
 /* small pieces that follow the shared rules */
-#results li .btn{min-height:26px;padding:2px 9px;font-size:12px}
+#results li .btn{min-height:28px;padding:2px 9px;font-size:12px}
 #fly-count:not(:empty)::after{content:" · "}
 .touch .kbd-only{display:none}
 .pts{position:relative}
@@ -448,15 +471,8 @@ body.recording #fly-rec{pointer-events:auto}
 
 /* OVER map layers (overlayers.js) */
 .ov-q{width:100%;box-sizing:border-box;height:34px;border:1px solid var(--line);border-radius:10px;padding:5px 10px;font:inherit;font-size:13.5px;background:var(--bg)}
-.ov-results{list-style:none;margin:6px 0 0;padding:0;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px}
-.ov-results li{display:flex;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}
-.ov-results li:last-child{border-bottom:0}
-.ov-results li.fine{display:block;margin:0}
-.ov-results .t{flex:1;min-width:0;font-size:13px;line-height:1.3}
-.ov-results .t small{display:block;color:var(--muted);font-size:11.5px}
 .ov-tag{display:inline-block;background:var(--accent-2);color:var(--accent);border-radius:6px;padding:0 6px;font-size:11px;font-weight:500;line-height:17px;cursor:pointer;white-space:nowrap}
 .ov-tag:hover{background:var(--accent);color:#fff}
-.ov-results .btn{min-height:28px;padding:3px 9px;font-size:12px;flex:none}
 #ov-on{margin-top:8px}
 .ov-row{display:grid;grid-template-columns:1fr auto;align-items:start;border-top:1px solid var(--line);padding-top:4px}
 .ov-row .chk{margin:4px 0;font-size:13.5px}
@@ -576,8 +592,12 @@ body.recording #fly-rec{pointer-events:auto}
 
 /* layers panel: search on top filters the toggles; chips for the layers that are on (layerpanel.js) */
 #layers>.ov-q{margin:4px 0 2px}
-#layers .ly-miss{display:none}
-#layers.filtering>p.fine,#layers.filtering>h3.sub,#layers.filtering>input[type=range]{display:none}
+.ly-find{display:flex;align-items:center;gap:7px;color:var(--muted);cursor:text;text-align:start}
+.ly-find:hover{border-color:var(--accent);color:var(--fg)}
+.ly-find svg{flex:none;color:var(--accent)}
+.ly-chip-w.flash,.ov-row.flash{animation:lyflash .8s ease-in-out 3}
+@keyframes lyflash{50%{box-shadow:0 0 0 3px var(--accent);background:var(--accent-2)}}
+@media (prefers-reduced-motion:reduce){.ly-chip-w.flash,.ov-row.flash{animation:none;box-shadow:0 0 0 3px var(--accent)}}
 #ly-on h3{margin-top:8px}
 #ly-chips{margin:2px 0 4px}
 .ly-chip-w{display:inline-flex;align-items:center;background:var(--accent-2);border:1px solid var(--accent);border-radius:999px;padding-inline-end:1px}
@@ -671,7 +691,6 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 #tools-hint{position:fixed;z-index:9;max-width:260px;background:var(--fg);color:#fff;border-radius:12px;box-shadow:var(--shadow);padding:10px 12px;font-size:13.5px;line-height:1.45;display:flex;flex-direction:column;gap:8px}
 #tools-hint[hidden]{display:none}
 #tools-hint .btn{align-self:flex-start;color:#fff;border-color:rgba(255,255,255,.6);background:transparent}
-#results li.cmd .t small{color:var(--accent)}
 
 /* phones: a click in explore opens the sheet low ("peek": the title and the height);
    the hint above the card goes once a point is picked */

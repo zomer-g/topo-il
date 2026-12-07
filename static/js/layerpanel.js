@@ -1,7 +1,6 @@
-// The layers panel (#layers): one search box on top and a row of the layers that are on.
-// The box filters the built-in and satellite toggles as you type, and the same text
-// searches OVER's ~1,400 layers (overlayers.js listens to it too, results under the box).
-// "פעילות עכשיו" lists every layer that is on as a chip; its × turns the layer off.
+// The layers panel (#layers): a button on top that opens the main search box filtered to
+// layers (search.js finds the toggles and OVER's ~1,500 layers), and a row of the layers that
+// are on. "פעילות עכשיו" lists every layer that is on as a chip; its × turns the layer off.
 // Not in the link: the layers themselves are saved by their own modules.
 
 import * as state from "./state.js";
@@ -23,30 +22,21 @@ const nameOf = (lab) => {
   return (inp.dataset.name || lab.textContent).replace(/\s*\([^)]*\)\s*$/, "").replace(/:.*/, "").trim();
 };
 
-function filter() {
-  const q = norm($("ov-q").value);
-  panel.classList.toggle("filtering", q.length > 0);
-  let any = false;
-  for (const lab of toggles()) {
-    // the group heading counts too, so "לוויין" finds every satellite layer
-    let h = lab.previousElementSibling;
-    while (h && !(h.tagName === "H3" && !h.classList.contains("sub"))) h = h.previousElementSibling;
-    const hay = norm(lab.textContent + " " + (lab.title || "") + " " + (lab.querySelector("input").dataset.name || "") + " " + (h ? h.textContent : ""));
-    const miss = q.length > 0 && !q.split(" ").every((w) => hay.includes(stem(w)));
-    lab.classList.toggle("ly-miss", miss);
-    if (!miss) any = true;
-  }
-  // a heading stays only while something under it matches
-  for (const h of panel.querySelectorAll(":scope > h3:not(.sub)")) {
-    let el = h.nextElementSibling, show = false, has = false;
-    while (el && !(el.tagName === "H3" && !el.classList.contains("sub"))) {
-      if (el.matches("label.chk")) { has = true; if (!el.classList.contains("ly-miss")) show = true; }
-      el = el.nextElementSibling;
-    }
-    h.classList.toggle("ly-miss", q.length > 0 && has && !show);
-    if (!has) h.classList.toggle("ly-miss", false);
-  }
-  $("ly-none").hidden = !(q.length > 0 && !any);
+// A layer the search box picked while it was already on: bring its chip into view and flash
+// it. key: a toggle's id, "ov:<table>" for an OVER layer, or "ov" for all that are on (their
+// × is where room is made when 5 OVER layers are already shown).
+export function highlight(key) {
+  chips();
+  let el = null;
+  if (key === "ov") el = $("ly-on").hidden ? $("ov-head") : $("ly-on");
+  else el = $("ly-chips").querySelector(`[data-key="${CSS.escape(key)}"]`)
+    || (key.startsWith("ov:") && $("ov-on").querySelector(`.ov-row[data-table="${CSS.escape(key.slice(3))}"]`));
+  if (!el) return;
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.remove("flash");
+  void el.offsetWidth;
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 2400);
 }
 
 // ---------- per-layer opacity (Gaia, CalTopo): ◐ on a chip opens a slider ----------
@@ -126,10 +116,11 @@ function chips() {
   const box = $("ly-chips");
   box.innerHTML = "";
   const keys = [];
-  const add = (key, name, off, color) => {
+  const add = (key, name, off, color, id) => {
     keys.push(key);
     const w = document.createElement("span");
     w.className = "ly-chip-w" + (opKey === key ? " sel" : "");
+    w.dataset.key = id || key;
     const canOp = !!map && (key.startsWith("sat-") || key.startsWith("ov:") || !!LAYER_IDS[key]);
     w.innerHTML = (canOp ? '<button type="button" class="ly-chip-op"></button>' : '<span class="ly-chip-op"></span>') +
       '<button type="button" class="x" title="כיבוי השכבה"></button>';
@@ -150,7 +141,7 @@ function chips() {
     const inp = row.querySelector("input");
     if (!inp || !inp.checked) continue;
     const sw = row.querySelector(".ov-sw"), col = sw && sw.style.background;
-    add("ov:" + (map && sw ? normColor(col) : ""), row.querySelector("label span").textContent, () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); }, col);
+    add("ov:" + (map && sw ? normColor(col) : ""), row.querySelector("label span").textContent, () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); }, col, "ov:" + row.dataset.table);
   }
   if (opKey && !keys.includes(opKey)) { opKey = null; $("ly-op").hidden = true; }
   $("ly-on").hidden = !box.children.length;
@@ -222,8 +213,7 @@ export function init(m) {
   };
   $("ly-save-cancel").onclick = () => { $("ly-save-form").hidden = true; drawSets(); };
   drawSets();
-  $("ov-q").addEventListener("input", filter);
-  $("ov-q").addEventListener("keydown", (e) => { if (e.key === "Escape") setTimeout(filter); });
+  $("ly-find").onclick = () => document.dispatchEvent(new CustomEvent("topo:search-open", { detail: { scope: "layer" } }));
   // a change anywhere in the panel, an OVER layer added or removed, and the panel opening
   // (modules restore their toggles from the link without events)
   panel.addEventListener("change", () => setTimeout(chips));
