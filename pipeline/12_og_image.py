@@ -4,6 +4,8 @@ Shaded relief of the Judean hills down to the Dead Sea, drawn from our own DEM
 tiles (Terrarium WebP in the PMTiles archive), with the brand panel on the right.
 
     python pipeline/12_og_image.py C:/Users/zomer/Downloads/israel-dem-v3.pmtiles
+    python pipeline/12_og_image.py <pmtiles> --pages     # static/og/<path>.jpg for the
+                                                         # profile landing pages (server/landing.py)
 
 Needs Pillow, numpy, pmtiles and the Rubik TTF (Windows fonts folder by default,
 or RUBIK_DIR). Pillow here has no raqm, so Hebrew lines are written reversed.
@@ -21,6 +23,23 @@ SCALE = 1.0                      # output pixels per tile pixel at Z
 FONT_DIR = os.environ.get("RUBIK_DIR", "C:/Windows/Fonts")
 BRAND = (4, 78, 102)             # #044E66
 OUT = os.path.join(os.path.dirname(__file__), "..", "static", "og.jpg")
+LINES = ["מפה טופוגרפית תלת-ממדית", "של ישראל, בדפדפן ובטלפון"]
+FIELD = None                     # a landing page's audience line under the name
+URL = "omap.org.il"
+
+# Landing pages: path -> (centre lon, lat; audience line; two lines). Hebrew only in
+# the lines (they are reversed for Pillow), centres where the page's area reads well (the map shows about
+# 0.4 degrees west of the centre; the panel covers the east).
+PAGES = {
+    "ride":   ((35.30, 31.78), "לרוכבי אופניים", ["מסלולים עם מעט עליות,", "פרופיל גובה וקובצי מסלול"]),
+    "trees":  ((35.24, 32.70), "לעצים ויער", ["עצי מורשת, שמורות יער", "וצמחייה מהלוויין"]),
+    "farm":   ((35.52, 32.58), "לחקלאים", ["חלקות, גידולים ומצבם מהלוויין,", "קרקעות, ניקוז ושיפוע"]),
+    "water":  ((35.45, 31.45), "למים וניקוז", ["נחלים, אגני היקוות", "ופשטי הצפה בכל נקודה"]),
+    "hike":   ((35.62, 32.98), "למטיילים", ["מדידת מסלולים, עלייה וירידה,", "פסגות ותצפית"]),
+    "plan":   ((35.30, 32.90), "לתכנון ונדל\"ן", ["מחירי דיור, גובה בניינים,", "כרטיס חלקה, אור וצל"]),
+    "teach":  ((35.00, 30.62), "למורים", ["טיסות וסרטונים, חתכי שטח", "ולוויין לאורך זמן"]),
+    "nature": ((35.85, 32.98), "לטבע וסביבה", ["שמורות, שטחים פתוחים", "ושינויים בנוף מהלוויין"]),
+}
 
 
 def tile_xy(lon, lat, z):
@@ -99,14 +118,20 @@ def panel(img):
     right = W - 64
     t = rtl("מפה לעם")
     tw = d.textlength(t, font=bold)
-    d.text((right - tw, 150), t, font=bold, fill="white")
-    for i, line in enumerate(["מפה טופוגרפית תלת-ממדית", "של ישראל, בדפדפן ובטלפון"]):
+    top, ly = (150, 305) if not FIELD else (128, 345)
+    d.text((right - tw, top), t, font=bold, fill="white")
+    if FIELD:
+        fb = ImageFont.truetype(os.path.join(FONT_DIR, "Rubik-Bold.ttf"), 60)
+        f = rtl(FIELD)
+        d.text((right - d.textlength(f, font=fb), 256), f, font=fb, fill=(156, 217, 234))
+    for i, line in enumerate(LINES):
         s = rtl(line)
-        d.text((right - d.textlength(s, font=reg), 305 + i * 54), s, font=reg, fill=(214, 238, 245))
-    url = "omap.org.il"
+        d.text((right - d.textlength(s, font=reg), ly + i * 54), s, font=reg, fill=(214, 238, 245))
+    url = URL
     d.text((right - d.textlength(url, font=small), 480), url, font=small, fill=(156, 217, 234))
     # the logo glyph: mountain with a snow cap
-    k, ox, oy = 4.2, right - 24 * 4.2, 64
+    k, oy = (4.2, 64) if not FIELD else (3.2, 34)
+    ox = right - 24 * k
     P = lambda pts: [(ox + x * k, oy + y * k) for x, y in pts]
     d.rounded_rectangle([ox, oy, ox + 24 * k, oy + 24 * k], radius=5 * k, fill=(6, 91, 118), outline=(156, 217, 234), width=3)
     d.polygon(P([(3, 19), (9.5, 7.5), (13.1, 13.8), (15.8, 10.2), (21, 19)]), fill="white")
@@ -114,11 +139,22 @@ def panel(img):
     return img.convert("RGB")
 
 
-def main():
-    h, water = mosaic(sys.argv[1])
+def build(src, out):
+    h, water = mosaic(src)
     img = shade(h, water).filter(ImageFilter.UnsharpMask(radius=1.2, percent=60))
-    panel(img).save(OUT, quality=84, optimize=True, progressive=True)
-    print(OUT, os.path.getsize(OUT), "bytes")
+    panel(img).save(out, quality=84, optimize=True, progressive=True)
+    print(out, os.path.getsize(out), "bytes")
+
+
+def main():
+    global CENTER, FIELD, LINES, URL
+    if "--pages" not in sys.argv[2:]:
+        return build(sys.argv[1], OUT)
+    folder = os.path.join(os.path.dirname(OUT), "og")
+    os.makedirs(folder, exist_ok=True)
+    for path, (CENTER, FIELD, LINES) in PAGES.items():
+        URL = "omap.org.il/" + path
+        build(sys.argv[1], os.path.join(folder, path + ".jpg"))
 
 
 if __name__ == "__main__":
