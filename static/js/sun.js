@@ -276,13 +276,18 @@ function drawBuildings(s) {
   encoding = true;
   cv.toBlob((blob) => {
     encoding = false;
-    if (nextSun) { const n = nextSun; nextSun = null; drawBuildings(n); return; }
-    if (!blob || !active) return;
-    const url = URL.createObjectURL(blob);
-    setOverlay(map, "x-sun-bld", url, coords, map.getLayer(BEFORE) ? BEFORE : undefined, 0.62);
-    map.setLayoutProperty("x-sun-bld", "visibility", active && $("sun-bld").checked ? "visible" : "none");
-    if (bldUrl) setTimeout(((u) => () => URL.revokeObjectURL(u))(bldUrl), 1500);
-    bldUrl = url;
+    // Show this picture even when a newer sun is waiting: it is still newer than the one
+    // on the map. Dropping it (as before) meant that during playback or a slider drag,
+    // where a new sun always arrived before the encoding ended, no picture was ever shown
+    // and the shadows stayed as they were.
+    if (blob && active) {
+      const url = URL.createObjectURL(blob);
+      setOverlay(map, "x-sun-bld", url, coords, map.getLayer(BEFORE) ? BEFORE : undefined, 0.62);
+      map.setLayoutProperty("x-sun-bld", "visibility", active && $("sun-bld").checked ? "visible" : "none");
+      if (bldUrl) setTimeout(((u) => () => URL.revokeObjectURL(u))(bldUrl), 1500);
+      bldUrl = url;
+    }
+    if (nextSun) { const n = nextSun; nextSun = null; drawBuildings(n); }
   });
 }
 
