@@ -31,6 +31,19 @@ const PROTO = "over-mvt";
 const MAX_ON = 5, MAX_INFLIGHT = 6, MAX_RESULTS = 40, TILE_CACHE = 400, MAX_Z = 16;
 const COLORS = ["#d7301f", "#2b6cb0", "#8e24aa", "#d69e00", "#1b8a5a"];
 const SRC_NAME = { govmap: "GovMap", ckan: "data.gov.il", scraper: "אתר ממשלתי", over: "OVER", odata: "OData" };
+// Sources that get their own tag in the list. A tag click (or typing the tag) lists all of
+// that source's layers, with no cap. The Jerusalem municipality's GIS server
+// (gisviewer.jerusalem.muni.il, ArcGIS MapServer layers) comes into OVER as the source
+// jerusalem_gis: tables append_jerusalem_gis_layer_*, org "jerusalem-municipality", titles
+// "עיריית ירושלים", a dash, then the layer (that prefix is dropped next to the tag). New layers OVER adds
+// there are picked up by themselves.
+const ORGS = [
+  { tag: "GIS ירושלים", name: "שרת ה-GIS של עיריית ירושלים", credit: "עיריית ירושלים",
+    test: (l) => l.org === "jerusalem-municipality" || /^append_jerusalem_gis_/.test(l.id || ""),
+    prefix: /^עיריית ירושלים\s*[‐-―-]\s*/ },
+];
+const orgOf = (l) => ORGS.find((o) => o.test(l));
+const shortTitle = (l) => { const o = orgOf(l); return o ? l.title.replace(o.prefix, "") || l.title : l.title; };
 const GT_NAME = { POINT: "נקודות", MULTIPOINT: "נקודות", LINESTRING: "קווים", MULTILINESTRING: "קווים",
   POLYGON: "שטחים", MULTIPOLYGON: "שטחים" };
 
@@ -104,7 +117,10 @@ function loadCatalogue() {
   if (!catalogueP) {
     catalogueP = getJSON(`${API}/tables/geo/layers`)
       .then((d) => {
-        catalogue = (d.layers || []).map((l) => ({ ...l, hay: `${l.title} ${l.org} ${l.id}`.toLowerCase() }));
+        catalogue = (d.layers || []).map((l) => {
+          const o = orgOf(l);
+          return { ...l, hay: `${l.title} ${l.org} ${l.id}${o ? ` ${o.tag} ${o.name}` : ""}`.toLowerCase() };
+        });
         return catalogue;
       })
       .catch((e) => { catalogueP = null; throw e; });
@@ -112,31 +128,47 @@ function loadCatalogue() {
   return catalogueP;
 }
 
+// the source whose tag is the whole query, if any
+const tagQuery = (q) => ORGS.find((o) => o.tag.toLowerCase() === q.trim().toLowerCase().replace(/\s+/g, " "));
+
 function search(q) {
+  const t = tagQuery(q);
+  if (t) return catalogue.filter((l) => t.test(l)).sort((a, b) => shortTitle(a).localeCompare(shortTitle(b), "he"));
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = [];
   for (const l of catalogue) {
     if (words.every((w) => l.hay.includes(w))) hits.push(l);
   }
   const first = words[0] || "";
-  hits.sort((a, b) => (b.title.toLowerCase().startsWith(first) - a.title.toLowerCase().startsWith(first))
+  hits.sort((a, b) => (shortTitle(b).toLowerCase().startsWith(first) - shortTitle(a).toLowerCase().startsWith(first))
     || ((b.n || 0) > 0) - ((a.n || 0) > 0));
   return hits;
 }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = (n) => Math.round(n).toLocaleString("he-IL");
-const srcName = (l) => SRC_NAME[l.src] || l.org || l.src || "";
+const srcName = (l) => (orgOf(l) || {}).name || SRC_NAME[l.src] || l.org || l.src || "";
+const tagHtml = (l) => { const o = orgOf(l); return o ? `<span class="ov-tag" role="button" tabindex="0" data-tag="${esc(o.tag)}" title="כל השכבות מ${esc(o.name)}">${esc(o.tag)}</span>` : ""; };
 
 function renderResults(list, q) {
   const ul = $("ov-results");
   ul.innerHTML = "";
   ul.hidden = false;
   if (!list.length) { ul.innerHTML = `<li class="fine">לא נמצאו שכבות עבור "${esc(q)}".</li>`; return; }
-  for (const l of list.slice(0, MAX_RESULTS)) {
+  const t = tagQuery(q);
+  const cap = t ? Infinity : MAX_RESULTS;
+  if (t) {
+    const head = document.createElement("li");
+    head.className = "fine";
+    head.textContent = `${list.length} שכבות מ${t.name}, דרך גרסאות לעם.`;
+    ul.appendChild(head);
+  }
+  for (const l of list.slice(0, cap)) {
     const li = document.createElement("li");
+    li.dataset.title = l.title;
     const isOn = on.some((o) => o.id === l.id);
-    li.innerHTML = `<div class="t"><b>${esc(l.title)}</b><small>${esc(srcName(l))}` +
+    const og = orgOf(l);
+    li.innerHTML = `<div class="t"><b>${esc(shortTitle(l))}</b><small>${og ? tagHtml(l) : esc(srcName(l))}` +
       (l.n ? ` · ${l.n >= 100 ? "כ-" : ""}${num(l.n)} ישויות` : "") + `</small></div>`;
     const b = document.createElement("button");
     b.type = "button";
@@ -147,7 +179,7 @@ function renderResults(list, q) {
     li.appendChild(b);
     ul.appendChild(li);
   }
-  if (list.length > MAX_RESULTS) {
+  if (list.length > cap) {
     const li = document.createElement("li");
     li.className = "fine";
     li.textContent = `ועוד ${list.length - MAX_RESULTS} שכבות. חדדו את החיפוש.`;
@@ -213,7 +245,7 @@ async function add(table, { fit = false, quiet = false } = {}) {
   const mz = Math.max(0, Math.min(MAX_Z, d.mz ?? 11));
   map.addSource(src(o), {
     type: "vector", tiles: [`${PROTO}://${table}/{z}/{x}/{y}`], minzoom: mz, maxzoom: Math.max(mz, d.maxzoom || MAX_Z),
-    attribution: '<a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם (OVER)</a>',
+    attribution: (orgOf(d) ? `${esc(orgOf(d).credit)}, דרך ` : "") + '<a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם (OVER)</a>',
   });
   const c = o.color;
   map.addLayer({ id: ids(o)[0], type: "fill", source: src(o), "source-layer": "f", filter: POLY,
@@ -280,9 +312,9 @@ function renderOn() {
     const d = o.info;
     const gt = GT_NAME[(d.gt || "").toUpperCase()] || "";
     row.innerHTML = `<label class="chk"><input type="checkbox" ${o.visible ? "checked" : ""}>` +
-      `<i class="ov-sw" style="background:${o.color}"></i><span>${esc(d.title)}</span></label>` +
+      `<i class="ov-sw" style="background:${o.color}"></i><span>${esc(shortTitle(d))}</span></label>` +
       `<button class="x" type="button" aria-label="הסרת השכבה" title="הסרת השכבה"></button>` +
-      `<p class="fine">${esc(srcName(d))}${gt ? " · " + gt : ""}${d.n ? ` · ${d.n >= 100 ? "כ-" : ""}${num(d.n)} ישויות` : ""}` +
+      `<p class="fine">${orgOf(d) ? tagHtml(d) : esc(srcName(d))}${gt ? " · " + gt : ""}${d.n ? ` · ${d.n >= 100 ? "כ-" : ""}${num(d.n)} ישויות` : ""}` +
       (d.url ? ` · <a href="${esc(d.url)}" target="_blank" rel="noopener">מקור</a>` : "") +
       ` · <a href="https://www.over.org.il/data?table=${encodeURIComponent(o.id)}" target="_blank" rel="noopener">ב-OVER</a></p>` +
       `<p class="fine ov-note" hidden></p>`;
@@ -356,7 +388,7 @@ export function onMapClick(e) {
       return rows ? `<dl>${rows}</dl>` : '<p class="fine">אין מאפיינים לישות הזו.</p>';
     }).join('<hr class="ov-sep">');
     const more = feats.length > PER_LAYER ? `<p class="fine">ועוד ${feats.length - PER_LAYER} ישויות מהשכבה הזו בנקודה.</p>` : "";
-    return `<section class="ov-sec"><b class="ov-h"><i class="ov-sw" style="background:${o.color}"></i>${esc(o.info.title)}</b>${cards}${more}</section>`;
+    return `<section class="ov-sec"><b class="ov-h"><i class="ov-sw" style="background:${o.color}"></i>${esc(shortTitle(o.info))}</b>${cards}${more}</section>`;
   });
   if (!sections.length) { cardHide(); return false; }
   const html = `<div dir="rtl">${sections.join("")}` +
@@ -394,6 +426,15 @@ export async function setState(s) {
 export function init(m) {
   map = m;
   maplibregl.addProtocol(PROTO, loadTile);
+  // a source tag lists all that source's layers
+  const byTag = (e) => {
+    const t = e.target.closest && e.target.closest(".ov-tag");
+    if (!t || (e.type === "keydown" && e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    $("ov-q").value = t.dataset.tag;
+    $("ov-q").dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  for (const id of ["ov-results", "ov-on"]) { $(id).addEventListener("click", byTag); $(id).addEventListener("keydown", byTag); }
   $("ov-q").addEventListener("input", onInput);
   $("ov-q").addEventListener("focus", () => { loadCatalogue().catch(() => {}); }, { once: true });
   $("ov-q").addEventListener("keydown", (e) => {

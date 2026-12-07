@@ -103,7 +103,7 @@
     if (t.matches("#base button[data-base]")) { gtag("event", "base_change", { base: t.dataset.base }); return; }
     if (t.closest("#ov-results") && t.tagName === "BUTTON") {
       var row = t.closest("li"), b = row && row.querySelector("b");
-      gtag("event", "over_layer_add", { layer: clip(b && b.textContent) });
+      gtag("event", "over_layer_add", { layer: clip((row && row.dataset.title) || (b && b.textContent)) });
       return;
     }
     if (/^pt-(view|from|to)$/.test(t.id)) via("card");
