@@ -68,15 +68,9 @@ function scaled(v, f) {
 }
 function layersOf(key) {
   if (LAYER_IDS[key]) return LAYER_IDS[key];
-  if (key.startsWith("ov:")) {
-    // an OVER layer: its slot is the one drawn in the row's colour
-    const col = key.slice(3);
-    for (const l of map.getStyle().layers) {
-      const m = /^x-ov(\d+)-fill$/.exec(l.id);
-      if (m && map.getPaintProperty(l.id, "fill-color") === col) return ["fill", "line", "pt"].map((t) => `x-ov${m[1]}-${t}`);
-    }
-  }
-  return [];
+  // an OVER layer: "ov:<slot>", the row's data-slot (its colour may be a legend expression)
+  const m = /^ov:(\d+)$/.exec(key);
+  return m ? ["fill", "line", "pt"].map((t) => `x-ov${m[1]}-${t}`) : [];
 }
 function applyOp(key) {
   const f = op.get(key) ?? 1;
@@ -141,22 +135,11 @@ function chips() {
     const inp = row.querySelector("input");
     if (!inp || !inp.checked) continue;
     const sw = row.querySelector(".ov-sw"), col = sw && sw.style.background;
-    add("ov:" + (map && sw ? normColor(col) : ""), row.querySelector("label span").textContent, () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); }, col, "ov:" + row.dataset.table);
+    add("ov:" + row.dataset.slot, row.querySelector("label span").textContent, () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); }, col, "ov:" + row.dataset.table);
   }
   if (opKey && !keys.includes(opKey)) { opKey = null; $("ly-op").hidden = true; }
   $("ly-on").hidden = !box.children.length;
 }
-// the swatch's colour comes back from the DOM as rgb(); the layer keeps what overlayers set
-function normColor(c) {
-  for (const l of map.getStyle().layers) {
-    if (!/^x-ov\d+-fill$/.test(l.id)) continue;
-    const pc = map.getPaintProperty(l.id, "fill-color");
-    const probe = document.createElement("i"); probe.style.background = pc;
-    if (probe.style.background === c) return pc;
-  }
-  return c;
-}
-
 // ---------- saved layer sets (Gaia's "map packs"): per viewer, in this browser ----------
 // A set keeps the link keys that describe the map's look, not the place or the mode;
 // choosing one rewrites those keys in the link and reloads, since the link holds the view.

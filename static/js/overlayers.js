@@ -13,6 +13,15 @@
 // value1, ...), used in the feature card.
 // For local testing: localStorage.setItem("ov-api", "<base url ending in /api>").
 //
+// Legends: a layer with a legend is coloured by one category field (a status or a type),
+// with a legend under its row whose classes can be hidden, and the class shown in the
+// feature card. OVER keeps neither the source's renderer nor its coded-value domains, so
+// for the Jerusalem municipality's layers the legends come from a static file built by
+// pipeline/13_jerusalem_legends.py (static/data/jerusalem-legends.json: per table, f the
+// field, k "status" or "type", c the classes {v value or values, l label, c colour, n count,
+// d dashed}, other {c, n, l} for the rest). A "legend" of the same shape in geo-info wins,
+// so OVER can take this over. Status legends draw planned / in-works lines dashed.
+//
 // Load protection (OVER and this client both bound the work):
 // - the catalogue is one cached document searched in the browser, so typing sends nothing;
 //   the search inside features is asked only on Enter
@@ -53,6 +62,8 @@ const GT_NAME = { POINT: "נקודות", MULTIPOINT: "נקודות", LINESTRING:
 let map, catalogue = null, catalogueP = null, popup = null;
 const on = [];                 // [{id, info, color, slot, visible, dense}]
 const infoCache = new Map();   // table -> geo-info
+const LEGENDS_URL = "/static/data/jerusalem-legends.json";
+let legendsP = null;
 let infoCtrl = null, noteT = null;
 
 // ---------- requests to OVER: pause on 429/5xx ----------
@@ -169,6 +180,61 @@ async function info(table) {
   return d;
 }
 
+// ---------- legends ----------
+function legends() {
+  if (!legendsP) legendsP = fetch(LEGENDS_URL).then((r) => (r.ok ? r.json() : {})).then((d) => d.layers || {})
+    .catch(() => { legendsP = null; return {}; });
+  return legendsP;
+}
+async function legendFor(table, d) {
+  if (d.legend && Array.isArray(d.legend.c) && d.legend.f) return d.legend;
+  if (!orgOf(d)) return null;
+  const lg = (await legends())[table];
+  return lg && lg.f && (d.props || []).includes(lg.f) ? lg : null;
+}
+const vals = (c) => (Array.isArray(c.v) ? c.v : [c.v]).map(String);
+const KEY = (lg) => ["to-string", ["coalesce", ["get", lg.f], ""]];
+const otherCol = (lg) => (lg.other && lg.other.c) || "#8a8a8a";
+// MapLibre's match wants at least one label: [] stands for "no value"
+const matchIn = (lg, list, yes, no) => (list.length ? ["match", KEY(lg), list, yes, no] : no);
+function colorExpr(o) {
+  const lg = o.legend;
+  if (!lg) return o.color;
+  const e = ["match", KEY(lg)];
+  for (const c of lg.c) e.push(vals(c), c.c);
+  e.push(otherCol(lg));
+  return e;
+}
+function dashExpr(o) {
+  const lg = o.legend;
+  const dashed = lg ? lg.c.filter((c) => c.d).flatMap(vals) : [];
+  return matchIn(lg, dashed, ["literal", [2, 1.6]], ["literal", [1, 0]]);
+}
+// the class filter: hidden classes (indices into lg.c; lg.c.length is "other") left out
+function classFilter(o) {
+  const lg = o.legend;
+  if (!lg || !o.off.size) return true;
+  const shown = lg.c.filter((c, i) => !o.off.has(i)).flatMap(vals);
+  if (!o.off.has(lg.c.length)) return ["!", matchIn(lg, lg.c.filter((c, i) => o.off.has(i)).flatMap(vals), true, false)];
+  return matchIn(lg, shown, true, false);
+}
+function applyClasses(o) {
+  const [fl, ln, pt] = ids(o);
+  const f = classFilter(o);
+  const all = (g) => (f === true ? g : ["all", g, f]);
+  map.setFilter(fl, all(POLY));
+  map.setFilter(ln, all(["!", PT]));
+  map.setFilter(pt, all(PT));
+}
+/** The legend class of a feature, or null. */
+function classOf(o, props) {
+  const lg = o.legend;
+  if (!lg) return null;
+  const v = String(props[lg.f] ?? "");
+  const c = lg.c.find((x) => vals(x).includes(v));
+  return c ? { l: c.l, c: c.c } : { l: v.trim() || (lg.other && lg.other.l) || "ללא ערך", c: otherCol(lg) };
+}
+
 export async function add(table, { fit = false, quiet = false } = {}) {
   if (on.some((o) => o.id === table)) return;
   if (on.length >= MAX_ON) {
@@ -182,22 +248,26 @@ export async function add(table, { fit = false, quiet = false } = {}) {
     if (!quiet) toastErr(pausedFor() ? "OVER עמוס כרגע. נסו שוב בעוד רגע." : "לא ניתן לטעון את השכבה מ-OVER.");
     throw e;
   }
+  let lg = null;
+  try { lg = await legendFor(table, d); } catch { lg = null; }
   if (on.some((o) => o.id === table) || on.length >= MAX_ON) return;
   const used = new Set(on.map((o) => o.slot));
   let s = 0;
   while (used.has(s)) s++;
-  const o = { id: table, info: d, color: COLORS[s % COLORS.length], slot: s, visible: true, dense: false };
+  const o = { id: table, info: d, color: COLORS[s % COLORS.length], slot: s, visible: true, dense: false, legend: lg, off: new Set() };
   on.push(o);
   const mz = Math.max(0, Math.min(MAX_Z, d.mz ?? 11));
   map.addSource(src(o), {
     type: "vector", tiles: [`${PROTO}://${table}/{z}/{x}/{y}`], minzoom: mz, maxzoom: Math.max(mz, d.maxzoom || MAX_Z),
     attribution: (orgOf(d) ? `${esc(orgOf(d).credit)}, דרך ` : "") + '<a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם (OVER)</a>',
   });
-  const c = o.color;
+  const c = colorExpr(o);
   map.addLayer({ id: ids(o)[0], type: "fill", source: src(o), "source-layer": "f", filter: POLY,
-    paint: { "fill-color": c, "fill-opacity": 0.22 } });
+    paint: { "fill-color": c, "fill-opacity": lg ? 0.32 : 0.22 } });
   map.addLayer({ id: ids(o)[1], type: "line", source: src(o), "source-layer": "f", filter: ["!", PT],
-    paint: { "line-color": c, "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.2, 15, 2.6] } });
+    layout: lg ? { "line-cap": "butt", "line-join": "round" } : {},
+    paint: { "line-color": c, "line-width": ["interpolate", ["linear"], ["zoom"], 8, lg ? 1.6 : 1.2, 15, lg ? 3.4 : 2.6],
+      ...(lg && lg.c.some((x) => x.d) ? { "line-dasharray": dashExpr(o) } : {}) } });
   map.addLayer({ id: ids(o)[2], type: "circle", source: src(o), "source-layer": "f", filter: PT,
     paint: { "circle-color": c, "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 2.5, 12, 4.5, 16, 7],
       "circle-stroke-color": "#fff", "circle-stroke-width": 1, "circle-pitch-alignment": "map" } });
@@ -255,15 +325,17 @@ function renderOn() {
     const row = document.createElement("div");
     row.className = "ov-row";
     row.dataset.table = o.id;
+    row.dataset.slot = o.slot;
     const d = o.info;
     const gt = GT_NAME[(d.gt || "").toUpperCase()] || "";
     row.innerHTML = `<label class="chk"><input type="checkbox" ${o.visible ? "checked" : ""}>` +
-      `<i class="ov-sw" style="background:${o.color}"></i><span>${esc(shortTitle(d))}</span></label>` +
+      `<i class="ov-sw" style="background:${swatch(o)}"></i><span>${esc(shortTitle(d))}</span></label>` +
       `<button class="x" type="button" aria-label="הסרת השכבה" title="הסרת השכבה"></button>` +
       `<p class="fine">${orgOf(d) ? tagHtml(d) : esc(srcName(d))}${gt ? " · " + gt : ""}${d.n ? ` · ${d.n >= 100 ? "כ-" : ""}${num(d.n)} ישויות` : ""}` +
       (d.url ? ` · <a href="${esc(d.url)}" target="_blank" rel="noopener">מקור</a>` : "") +
       ` · <a href="https://www.over.org.il/data?table=${encodeURIComponent(o.id)}" target="_blank" rel="noopener">ב-OVER</a></p>` +
-      `<p class="fine ov-note" hidden></p>`;
+      `<p class="fine ov-note" hidden></p>` + legendHtml(o);
+    wireLegend(o, row);
     row.querySelector("input").onchange = (e) => { setVisible(o, e.target.checked); touch(); };
     row.querySelector(".x").onclick = () => remove(o.id);
     o.row = row;
@@ -271,6 +343,51 @@ function renderOn() {
   }
   $("ov-max").hidden = on.length < MAX_ON;
   scheduleNote();
+}
+
+// the row's swatch: the legend's first colours, or the layer's own colour
+function swatch(o) {
+  if (!o.legend) return o.color;
+  const cs = o.legend.c.slice(0, 4).map((c) => c.c);
+  return cs.length > 1 ? `linear-gradient(135deg, ${cs.map((c, i) => `${c} ${i * 100 / cs.length}% ${(i + 1) * 100 / cs.length}%`).join(", ")})` : cs[0];
+}
+const dashSw = (c) => `background:repeating-linear-gradient(90deg, ${c} 0 5px, transparent 5px 8px)`;
+function legendHtml(o) {
+  const lg = o.legend;
+  if (!lg) return "";
+  const cap = lg.cap || (o.info.labels || {})[lg.f] || lg.f;
+  const line = /LINE/i.test(o.info.gt || "");
+  const item = (i, c, l, n, dash) => `<button type="button" class="ov-lc" data-i="${i}" aria-pressed="${!o.off.has(i)}"` +
+    ` title="${o.off.has(i) ? "הצגה" : "הסתרה"}: ${esc(l)}"><i class="ov-sw${line ? " ln" : ""}" style="${dash && line ? dashSw(c) : `background:${c}`}"></i>` +
+    `<span>${esc(l)}</span>${n ? `<small>${num(n)}</small>` : ""}</button>`;
+  const items = lg.c.map((c, i) => item(i, c.c, c.l, c.n, c.d));
+  if (lg.other) items.push(item(lg.c.length, lg.other.c, lg.other.l || "אחר", lg.other.n));
+  // a status legend whose first class is the built / approved one gets "only that"
+  const first = lg.k === "status" && lg.c.length > 1 && !lg.c[0].d ? lg.c[0] : null;
+  const acts = (first ? `<button type="button" class="ov-la" data-only="0">רק "${esc(first.l)}"</button>` : "") +
+    (o.off.size ? '<button type="button" class="ov-la" data-all="1">הצגת הכול</button>' : "");
+  return `<div class="ov-lg" role="group" aria-label="מקרא: ${esc(cap)}"><p class="fine ov-lh">צבע לפי ${esc(cap)}. לחיצה על סוג מסתירה או מציגה אותו.${acts ? " " + acts : ""}</p>` +
+    `<div class="ov-lcs">${items.join("")}</div></div>`;
+}
+function wireLegend(o, row) {
+  const lg = o.legend;
+  if (!lg) return;
+  const n = lg.c.length + (lg.other ? 1 : 0);
+  const redraw = () => {
+    applyClasses(o);
+    const box = row.querySelector(".ov-lg");
+    box.outerHTML = legendHtml(o);
+    wireLegend(o, row);
+    touch();
+  };
+  row.querySelector(".ov-lg").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.all) o.off.clear();
+    else if (b.dataset.only != null) { o.off = new Set([...Array(n).keys()].filter((i) => i !== +b.dataset.only)); }
+    else { const i = +b.dataset.i; o.off.has(i) ? o.off.delete(i) : o.off.add(i); }
+    redraw();
+  };
 }
 
 // "zoom in" and "too dense" notes, per layer
@@ -323,18 +440,20 @@ export function onMapClick(e) {
     const feats = [...per.get(o).values()];
     const labels = o.info.labels || {};
     const cards = feats.slice(0, PER_LAYER).map((f) => {
+      const k = classOf(o, f.properties);
+      const head = k ? `<p class="ov-cls"><i class="ov-sw" style="background:${k.c}"></i>${esc(o.legend.cap || labels[o.legend.f] || o.legend.f)}: <b>${esc(k.l)}</b></p>` : "";
       const rows = Object.entries(f.properties)
         .filter(([k, v]) => !HIDE.test(k) && v != null && String(v).trim() !== "" && String(v) !== "null")
         .slice(0, 30)
         .map(([k, v]) => {
           const s = String(v);
           const val = /^https?:\/\/\S+$/.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener">קישור</a>` : esc(s);
-          return `<dt>${esc(labels[k] || k)}</dt><dd>${val}</dd>`;
+          return `<dt>${esc((o.legend && o.legend.cap && k === o.legend.f && o.legend.cap) || labels[k] || k)}</dt><dd>${val}</dd>`;
         }).join("");
-      return rows ? `<dl>${rows}</dl>` : '<p class="fine">אין מאפיינים לישות הזו.</p>';
+      return head + (rows ? `<dl>${rows}</dl>` : '<p class="fine">אין מאפיינים לישות הזו.</p>');
     }).join('<hr class="ov-sep">');
     const more = feats.length > PER_LAYER ? `<p class="fine">ועוד ${feats.length - PER_LAYER} ישויות מהשכבה הזו בנקודה.</p>` : "";
-    return `<section class="ov-sec"><b class="ov-h"><i class="ov-sw" style="background:${o.color}"></i>${esc(shortTitle(o.info))}</b>${cards}${more}</section>`;
+    return `<section class="ov-sec"><b class="ov-h"><i class="ov-sw" style="background:${swatch(o)}"></i>${esc(shortTitle(o.info))}</b>${cards}${more}</section>`;
   });
   if (!sections.length) { cardHide(); return false; }
   const html = `<div dir="rtl">${sections.join("")}` +
@@ -355,15 +474,28 @@ export function getState() {
   if (!on.length) return null;
   // h: the positions in i of layers that are on the list but turned off, joined by "_"
   const h = on.map((o, k) => (o.visible ? -1 : k)).filter((k) => k >= 0);
-  return { i: on.map((o) => o.id).join("."), h: h.length ? h.join("_") : null };
+  // c: hidden legend classes, "<position>-<class>.<class>" joined by "_" (the class
+  // index in the legend; one past the last is "other")
+  const c = on.map((o, k) => (o.off && o.off.size ? `${k}-${[...o.off].sort((a, b) => a - b).join(".")}` : "")).filter(Boolean);
+  return { i: on.map((o) => o.id).join("."), h: h.length ? h.join("_") : null, c: c.length ? c.join("_") : null };
 }
 
 export async function setState(s) {
   const list = String(s.i || "").split(".").filter((t) => /^[a-z0-9_]+$/.test(t)).slice(0, MAX_ON);
   const hidden = new Set(String(s.h ?? "").split("_").filter(Boolean).map(Number));
+  const cls = new Map(String(s.c ?? "").split("_").map((p) => /^(\d+)-([\d.]+)$/.exec(p)).filter(Boolean)
+    .map((m) => [+m[1], m[2].split(".").map(Number)]));
   for (const [k, t] of list.entries()) {
     try { await add(t, { quiet: true }); } catch { continue; }
-    if (hidden.has(k)) { const o = on.find((x) => x.id === t); o && (setVisible(o, false), renderOn()); }
+    const o = on.find((x) => x.id === t);
+    if (o && o.legend && cls.has(k)) {
+      const n = o.legend.c.length + (o.legend.other ? 1 : 0);
+      o.off = new Set(cls.get(k).filter((i) => i >= 0 && i < n));
+      if (o.off.size >= n) o.off.clear();
+      applyClasses(o);
+      renderOn();
+    }
+    if (hidden.has(k)) { o && (setVisible(o, false), renderOn()); }
   }
   if (list.length && on.length < list.length) toastErr("חלק משכבות OVER בקישור לא נטענו.");
   touch();
