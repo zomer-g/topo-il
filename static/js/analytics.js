@@ -8,12 +8,14 @@
 // (places) or the content of files.
 //
 // Events (each param is registered in GA Admin as an event-scoped custom dimension):
-//   tool_open      tool, via (list | search | card | link | other)   a mode or shortcut opened
+//   tool_open      tool, via (list | pin | search | card | link | other)   a mode or shortcut opened
+//                                          (pin: from the profile's group "בשבילכם")
 //   tool_used      tool                     first map click in a tool since it opened
 //   tool_action    tool, control            a button, chip, select or switch inside a tool panel
-//   layer_toggle   layer, on (1/0)          a layers-panel switch
+//   layer_toggle   layer, on (1/0), via     a layers-panel switch (via "pin" when ticked in "השכבות שלכם")
 //   base_change    base                     a base map button
-//   over_layer_add layer, via (search)      an OVER catalogue layer picked in the search box (its public title)
+//   over_layer_add layer, via (search | pin) an OVER catalogue layer added from the search box or the
+//                                          profile's layers (its public title)
 //   search_submit  kind (text | coords)     Enter in the search box (no text sent)
 //   search_pick    kind, pos, via (click | key)   a search result chosen: kind is tool, base, layer,
 //                                          over, place_mapi, place_osm, feature, coords, more, or recent_*;
@@ -24,6 +26,10 @@
 //   file_export    tool, ext                a file saved from a tool (GPX, KML, STL, PNG, video...)
 //   file_download  file_name                the DEM GeoTIFF
 //   nav_open       item                     a nav bar item; share: method
+//   profile_set    profile, prev, via (menu | link)   a profile chosen (profiles.js; ids such as ride, hydro)
+//   profile_clear  profile                  the profile given up ("בלי התאמה", or a link with ?p=)
+// User property (registered in GA Admin as a user-scoped custom dimension):
+//   profile        the viewer's profile id, or "none"
 (function () {
   var ID = "G-TRY95KSB35";
   var host = location.hostname;
@@ -40,6 +46,10 @@
   function gtag() { if (debug) console.log("[ga]", arguments[1], JSON.stringify(arguments[2] || {})); else dataLayer.push(arguments); }
   window.gtag = gtag;
   gtag("js", new Date());
+  // the profile (profiles.js) as a user property, so every event can be split by it
+  var prof = "";
+  try { prof = localStorage.getItem("topo-profile") || ""; } catch (e) {}
+  gtag("set", "user_properties", { profile: prof || "none" });
   gtag("config", ID, {
     page_location: location.origin + location.pathname,
     page_referrer: document.referrer ? document.referrer.split(/[?#]/)[0] : "",
@@ -97,8 +107,9 @@
     if (t.classList.contains("tl-item")) {
       // the search box opens a tool by clicking its item in the list: keep "search"
       var fromSearch = lastVia === "search" && Date.now() - lastViaAt < 500;
-      if (t.dataset.mode) { if (!fromSearch) via("list"); }
-      else if (t.dataset.act) gtag("event", "tool_open", { tool: t.dataset.act, via: fromSearch ? "search" : "list" });
+      var from = fromSearch ? "search" : t.closest("#tl-prof") ? "pin" : "list";
+      if (t.dataset.mode) { if (!fromSearch) via(from); }
+      else if (t.dataset.act) gtag("event", "tool_open", { tool: t.dataset.act, via: from });
       return;
     }
     if (t.closest("#sr-scopes") && t.dataset.scope) { gtag("event", "search_scope", { scope: t.dataset.scope }); return; }
@@ -124,7 +135,16 @@
       gtag("event", "tool_action", { tool: panelName(p), control: control(t) });
   }, true);
 
+  // --- profiles (profiles.js)
+  document.addEventListener("topo:profile", function (e) {
+    var d = e.detail || {};
+    gtag("set", "user_properties", { profile: d.profile || "none" });
+    if (d.profile) gtag("event", "profile_set", { profile: d.profile, prev: d.prev || "none", via: d.via || "other" });
+    else if (d.prev) gtag("event", "profile_clear", { profile: d.prev });
+  });
+
   // --- switches and selects: layers panel, and settings inside a tool
+  var pinAt = 0;
   document.addEventListener("change", function (e) {
     var el = e.target;
     if (!el || !el.matches) return;
@@ -133,8 +153,14 @@
       if (exts.length) gtag("event", "file_open", { tool: el.id === "fly-input" ? "flight" : "files", ext: exts.join(",") });
       return;
     }
+    // "השכבות שלכם" (profiles.js): its switches pass the change on to the panel's own
+    if (el.closest("#ly-prof")) {
+      if (el.dataset.ov) { if (el.checked) gtag("event", "over_layer_add", { layer: clip(el.dataset.title), via: "pin" }); }
+      else pinAt = Date.now();
+      return;
+    }
     if (el.matches("#layers input[type=checkbox], #basemap input[type=checkbox]")) {
-      if (el.id) gtag("event", "layer_toggle", { layer: el.id, on: el.checked ? 1 : 0 });
+      if (el.id) gtag("event", "layer_toggle", Date.now() - pinAt < 500 ? { layer: el.id, on: el.checked ? 1 : 0, via: "pin" } : { layer: el.id, on: el.checked ? 1 : 0 });
       return;
     }
     var p = el.closest(PANEL);

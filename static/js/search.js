@@ -18,6 +18,7 @@
 import * as commands from "./commands.js";
 import * as overlayers from "./overlayers.js";
 import * as placenames from "./placenames.js";
+import * as profiles from "./profiles.js";
 import { norm, stem } from "./layerpanel.js";
 import { toast, toastErr } from "./util.js";
 
@@ -272,11 +273,13 @@ function update(keep = false) {
   const tools = loc.filter((it) => it.kind === "tool" || it.kind === "base");
   const lays = loc.filter((it) => it.kind === "layer");
   if (vs && !ll) {
-    if (inScope("tool") || inScope("base")) res.tool = rank(scope === "layer" ? tools.filter((t) => t.kind === "base") : tools, vs, cap("tool"));
-    if (inScope("layer")) res.layer = rank(lays, vs, cap("layer"));
+    // within a group, equal matches: the viewer's profile first (profiles.js)
+    const pref = (a, b) => profiles.prefers(b.id) - profiles.prefers(a.id);
+    if (inScope("tool") || inScope("base")) res.tool = rank(scope === "layer" ? tools.filter((t) => t.kind === "base") : tools, vs, cap("tool"), pref);
+    if (inScope("layer")) res.layer = rank(lays, vs, cap("layer"), pref);
     if (inScope("over") && catalogue) {
       const list = org ? catalogue.filter((c) => c.org === org) : catalogue;
-      res.over = rank(list, vs, org ? Infinity : cap("over"), (a, b) => ((b.l.n || 0) > 0) - ((a.l.n || 0) > 0));
+      res.over = rank(list, vs, org ? Infinity : cap("over"), (a, b) => profiles.prefers(b.l.id) - profiles.prefers(a.l.id) || ((b.l.n || 0) > 0) - ((a.l.n || 0) > 0));
     }
     if (inScope("place") && places) {
       res.place = rank(places, vs, cap("place") * 3, (a, b) => (KIND_RANK[a.p.kind] ?? 5) - (KIND_RANK[b.p.kind] ?? 5) || a.p.name.length - b.p.name.length);

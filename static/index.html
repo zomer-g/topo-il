@@ -26,22 +26,48 @@
 <meta name="twitter:card" content="summary_large_image">
 <script src="/static/js/analytics.js" defer></script>
 <script>
-// a clean link (no query, no #map= camera) opens on one of a few chosen views, a
-// different one than last time; main.js then reads it as the start camera
+// A profile (static/js/profiles.js, localStorage "topo-profile") has its own base map,
+// layers (q, link keys) and views (v); "?p=<id>" in a link picks a profile once and is
+// dropped from the address, and "?p=" alone clears it.
 (function () {
+  var P = window.TOPO_PROFILE_START = {
+    ride: { q: "b=osm&l=chk", v: ["12.5/31.95/34.93/0/50", "12.3/31.77/35.12/-20/55"] },
+    tree: { q: "b=sat&moag=on:ht.fr", v: ["12.2/32.73/35.03/0/50", "12/31.38/35.05/0/45"] },
+    agri: { q: "b=sat&moag=on:ag&sat=on:s2;v:ndvi;o:60", v: ["13/32.62/35.27/0/40", "13/32.37/34.92/0/40"] },
+    hydro: { q: "moag=on:sb", v: ["12.2/31.45/35.33/0/55", "11.5/32.12/34.95/0/40"] },
+    hike: { q: "b=terrain&l=ch", v: ["13/31.46/35.38/0/60", "12.5/33.0/35.41/0/55"] },
+    plan: { q: "b=streets&realestate=on:1", v: ["14/32.08/34.8/0/45", "14/32.8/34.99/0/45"] },
+    edu: { q: "x=2", v: ["11/30.6/34.8/30/60", "10.5/31.5/35.45/0/60"] },
+    eco: { q: "b=sat", v: ["12/33.07/35.61/0/45", "12/32.67/34.98/0/50"] }
+  };
+  var prof = "", u = new URLSearchParams(location.search), p = u.get("p");
+  try { prof = localStorage.getItem("topo-profile") || ""; } catch (e) {}
+  if (p !== null) {
+    var prev = prof;
+    if (P[p]) prof = p; else if (p === "" || p === "none") prof = "";
+    try { if (prof) localStorage.setItem("topo-profile", prof); else localStorage.removeItem("topo-profile"); } catch (e) {}
+    window.TOPO_PROFILE_LINK = { p: prof, prev: prev };
+    u.delete("p");
+    var qs = u.toString();
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+  }
+  // a clean link (no query, no #map= camera) opens on one of a few chosen views, a
+  // different one than last time; main.js then reads it as the start camera
   if (location.search.length > 1 || location.hash.length > 3) return;
-  var V = ["13.31/32.81583/34.98351/171.1/68", "12.82/31.77925/35.21516/-35.3/65", "12.43/32.56637/35.13001/167.1/64"];
+  var V = ["13.31/32.81583/34.98351/171.1/68", "12.82/31.77925/35.21516/-35.3/65", "12.43/32.56637/35.13001/167.1/64"], q = "";
+  if (P[prof]) { V = P[prof].v; q = P[prof].q; }
   var last = -1, i;
   try { var s = localStorage.getItem("topo-start-view"); if (s !== null) last = +s; } catch (e) {}
   do { i = Math.floor(Math.random() * V.length); } while (V.length > 1 && i === last);
   try { localStorage.setItem("topo-start-view", i); } catch (e) {}
-  history.replaceState(null, "", location.pathname + "#map=" + V[i]);
+  history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + "#map=" + V[i]);
 })();
 </script>
 <link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
 <link rel="stylesheet" href="/static/css/fonts.css">
 <link rel="stylesheet" href="/static/css/app.css">
 <link rel="stylesheet" href="/static/css/section.css">
+<link rel="stylesheet" href="/static/css/profiles.css">
 <link rel="preconnect" href="https://tiles.openfreemap.org">
 </head>
 <body data-mode="explore" data-pane="mode" class="sheet-closed">

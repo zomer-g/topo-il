@@ -25,6 +25,7 @@ import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
 import * as timelapse from "./timelapse.js";
 import * as moag from "./moag.js";
+import * as profiles from "./profiles.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -603,7 +604,7 @@ function recentDraw() {
   const box = $("tl-recent");
   box.innerHTML = "";
   for (const k of recentGet()) {
-    const src = document.querySelector(`#sheet [data-pane="tools"] .tl-grid:not(#tl-recent) [data-mode="${k}"], #sheet [data-pane="tools"] .tl-grid:not(#tl-recent) [data-act="${k}"]`);
+    const src = document.querySelector(`#sheet [data-pane="tools"] .tl-grid:not(#tl-recent):not(#tl-prof) [data-mode="${k}"], #sheet [data-pane="tools"] .tl-grid:not(#tl-recent):not(#tl-prof) [data-act="${k}"]`);
     if (!src) continue;
     const b = src.cloneNode(true);
     box.appendChild(b);
@@ -704,6 +705,8 @@ function panesInit() {
   for (const ids of Object.values(PANE_POPS)) for (const id of ids) $(id) && obs.observe($(id), { attributes: true, attributeFilter: ["hidden"] });
   new MutationObserver(navSync).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   wireTools($("sheet").querySelector('[data-pane="tools"]'));
+  // a profile's tools and layers first (profiles.js); after the wiring above, since it copies the buttons
+  profiles.init({ wireTools, openMenu: () => menuShow(true), closeMenu: () => menuShow(false) });
   recentDraw();
   navSync();
   toolsHint();

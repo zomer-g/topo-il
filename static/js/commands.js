@@ -6,7 +6,7 @@ const clean = (el) => el.textContent.replace(/\s+/g, " ").trim();
 /** Every item: { id, kind (tool | base | layer), panel, name, sub, extra, on(), run() }. */
 export function items() {
   const out = [];
-  for (const b of document.querySelectorAll('#sheet [data-pane="tools"] .tl-grid:not(#tl-recent) .tl-item')) {
+  for (const b of document.querySelectorAll('#sheet [data-pane="tools"] .tl-grid:not(#tl-recent):not(#tl-prof) .tl-item')) {
     out.push({ id: "t:" + (b.dataset.mode || b.dataset.act), kind: "tool", name: clean(b), sub: "כלי", extra: b.title || "", run: () => b.click() });
   }
   for (const b of document.querySelectorAll("#base button")) {

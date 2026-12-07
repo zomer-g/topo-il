@@ -1,0 +1,309 @@
+// Profiles (docs/user-profiles.md): a viewer may say what they use the map for (cycling,
+// trees, farming...), and the site then puts that profile's tools and layers first. A
+// profile only changes order and defaults, never hides anything: every tool stays in its
+// group and every layer in its panel and in search.
+//
+// The choice is a per-browser preference, localStorage "topo-profile", never part of the
+// live link, so a shared link opens the same for everyone. "?p=<id>" in a link picks a
+// profile once (the inline script in the head of index.html reads it, stores it and drops
+// it from the address); the same script opens a clean link (no query, no #map= camera) on
+// the profile's own base map, layers and start views, from window.TOPO_PROFILE_START.
+//
+// What a profile changes:
+//   - the tools list: a group "בשבילכם" after the recents (copies of the same buttons)
+//   - the layers panel: "השכבות שלכם" under "פעילות עכשיו", switches that mirror the panel's
+//     own toggles, plus OVER tables by id (added only when ticked)
+//   - search: within a group, the profile's tools, layers and OVER tables come first
+//   - a clean link: base map, layers, start view (head of index.html)
+// Analytics (analytics.js) hears "topo:profile" ({ profile, prev, via }).
+
+import { $, toastOk } from "./util.js";
+import * as overlayers from "./overlayers.js";
+
+const KEY = "topo-profile";
+
+// tools: data-mode or data-act of the tools list; layers: an input id in the layers panel
+// (or [id, short name]), or ["ov:<table>", short name]. Start views and link defaults live in index.html.
+export const PROFILES = {
+  ride: {
+    name: "רכיבה",
+    tools: ["ride", "measure", "section", "flight"],
+    layers: ["l-bike", "l-hillshade", "l-contours",
+      ["ov:append_jerusalem_gis_layer_f72d8312_b1ca486c", "שבילי אופניים קיימים, ירושלים"],
+      ["ov:append_jerusalem_gis_layer_12c20b3d_df3c581e", "רשת שבילי אופניים מתוכננת, ירושלים"],
+      ["ov:govmap_234590_a11c3e28_87e7af83", "שבילי אופניים, אשקלון"],
+      ["ov:govmap_393_2ad08371_02e13321", "השכרת אופניים"],
+      ["ov:govmap_243555_d6b0b679_7b7178ca", "שטחי אש"]],
+  },
+  tree: {
+    name: "עצים ויער",
+    tools: ["timelapse", "sun", "measure", "section"],
+    layers: ["moag-ht", "moag-fr",
+      ["ov:govmap_239037_7571e130_ad4f3ef3", "יער בניהול קק\"ל"],
+      ["ov:govmap_239089_231e076c_d61e50a2", "ייעודי קרקע בתוכניות היער"],
+      ["sat-s2", "Sentinel-2 עדכני"], ["sat-wc", "כיסוי קרקע WorldCover"],
+      ["ov:append_jerusalem_gis_layer_bbea6f01_53c283d1", "עצים מיוחדים, ירושלים"],
+      ["ov:govmap_226230_1d67c83b_019644f4", "אזורי פקידי היערות"],
+      "moag-fb"],
+  },
+  agri: {
+    name: "חקלאות",
+    tools: ["measure", "drainage", "sun", "timelapse"],
+    layers: ["moag-ag", ["sat-s2", "Sentinel-2 עדכני: מצב הצמחייה"], "moag-sl",
+      ["ov:govmap_250095_8850ccf1_29f9d938", "טקסונומיית קרקעות"],
+      ["ov:govmap_234055_83286f47_de4fbfe0", "השקיה בקולחין"],
+      ["ov:govmap_218398_f64a0606_84c59c3d", "כרמים"],
+      ["ov:govmap_227583_b020636f_58dd2d8e", "שטח הצפה (משרד החקלאות)"],
+      "sat-s1"],
+  },
+  hydro: {
+    name: "מים וניקוז",
+    tools: ["drainage", "section", "measure", "sight"],
+    layers: ["moag-sb", "moag-dw",
+      ["ov:govmap_231693_b8f47397_61bbd8de", "נחלים: פשט הצפה"],
+      ["ov:govmap_231694_90c92565_ad6a63ed", "נחלים: שטח הצפה"],
+      ["ov:govmap_228168_adf3b7b0_02438e4e", "מעיינות"],
+      ["ov:govmap_227909_6c9d91fc_8cc57da1", "איכות המים בנחלים"],
+      ["ov:govmap_227366_426b62d1_334e6872", "גבולות רשויות הניקוז"],
+      ["ov:govmap_228288_301da1fd_a8f5472b", "מפלס מי תהום"]],
+  },
+  hike: {
+    name: "טיולים",
+    tools: ["measure", "sight", "section", "flight"],
+    layers: ["l-hillshade", "l-contours",
+      ["ov:govmap_408_f8090359_efb64b1d", "שביל ישראל"],
+      ["ov:govmap_228168_adf3b7b0_02438e4e", "מעיינות"],
+      ["ov:govmap_243555_d6b0b679_7b7178ca", "שטחי אש"],
+      ["ov:govmap_218876_a98354d2_211eaa4f", "חניונים ואתרים של קק\"ל"],
+      ["ov:govmap_233570_fbd8a635_ea151b2d", "חניוני לילה"],
+      ["ov:govmap_235798_f59d9ecb_05fae5af", "שמורות טבע וגנים לאומיים"],
+      "moag-ht"],
+  },
+  plan: {
+    name: "תכנון ונדל\"ן",
+    tools: ["re", "bld", "sun", "sight", "measure"],
+    layers: ["ly-re", "ly-bld", "l-buildings",
+      ["ov:append_mavat_landuse_eb1a4cf3_92bc707f", "ייעודי קרקע לפי תכנית"],
+      ["ov:append_gis_urban_renewal_fbc765da_a225ac29", "מתחמי התחדשות עירונית"],
+      ["ov:govmap_17_ff5573d4_1264a87f", "בתי ספר"],
+      ["ov:govmap_18_5e512807_af3fceaf", "גני ילדים"],
+      ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"]],
+  },
+  edu: {
+    name: "הוראה",
+    tools: ["flight", "section", "timelapse", "export"],
+    layers: ["l-hillshade", "l-contours",
+      ["ov:govmap_233418_ad54a03c_33cffa01", "העתקים פעילים"],
+      ["ov:govmap_234663_ef6b1cc5_1e794d17", "כמות משקעים שנתית"],
+      ["ov:govmap_235080_af2213a7_840fd4c4", "קווי הצחיחות"],
+      ["sat-wc", "כיסוי קרקע WorldCover"], "moag-sl", "sat-lst"],
+  },
+  eco: {
+    name: "טבע",
+    tools: ["timelapse", "dominance", "sight", "measure"],
+    layers: [["ov:govmap_235798_f59d9ecb_05fae5af", "שמורות טבע וגנים לאומיים"],
+      ["ov:govmap_303_ef3f775f_a6318480", "רגישות שטחים פתוחים"],
+      ["ov:govmap_289_8937b17b_5a53aae1", "טבע עירוני: ממצאים"],
+      ["ov:govmap_216478_298b844f_6aaa2164", "שמורות וגנים מוצעים"],
+      ["sat-wc", "כיסוי קרקע WorldCover"], ["sat-s2", "Sentinel-2 עדכני"], "moag-fr",
+      ["ov:govmap_212874_eca548c3_6a939402", "ממצאים בסקרי טבע"]],
+  },
+};
+
+let cur = "";
+let ctx = {};
+
+export function get() { return cur; }
+// search.js: does the current profile put this item first? (a tool "t:ride", a layer
+// input id, or an OVER table id)
+export function prefers(id) {
+  const p = PROFILES[cur];
+  if (!p || !id) return false;
+  if (id.startsWith("t:")) return p.tools.includes(id.slice(2));
+  return p.layers.some((l) => [].concat(l)[0] === id || [].concat(l)[0] === "ov:" + id);
+}
+
+export function set(id, via) {
+  id = PROFILES[id] ? id : "";
+  const prev = cur;
+  if (id === prev) return;
+  cur = id;
+  try { if (id) localStorage.setItem(KEY, id); else localStorage.removeItem(KEY); } catch {}
+  draw();
+  document.dispatchEvent(new CustomEvent("topo:profile", { detail: { profile: id, prev, via } }));
+}
+
+// ---------- the menu: "התאמה אישית" ----------
+function menuDraw() {
+  let box = $("prof-menu");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "prof-menu";
+    box.className = "menu-set";
+    box.innerHTML = '<h3>התאמה אישית</h3><p class="fine">הכלים והשכבות של התחום שלכם יופיעו ראשונים. שום דבר לא מוסתר.</p><div class="chips" id="prof-chips" role="group" aria-label="התאמה אישית"></div>';
+    const mouse = $("menu").querySelector(".menu-set");
+    $("menu").insertBefore(box, mouse);
+  }
+  const chips = $("prof-chips");
+  chips.innerHTML = "";
+  for (const [id, p] of [["", { name: "בלי התאמה" }], ...Object.entries(PROFILES)]) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.profile = id || "none";
+    b.textContent = p.name;
+    b.setAttribute("aria-pressed", String(id === cur));
+    b.classList.toggle("on", id === cur);
+    b.onclick = () => {
+      if (id === cur) return;
+      set(id, "menu");
+      ctx.closeMenu && ctx.closeMenu();
+      if (id) toastOk(`הותאם ל${p.name}. הכלים שלכם בראש "כלים", והשכבות בראש "שכבות".`);
+      else toastOk("ההתאמה בוטלה. הסדר חזר לרגיל.");
+    };
+    chips.appendChild(b);
+  }
+}
+
+// a heading with the profile's name and a way to change it (opens the menu)
+function head(text) {
+  const h = document.createElement("h3");
+  h.className = "sub prof-h";
+  h.innerHTML = `<span></span> <button type="button" class="linkbtn prof-change">שינוי</button>`;
+  h.firstChild.textContent = text;
+  h.querySelector("button").onclick = () => ctx.openMenu && ctx.openMenu();
+  return h;
+}
+
+// ---------- the tools list: "בשבילכם" ----------
+function toolsDraw() {
+  let box = $("tl-prof-box");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "tl-prof-box";
+    $("tl-recent-box").after(box);
+  }
+  box.innerHTML = "";
+  const p = PROFILES[cur];
+  box.hidden = !p;
+  if (!p) return;
+  box.appendChild(head(`בשבילכם: ${p.name}`));
+  const grid = document.createElement("div");
+  grid.className = "tl-grid";
+  grid.id = "tl-prof";
+  for (const k of p.tools) {
+    const src = document.querySelector(`#sheet [data-pane="tools"] .tl-grid:not(#tl-recent):not(#tl-prof) :is([data-mode="${k}"], [data-act="${k}"])`);
+    if (src) grid.appendChild(src.cloneNode(true));
+  }
+  box.appendChild(grid);
+  ctx.wireTools && ctx.wireTools(grid);
+}
+
+// ---------- the layers panel: "השכבות שלכם" ----------
+const ovRow = (t) => document.querySelector(`#ov-on .ov-row[data-table="${t}"] input`);
+const labelOf = (inp) => {
+  const lab = inp.closest("label");
+  const t = (inp.dataset.name || (lab ? lab.textContent : inp.id)).replace(/\s+/g, " ").trim();
+  return t.replace(/\s*\([^)]*\)\s*$/, "").replace(/:.*/, "").trim();
+};
+function layersSync() {
+  const box = $("ly-prof");
+  if (!box) return;
+  for (const inp of box.querySelectorAll("input[data-for]")) {
+    const o = $(inp.dataset.for);
+    inp.checked = !!(o && o.checked);
+  }
+  // an OVER row unticked in the panel stays listed (hidden): the mirror follows its tick
+  for (const inp of box.querySelectorAll("input[data-ov]")) { const o = ovRow(inp.dataset.ov); inp.checked = !!(o && o.checked); }
+}
+function layersDraw() {
+  let box = $("ly-prof");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "ly-prof";
+    $("ly-sets-box").after(box);
+  }
+  box.innerHTML = "";
+  const p = PROFILES[cur];
+  box.hidden = !p;
+  if (!p) return;
+  box.appendChild(head(`השכבות שלכם: ${p.name}`));
+  for (const l of p.layers) {
+    const lab = document.createElement("label");
+    lab.className = "chk";
+    const inp = document.createElement("input");
+    inp.type = "checkbox";
+    const span = document.createElement("span");
+    const [key, short] = [].concat(l);
+    if (key.startsWith("ov:")) {
+      const t = key.slice(3);
+      inp.dataset.ov = t;
+      inp.dataset.title = short;
+      span.textContent = short;
+      lab.title = "שכבה מ-OVER. נטענת רק כשמסמנים אותה";
+      inp.onchange = async () => {
+        const o = ovRow(t);
+        if (o) { if (o.checked !== inp.checked) { o.checked = inp.checked; o.dispatchEvent(new Event("change", { bubbles: true })); } }
+        else if (inp.checked) { try { await overlayers.add(t, { fit: false }); } catch { /* overlayers says why */ } }
+        layersSync();
+      };
+      lab.append(inp, " ", span, Object.assign(document.createElement("small"), { className: "prof-src", textContent: "OVER" }));
+    } else {
+      const o = $(key);
+      if (!o) continue;
+      inp.dataset.for = key;
+      span.textContent = short || labelOf(o);
+      inp.onchange = () => {
+        if (o.checked !== inp.checked) { o.checked = inp.checked; o.dispatchEvent(new Event("change", { bubbles: true })); }
+        layersSync();
+      };
+      lab.append(inp, " ", span);
+    }
+    box.appendChild(lab);
+  }
+  const start = (window.TOPO_PROFILE_START || {})[cur];
+  if (start && start.q) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn ghost prof-apply";
+    b.textContent = `מפת הרקע והשכבות של ${p.name}`;
+    b.title = "מחליף את מפת הרקע והשכבות בתצוגה הזאת בברירות המחדל של התחום (המפה נטענת מחדש, המקום נשמר)";
+    b.onclick = () => applyStart(start.q);
+    box.appendChild(b);
+  }
+  layersSync();
+}
+// the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "ov", "realestate", "buildings"];
+function applyStart(q) {
+  const u = new URL(location.href);
+  for (const k of LOOK_KEYS) u.searchParams.delete(k);
+  for (const [k, v] of new URLSearchParams(q)) u.searchParams.set(k, v);
+  location.replace(u.toString());
+}
+
+function draw() {
+  document.body.dataset.profile = cur || "";
+  menuDraw();
+  toolsDraw();
+  layersDraw();
+}
+
+export function init(c) {
+  ctx = c || {};
+  try { cur = localStorage.getItem(KEY) || ""; } catch { cur = ""; }
+  if (!PROFILES[cur]) cur = "";
+  draw();
+  // follow the panel's own toggles and OVER rows (modules restore them without events too)
+  $("layers").addEventListener("change", (e) => { if (!e.target.closest("#ly-prof")) layersSync(); });
+  new MutationObserver(layersSync).observe($("ov-on"), { childList: true, subtree: true });
+  new MutationObserver(() => { if (!$("layers").hidden) layersSync(); }).observe($("layers"), { attributes: true, attributeFilter: ["hidden"] });
+  // a link with ?p= picked the profile (the head of index.html stored it): say so once
+  const l = window.TOPO_PROFILE_LINK;
+  if (l) {
+    window.TOPO_PROFILE_LINK = null;
+    if (l.p !== l.prev) {
+      document.dispatchEvent(new CustomEvent("topo:profile", { detail: { profile: l.p, prev: l.prev, via: "link" } }));
+      if (l.p) toastOk(`המפה הותאמה ל${PROFILES[l.p].name}. אפשר לשנות בתפריט "מדריך".`);
+    }
+  }
+}
