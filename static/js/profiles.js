@@ -90,7 +90,17 @@ export const PROFILES = {
       ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"]],
   },
   edu: {
-    name: "הוראה",
+    name: "חינוך",
+    tools: ["flight", "measure", "section", "timelapse", "export"],
+    layers: [["ov:govmap_17_ff5573d4_1264a87f", "בתי ספר"],
+      ["ov:govmap_18_5e512807_af3fceaf", "גני ילדים"],
+      ["ov:govmap_457_ceb67bdc_a0823e94", "בתי ספר שדה"],
+      ["ov:govmap_235382_385463fa_8fd12ffa", "מוסדות להשכלה גבוהה"],
+      ["ov:govmap_30_495a999f_52e1ff06", "בתי ספר של המינהל לחינוך התיישבותי"],
+      ["ov:govmap_244250_6b05264f_7cc1242c", "רמת השכלה לפי אזור"]],
+  },
+  geo: {
+    name: "גיאוגרפיה",
     tools: ["flight", "section", "timelapse", "export"],
     layers: ["l-hillshade", "l-contours",
       ["ov:govmap_233418_ad54a03c_33cffa01", "העתקים פעילים"],
