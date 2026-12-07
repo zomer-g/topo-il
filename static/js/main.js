@@ -143,6 +143,10 @@ async function buildStyle() {
     // is off by default here: without this, every street map past z14 had no buildings
     // at all, and a new neighbourhood (Nurit, Rishon LeZion) looked empty beside the photo
     if (l.id === "building") delete l.maxzoom;
+    // Guy's choice: no "השטחים הפלסטיניים" country label (OSM place, iso_a2 PS; liberty's
+    // label_country_3 at z2-9). Only that label is hidden; the data and credits stay as they are
+    if (/^label_country/.test(l.id) && l.filter)
+      l.filter = ["all", l.filter, ["!=", ["get", "iso_a2"], "PS"], ["!=", ["get", "name:en"], "Palestinian Territories"]];
   }
   // US road shields never match in Israel, but each still runs its filter on every tile
   s.layers = s.layers.filter((l) => !DROP_LAYERS.has(l.id));
