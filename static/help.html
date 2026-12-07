@@ -52,6 +52,9 @@
   h4{font-size:15px;margin:12px 0 2px;color:var(--accent)}
   ol,ul{padding-inline-start:22px;margin:4px 0}
   li{margin:3px 0}
+  .fields{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+  .fields a{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;font-size:14.5px;color:var(--fg);text-decoration:none}
+  .fields a:hover{border-color:var(--accent);color:var(--accent)}
   .tip{background:var(--accent-2);border-radius:10px;padding:8px 12px;font-size:14.5px;margin:10px 0 4px}
   .note{color:var(--muted);font-size:14px;margin:8px 0 0}
   kbd{font:inherit;font-size:13px;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:0 6px;background:#fafbfa}
@@ -148,6 +151,8 @@
     <li>בחיפוש, בין תוצאות דומות, הכלים והשכבות של התחום מופיעים קודם.</li>
   </ul>
   <p>הבחירה נשמרת בדפדפן הזה בלבד, ו"בלי התאמה" מבטל אותה. קישור עם <span dir="ltr">?p=ride</span> (או hydro, agri וכו') בוחר את התחום למי שפותח אותו, ונמחק מהכתובת.</p>
+  <p>עמוד קצר לכל תחום, עם הכלים והשכבות שלו וקישורים שפותחים את המפה מותאמת אליו:</p>
+  <nav class="fields" aria-label="מפה לכל תחום"><a href="/ride">רכיבה</a><a href="/trees">עצים ויער</a><a href="/farm">חקלאות</a><a href="/water">מים וניקוז</a><a href="/hike">טיולים</a><a href="/plan">תכנון ונדל"ן</a><a href="/teach">הוראה</a><a href="/nature">טבע</a></nav>
   <div class="tip">כל הגבהים באתר הם במטרים אמיתיים. ההגזמה משנה רק את התמונה ולא את המספרים.</div>
 </section>
 

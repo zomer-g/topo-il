@@ -44,6 +44,9 @@
   a{color:var(--accent)}
   .cta{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;padding:10px 18px;border-radius:10px;font-weight:600;margin:6px 0 4px}
   .cta:hover{filter:brightness(1.1)}
+  .fields{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+  .fields a{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;font-size:14.5px;color:var(--fg);text-decoration:none}
+  .fields a:hover{border-color:var(--accent);color:var(--accent)}
   .muted{color:var(--muted);font-size:14px}
   dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:8px 0}
   dt{color:var(--muted)}
@@ -83,6 +86,12 @@
   <h3 id="code">קוד פתוח</h3>
   <p>כל הקוד של מפה לעם פתוח לציבור: האתר, השרת וסקריפטי העיבוד שבנו את מודל הגבהים, את צילום 2015 ואת רשת הדרכים. אפשר לקרוא, להעתיק, לשפר ולבנות עליו.</p>
   <a class="cta" href="https://github.com/zomer-g/topo-il" target="_blank" rel="noopener">לקוד ב-GitHub</a>
+</section>
+
+<section id="fields">
+  <h2>מפה לכל תחום</h2>
+  <p>לכל תחום יש עמוד קצר עם הכלים והשכבות שהכי שימושיים בו, וקישור שפותח את המפה מותאמת אליו:</p>
+  <nav class="fields" aria-label="מפה לכל תחום"><a href="/ride">רכיבה</a><a href="/trees">עצים ויער</a><a href="/farm">חקלאות</a><a href="/water">מים וניקוז</a><a href="/hike">טיולים</a><a href="/plan">תכנון ונדל"ן</a><a href="/teach">הוראה</a><a href="/nature">טבע</a></nav>
 </section>
 
 <section id="privacy">
