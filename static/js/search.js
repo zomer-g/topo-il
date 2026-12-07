@@ -498,6 +498,8 @@ async function submit() {
         if (my !== seq) return;
         if (d === null) { featDown = true; featG.parentElement.remove(); return; }
         wait2.remove();
+        // an OVER whose name index is not built yet answers empty and partial: say nothing
+        if (!d.results.length && d.partial) { featG.parentElement.remove(); return; }
         if (!d.results.length) { line(featG, "לא נמצאו ישויות בשם הזה בשכבות."); return; }
         for (const f of d.results) {
           const lay = catalogue && catalogue.find((c) => c.l.id === f.t);
