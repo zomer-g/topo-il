@@ -2,6 +2,8 @@
 
 - /                 the viewer (static/)
 - /about            about page: why the site exists, privacy, accessibility
+- /ride, /trees, /farm, /water, /hike, /plan, /teach, /nature
+                    profile landing pages (server/landing.py, static/landing.html)
 - /help             guide to every tool and how to use it
 - /dem/{v}/{z}/{x}/{y}.webp  DEM tiles (Terrarium), read from the PMTiles archive in
                     object storage, cached in memory and by the browser for a year
@@ -29,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import router, weather
+from server import landing, router, weather
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -47,7 +49,7 @@ async def static_revalidate(request, call_next):
 
 CANONICAL = os.environ.get("CANONICAL_HOST", "omap.org.il")
 OLD_HOSTS = {h.strip() for h in os.environ.get("REDIRECT_HOSTS", "topo-il-zomerg.xhostd.app,www.omap.org.il").split(",") if h.strip()}
-PAGES = {"/", "/about", "/help"}
+PAGES = {"/", "/about", "/help", *landing.PATHS}
 
 
 @app.middleware("http")
@@ -152,6 +154,17 @@ def about():
 @app.get("/help")
 def help_page():
     return FileResponse(os.path.join(BASE, "static", "help.html"), headers={"Cache-Control": "no-cache"})
+
+
+def _landing(slug):
+    def page():
+        return Response(landing.render(slug), media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+    page.__name__ = f"landing_{slug}"
+    return page
+
+
+for _slug in landing.PAGES:
+    app.get("/" + _slug)(_landing(_slug))
 
 
 @app.get("/favicon.ico")

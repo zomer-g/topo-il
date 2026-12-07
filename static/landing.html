@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- A profile landing page (server/landing.py fills in the fields; docs/user-profiles.md) -->
+<title>{{title}}</title>
+<meta name="description" content="{{desc}}">
+<link rel="icon" href="/static/icons/favicon.ico" sizes="48x48">
+<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#044E66">
+<link rel="canonical" href="https://omap.org.il/{{slug}}">
+<meta property="og:site_name" content="מפה לעם">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{desc}}">
+<meta property="og:locale" content="he_IL">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://omap.org.il/{{slug}}">
+<meta property="og:image" content="https://omap.org.il{{og}}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{title}}: מפה טופוגרפית תלת-ממדית של ישראל">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{title}}">
+<meta name="twitter:description" content="{{desc}}">
+<meta name="twitter:image" content="https://omap.org.il{{og}}">
+<script src="/static/js/analytics.js" defer></script>
+<link rel="stylesheet" href="/static/css/fonts.css">
+<style>
+  :root{--fg:#111827;--muted:#464F5E;--line:#E5E7EB;--accent:#065B76;--accent-2:#E8F5F9;--brand:#044E66;--deep:#003647;
+    font-family:"Rubik",system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif}
+  body{margin:0;color:var(--fg);background:#F6F6F6;line-height:1.65}
+  header{background:var(--brand);color:#fff}
+  header .in{max-width:860px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  header .home{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:700;font-size:18px}
+  header img{width:34px;height:34px;border-radius:8px;box-shadow:0 0 0 1px rgba(255,255,255,.35)}
+  header a.back{margin-inline-start:auto;color:#fff;background:rgba(255,255,255,.16);padding:7px 14px;border-radius:10px;text-decoration:none;font-weight:600}
+  header a.back:hover{background:rgba(255,255,255,.28)}
+  .hero{background:linear-gradient(180deg,var(--brand),#0A7A9A);color:#fff}
+  .hero .in{max-width:860px;margin:0 auto;padding:10px 20px 30px}
+  .hero h1{font-size:30px;line-height:1.25;margin:10px 0 8px}
+  .hero p{font-size:17px;max-width:640px;margin:0 0 16px;color:#E8F5F9}
+  .cta{display:inline-block;background:#fff;color:var(--accent);text-decoration:none;padding:11px 20px;border-radius:12px;font-weight:700;font-size:16px}
+  .cta:hover{background:var(--accent-2)}
+  .hero .fine{font-size:13.5px;color:#9CD9EA;margin:10px 0 0}
+  nav.fields{max-width:860px;margin:0 auto;padding:14px 20px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  nav.fields b{font-size:14px;color:var(--muted);font-weight:600;margin-inline-end:4px}
+  nav.fields a{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;font-size:14px;color:var(--fg);text-decoration:none}
+  nav.fields a:hover{border-color:var(--accent)}
+  nav.fields a[aria-current]{background:var(--accent);border-color:var(--accent);color:#fff}
+  main{max-width:860px;margin:0 auto;padding:4px 20px 40px}
+  h2{font-size:20px;margin:26px 0 10px;color:var(--accent)}
+  ul.feats{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+  ul.feats li{background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(20,30,25,.07);padding:14px 16px 16px;display:flex;flex-direction:column}
+  ul.feats h3{font-size:16.5px;margin:0 0 4px}
+  ul.feats p{font-size:15px;margin:0 0 10px;color:#2b3340;flex:1}
+  a.go{align-self:flex-start;background:var(--accent);color:#fff;text-decoration:none;padding:7px 14px;border-radius:10px;font-weight:600;font-size:14.5px}
+  a.go:hover{filter:brightness(1.12)}
+  ul.layers{list-style:none;padding:0;margin:0;background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(20,30,25,.07)}
+  ul.layers li{padding:10px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column}
+  ul.layers li:first-child{border-top:0}
+  ul.layers span{color:var(--muted);font-size:14px}
+  .note{background:var(--accent-2);border-radius:14px;padding:12px 16px;font-size:15px;margin:22px 0 0}
+  a{color:var(--accent)}
+  footer{background:var(--deep);color:#CCEBF3;text-align:center;font-size:14px;padding:18px 20px 22px}
+  footer a{color:#fff}
+  @media (max-width:560px){.hero h1{font-size:25px}.hero p{font-size:16px}header a.back{padding:6px 10px;font-size:14px}}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <a class="home" href="/"><img src="/static/icons/icon-192.png" alt="">מפה לעם</a>
+  <a class="back" href="/?p={{id}}">פתיחת המפה</a>
+</div></header>
+
+<div class="hero"><div class="in">
+  <h1>{{title}}</h1>
+  <p>{{lead}}</p>
+  <a class="cta" href="/?p={{id}}">למפה המותאמת ל{{name}}</a>
+  <p class="fine">חינם, בלי הרשמה, בדפדפן ובטלפון. המפה תציג קודם את הכלים והשכבות של {{name}}, וכל השאר נשאר זמין.</p>
+</div></div>
+
+<nav class="fields" aria-label="מפה לכל תחום"><b>מפה לכל תחום:</b>{{others}}</nav>
+
+<main>
+<h2>מה יש לכם במפה</h2>
+<ul class="feats">{{feats}}</ul>
+
+<h2>השכבות</h2>
+<ul class="layers">{{layers}}</ul>
+
+<p class="note">ההתאמה נשמרת בדפדפן שלכם בלבד, ואפשר לשנות או לבטל אותה בתפריט "מדריך" שבראש המפה, תחת "התאמה אישית". מה עוד יש באתר: <a href="/help">המדריך לכל הכלים</a>. על המקורות והפרטיות: <a href="/about">אודות</a>.</p>
+</main>
+
+<footer><a href="/">מפה לעם</a> · <a href="/help">מדריך ומתודולוגיה</a> · <a href="/about">אודות ופרטיות</a> · <a href="https://github.com/zomer-g/topo-il" target="_blank" rel="noopener">קוד פתוח</a></footer>
+</body>
+</html>
