@@ -781,3 +781,19 @@ html.embed .maplibregl-ctrl-attrib{font-size:11px}
 .emb-note{background:#FFF7E6;border-radius:9px;padding:7px 10px}
 .emb-acts{display:flex;gap:8px;align-items:center}
 .emb-acts a.btn{text-decoration:none}
+
+/* "tap=1": a still hillshade until a click loads the map (embed.js) */
+#embed-poster{position:fixed;inset:0;z-index:40;background:#d9d3bf url(/static/og.jpg) center/cover;display:flex;align-items:center;justify-content:center}
+#embed-poster canvas{position:absolute;inset:0;width:100%;height:100%}
+#embed-poster.plain canvas{display:none}
+#embed-go{position:relative;display:flex;align-items:center;gap:8px;font:inherit;font-size:17px;font-weight:600;padding:12px 22px;border:0;border-radius:999px;
+  background:var(--accent);color:#fff;box-shadow:0 2px 12px rgba(0,0,0,.3);cursor:pointer}
+#embed-go svg{width:20px;height:20px;fill:currentColor}
+#embed-go:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#embed-poster .cr{position:absolute;bottom:4px;left:6px;font-size:11px;background:rgba(255,255,255,.75);padding:1px 5px;border-radius:3px;color:#333}
+html.embed #embed-brand{z-index:41}
+/* inside a sandbox with no same origin (WordPress oEmbed) the map cannot run: say so */
+html.embed-boxed body>*{display:none !important}
+html.embed-boxed body::after{content:"האתר הזה מציג את המפה במסגרת חסומה. אפשר לפתוח אותה באתר omap.org.il, או להטמיע אותה בקוד ההטמעה שבכפתור השיתוף.";
+  position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;font:15px/1.5 sans-serif;background:#f3efe4;color:#333}
+.emb-tap{display:flex;gap:8px;align-items:flex-start;font-size:14px}

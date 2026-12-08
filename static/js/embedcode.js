@@ -28,12 +28,14 @@ function build() {
       <label>גובה <input id="emb-hgt" type="text" inputmode="numeric" value="500" dir="ltr"></label>
       <span class="fine">בפיקסלים, או רוחב באחוזים (למשל 100%)</span>
     </div>
+    <label class="emb-tap"><input type="checkbox" id="emb-tap"> המפה נטענת רק בלחיצה (תמונת תבליט עד אז; מתאים לדף ארוך או לכמה מפות בדף)</label>
     <textarea id="emb-code" dir="ltr" readonly rows="5" aria-label="קוד ההטמעה"></textarea>
     <p id="emb-note" class="fine emb-note" hidden></p>
     <div class="emb-acts">
       <button type="button" class="btn" id="emb-copy">העתקת הקוד</button>
       <a class="btn ghost" id="emb-preview" target="_blank" rel="noopener">תצוגה מקדימה ↗</a>
     </div>
+    <p class="fine">באתרים שתומכים ב-oEmbed אפשר גם להדביק את <a id="emb-link" target="_blank" rel="noopener">הקישור למפה</a> עצמו. בוורדפרס עדיף הקוד, בבלוק "HTML מותאם אישית".</p>
     <p class="fine">המפה המוטמעת מציגה רק מקורות שמותר להציג באתרים אחרים, בלי Google Analytics. אין להסתיר את שורת הקרדיטים. <a href="/about#embed" target="_blank" rel="noopener">תנאי ההטמעה</a></p>
   </form>`;
   document.body.appendChild(dlg);
@@ -43,7 +45,7 @@ function build() {
     size = b.dataset.s;
     render();
   };
-  $("emb-w").oninput = $("emb-hgt").oninput = render;
+  $("emb-w").oninput = $("emb-hgt").oninput = $("emb-tap").onchange = render;
   $("emb-code").onfocus = () => $("emb-code").select();
   $("emb-copy").onclick = async () => {
     try { await navigator.clipboard.writeText($("emb-code").value); toastOk("קוד ההטמעה הועתק"); }
@@ -70,8 +72,11 @@ function render() {
     if (!w) w = 800;
     if (!h || /%$/.test(h)) h = 500;
   }
+  const tap = $("emb-tap").checked;
+  const url = tap ? src.replace(/^([^#]*?)(\?[^#]*)?(#.*)?$/, (_, a, q, h) => a + (q ? q + "&" : "?") + "tap=1" + (h || "")) : src;
+  $("emb-preview").href = url;
   const style = "border:0" + (w === "100%" || /%$/.test(w) ? "" : ";max-width:100%");
-  $("emb-code").value = `<iframe src="${esc(src)}" width="${w}" height="${h}" style="${style}" loading="lazy" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin" title="מפה לעם: מפה טופוגרפית של ישראל"></iframe>`;
+  $("emb-code").value = `<iframe src="${esc(url)}" width="${w}" height="${h}" style="${style}" loading="lazy" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin" title="מפה לעם: מפה טופוגרפית של ישראל"></iframe>`;
 }
 
 export function open() {
@@ -80,7 +85,7 @@ export function open() {
   const u = new URL(state.url());
   const t = trim(u.search);
   src = u.origin + "/embed" + (t.qs ? "?" + t.qs : "") + u.hash;
-  $("emb-preview").href = src;
+  $("emb-link").href = u.href;
   const n = $("emb-note");
   n.hidden = !t.dropped.length;
   n.textContent = t.dropped.length

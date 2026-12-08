@@ -29,7 +29,8 @@ matches, but it costs storage and bandwidth until then). Files ending in .pmtile
 .tif in downloads/, .sqlite in places/.
 """
 import hashlib, json, os, re, secrets, time
-from urllib.parse import urlsplit
+from html import escape
+from urllib.parse import quote, urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -161,9 +162,12 @@ def versioned_asset(ver: str, kind: str, name: str):
 
 
 @app.get("/")
-def index():
+def index(request: Request):
     with open(os.path.join(BASE, "static", "index.html"), encoding="utf-8") as fh:
         html = fh.read()
+    # oEmbed discovery for this very view (the #map= camera never reaches the server)
+    page = f"https://{CANONICAL}/" + (f"?{request.url.query}" if request.url.query else "")
+    html = html.replace('<link rel="canonical"', f'<link rel="alternate" type="application/json+oembed" href="https://{CANONICAL}/oembed?url={quote(page, safe="")}" title="מפה לעם">\n<link rel="canonical"', 1)
     v = asset_version()
     html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)
     h = {"Cache-Control": "no-cache"}
@@ -203,9 +207,53 @@ def embed(request: Request):
     html = html.replace('<html lang="he" dir="rtl">', '<html lang="he" dir="rtl" class="embed">', 1)
     if "embed.js" not in html or 'class="embed"' not in html:
         raise HTTPException(500, "embed page template changed")
+    # an iframe sandboxed without allow-same-origin (WordPress does that to oEmbed it
+    # discovers) runs at an opaque origin, where module scripts and workers fail: say so
+    html = html.replace('<meta name="robots"', '<script>if (self.origin === "null") document.documentElement.classList.add("embed-boxed");</script>\n<meta name="robots"', 1)
+    # "tap=1": load the map only on a click (embed.js draws a still hillshade first), so a
+    # page with many embeds, or one high on a busy page, costs a few tiles until used
+    if request.query_params.get("tap") == "1":
+        later = re.search(r'<script src="/static/vendor/maplibre-gl\.js"></script>\n.*?<script type="module" src="/static/js/main\.js"></script>\n', html, flags=re.S)
+        if not later:
+            raise HTTPException(500, "embed page template changed")
+        html = html.replace(later[0], f'<template id="embed-later">\n{later[0]}</template>\n')
     v = asset_version()
     html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)
     return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+# oEmbed (https://oembed.com): a site that is given a link to a map view gets the iframe
+# of /embed for it. The link's query goes to /embed as it is; embed.js trims it there.
+OEMBED_W, OEMBED_H = 800, 500
+
+
+@app.get("/oembed")
+def oembed(request: Request, url: str, maxwidth: int = 0, maxheight: int = 0, format: str = "json"):
+    if format != "json":
+        raise HTTPException(501, "json only")
+    u = urlsplit(url)
+    host = (u.hostname or "").lower()
+    own = (request.url.hostname or "").lower()
+    if u.scheme not in ("http", "https") or host not in {CANONICAL, *OLD_HOSTS, own} or u.path not in ("", "/", "/embed"):
+        raise HTTPException(404, "not a map link")
+    origin = f"https://{CANONICAL}" if host in {CANONICAL, *OLD_HOSTS} else f"{request.url.scheme}://{request.url.netloc}"
+    q = "&".join(p for p in u.query.split("&") if p and not p.startswith("tap="))
+    src = f"{origin}/embed" + (f"?{q}" if q else "") + (f"#{u.fragment}" if u.fragment else "")
+    w, h = OEMBED_W, OEMBED_H
+    if maxwidth and maxwidth < w:
+        w, h = max(200, maxwidth), max(150, round(maxwidth * OEMBED_H / OEMBED_W))
+    if maxheight and maxheight < h:
+        h = max(150, maxheight)
+    title = "מפה לעם: מפה טופוגרפית של ישראל"
+    frame = (f'<iframe src="{escape(src)}" width="{w}" height="{h}" style="border:0;max-width:100%" loading="lazy" '
+             f'allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin" title="{title}"></iframe>')
+    return Response(json.dumps({
+        "version": "1.0", "type": "rich", "title": title,
+        "provider_name": "מפה לעם", "provider_url": f"https://{CANONICAL}/",
+        "html": frame, "width": w, "height": h, "cache_age": 86400,
+        "thumbnail_url": f"https://{CANONICAL}/static/og.jpg", "thumbnail_width": 1200, "thumbnail_height": 630,
+    }, ensure_ascii=False), media_type="application/json; charset=utf-8",
+        headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/api/embed/stats")
