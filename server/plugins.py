@@ -40,6 +40,9 @@ SYMBOL_BAD = re.compile(r"^(icon-|text-font$)")
 LAYER_KEYS = {"type", "paint", "layout", "filter", "minzoom", "maxzoom"}
 TOP_KEYS = {"id", "name", "description", "tags", "author", "source", "license", "license_url", "credit", "embed",
             "data", "layers", "legend", "card", "profiles", "updated"}
+# card value formats: a date or a date and time (Israel time) from epoch milliseconds or ISO text;
+# a number rounded to 0-2 decimals
+FORMATS = {"date", "datetime", "round0", "round1", "round2"}
 PROFILES = {"ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco"}
 SECRET = re.compile(r"[?&](key|apikey|api_key|token|access_token|secret|sig|signature)=", re.I)
 
@@ -220,11 +223,15 @@ def check(m, name=None):
             raise Bad("card.fields: up to 20")
         card["fields"] = []
         for f in fields:
-            if not isinstance(f, dict) or not FIELD.match(str(f.get("field", ""))) or set(f) - {"field", "label", "unit", "values"}:
-                raise Bad("card.fields: each {field, label, unit?, values?}")
+            if not isinstance(f, dict) or not FIELD.match(str(f.get("field", ""))) or set(f) - {"field", "label", "unit", "values", "format"}:
+                raise Bad("card.fields: each {field, label, unit?, values?, format?}")
             row = {"field": f["field"], "label": _text(f.get("label"), "card.fields.label", 40)}
             if "unit" in f:
                 row["unit"] = _text(f["unit"], "card.fields.unit", 12)
+            if "format" in f:
+                if f["format"] not in FORMATS:
+                    raise Bad(f"card.fields.format: one of {sorted(FORMATS)}")
+                row["format"] = f["format"]
             if "values" in f:
                 v = f["values"]
                 if not isinstance(v, dict) or len(v) > 60:

@@ -1,0 +1,52 @@
+{
+  "id": "usgs-quakes",
+  "name": "רעידות אדמה באזור (USGS)",
+  "description": "כל רעידות האדמה שנרשמו בקטלוג הבינלאומי של השירות הגאולוגי האמריקאי, בישראל ובסביבתה מאז 1927: כ-600 רעידות, הקטנות שבהן בעוצמה 2 בערך. הגודל לפי העוצמה, הצבע לפי התקופה. נתונים חיים: רעידה חדשה מופיעה תוך דקות.",
+  "tags": ["רעידת אדמה", "רעידות", "סייסמי", "סייסמולוגיה", "גאולוגיה", "בקע ים המלח", "USGS"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "USGS Earthquake Catalog (ComCat)", "url": "https://earthquake.usgs.gov/earthquakes/search/"},
+  "license": "public-domain",
+  "license_url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+  "credit": "רעידות אדמה: USGS",
+  "embed": true,
+  "updated": "2026-12-08",
+  "profiles": ["geo", "edu"],
+  "data": {
+    "type": "geojson",
+    "url": "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=1900-01-01&minlatitude=27.5&maxlatitude=34.5&minlongitude=32.5&maxlongitude=37.5&eventtype=earthquake&minmagnitude=0.1"
+  },
+  "layers": [
+    {"type": "circle",
+     "layout": {"circle-sort-key": ["get", "mag"]},
+     "paint": {
+       "circle-radius": ["interpolate", ["linear"], ["zoom"],
+         6, ["interpolate", ["linear"], ["get", "mag"], 2, 2.4, 4, 4.8, 5, 8, 6, 12, 7.2, 19],
+         10, ["interpolate", ["linear"], ["get", "mag"], 2, 3, 4, 6, 5, 10, 6, 15, 7.2, 24],
+         14, ["interpolate", ["linear"], ["get", "mag"], 2, 4.2, 4, 8.4, 5, 14, 6, 21, 7.2, 34]],
+       "circle-color": ["step", ["get", "time"], "#8e9aa6", 631152000000, "#e8b04a", 1262304000000, "#e0742e", 1577836800000, "#c0392b"],
+       "circle-opacity": 0.8,
+       "circle-stroke-color": "#ffffff",
+       "circle-stroke-width": 1
+     }},
+    {"type": "symbol", "minzoom": 7, "filter": [">=", ["get", "mag"], 4],
+     "layout": {"text-field": ["number-format", ["get", "mag"], {"max-fraction-digits": 1}], "text-size": 11, "text-allow-overlap": false},
+     "paint": {"text-color": "#ffffff", "text-halo-color": "rgba(0,0,0,0.45)", "text-halo-width": 1}}
+  ],
+  "legend": [
+    {"color": "#8e9aa6", "label": "עד 1989", "kind": "circle"},
+    {"color": "#e8b04a", "label": "1990 עד 2009", "kind": "circle"},
+    {"color": "#e0742e", "label": "2010 עד 2019", "kind": "circle"},
+    {"color": "#c0392b", "label": "מ-2020", "kind": "circle"}
+  ],
+  "card": {
+    "title": "place",
+    "fallback": "רעידת אדמה",
+    "fields": [
+      {"field": "time", "label": "מועד (שעון ישראל)", "format": "datetime"},
+      {"field": "mag", "label": "עוצמה", "format": "round1"},
+      {"field": "magType", "label": "סוג המדידה", "values": {"mw": "מגניטודת מומנט (Mw)", "mww": "מגניטודת מומנט (Mw)", "mwc": "מגניטודת מומנט (Mw)", "mwb": "מגניטודת מומנט (Mw)", "mb": "גלי גוף (mb)", "mb_lg": "גלי גוף (mb)", "ml": "מקומית (ML)", "md": "לפי משך (Md)", "ms": "גלי שטח (Ms)"}},
+      {"field": "felt", "label": "דיווחי \"הרגשתי\" ב-USGS"}
+    ],
+    "link": {"template": "https://earthquake.usgs.gov/earthquakes/eventpage/{net}{code}", "label": "הרעידה באתר USGS"}
+  }
+}

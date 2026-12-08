@@ -63,7 +63,7 @@
 | `data` | כן | `type`; `url` (תבנית אריחים, או קובץ); ולפי הצורך `minzoom`, `maxzoom`, `bounds` [מערב, דרום, מזרח, צפון], `tile_size` (256 או 512, ב-raster), `source_layer` (ב-vector). |
 | `layers` | | שכבות MapLibre בלי `id` ובלי `source`. ב-raster אפשר לוותר: תצויר שכבה אחת. |
 | `legend` | | עד 20 שורות `{color, label, kind}`, כש-kind הוא fill, line או circle. |
-| `card` | | מה רואים בלחיצה במצב חקירה (רק ב-vector וב-geojson): `title` (שם שדה), `fallback`, `fields` (עד 20: `field`, `label`, `unit`, ו-`values` שמתרגם ערכים לטקסט), ו-`link` (`template` של https עם `{field}`, ו-`label`). |
+| `card` | | מה רואים בלחיצה במצב חקירה (רק ב-vector וב-geojson): `title` (שם שדה), `fallback`, `fields` (עד 20: `field`, `label`, `unit`, `values` שמתרגם ערכים לטקסט, ו-`format`: `date` או `datetime` לתאריך בשעון ישראל, ממילישניות או מטקסט ISO, או `round0` עד `round2` לעיגול מספר), ו-`link` (`template` של https עם `{field}`, ו-`label`). |
 
 ## פרטיות ועומס
 

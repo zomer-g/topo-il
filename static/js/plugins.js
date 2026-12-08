@@ -64,18 +64,26 @@ async function draw(p) {
   if (d.type === "raster") map.addSource(id, { type: "raster", tiles: [d.url], tileSize: d.tile_size || 256, attribution, ...zooms });
   else if (d.type === "vector") map.addSource(id, { type: "vector", tiles: [d.url], attribution, ...zooms });
   else {
-    const data = await fetchGeojson(d.url, p.outside);
+    const data = await fetchGeojson(d.url, p.outside || /^https:/.test(d.url));   // another site: no cookies, no referrer
     if (!on.has(p.id) && !p.outside) return;          // turned off while loading
     if (map.getSource(id)) return;
     map.addSource(id, { type: "geojson", data, attribution, ...(d.maxzoom != null ? { maxzoom: d.maxzoom } : {}) });
   }
   const before = firstSymbol();
-  p.layers.forEach((l, i) => {
-    const spec = { ...l, id: `x-pl-${p.id}-${i}`, source: id };
-    if (d.type === "vector") spec["source-layer"] = d.source_layer;
-    if (l.type === "symbol") spec.layout = { ...(l.layout || {}), "text-font": FONT };
-    map.addLayer(spec, l.type === "symbol" ? undefined : before);
-  });
+  // MapLibre reports a layer it rejects (a bad expression) as an "error" event, not a throw:
+  // collect those, so a plugin under test says what is wrong instead of drawing nothing
+  const bad = [];
+  const onErr = (e) => bad.push(String(e.error?.message || e.error || e).replace(/^layers\.x-pl-[\w-]+?-(\d+)\./, "layers[$1]."));
+  map.on("error", onErr);
+  try {
+    p.layers.forEach((l, i) => {
+      const spec = { ...l, id: `x-pl-${p.id}-${i}`, source: id };
+      if (d.type === "vector") spec["source-layer"] = d.source_layer;
+      if (l.type === "symbol") spec.layout = { ...(l.layout || {}), "text-font": FONT };
+      map.addLayer(spec, l.type === "symbol" ? undefined : before);
+    });
+  } finally { map.off("error", onErr); }
+  if (bad.length) { undraw(p); throw new Error(bad[0]); }
 }
 function undraw(p) {
   for (const id of layerIds(p)) if (map.getLayer(id)) map.removeLayer(id);
@@ -94,7 +102,7 @@ async function set(p, yes, quiet) {
     on.delete(p.id);
     if (inp) inp.checked = false;
     if (opts) opts.hidden = true;
-    if (!quiet) notify(`לא הצלחנו לטעון את "${p.name}": ${e.message || e}`, { type: "error" });
+    if (!quiet || p.dev) notify(`לא הצלחנו לטעון את "${p.name}": ${e.message || e}`, { type: "error", ms: p.dev ? 15000 : undefined });
   }
 }
 
@@ -240,8 +248,20 @@ function hideExt() {
 }
 
 // ---------- the click card (inside the explore panel) ----------
+// "format": date / datetime (epoch ms or ISO text, shown in Israel time), round0..2
+const DATE = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric", year: "numeric" });
+const DATETIME = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+function formatted(fmt, v) {
+  if (fmt === "date" || fmt === "datetime") {
+    const d = new Date(typeof v === "number" || /^-?\d+$/.test(v) ? Number(v) : v);
+    return isNaN(d) ? v : (fmt === "date" ? DATE : DATETIME).format(d);
+  }
+  const n = Number(v);
+  return isNaN(n) ? v : n.toFixed(Number(fmt.slice(5)));
+}
 function fieldText(f, v) {
   if (v == null || v === "") return null;
+  if (f.format) v = formatted(f.format, v);
   if (f.values) v = f.values[String(v)] ?? v;
   return String(v) + (f.unit ? " " + f.unit : "");
 }
