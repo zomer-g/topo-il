@@ -45,6 +45,7 @@ export const PROFILES = {
       ["ov:govmap_239037_7571e130_ad4f3ef3", "יער בניהול קק\"ל"],
       ["ov:govmap_239089_231e076c_d61e50a2", "ייעודי קרקע בתוכניות היער"],
       ["sat-s2", "Sentinel-2 עדכני"], ["sat-wc", "כיסוי קרקע WorldCover"],
+      ["ov:append_yeela_licences_3f45bb81_0f9066a9", "רישיונות כריתה והעתקה (יעלה)"],
       ["ov:append_jerusalem_gis_layer_bbea6f01_53c283d1", "עצים מיוחדים, ירושלים"],
       ["ov:govmap_226230_1d67c83b_019644f4", "אזורי פקידי היערות"],
       "moag-fb"],

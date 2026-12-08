@@ -187,13 +187,61 @@ function legends() {
   return legendsP;
 }
 async function legendFor(table, d) {
-  if (d.legend && Array.isArray(d.legend.c) && d.legend.f) return d.legend;
-  if (!orgOf(d)) return null;
-  const lg = (await legends())[table];
-  return lg && lg.f && (d.props || []).includes(lg.f) ? lg : null;
+  const st = orgOf(d) ? (await legends())[table] : null;
+  const own = st && st.f && (d.props || []).includes(st.f) ? st : null;
+  return fromOver(d, own) || own;
+}
+// OVER's geo-info legend is the source's own renderer (OVER PR #94): t "uv" (unique values
+// of field f, or of the fields fs joined by dl) or "simple" (one symbol). Classes {v, l, c,
+// d dashed, w width, default: the "all other values" symbol}; "<Null>" is the empty value.
+// Made into our shape here; a static legend of the same field still lends its kind (k).
+function fromOver(d, st) {
+  const lg = d.legend;
+  if (!lg || !Array.isArray(lg.c) || !lg.c.length) return null;
+  const props = d.props || [];
+  if (lg.t !== "uv" || !lg.f) return null;
+  let fs = Array.isArray(lg.fs) && lg.fs.length > 1 ? lg.fs : [lg.f];
+  let byLabel = false;
+  if (!fs.every((f) => props.includes(f))) {
+    // OVER kept the name next to a code the renderer reads (TYPE_CODE -> TYPE_NAME): match labels
+    const alt = fs.length === 1 && fs[0].replace(/CODE$/i, (m) => (m === "code" ? "name" : "NAME"));
+    if (!alt || alt === fs[0] || !props.includes(alt)) return null;
+    fs = [alt];
+    byLabel = true;
+  }
+  const out = { f: fs[0], fs: fs.length > 1 ? fs : undefined, dl: lg.dl || ", ", c: [], over: true };
+  // white is a picture or hatch fill in the source viewer, which would vanish here
+  let pal = 0;
+  const col = (c) => (/^#f{6}$/i.test(c) ? COLORS[pal++ % COLORS.length] : c);
+  // names typed by hand differ in quotes and spaces (תמ"א 8 / תמא 8, "פארק עירוני ")
+  const forms = (s) => [...new Set([s, s.trim(), s.replace(/["'״׳]/g, "").trim()])];
+  const taken = new Set();
+  for (const c of lg.c) {
+    if (!c.c) continue;
+    if (c.default) { out.other = { c: c.c, l: c.l && !/^<.*>$/.test(c.l) ? c.l : "אחר" }; continue; }
+    const v = byLabel ? c.l || "" : c.v == null || c.v === "<Null>" ? "" : String(c.v);
+    const vs = (byLabel ? forms(v) : [v]).filter((x) => !taken.has(x));   // match wants each value once
+    if (!vs.length) continue;
+    vs.forEach((x) => taken.add(x));
+    const l = c.l === "<Null>" ? "ללא ערך" : c.l || v;
+    const same = out.c.find((x) => x.l === l);   // one class per label
+    if (same) same.v = [].concat(same.v, vs);
+    else out.c.push({ v: vs, l, c: col(c.c), d: !!c.d });
+  }
+  if (!out.c.length) return null;
+  if (st && st.f === out.f && st.k) out.k = st.k;
+  return out;
+}
+// a "simple" legend: the layer's one colour in the source's own viewer
+function simpleColor(d) {
+  const lg = d.legend;
+  const c = lg && lg.t === "simple" && lg.c && lg.c[0] && lg.c[0].c;
+  return c && /^#[0-9a-f]{6}$/i.test(c) && !/^#(f{6}|0{6})$/i.test(c) ? c : null;
 }
 const vals = (c) => (Array.isArray(c.v) ? c.v : [c.v]).map(String);
-const KEY = (lg) => ["to-string", ["coalesce", ["get", lg.f], ""]];
+const one = (f) => ["to-string", ["coalesce", ["get", f], ""]];
+const KEY = (lg) => (lg.fs ? ["concat", ...lg.fs.flatMap((f, i) => (i ? [lg.dl, one(f)] : [one(f)]))] : one(lg.f));
+const keyOf = (lg, p) => (lg.fs ? lg.fs.map((f) => String(p[f] ?? "")).join(lg.dl) : String(p[lg.f] ?? ""));
 const otherCol = (lg) => (lg.other && lg.other.c) || "#8a8a8a";
 // MapLibre's match wants at least one label: [] stands for "no value"
 const matchIn = (lg, list, yes, no) => (list.length ? ["match", KEY(lg), list, yes, no] : no);
@@ -230,7 +278,7 @@ function applyClasses(o) {
 function classOf(o, props) {
   const lg = o.legend;
   if (!lg) return null;
-  const v = String(props[lg.f] ?? "");
+  const v = keyOf(lg, props);
   const c = lg.c.find((x) => vals(x).includes(v));
   return c ? { l: c.l, c: c.c } : { l: v.trim() || (lg.other && lg.other.l) || "ללא ערך", c: otherCol(lg) };
 }
@@ -254,7 +302,7 @@ export async function add(table, { fit = false, quiet = false } = {}) {
   const used = new Set(on.map((o) => o.slot));
   let s = 0;
   while (used.has(s)) s++;
-  const o = { id: table, info: d, color: COLORS[s % COLORS.length], slot: s, visible: true, dense: false, legend: lg, off: new Set() };
+  const o = { id: table, info: d, color: (!lg && simpleColor(d)) || COLORS[s % COLORS.length], slot: s, visible: true, dense: false, legend: lg, off: new Set() };
   on.push(o);
   const mz = Math.max(0, Math.min(MAX_Z, d.mz ?? 11));
   map.addSource(src(o), {
@@ -355,12 +403,17 @@ const dashSw = (c) => `background:repeating-linear-gradient(90deg, ${c} 0 5px, t
 function legendHtml(o) {
   const lg = o.legend;
   if (!lg) return "";
-  const cap = lg.cap || (o.info.labels || {})[lg.f] || lg.f;
+  const lb = o.info.labels || {};
+  const cap = lg.cap || (lg.fs || [lg.f]).map((f) => lb[f] || f).join(" ו");
   const line = /LINE/i.test(o.info.gt || "");
   const item = (i, c, l, n, dash) => `<button type="button" class="ov-lc" data-i="${i}" aria-pressed="${!o.off.has(i)}"` +
     ` title="${o.off.has(i) ? "הצגה" : "הסתרה"}: ${esc(l)}"><i class="ov-sw${line ? " ln" : ""}" style="${dash && line ? dashSw(c) : `background:${c}`}"></i>` +
     `<span>${esc(l)}</span>${n ? `<small>${num(n)}</small>` : ""}</button>`;
-  const items = lg.c.map((c, i) => item(i, c.c, c.l, c.n, c.d));
+  // a long legend (land use has over 500 classes) shows its first 12 until asked
+  const FOLD = 12;
+  const fold = lg.c.length > FOLD + 3 && !o.allCls;
+  const items = (fold ? lg.c.slice(0, FOLD) : lg.c).map((c, i) => item(i, c.c, c.l, c.n, c.d));
+  if (fold) items.push(`<button type="button" class="ov-la" data-more="1">עוד ${num(lg.c.length - FOLD)} סוגים</button>`);
   if (lg.other) items.push(item(lg.c.length, lg.other.c, lg.other.l || "אחר", lg.other.n));
   // a status legend whose first class is the built / approved one gets "only that"
   const first = lg.k === "status" && lg.c.length > 1 && !lg.c[0].d ? lg.c[0] : null;
@@ -383,7 +436,8 @@ function wireLegend(o, row) {
   row.querySelector(".ov-lg").onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.dataset.all) o.off.clear();
+    if (b.dataset.more) o.allCls = true;
+    else if (b.dataset.all) o.off.clear();
     else if (b.dataset.only != null) { o.off = new Set([...Array(n).keys()].filter((i) => i !== +b.dataset.only)); }
     else { const i = +b.dataset.i; o.off.has(i) ? o.off.delete(i) : o.off.add(i); }
     redraw();
@@ -439,6 +493,7 @@ export function onMapClick(e) {
   const sections = on.filter((o) => per.has(o)).map((o) => {
     const feats = [...per.get(o).values()];
     const labels = o.info.labels || {};
+    const dom = o.info.domains || {};   // coded values: {field: {code: text}} (OVER PR #94)
     const cards = feats.slice(0, PER_LAYER).map((f) => {
       const k = classOf(o, f.properties);
       const head = k ? `<p class="ov-cls"><i class="ov-sw" style="background:${k.c}"></i>${esc(o.legend.cap || labels[o.legend.f] || o.legend.f)}: <b>${esc(k.l)}</b></p>` : "";
@@ -446,7 +501,8 @@ export function onMapClick(e) {
         .filter(([k, v]) => !HIDE.test(k) && v != null && String(v).trim() !== "" && String(v) !== "null")
         .slice(0, 30)
         .map(([k, v]) => {
-          const s = String(v);
+          const code = String(v);
+          const s = dom[k] && dom[k][code] != null && dom[k][code] !== code ? `${dom[k][code]} (${code})` : code;
           const val = /^https?:\/\/\S+$/.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener">קישור</a>` : esc(s);
           return `<dt>${esc((o.legend && o.legend.cap && k === o.legend.f && o.legend.cap) || labels[k] || k)}</dt><dd>${val}</dd>`;
         }).join("");
