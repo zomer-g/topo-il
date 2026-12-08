@@ -756,6 +756,14 @@ html.embed #embed-brand{position:absolute;z-index:3;top:12px;left:50%;transform:
   border-radius:18px;box-shadow:var(--shadow);padding:6px 12px}
 html.embed #embed-brand svg{width:18px;height:18px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
 html.embed .maplibregl-ctrl-attrib{font-size:11px}
+/* no nav bar in an embed: the credits are one strip along the bottom edge (they wrap only
+   when they are wider than the map), and a bottom or side panel stands just above it */
+html.embed{--sheet-bot:26px}
+html.embed .maplibregl-ctrl-bottom-right,
+html.embed body.sheet-closed .maplibregl-ctrl-bottom-right{bottom:0 !important;right:0 !important;left:auto;max-width:100% !important}
+html.embed .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib{margin:0;border-radius:6px 0 0 0;padding:2px 6px;line-height:1.35}
+html.embed body.sheet-full .maplibregl-ctrl-bottom-right{display:block}
+@media (min-width:761px){ html.embed #sheet{max-height:calc(100% - 12px - var(--sheet-bot))} }
 #embed-small{display:none}
 @media (max-width:299px),(max-height:199px){
   html.embed #embed-small{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
