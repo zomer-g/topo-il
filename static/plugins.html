@@ -60,6 +60,13 @@
   th{background:#F8FAFB;font-weight:600}
   .lab-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
   .lab-bar label{font-weight:600}
+  .lab-bar label.plain{font-weight:400;display:flex;align-items:center;gap:6px}
+  .mine-list{list-style:none;padding:0;margin:8px 0}
+  .mine-list li{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:6px 0}
+  .mine-list li b{flex:1 1 180px}
+  .mine-list li .muted{flex-basis:100%;margin:0}
+  .mine-list a.btnlink{background:var(--accent);color:#fff;border-radius:9px;padding:6px 12px;text-decoration:none;font-weight:600;font-size:14.5px}
+  input[type=url]{font:inherit;font-size:14px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;flex:1 1 260px;direction:ltr}
   select,button{font:inherit;font-size:15px}
   select{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff}
   button{border:0;border-radius:9px;padding:8px 16px;font-weight:600;cursor:pointer;background:#E5EEF2;color:var(--fg)}
@@ -98,7 +105,7 @@
 </section>
 
 <section id="ways">
-  <h2>שלוש דרכים, מהקלה לקשה</h2>
+  <h2>ארבע דרכים, מהקלה לקשה</h2>
   <div class="ways">
     <div class="way">
       <h3><b class="n">1</b>שכבה מכתובת</h3>
@@ -114,6 +121,11 @@
       <h3><b class="n">3</b>הצעה לכולם</h3>
       <p>כשהתוסף מוכן, מעלים את הקובץ למאגר הקוד ב-GitHub (<a href="#submit">איך</a>). גיא בודק את הרישיון ואת העומס על מקור הנתונים, ומאשר.</p>
       <p class="muted">אחרי האישור התוסף מופיע אצל כל מי שנכנס למפה.</p>
+    </div>
+    <div class="way">
+      <h3><b class="n">4</b>התוספים שלי</h3>
+      <p>תוסף פרטי, למשל שכבה של הארגון שלכם, שנשמר <a href="#mine">רק בדפדפן שלכם</a> ולא עולה לאף אחד אחר. יכול גם לפנות לשרת שדורש כניסה.</p>
+      <p class="muted">עד 20 תוספים, בלי בדיקה של גיא ובלי שום דבר שנשלח אלינו.</p>
     </div>
   </div>
 </section>
@@ -132,7 +144,7 @@
 
 <section id="lab">
   <h2>מעבדת התוספים</h2>
-  <p>בחרו דוגמה שדומה למה שיש לכם, שנו אותה, ולחצו "בדיקה". השרת בודק את הקובץ באותה בדיקה שעוברים תוספים אמיתיים, ואומר מה לא תקין. כשהבדיקה עוברת, "פתיחה במפה" מציגה את התוסף על המפה.</p>
+  <p>בחרו דוגמה שדומה למה שיש לכם, שנו אותה, ולחצו "בדיקה". הבדיקה רצה כאן בדפדפן, באותם כללים שעוברים תוספים אמיתיים, ואומרת מה לא תקין. כשהבדיקה עוברת, "פתיחה במפה" מציגה את התוסף על המפה, ו"שמירה בתוספים שלי" שומרת אותו אצלכם לצמיתות.</p>
   <div class="lab-bar">
     <label for="tpl">דוגמה:</label>
     <select id="tpl">
@@ -140,6 +152,7 @@
       <option value="raster">תמונות: אריחי XYZ (אורות בלילה של NASA)</option>
       <option value="wms">תמונות: שירות WMS</option>
       <option value="vector">אריחים וקטוריים (שבילי אופניים מסומנים)</option>
+      <option value="private">תוסף פרטי משרת של ארגון, עם כניסה</option>
     </select>
     <button type="button" id="load">טעינת הדוגמה</button>
   </div>
@@ -147,11 +160,37 @@
   <div class="lab-bar">
     <button type="button" class="main" id="check">בדיקה</button>
     <button type="button" class="main" id="open" disabled>פתיחה במפה</button>
+    <button type="button" class="main" id="keep" disabled>שמירה בתוספים שלי</button>
     <button type="button" id="save">הורדת הקובץ</button>
-    <button type="button" id="clear">הסרת התוסף מהמפה</button>
+    <button type="button" id="clear">הסרת התוסף שבבדיקה מהמפה</button>
   </div>
+  <div class="lab-bar"><label class="plain"><input type="checkbox" id="personal"> תוסף פרטי: בלי חובת רישיון, מקור וקרדיט, ומותרים מפתח בכתובת וכניסה לשרת (<code>"credentials": true</code>)</label></div>
   <div id="result" role="status" aria-live="polite" hidden></div>
-  <p class="muted">מה שכתבתם כאן נשמר רק בדפדפן שלכם (ב-localStorage), ונשלח לשרת שלנו רק לבדיקה, בלי שנשמר שם. כשהתוסף פתוח במפה, הדפדפן שלכם פונה ישירות לכתובת הנתונים שכתבתם.</p>
+  <p class="muted">מה שכתבתם כאן נשמר רק בדפדפן שלכם (ב-localStorage) ולא נשלח אלינו, גם לא לבדיקה. כשהתוסף פתוח במפה, הדפדפן שלכם פונה ישירות לכתובת הנתונים שכתבתם.</p>
+</section>
+
+<section id="mine">
+  <h2>התוספים שלי</h2>
+  <p>תוסף פרטי מופיע במפה רק אצלכם, בפאנל "שכבות" תחת "תוספים", עם הסימן "(פרטי)". הוא נשמר בדפדפן הזה בלבד (עד 20 תוספים), נבדק כאן בדפדפן, ולא הקובץ ולא הכתובת שבו נשלחים אלינו. במחשב אחר או בדפדפן אחר הוא לא יופיע, וגם מי שתשלחו לו קישור לא יראה אותו. כדי להעביר תוסף, הורידו את הקובץ וטענו אותו שם.</p>
+  <ul class="mine-list" id="mine-list"></ul>
+  <p class="muted" id="mine-empty">עוד אין לכם תוספים פרטיים. אפשר לשמור אחד מהמעבדה למעלה, או לטעון קובץ או כתובת:</p>
+  <div class="lab-bar">
+    <label for="mine-file" class="plain">קובץ תוסף (JSON): <input type="file" id="mine-file" accept=".json,application/json"></label>
+  </div>
+  <form class="lab-bar" id="mine-url-form">
+    <input type="url" id="mine-url" placeholder="https://intranet.example.org/omap/plugin.json" aria-label="כתובת של קובץ תוסף">
+    <button class="main">טעינה מכתובת</button>
+  </form>
+  <div id="mine-result" role="status" aria-live="polite" hidden></div>
+
+  <h3>שכבות מאחורי כניסה (שרת של ארגון)</h3>
+  <p>אם השרת של הארגון דורש שתהיו מחוברים אליו, כתבו בתוסף <code>"credentials": true</code> בתוך <code>data</code>. אז הדפדפן שולח לשרת הזה, ורק לו, את העוגיות של הכניסה שלכם. כדי שזה יעבוד, מי שמנהל את השרת צריך להגדיר בו:</p>
+  <ul>
+    <li><code>Access-Control-Allow-Origin: https://omap.org.il</code> (הכתובת המדויקת, לא <code>*</code>)</li>
+    <li><code>Access-Control-Allow-Credentials: true</code></li>
+    <li>עוגיית הכניסה עם <code>SameSite=None; Secure</code></li>
+  </ul>
+  <p>שימו לב: דפדפנים שחוסמים עוגיות של אתרים אחרים (Safari, Firefox במצב מחמיר, Chrome בהגדרות מסוימות) לא ישלחו את העוגייה, והשכבה לא תיטען. שתי חלופות שעובדות בכל דפדפן: שרת שפתוח רק מתוך הרשת של הארגון או ה-VPN שלו, או מפתח אישי בכתובת עצמה (למשל <code>?token=...</code>). בתוסף פרטי מפתח בכתובת מותר, כי הקובץ נשאר אצלכם בלבד. אל תשלחו קובץ כזה לאחרים ואל תציעו אותו לכולם.</p>
 </section>
 
 <section id="fields">
@@ -205,8 +244,9 @@
 
 <footer><a href="/help">מדריך לכל הכלים</a> · <a href="/about#plugins">אודות</a> · <a href="https://github.com/zomer-g/topo-il/tree/main/plugins" target="_blank" rel="noopener">התוספים ב-GitHub</a> · <a href="/">חזרה למפה</a></footer>
 
-<script>
-(() => {
+<script type="module">
+import { check, myList, mySave, MY_MAX, MAX_FILE } from "/static/js/pluginrules.js";
+{
   const KEY = "topo-plugin-dev", DRAFT = "topo-plugin-draft";
   const me = { name: "השם שלכם", url: "https://github.com/" };
   const T = {
@@ -265,40 +305,45 @@
       legend: [{ color: "#7a3db8", label: "מסלול אופניים", kind: "line" }],
     },
   };
+  T.private = {
+    id: "my-org-layer", name: "שכבת הארגון שלי",
+    description: "דוגמה: תוסף פרטי. מחליפים את הכתובת בשרת של הארגון. עם credentials: true הדפדפן שולח לשרת הזה את עוגיות הכניסה שלכם.",
+    data: { type: "geojson", url: "https://gis.example.org/api/layers/sites.geojson", credentials: true },
+    layers: [{ type: "circle", paint: { "circle-radius": 6, "circle-color": "#8e44ad", "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } }],
+    card: { title: "name", fields: [{ field: "status", label: "סטטוס" }] },
+  };
   const $ = (id) => document.getElementById(id);
   const src = $("src"), res = $("result"), openB = $("open");
   let good = null;   // the checked manifest, as text
   const show = (cls, html) => { res.hidden = false; res.className = cls; res.innerHTML = html; };
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const load = (k) => { src.value = JSON.stringify(T[k], null, 2); changed(); };
+  const load = (k) => { src.value = JSON.stringify(T[k], null, 2); $("personal").checked = k === "private"; changed(); };
   function changed() {
-    good = null; openB.disabled = true;
+    good = null; openB.disabled = true; $("keep").disabled = true;
     try { localStorage.setItem(DRAFT, src.value); } catch {}
   }
   src.addEventListener("input", changed);
+  $("personal").addEventListener("change", changed);
   $("load").onclick = () => load($("tpl").value);
   let draft = null, dev = null;
   try { draft = localStorage.getItem(DRAFT); dev = localStorage.getItem(KEY); } catch {}
   if (draft || dev) src.value = draft || dev; else load("geojson");
   if (dev) show("ok", "יש תוסף בבדיקה שמוצג עכשיו במפה בדפדפן הזה. אפשר לשנות אותו כאן, לבדוק ולפתוח שוב.");
 
-  $("check").onclick = async () => {
+  $("check").onclick = () => {
     let m;
     try { m = JSON.parse(src.value); } catch (e) { show("bad", `זה עדיין לא JSON תקין: <code>${esc(e.message)}</code>. בדקו פסיקים, מירכאות וסוגריים.`); return; }
-    $("check").disabled = true;
-    try {
-      const r = await fetch("/api/plugins/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) });
-      const a = await r.json();
-      if (!a.ok) { show("bad", `הבדיקה נכשלה: <code>${esc(a.error)}</code>`); return; }
-      good = JSON.stringify(m);
-      openB.disabled = false;
-      const p = a.plugin;
-      const notes = [];
-      if (m.embed && !p.embed) notes.push("הרישיון שבחרתם לא מתיר הצגה באתרים אחרים, ולכן embed לא יופעל.");
-      if (p.data.type === "raster" && p.card) notes.push("בשכבת תמונות אין כרטיס בלחיצה.");
-      show("ok", `הבדיקה עברה. "${esc(p.name)}" מוכן לפתיחה במפה.${notes.length ? "<br>" + notes.map(esc).join("<br>") : ""}`);
-    } catch { show("bad", "השרת לא ענה. נסו שוב בעוד רגע."); }
-    finally { $("check").disabled = false; }
+    const personal = $("personal").checked;
+    if (src.value.length > MAX_FILE) { show("bad", `הקובץ גדול מ-${MAX_FILE / 1024} קילובייט.`); return; }
+    let p;
+    try { p = check(m, { personal }); } catch (e) { show("bad", `הבדיקה נכשלה: <code>${esc(e.message)}</code>`); return; }
+    good = JSON.stringify(m);
+    openB.disabled = personal;      // a personal plugin opens from "my plugins", the lab is for public ones
+    $("keep").disabled = false;
+    const notes = [];
+    if (m.embed && !p.embed) notes.push(personal ? "תוסף פרטי לא מוצג במפות שמוטמעות באתרים אחרים." : "הרישיון שבחרתם לא מתיר הצגה באתרים אחרים, ולכן embed לא יופעל.");
+    if (p.data.type === "raster" && p.card) notes.push("בשכבת תמונות אין כרטיס בלחיצה.");
+    show("ok", `הבדיקה עברה. "${esc(p.name)}" מוכן ${personal ? "לשמירה בתוספים שלי" : "לפתיחה במפה"}.${notes.length ? "<br>" + notes.map(esc).join("<br>") : ""}`);
   };
   openB.onclick = () => {
     if (!good) return;
@@ -315,11 +360,81 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  $("keep").onclick = () => {
+    if (!good) return;
+    const r = keep(JSON.parse(good));
+    show(r.ok ? "ok" : "bad", r.msg);
+  };
+
+  // ---------- my plugins ----------
+  const mres = $("mine-result");
+  const mshow = (cls, html) => { mres.hidden = false; mres.className = cls; mres.innerHTML = html; };
+  function keep(m) {
+    let p;
+    try { p = check(m, { personal: true }); } catch (e) { return { ok: false, msg: `לא נשמר: <code>${esc(e.message)}</code>` }; }
+    const list = myList().filter((q) => q.id !== m.id);
+    if (list.length >= MY_MAX) return { ok: false, msg: `כבר יש ${MY_MAX} תוספים פרטיים. הסירו אחד קודם.` };
+    try { mySave([...list, m]); } catch { return { ok: false, msg: "הדפדפן לא מאפשר לשמור (localStorage חסום או מלא)." }; }
+    drawMine();
+    return { ok: true, msg: `"${esc(p.name)}" נשמר בתוספים שלי. <a href="${openUrl(m.id)}">פתיחה במפה</a>` };
+  }
+  const hostOf = (u) => { try { return new URL(String(u).replace(/\{[^}]*\}/g, "0")).host; } catch { return ""; } };
+  const openUrl = (id) => "/?pl=on:my-" + encodeURIComponent(id) + "#map=8/31.6/35.0";
+  function drawMine() {
+    const ul = $("mine-list"), list = myList();
+    ul.innerHTML = "";
+    $("mine-empty").textContent = list.length ? "להוספת תוסף נוסף: שמירה מהמעבדה, או טעינה מקובץ או מכתובת:" : "עוד אין לכם תוספים פרטיים. אפשר לשמור אחד מהמעבדה למעלה, או לטעון קובץ או כתובת:";
+    list.forEach((m, i) => {
+      const li = document.createElement("li");
+      let err = "";
+      try { check(m, { personal: true }); } catch (e) { err = e.message; }
+      li.innerHTML = `<b></b><a class="btnlink" href="${openUrl(m.id)}">פתיחה במפה</a><button type="button" data-edit>עריכה במעבדה</button><button type="button" data-del>הסרה</button><p class="muted"></p>`;
+      li.querySelector("b").textContent = m.name || m.id;
+      li.querySelector("p").textContent = err ? "לא תקין: " + err : (m.data?.credentials ? "נטען עם הכניסה שלכם לשרת שלו" : "") + " " + hostOf(m.data?.url);
+      if (err) li.querySelector("a").remove();
+      li.querySelector("[data-del]").onclick = () => { mySave(myList().filter((_, j) => j !== i)); drawMine(); };
+      li.querySelector("[data-edit]").onclick = () => {
+        src.value = JSON.stringify(m, null, 2); $("personal").checked = true; changed();
+        location.hash = "lab"; show("ok", "התוסף נטען למעבדה. אחרי שינוי: בדיקה, ואז שמירה בתוספים שלי (שם עם אותו id מחליף את הקודם).");
+      };
+      ul.append(li);
+    });
+  }
+  drawMine();
+  $("mine-file").onchange = async (e) => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    if (f.size > MAX_FILE) { mshow("bad", `הקובץ גדול מ-${MAX_FILE / 1024} קילובייט.`); return; }
+    let m;
+    try { m = JSON.parse(await f.text()); } catch (err) { mshow("bad", `הקובץ אינו JSON תקין: <code>${esc(err.message)}</code>`); return; }
+    const r = keep(m);
+    mshow(r.ok ? "ok" : "bad", r.msg);
+  };
+  $("mine-url-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const u = $("mine-url").value.trim();
+    if (!/^https:\/\//.test(u)) { mshow("bad", "רק כתובת https."); return; }
+    let m;
+    try {
+      // the manifest address may itself sit behind the organisation's sign-in
+      let r;
+      try { r = await fetch(u, { credentials: "omit" }); }
+      catch { r = await fetch(u, { credentials: "include" }); }   // a server that allows only signed-in readers
+      if (!r.ok) throw new Error("השרת ענה " + r.status);
+      const t = await r.text();
+      if (t.length > MAX_FILE) throw new Error(`הקובץ גדול מ-${MAX_FILE / 1024} קילובייט`);
+      m = JSON.parse(t);
+    } catch (err) { mshow("bad", `לא הצלחנו לטעון: ${esc(err.message || err)}. אם השרת לא מתיר קריאה מאתר אחר (CORS), הורידו את הקובץ וטענו אותו כקובץ.`); return; }
+    const r = keep(m);
+    mshow(r.ok ? "ok" : "bad", r.msg);
+  };
+
   $("clear").onclick = () => {
     try { localStorage.removeItem(KEY); } catch {}
     show("ok", "התוסף הוסר מהמפה. הטקסט נשאר כאן.");
   };
-})();
+}
 </script>
 </body>
 </html>

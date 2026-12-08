@@ -16,10 +16,18 @@
 // A plugin under test (the lab on /plugins, never in an embed): the manifest the viewer pasted
 // there sits in localStorage "topo-plugin-dev", is checked again by /api/plugins/check on every
 // load, and shows in this browser only, marked "בבדיקה", in place of a plugin with the same id.
+//
+// Personal plugins ("התוספים שלי", managed on /plugins#mine, never in an embed): up to 20
+// manifests in localStorage "topo-my-plugins", checked here in the browser (pluginrules.js),
+// so neither they nor their addresses ever reach our server. They show under "תוספים" marked
+// "(פרטי)", with the internal id my-<id>. One may ask for the viewer's sign-in on its own
+// server (data.credentials): its GeoJSON is fetched with cookies, and its tiles go through
+// map.setTransformRequest with credentials "include", only for that exact origin.
 import { $, notify } from "./util.js";
 import { touch } from "./state.js";
 import { addLayerIds } from "./layerpanel.js";
 import { extendLayers } from "./profiles.js";
+import { check, myList } from "./pluginrules.js";
 
 const EMBED = !!window.TOPO_EMBED;
 const MAX_GEOJSON = 5 * 1024 * 1024;
@@ -39,11 +47,13 @@ function firstSymbol() {
   return undefined;
 }
 
-async function fetchGeojson(url, outside) {
+async function fetchGeojson(url, outside, signIn) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 20000);
   try {
-    const r = await fetch(url, { signal: ctl.signal, credentials: outside ? "omit" : "same-origin", referrerPolicy: outside ? "no-referrer" : "strict-origin-when-cross-origin" });
+    // signIn: a personal plugin's own server, which needs the viewer's cookies (and may check where the request came from)
+    const r = await fetch(url, { signal: ctl.signal, credentials: signIn ? "include" : outside ? "omit" : "same-origin",
+      referrerPolicy: outside && !signIn ? "no-referrer" : "strict-origin-when-cross-origin" });
     if (!r.ok) throw new Error("השרת ענה " + r.status);
     if (+r.headers.get("content-length") > MAX_GEOJSON) throw new Error("הקובץ גדול מ-5 מגה-בייט");
     const text = await r.text();
@@ -58,13 +68,13 @@ async function fetchGeojson(url, outside) {
 async function draw(p) {
   const id = srcId(p.id), d = p.data;
   if (map.getSource(id)) return;
-  const attribution = `<a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.credit)}</a>`;
+  const attribution = p.source ? `<a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.credit)}</a>` : esc(p.credit);
   const zooms = {};
   for (const k of ["minzoom", "maxzoom", "bounds"]) if (d[k] != null) zooms[k] = d[k];
   if (d.type === "raster") map.addSource(id, { type: "raster", tiles: [d.url], tileSize: d.tile_size || 256, attribution, ...zooms });
   else if (d.type === "vector") map.addSource(id, { type: "vector", tiles: [d.url], attribution, ...zooms });
   else {
-    const data = await fetchGeojson(d.url, p.outside || /^https:/.test(d.url));   // another site: no cookies, no referrer
+    const data = await fetchGeojson(d.url, p.outside || /^https?:/.test(d.url), !!d.credentials);   // another site: no cookies, no referrer
     if (!on.has(p.id) && !p.outside) return;          // turned off while loading
     if (map.getSource(id)) return;
     map.addSource(id, { type: "geojson", data, attribution, ...(d.maxzoom != null ? { maxzoom: d.maxzoom } : {}) });
@@ -122,11 +132,15 @@ function rowFor(p, after) {
   opts.id = `pl-${p.id}-opts`;
   opts.className = "sat-opts";
   opts.hidden = true;
-  opts.innerHTML = legendHtml(p) + `<p class="fine">${esc(p.description)}</p>`
-    + `<p class="fine">מקור: <a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.source.name)}</a>`
-    + ` · רישיון: <a href="${esc(p.license_url)}" target="_blank" rel="noopener">${esc(p.license_he)}</a>`
-    + (p.updated ? ` · עדכון ${esc(p.updated)}` : "")
-    + ` · תוסף מאת <a href="${esc(p.author.url)}" target="_blank" rel="noopener">${esc(p.author.name)}</a></p>`;
+  const meta = [
+    p.source && `מקור: <a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.source.name)}</a>`,
+    p.license && `רישיון: <a href="${esc(p.license_url)}" target="_blank" rel="noopener">${esc(p.license_he)}</a>`,
+    p.updated && `עדכון ${esc(p.updated)}`,
+    p.author && `תוסף מאת <a href="${esc(p.author.url)}" target="_blank" rel="noopener">${esc(p.author.name)}</a>`,
+    p.personal && (`תוסף פרטי, שמור רק בדפדפן הזה` + (p.data.credentials ? ", נטען עם הכניסה שלכם לשרת שלו" : "")),
+  ].filter(Boolean);
+  opts.innerHTML = legendHtml(p) + (p.description ? `<p class="fine">${esc(p.description)}</p>` : "")
+    + (meta.length ? `<p class="fine">${meta.join(" · ")}</p>` : "");
   after.after(lab, opts);
   lab.querySelector("input").onchange = (e) => { set(p, e.target.checked); touch(); };
   return opts;
@@ -148,6 +162,7 @@ function panelInit() {
       <button class="btn">המשך</button>
     </form>
     <div id="pl-ext-ask" class="pl-ask" hidden></div>`)
+    + (list.some((p) => p.personal) ? `<p class="fine pl-mine-note">תוספים שמסומנים "פרטי" הם התוספים שלכם: שמורים רק בדפדפן הזה, ולא נשלחים אלינו. <a href="/plugins#mine">ניהול התוספים שלי</a></p>` : "")
     + (list.some((p) => p.dev) ? `<p class="fine pl-dev-note">התוסף שמסומן "בבדיקה" הגיע ממעבדת התוספים ומוצג רק בדפדפן הזה. <a href="/plugins#lab">עריכה</a> · <button type="button" class="link" id="pl-dev-x">הסרה</button></p>` : "")
     + `<p class="fine">תוסף הוא שכבת נתונים שמישהו הציע וגיא אישר: קובץ JSON בתיקייה <a href="https://github.com/zomer-g/topo-il/tree/main/plugins" target="_blank" rel="noopener">plugins</a> במאגר הקוד, בלי קוד שרץ באתר. <a href="/plugins" target="_blank" rel="noopener">איך כותבים תוסף</a></p>`;
   last.after(foot);
@@ -299,7 +314,8 @@ export function onMapClick(e) {
     }
     const credit = p.outside
       ? `שכבה מכתובת: <span dir="ltr">${esc(p.credit)}</span>. לא נבדקה על ידינו.`
-      : `${esc(p.name)}. מקור: <a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.source.name)}</a>, רישיון ${esc(p.license_he)}.`;
+      : !p.source ? `${esc(p.name)}.`
+      : `${esc(p.name)}. מקור: <a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.source.name)}</a>${p.license ? `, רישיון ${esc(p.license_he)}` : ""}.`;
     $("pl-card-body").innerHTML = `<div dir="rtl">${items.map((s) => `<section class="ov-sec">${s}</section>`).join("")}<p class="fine">${credit}</p></div>`;
     $("pl-card").hidden = false;
     return true;
@@ -349,11 +365,41 @@ async function devPlugin() {
   try { raw = localStorage.getItem(DEV_KEY); } catch {}
   if (EMBED || !raw) return null;
   try {
-    const r = await fetch("/api/plugins/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: raw });
-    const a = await r.json();
-    if (!a.ok) { notify(`התוסף שבבדיקה לא עבר את הבדיקה: ${a.error}`, { type: "error", ms: 12000 }); return null; }
-    return { ...a.plugin, dev: true, embed: false, name: a.plugin.name + " (בבדיקה)" };
-  } catch { return null; }
+    const p = check(JSON.parse(raw));
+    return { ...p, dev: true, embed: false, name: p.name + " (בבדיקה)" };
+  } catch (e) {
+    notify(`התוסף שבבדיקה לא עבר את הבדיקה: ${e.message}`, { type: "error", ms: 12000 });
+    return null;
+  }
+}
+
+// the viewer's own plugins, checked here; a bad one is named and skipped
+function myPlugins() {
+  if (EMBED) return [];
+  const out = [];
+  for (const raw of myList()) {
+    try {
+      const p = check(raw, { personal: true });
+      out.push({ ...p, id: "my-" + p.id, personal: true, embed: false, name: p.name + " (פרטי)" });
+    } catch (e) {
+      notify(`התוסף הפרטי "${String(raw?.name || raw?.id || "?").slice(0, 40)}" לא נטען: ${e.message}`, { type: "error", ms: 12000 });
+    }
+  }
+  return out;
+}
+
+// tiles of a personal plugin that signs in: cookies go to that plugin's own origin only
+const signInOrigins = new Set();
+function signInTiles(mine) {
+  for (const p of mine) {
+    if (!p.data.credentials || p.data.type === "geojson") continue;
+    try { signInOrigins.add(new URL(p.data.url.replace(/\{[^}]*\}/g, "0")).origin); } catch {}
+  }
+  if (!signInOrigins.size || !map.setTransformRequest) return;
+  map.setTransformRequest((url) => {
+    try { if (signInOrigins.has(new URL(url).origin)) return { url, credentials: "include" }; } catch {}
+    return { url };
+  });
 }
 
 export function init(m) {
@@ -362,6 +408,9 @@ export function init(m) {
   const plugins = fetch("/api/plugins").then((r) => (r.ok ? r.json() : [])).catch(() => []);
   ready = Promise.all([plugins, devPlugin()]).then(([all, dev]) => {
     if (dev) all = [dev, ...all.filter((p) => p.id !== dev.id)];
+    const mine = myPlugins();
+    signInTiles(mine);
+    all = [...mine, ...all];
     list = EMBED ? all.filter((p) => p.embed) : all;
     for (const p of all) allById.set(p.id, p);
     for (const p of list) byId.set(p.id, p);
