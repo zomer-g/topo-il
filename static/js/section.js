@@ -282,6 +282,8 @@ async function sample(coords, maxSamples) {
   const step = Math.max(cell, len / maxSamples);
   return analyse(await call("profile", { coords: coords.map((p) => [p[0], p[1]]), step }), step);
 }
+/** The sampled profile of a line (embedapi.js): { pts, dist, ele, grade, stats }, or null when too short. */
+export const profileLine = (coords, maxSamples) => sample(coords, maxSamples);
 /** Length, climb, descent, lowest and highest point of a line, from the DEM (the same numbers the section shows). */
 export async function measure(coords) {
   const r = await sample(coords, 3000);

@@ -29,6 +29,7 @@ import * as trails from "./trails.js";
 import * as profiles from "./profiles.js";
 import * as embedcode from "./embedcode.js";
 import * as plugins from "./plugins.js";
+import * as embedapi from "./embedapi.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -1002,7 +1003,11 @@ state.register("pl", plugins.pl, { mode: false });
 state.register("ext", plugins.extState, { mode: false });
 state.register("tl", timelapse, { mode: false });
 panesInit();
-state.restore({ map, camera: startHash }).then(() => performance.mark("ready"));
+state.restore({ map, camera: startHash }).then(() => {
+  performance.mark("ready");
+  // the host page's SDK (static/sdk/omap-embed.js) may talk to the embedded map from here on
+  if (EMBED) embedapi.init(map);
+});
 
 // ---------- search: one box for places, tools and layers (search.js) ----------
 function goTo({ lng, lat, name, bbox, zoom }) {

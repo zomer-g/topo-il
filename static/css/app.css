@@ -808,3 +808,5 @@ html.embed-boxed body::after{content:"האתר הזה מציג את המפה ב�
 .pl-ask{border:1px solid var(--line, #ddd);border-radius:8px;padding:8px 10px;background:rgba(214,51,108,.06);width:100%;box-sizing:border-box}
 .pl-ask p{margin:0 0 6px}
 .pl-ask .row{display:flex;gap:6px}
+/* SDK hello with card: false: the host shows its own card for a click in explore */
+html.sdk-nocard body[data-mode="explore"] #sheet{display:none}

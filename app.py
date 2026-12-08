@@ -277,6 +277,14 @@ def plugin_data(name: str):
     return FileResponse(path, media_type="application/geo+json", headers={"Cache-Control": "public, max-age=86400"})
 
 
+# The host side of the embed SDK (static/sdk/omap-embed.js, docs/embed-sdk.md), at a fixed
+# address per major version; the embedded map answers it in static/js/embedapi.js.
+@app.get("/sdk/v1.js")
+def sdk_v1():
+    return FileResponse(os.path.join(BASE, "static", "sdk", "omap-embed.js"), media_type="text/javascript; charset=utf-8",
+                        headers={"Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})
+
+
 @app.get("/api/embed/stats")
 def embed_stats():
     # loads of /embed per host site and day (UTC), since the server started
