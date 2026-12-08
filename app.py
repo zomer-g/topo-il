@@ -56,7 +56,7 @@ async def static_revalidate(request, call_next):
 
 CANONICAL = os.environ.get("CANONICAL_HOST", "omap.org.il")
 OLD_HOSTS = {h.strip() for h in os.environ.get("REDIRECT_HOSTS", "topo-il-zomerg.xhostd.app,www.omap.org.il").split(",") if h.strip()}
-PAGES = {"/", "/about", "/help", *landing.PATHS}
+PAGES = {"/", "/about", "/help", "/plugins", *landing.PATHS}
 
 
 @app.middleware("http")
@@ -265,6 +265,28 @@ PLUGINS = plugins.load(log=lambda m: print(m, flush=True))
 def plugin_list():
     return Response(json.dumps(PLUGINS, ensure_ascii=False, separators=(",", ":")), media_type="application/json; charset=utf-8",
                     headers={"Cache-Control": "public, max-age=600"})
+
+
+# The plugin lab (/plugins page, and a plugin under test in plugins.js): the same check the
+# server runs on plugins/<id>.json at startup, for one manifest sent by the viewer. Nothing is kept.
+@app.post("/api/plugins/check")
+async def plugin_check(request: Request):
+    body = await request.body()
+    if len(body) > plugins.MAX_FILE:
+        return {"ok": False, "error": f"the manifest is over {plugins.MAX_FILE // 1024} KB"}
+    try:
+        m = json.loads(body)
+    except ValueError as e:
+        return {"ok": False, "error": f"not valid JSON: {e}"}
+    try:
+        return {"ok": True, "plugin": plugins.check(m)}
+    except plugins.Bad as e:
+        return {"ok": False, "error": str(e)}
+
+
+@app.get("/plugins")
+def plugins_page():
+    return FileResponse(os.path.join(BASE, "static", "plugins.html"), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/plugins/data/{name}")

@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>פיתוח תוספים למפה לעם: איך מוסיפים שכבת נתונים</title>
+<meta name="description" content="איך מוסיפים למפה לעם שכבת נתונים משלכם: מה זה תוסף, איזה נתונים מתאימים, מעבדה לבדיקה על המפה, ואיך מציעים אותו לכולם.">
+<link rel="icon" href="/static/icons/favicon.ico" sizes="48x48">
+<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#044E66">
+<link rel="canonical" href="https://omap.org.il/plugins">
+<meta property="og:site_name" content="מפה לעם">
+<meta property="og:title" content="פיתוח תוספים למפה לעם">
+<meta property="og:description" content="איך מוסיפים למפה לעם שכבת נתונים משלכם, עם מעבדה לבדיקה על המפה.">
+<meta property="og:locale" content="he_IL">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://omap.org.il/plugins">
+<meta property="og:image" content="https://omap.org.il/static/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script src="/static/js/analytics.js" defer></script>
+<link rel="stylesheet" href="/static/css/fonts.css">
+<style>
+  :root{--fg:#111827;--muted:#464F5E;--line:#E5E7EB;--accent:#065B76;--accent-2:#E8F5F9;--brand:#044E66;--ok:#13795B;--bad:#B42318;
+    font-family:"Rubik",system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;scroll-padding-top:12px}
+  body{margin:0;color:var(--fg);background:#F6F6F6;line-height:1.65}
+  header{background:var(--brand);color:#fff}
+  header .in{max-width:900px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header img{width:36px;height:36px;border-radius:8px;box-shadow:0 0 0 1px rgba(255,255,255,.35)}
+  header a.back{margin-inline-start:auto;color:#fff;background:rgba(255,255,255,.16);padding:7px 14px;border-radius:10px;text-decoration:none;font-weight:600;white-space:nowrap}
+  header a.back + a.back{margin-inline-start:0}
+  header a.back:hover{background:rgba(255,255,255,.28)}
+  header h1{font-size:20px;margin:0}
+  main{max-width:900px;margin:0 auto;padding:8px 20px 48px}
+  .intro{font-size:16.5px;margin:18px 4px 6px}
+  section{background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(20,30,25,.07);padding:6px 22px 18px;margin:14px 0}
+  h2{font-size:20px;margin:14px 0 6px}
+  h3{font-size:16px;margin:14px 0 2px;color:var(--accent)}
+  p,li,td,th{font-size:15.5px}
+  ol,ul{padding-inline-start:22px;margin:4px 0}
+  li{margin:4px 0}
+  a{color:var(--accent)}
+  code{font-family:Consolas,"Courier New",monospace;font-size:13.5px;background:#F1F5F9;border-radius:5px;padding:0 4px;direction:ltr;unicode-bidi:isolate}
+  pre{direction:ltr;text-align:left;background:#0F1C24;color:#E6EEF2;border-radius:10px;padding:12px 14px;overflow:auto;font-size:13px;line-height:1.5}
+  pre code{background:none;color:inherit;padding:0}
+  .tip{background:var(--accent-2);border-radius:10px;padding:8px 12px;margin:10px 0 4px}
+  .muted{color:var(--muted);font-size:14px}
+  .ways{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:10px 0}
+  .way{border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+  .way b.n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;margin-inline-end:6px;font-size:14px}
+  .way h3{margin-top:4px;color:var(--fg)}
+  .way p{margin:4px 0;font-size:14.5px}
+  .kinds td:first-child{white-space:nowrap;font-weight:600}
+  table{border-collapse:collapse;width:100%;margin:8px 0}
+  th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:right;vertical-align:top}
+  th{background:#F8FAFB;font-weight:600}
+  .lab-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+  .lab-bar label{font-weight:600}
+  select,button{font:inherit;font-size:15px}
+  select{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff}
+  button{border:0;border-radius:9px;padding:8px 16px;font-weight:600;cursor:pointer;background:#E5EEF2;color:var(--fg)}
+  button.main{background:var(--accent);color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  textarea{width:100%;min-height:380px;direction:ltr;text-align:left;font-family:Consolas,"Courier New",monospace;font-size:13px;line-height:1.5;border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical;tab-size:2}
+  #result{border-radius:10px;padding:10px 14px;margin:10px 0 0;font-size:15px}
+  #result.ok{background:#E7F6EF;color:var(--ok)}
+  #result.bad{background:#FDECEA;color:var(--bad)}
+  #result code{background:rgba(255,255,255,.7)}
+  footer{text-align:center;color:var(--muted);font-size:13px;padding:0 20px 30px}
+  @media (max-width:600px){ section{padding:4px 16px 16px} textarea{min-height:300px} }
+</style>
+</head>
+<body>
+<header><div class="in">
+  <img src="/static/icons/icon-192.png" alt="">
+  <h1>פיתוח תוספים למפה לעם</h1>
+  <a class="back" href="/help">מדריך</a>
+  <a class="back" href="/">חזרה למפה</a>
+</div></header>
+
+<main>
+<p class="intro">יש לכם נתונים שכדאי לראות על מפה של הארץ? מעיינות, שבילים של עמותה, תוכניות של עירייה, מצלמות, תחנות מדידה, תצלום לוויין? תוסף מוסיף אותם למפה לעם כשכבה, ליד כל שאר השכבות. לא צריך לדעת לתכנת: תוסף הוא קובץ טקסט קצר שמתאר את הנתונים. הדף הזה מסביר איך כותבים אותו, ויש בו <a href="#lab">מעבדה</a> שבה רואים את התוסף על המפה מיד.</p>
+
+<section id="what">
+  <h2>מה זה תוסף, בשתי דקות</h2>
+  <p>תוסף הוא קובץ <code>JSON</code> אחד שעונה על ארבע שאלות:</p>
+  <ol>
+    <li><b>איפה הנתונים?</b> כתובת באינטרנט שממנה המפה מושכת אותם. הנתונים עצמם נשארים אצלכם או אצל מי שמפרסם אותם.</li>
+    <li><b>איך לצייר אותם?</b> צבע, עובי קו, גודל נקודה, שקיפות.</li>
+    <li><b>מה רואים בלחיצה?</b> כרטיס עם שם ועם כמה שדות, למשל "גובה: 320 מ'".</li>
+    <li><b>של מי הנתונים?</b> שורת קרדיט ורישיון שימוש.</li>
+  </ol>
+  <p>מה שאין בתוסף: קוד. הוא לא יכול להריץ שום דבר בדפדפן של מי שצופה במפה, ולכן אפשר לאשר תוספים של אנשים אחרים בלי לחשוש. מהקובץ הזה המפה לעם בונה את השכבה: מתג בפאנל "שכבות" תחת "תוספים", מקרא, כרטיס בלחיצה, חיפוש, שמירה בקישור השיתוף, ואם הרישיון מתיר, גם במפות שמוטמעות באתרים אחרים.</p>
+</section>
+
+<section id="ways">
+  <h2>שלוש דרכים, מהקלה לקשה</h2>
+  <div class="ways">
+    <div class="way">
+      <h3><b class="n">1</b>שכבה מכתובת</h3>
+      <p>בלי לכתוב כלום. בפאנל "שכבות", מתחת ל"תוספים", לוחצים "הוספת שכבה מכתובת" ומדביקים כתובת של אריחים (XYZ), שירות WMS או קובץ GeoJSON.</p>
+      <p class="muted">טוב לבדיקה מהירה. בלי עיצוב, בלי כרטיס ובלי קרדיט מסודר.</p>
+    </div>
+    <div class="way">
+      <h3><b class="n">2</b>מעבדת התוספים</h3>
+      <p>כותבים קובץ תוסף <a href="#lab">כאן למטה</a>, לוחצים "בדיקה" ואז "פתיחה במפה". התוסף מופיע על המפה, מסומן "בבדיקה", רק בדפדפן שלכם.</p>
+      <p class="muted">כאן מנסים צבעים, כרטיס ומקרא עד שזה נראה טוב.</p>
+    </div>
+    <div class="way">
+      <h3><b class="n">3</b>הצעה לכולם</h3>
+      <p>כשהתוסף מוכן, מעלים את הקובץ למאגר הקוד ב-GitHub (<a href="#submit">איך</a>). גיא בודק את הרישיון ואת העומס על מקור הנתונים, ומאשר.</p>
+      <p class="muted">אחרי האישור התוסף מופיע אצל כל מי שנכנס למפה.</p>
+    </div>
+  </div>
+</section>
+
+<section id="kinds">
+  <h2>איזה נתונים יש לכם?</h2>
+  <p>התוסף צריך לדעת באיזו צורה הנתונים מוגשים. יש שלוש:</p>
+  <table class="kinds">
+    <tr><th>סוג</th><th>מה זה</th><th>מתאים ל</th></tr>
+    <tr><td><code>raster</code><br>תמונות</td><td>אריחי תמונה מוכנים: כל ריבוע של המפה הוא תמונה. הכתובת נראית כך: <code>https://.../{z}/{x}/{y}.png</code>. גם שירות WMS (נפוץ בשרתי GIS של משרדי ממשלה ועיריות) מתאים, עם <code>{bbox-epsg-3857}</code> בכתובת.</td><td>תצלומי אוויר ולוויין, מפות היסטוריות סרוקות, מפות חום. אין כרטיס בלחיצה, כי בתמונה אין "ישויות".</td></tr>
+    <tr><td><code>geojson</code><br>קובץ</td><td>קובץ אחד עם נקודות, קווים או שטחים, ולכל אחד שדות (שם, סוג, גובה). כמעט כל תוכנת GIS ואתר נתונים פתוחים יודעים לייצא GeoJSON.</td><td>עד כמה אלפי פריטים: מעיינות, אתרים, מסלולים, גבולות. עד 3 מגה-בייט אפשר לשמור אצלנו בתיקייה <code>plugins/data</code>.</td></tr>
+    <tr><td><code>vector</code><br>אריחים וקטוריים</td><td>אריחי MVT (<code>.pbf</code>): כמו GeoJSON, אבל מחולק לריבועים, כך שנטען רק מה שבתצוגה.</td><td>הרבה נתונים: עשרות אלפי חלקות, כל הכבישים, כל הבניינים. צריך שרת שמגיש אותם.</td></tr>
+  </table>
+  <div class="tip">לא בטוחים? אם יש לכם קובץ מאקסל או מתוכנת GIS, התחילו ב-<code>geojson</code>. אם אתם מוצאים באתר של רשות "שירות מפה" עם כתובת WMS, זה <code>raster</code>.</div>
+</section>
+
+<section id="lab">
+  <h2>מעבדת התוספים</h2>
+  <p>בחרו דוגמה שדומה למה שיש לכם, שנו אותה, ולחצו "בדיקה". השרת בודק את הקובץ באותה בדיקה שעוברים תוספים אמיתיים, ואומר מה לא תקין. כשהבדיקה עוברת, "פתיחה במפה" מציגה את התוסף על המפה.</p>
+  <div class="lab-bar">
+    <label for="tpl">דוגמה:</label>
+    <select id="tpl">
+      <option value="geojson">נקודות מקובץ GeoJSON (מעיינות)</option>
+      <option value="raster">תמונות: אריחי XYZ (אורות בלילה של NASA)</option>
+      <option value="wms">תמונות: שירות WMS</option>
+      <option value="vector">אריחים וקטוריים (שבילי אופניים מסומנים)</option>
+    </select>
+    <button type="button" id="load">טעינת הדוגמה</button>
+  </div>
+  <textarea id="src" spellcheck="false" aria-label="קובץ התוסף, JSON"></textarea>
+  <div class="lab-bar">
+    <button type="button" class="main" id="check">בדיקה</button>
+    <button type="button" class="main" id="open" disabled>פתיחה במפה</button>
+    <button type="button" id="save">הורדת הקובץ</button>
+    <button type="button" id="clear">הסרת התוסף מהמפה</button>
+  </div>
+  <div id="result" role="status" aria-live="polite" hidden></div>
+  <p class="muted">מה שכתבתם כאן נשמר רק בדפדפן שלכם (ב-localStorage), ונשלח לשרת שלנו רק לבדיקה, בלי שנשמר שם. כשהתוסף פתוח במפה, הדפדפן שלכם פונה ישירות לכתובת הנתונים שכתבתם.</p>
+</section>
+
+<section id="fields">
+  <h2>השדות בקובץ</h2>
+  <table>
+    <tr><th>שדה</th><th>חובה</th><th>מה כותבים</th></tr>
+    <tr><td><code>id</code></td><td>כן</td><td>שם קצר באנגלית: אותיות קטנות, ספרות ומקף, 3 עד 40 תווים. למשל <code>jlm-trees</code>. שם הקובץ יהיה <code>jlm-trees.json</code>.</td></tr>
+    <tr><td><code>name</code></td><td>כן</td><td>השם שמופיע במתג, עד 60 תווים.</td></tr>
+    <tr><td><code>description</code></td><td>כן</td><td>משפט או שניים: מה רואים, ממתי הנתונים. עד 400 תווים, בלי HTML.</td></tr>
+    <tr><td><code>tags</code></td><td></td><td>מילים נוספות שימצאו את השכבה בחיפוש (עד 12).</td></tr>
+    <tr><td><code>author</code></td><td>כן</td><td>מי הכין את התוסף: <code>{"name": ..., "url": ...}</code>.</td></tr>
+    <tr><td><code>source</code></td><td>כן</td><td>מי מפרסם את הנתונים, באותה צורה.</td></tr>
+    <tr><td><code>license</code></td><td>כן</td><td>אחד מאלה: <code>public-domain</code>, <code>CC0-1.0</code>, <code>CC-BY-4.0</code>, <code>CC-BY-SA-4.0</code>, <code>ODbL-1.0</code>, <code>data.gov.il</code>, <code>CC-BY-NC-4.0</code>, <code>CC-BY-NC-SA-4.0</code>, או <code>permission</code> (באישור בכתב של בעל הנתונים).</td></tr>
+    <tr><td><code>license_url</code>, <code>credit</code></td><td>כן</td><td>קישור לרישיון, ושורת הקרדיט שתופיע בפינת המפה.</td></tr>
+    <tr><td><code>embed</code></td><td></td><td><code>true</code> כדי שהשכבה תופיע גם במפות שמוטמעות באתרים אחרים. עובד רק ברישיונות שמתירים שימוש מסחרי (לא NC ולא permission).</td></tr>
+    <tr><td><code>updated</code></td><td></td><td>תאריך הנתונים: <code>2026-12</code> או <code>2026-12-08</code>.</td></tr>
+    <tr><td><code>profiles</code></td><td></td><td>תחומים שאצלם השכבה תופיע ב"השכבות שלכם": <code>ride</code>, <code>tree</code>, <code>agri</code>, <code>hydro</code>, <code>hike</code>, <code>plan</code>, <code>edu</code>, <code>geo</code>, <code>eco</code>.</td></tr>
+    <tr><td><code>data</code></td><td>כן</td><td><code>type</code> (raster, vector או geojson) ו-<code>url</code>. לפי הצורך: <code>minzoom</code>, <code>maxzoom</code>, <code>bounds</code> [מערב, דרום, מזרח, צפון], <code>tile_size</code> (256 או 512, ב-raster), <code>source_layer</code> (ב-vector: שם השכבה בתוך האריחים).</td></tr>
+    <tr><td><code>layers</code></td><td></td><td>עד 6 שכבות ציור של <a href="https://maplibre.org/maplibre-style-spec/layers/" target="_blank" rel="noopener">MapLibre</a>, בלי <code>id</code> ובלי <code>source</code>: <code>type</code> (fill, line, circle, symbol, fill-extrusion, heatmap, raster), <code>paint</code>, <code>layout</code>, <code>filter</code>, <code>minzoom</code>, <code>maxzoom</code>. בשכבת symbol רק טקסט, בגופן של האתר. אין תמונות ואייקונים.</td></tr>
+    <tr><td><code>legend</code></td><td></td><td>שורות מקרא: <code>{"color": "#1f78c8", "label": "מעיין", "kind": "circle"}</code> (kind הוא fill, line או circle).</td></tr>
+    <tr><td><code>card</code></td><td></td><td>הכרטיס בלחיצה (ב-geojson וב-vector): <code>title</code> (השדה שהוא הכותרת), <code>fallback</code> (כותרת כשאין), <code>fields</code> (עד 20: <code>field</code>, <code>label</code>, <code>unit</code>, ו-<code>values</code> שמתרגם ערכים לטקסט), <code>link</code> (<code>template</code> עם <code>{שדה}</code>, ו-<code>label</code>).</td></tr>
+  </table>
+  <h3>צבע לפי ערך</h3>
+  <p>במקום צבע אחד אפשר לכתוב <a href="https://maplibre.org/maplibre-style-spec/expressions/" target="_blank" rel="noopener">ביטוי</a> שבוחר צבע לפי שדה. למשל, אדום לסוג "סגור", ירוק לכל השאר:</p>
+  <pre><code>"circle-color": ["match", ["get", "status"], "סגור", "#c0392b", "#27ae60"]</code></pre>
+  <p>וגודל נקודה שגדל עם הזום:</p>
+  <pre><code>"circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 2, 14, 7]</code></pre>
+</section>
+
+<section id="rules">
+  <h2>מה בודקים לפני שמאשרים</h2>
+  <ul>
+    <li><b>רישיון.</b> מותר לכם להציג את הנתונים במפה ציבורית? בנתונים פתוחים זה כתוב בדף של המאגר. בלי רישיון ברור צריך אישור בכתב, ואז <code>"license": "permission"</code>.</li>
+    <li><b>רק https, ובלי מפתחות.</b> הקובץ ציבורי, ולכן כתובת עם <code>key=</code> או <code>token=</code> נדחית.</li>
+    <li><b>עומס על המקור.</b> כל צופה שמדליק את השכבה פונה לשרת של המקור. שרת קטן לא יעמוד בזה, ולכן כדאי <code>minzoom</code> סביר, וכדאי לשאול את בעל השרת.</li>
+    <li><b>פרטיות.</b> הדפדפן של הצופה פונה ישירות למקור, שרואה את כתובת ה-IP שלו. לכן מאשרים רק מקורות מוכרים, ולא נתונים על אנשים פרטיים.</li>
+  </ul>
+</section>
+
+<section id="submit">
+  <h2>איך מציעים את התוסף לכולם</h2>
+  <ol>
+    <li>במעבדה, "הורדת הקובץ" שומרת אותו בשם הנכון.</li>
+    <li>נכנסים לתיקייה <a href="https://github.com/zomer-g/topo-il/tree/main/plugins" target="_blank" rel="noopener">plugins</a> ב-GitHub (צריך חשבון חינמי), לוחצים "Add file" ואז "Upload files", וגוררים את הקובץ. אם יש גם קובץ GeoJSON קטן, מעלים אותו לתיקייה <code>plugins/data</code>.</li>
+    <li>בתחתית הדף בוחרים "Create a new branch" ולוחצים "Propose changes", ואז "Create pull request". בתיאור כותבים מאיפה הנתונים ומה הרישיון.</li>
+    <li>גיא בודק ומאשר. אחרי האישור התוסף עולה לאתר.</li>
+  </ol>
+  <p class="muted">למפתחים: הבדיקה רצה גם מקומית, <code>python -m server.plugins plugins/&lt;id&gt;.json</code>. ההוראות המלאות ב-<a href="https://github.com/zomer-g/topo-il/blob/main/plugins/README.md" target="_blank" rel="noopener">plugins/README.md</a>. מי שרוצה לשלוט במפה מאתר אחר (להזיז אותה, לשמוע לחיצות, לצייר עליה) צריך את <a href="https://github.com/zomer-g/topo-il/blob/main/docs/embed-sdk.md" target="_blank" rel="noopener">ערכת הפיתוח להטמעה</a>, לא תוסף.</p>
+</section>
+</main>
+
+<footer><a href="/help">מדריך לכל הכלים</a> · <a href="/about#plugins">אודות</a> · <a href="https://github.com/zomer-g/topo-il/tree/main/plugins" target="_blank" rel="noopener">התוספים ב-GitHub</a> · <a href="/">חזרה למפה</a></footer>
+
+<script>
+(() => {
+  const KEY = "topo-plugin-dev", DRAFT = "topo-plugin-draft";
+  const me = { name: "השם שלכם", url: "https://github.com/" };
+  const T = {
+    geojson: {
+      id: "my-springs", name: "המעיינות שלי",
+      description: "דוגמה: נקודות מקובץ GeoJSON, צבע לפי שדה, שם מזום 12, וכרטיס בלחיצה.",
+      tags: ["מעיין", "מים"], author: me,
+      source: { name: "OpenStreetMap", url: "https://www.openstreetmap.org/" },
+      license: "ODbL-1.0", license_url: "https://www.openstreetmap.org/copyright",
+      credit: "מעיינות: © תורמי OpenStreetMap", embed: true, updated: "2026-12",
+      data: { type: "geojson", url: "data/osm-springs.geojson" },
+      layers: [
+        { type: "circle", paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 3, 14, 8],
+          "circle-color": ["match", ["get", "drink"], 1, "#0b7a3e", "#e67e22"],
+          "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5 } },
+        { type: "symbol", minzoom: 12, layout: { "text-field": ["coalesce", ["get", "name"], ""], "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top" },
+          paint: { "text-color": "#333333", "text-halo-color": "#ffffff", "text-halo-width": 1.4 } },
+      ],
+      legend: [{ color: "#0b7a3e", label: "מי שתייה", kind: "circle" }, { color: "#e67e22", label: "אחר", kind: "circle" }],
+      card: { title: "name", fallback: "מעיין ללא שם",
+        fields: [{ field: "drink", label: "מי שתייה", values: { "1": "כן", "0": "לא" } }, { field: "ele", label: "גובה", unit: "מ'" }],
+        link: { template: "https://www.openstreetmap.org/{osm}", label: "ב-OSM" } },
+    },
+    raster: {
+      id: "my-night", name: "אורות בלילה (דוגמה)",
+      description: "דוגמה: אריחי תמונה XYZ של NASA GIBS, פסיפס VIIRS של 2016.",
+      tags: ["לילה", "תאורה"], author: me,
+      source: { name: "NASA GIBS", url: "https://earthdata.nasa.gov/gibs" },
+      license: "public-domain", license_url: "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance",
+      credit: "NASA Black Marble 2016 (GIBS)", embed: true,
+      data: { type: "raster", url: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png", tile_size: 256, maxzoom: 8 },
+      layers: [{ type: "raster", paint: { "raster-opacity": 0.8 } }],
+    },
+    wms: {
+      id: "my-wms", name: "שכבת WMS (דוגמה)",
+      description: "דוגמה: שירות WMS. מחליפים את הכתובת ואת layers= בשירות שלכם; {bbox-epsg-3857} נשאר כמו שהוא.",
+      tags: [], author: me,
+      source: { name: "NASA GIBS", url: "https://earthdata.nasa.gov/gibs" },
+      license: "public-domain", license_url: "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance",
+      credit: "NASA GIBS, Blue Marble",
+      data: { type: "raster", tile_size: 256, url: "https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=BlueMarble_ShadedRelief_Bathymetry&STYLES=&FORMAT=image/png&TRANSPARENT=true&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}" },
+      layers: [{ type: "raster", paint: { "raster-opacity": 0.7 } }],
+    },
+    vector: {
+      id: "my-bike-trails", name: "שבילי אופניים מסומנים (דוגמה)",
+      description: "דוגמה: אריחים וקטוריים. רק הקטעים של מסלולי אופניים (k = 1) מתוך אריחי השבילים המסומנים של מפה לעם, בצבע הסימון שלהם.",
+      tags: ["אופניים"], author: me,
+      source: { name: "OpenStreetMap", url: "https://www.openstreetmap.org/" },
+      license: "ODbL-1.0", license_url: "https://www.openstreetmap.org/copyright",
+      credit: "שבילים: © תורמי OpenStreetMap", embed: true,
+      data: { type: "vector", url: "https://omap.org.il/trails/bd5797478c/{z}/{x}/{y}.pbf", source_layer: "trails", minzoom: 8, maxzoom: 14 },
+      layers: [{ type: "line", filter: ["==", ["get", "k"], 1],
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ["coalesce", ["get", "c"], "#7a3db8"], "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.5, 14, 5] } }],
+      legend: [{ color: "#7a3db8", label: "מסלול אופניים", kind: "line" }],
+    },
+  };
+  const $ = (id) => document.getElementById(id);
+  const src = $("src"), res = $("result"), openB = $("open");
+  let good = null;   // the checked manifest, as text
+  const show = (cls, html) => { res.hidden = false; res.className = cls; res.innerHTML = html; };
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const load = (k) => { src.value = JSON.stringify(T[k], null, 2); changed(); };
+  function changed() {
+    good = null; openB.disabled = true;
+    try { localStorage.setItem(DRAFT, src.value); } catch {}
+  }
+  src.addEventListener("input", changed);
+  $("load").onclick = () => load($("tpl").value);
+  let draft = null, dev = null;
+  try { draft = localStorage.getItem(DRAFT); dev = localStorage.getItem(KEY); } catch {}
+  if (draft || dev) src.value = draft || dev; else load("geojson");
+  if (dev) show("ok", "יש תוסף בבדיקה שמוצג עכשיו במפה בדפדפן הזה. אפשר לשנות אותו כאן, לבדוק ולפתוח שוב.");
+
+  $("check").onclick = async () => {
+    let m;
+    try { m = JSON.parse(src.value); } catch (e) { show("bad", `זה עדיין לא JSON תקין: <code>${esc(e.message)}</code>. בדקו פסיקים, מירכאות וסוגריים.`); return; }
+    $("check").disabled = true;
+    try {
+      const r = await fetch("/api/plugins/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(m) });
+      const a = await r.json();
+      if (!a.ok) { show("bad", `הבדיקה נכשלה: <code>${esc(a.error)}</code>`); return; }
+      good = JSON.stringify(m);
+      openB.disabled = false;
+      const p = a.plugin;
+      const notes = [];
+      if (m.embed && !p.embed) notes.push("הרישיון שבחרתם לא מתיר הצגה באתרים אחרים, ולכן embed לא יופעל.");
+      if (p.data.type === "raster" && p.card) notes.push("בשכבת תמונות אין כרטיס בלחיצה.");
+      show("ok", `הבדיקה עברה. "${esc(p.name)}" מוכן לפתיחה במפה.${notes.length ? "<br>" + notes.map(esc).join("<br>") : ""}`);
+    } catch { show("bad", "השרת לא ענה. נסו שוב בעוד רגע."); }
+    finally { $("check").disabled = false; }
+  };
+  openB.onclick = () => {
+    if (!good) return;
+    const id = JSON.parse(good).id;
+    try { localStorage.setItem(KEY, good); } catch { show("bad", "הדפדפן לא מאפשר לשמור (localStorage חסום)."); return; }
+    location.href = "/?pl=on:" + encodeURIComponent(id) + "#map=8/31.6/35.0";
+  };
+  $("save").onclick = () => {
+    let id = "plugin";
+    try { id = JSON.parse(src.value).id || id; } catch {}
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([src.value + "\n"], { type: "application/json" }));
+    a.download = id + ".json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $("clear").onclick = () => {
+    try { localStorage.removeItem(KEY); } catch {}
+    show("ok", "התוסף הוסר מהמפה. הטקסט נשאר כאן.");
+  };
+})();
+</script>
+</body>
+</html>

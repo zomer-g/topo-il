@@ -12,6 +12,10 @@
 // server we never checked (it sees their IP address): in the panel after pasting, and from a
 // link through a notice with a button. Requests go without cookies and without a referrer.
 // Link key "ext" (ext=u:<address>), kept while the notice waits.
+//
+// A plugin under test (the lab on /plugins, never in an embed): the manifest the viewer pasted
+// there sits in localStorage "topo-plugin-dev", is checked again by /api/plugins/check on every
+// load, and shows in this browser only, marked "בבדיקה", in place of a plugin with the same id.
 import { $, notify } from "./util.js";
 import { touch } from "./state.js";
 import { addLayerIds } from "./layerpanel.js";
@@ -136,9 +140,18 @@ function panelInit() {
       <button class="btn">המשך</button>
     </form>
     <div id="pl-ext-ask" class="pl-ask" hidden></div>`)
-    + `<p class="fine">תוסף הוא שכבת נתונים שמישהו הציע וגיא אישר: קובץ JSON בתיקייה <a href="https://github.com/zomer-g/topo-il/tree/main/plugins" target="_blank" rel="noopener">plugins</a> במאגר הקוד, בלי קוד שרץ באתר. <a href="/about#plugins" target="_blank" rel="noopener">איך מציעים תוסף</a></p>`;
+    + (list.some((p) => p.dev) ? `<p class="fine pl-dev-note">התוסף שמסומן "בבדיקה" הגיע ממעבדת התוספים ומוצג רק בדפדפן הזה. <a href="/plugins#lab">עריכה</a> · <button type="button" class="link" id="pl-dev-x">הסרה</button></p>` : "")
+    + `<p class="fine">תוסף הוא שכבת נתונים שמישהו הציע וגיא אישר: קובץ JSON בתיקייה <a href="https://github.com/zomer-g/topo-il/tree/main/plugins" target="_blank" rel="noopener">plugins</a> במאגר הקוד, בלי קוד שרץ באתר. <a href="/plugins" target="_blank" rel="noopener">איך כותבים תוסף</a></p>`;
   last.after(foot);
   if (EMBED) return;
+  const devX = $("pl-dev-x");
+  if (devX) devX.onclick = () => {
+    try { localStorage.removeItem(DEV_KEY); } catch {}
+    const p = list.find((q) => q.dev);
+    if (p) set(p, false);
+    touch();
+    location.reload();
+  };
   $("pl-ext-open").onclick = () => { $("pl-ext-form").hidden = false; $("pl-ext-url").focus(); };
   $("pl-ext-form").onsubmit = (e) => {
     e.preventDefault();
@@ -309,10 +322,26 @@ export const extState = {
   },
 };
 
+// the plugin under test, checked again by the server (null when none, or when it no longer passes)
+const DEV_KEY = "topo-plugin-dev";
+async function devPlugin() {
+  let raw = null;
+  try { raw = localStorage.getItem(DEV_KEY); } catch {}
+  if (EMBED || !raw) return null;
+  try {
+    const r = await fetch("/api/plugins/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: raw });
+    const a = await r.json();
+    if (!a.ok) { notify(`התוסף שבבדיקה לא עבר את הבדיקה: ${a.error}`, { type: "error", ms: 12000 }); return null; }
+    return { ...a.plugin, dev: true, embed: false, name: a.plugin.name + " (בבדיקה)" };
+  } catch { return null; }
+}
+
 export function init(m) {
   map = m;
   $("pl-card-x").onclick = hide;
-  ready = fetch("/api/plugins").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((all) => {
+  const plugins = fetch("/api/plugins").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  ready = Promise.all([plugins, devPlugin()]).then(([all, dev]) => {
+    if (dev) all = [dev, ...all.filter((p) => p.id !== dev.id)];
     list = EMBED ? all.filter((p) => p.embed) : all;
     for (const p of all) allById.set(p.id, p);
     for (const p of list) byId.set(p.id, p);

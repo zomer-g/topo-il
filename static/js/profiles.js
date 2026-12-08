@@ -345,7 +345,7 @@ export function init(c) {
     window.TOPO_PROFILE_LINK = null;
     if (l.p !== l.prev) {
       document.dispatchEvent(new CustomEvent("topo:profile", { detail: { profile: l.p, prev: l.prev, via: "link" } }));
-      if (l.p) toastOk(`המפה הותאמה ל${PROFILES[l.p].name}. אפשר לשנות בתפריט "מדריך".`);
+      if (l.p) toastOk(`המפה הותאמה ל${PROFILES[l.p].name}. אפשר לשנות בתפריט "עזרה והגדרות".`);
     }
   }
 }
