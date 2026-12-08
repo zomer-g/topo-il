@@ -699,9 +699,6 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 #ly-save-form{display:flex;gap:6px;align-items:center;margin:4px 0}
 #ly-save-form[hidden]{display:none}
 #ly-save-form input{flex:1;min-width:0}
-#tools-hint{position:fixed;z-index:9;max-width:260px;background:var(--fg);color:#fff;border-radius:12px;box-shadow:var(--shadow);padding:10px 12px;font-size:13.5px;line-height:1.45;display:flex;flex-direction:column;gap:8px}
-#tools-hint[hidden]{display:none}
-#tools-hint .btn{align-self:flex-start;color:#fff;border-color:rgba(255,255,255,.6);background:transparent}
 
 /* phones: a click in explore opens the sheet low ("peek": the title and the height);
    the hint above the card goes once a point is picked */
@@ -748,7 +745,7 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
    No header, search, nav bar, tools list or layers pane: the link decides what shows.
    The mode's own panel still opens (section chart, flight player). Credits stay open,
    and "מפה לעם ↗" opens the same view on the full site. */
-html.embed #top, html.embed #modes, html.embed #tools-hint, html.embed #tool-chip,
+html.embed #top, html.embed #modes, html.embed #tool-chip,
 html.embed #sheet-tools, html.embed #btn-locate, html.embed #pt-from, html.embed #pt-to,
 html.embed #s2-note .go, html.embed #tl-running{display:none !important}
 html.embed #tools{top:12px}

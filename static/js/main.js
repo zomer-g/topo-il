@@ -562,7 +562,7 @@ export function setMode(m) {
   section.onMode(m);
   document.body.dataset.mode = m;
   document.querySelectorAll("#sheet section[data-panel]").forEach((s) => (s.hidden = s.dataset.panel !== m));
-  if (m !== "explore") recentAdd(m);
+  if (m !== "explore" && !restoring) recentAdd(m);   // a shared link's tool is not one the viewer picked
   showPane("mode");
   if (m === "explore" && ptMarker && ptLL) ptMarker.addTo(map);
   modules[m] && modules[m].activate && modules[m].activate();
@@ -576,6 +576,7 @@ export function setMode(m) {
 const PANE_POPS = { layers: ["basemap", "layers"], files: ["trk-pop"], export: ["exp-pop"], tools: [], mode: [] };
 const POP_CLOSE = { "trk-pop": "trk-close", "exp-pop": "exp-close" };
 let pane = "mode";
+let restoring = true;   // true while state.restore applies a link (see the end of this file)
 const popOpen = (id) => $(id) && !$(id).hidden;
 function popHide(id) {
   if (!popOpen(id)) return;
@@ -592,6 +593,8 @@ function showPane(p) {
   pane = p;
   document.body.dataset.pane = p;
   if (p !== "mode" || mode !== "explore" || exploreHas()) sheetOpen(); else sheetClose();
+  // phones: a panel a link opens (its tool, its point) starts folded, so the shared map is seen first
+  if (restoring && phone.matches && !document.body.classList.contains("sheet-closed")) sheetSet("min");
   if (p !== "mode") sheet.scrollTop = 0;
   navSync();
 }
@@ -703,7 +706,8 @@ $("tools-close").onclick = () => showPane("mode");
 $("basemap-close").onclick = () => showPane("mode");
 $("layers-close").onclick = () => showPane("mode");
 $("chip-back").onclick = () => showPane("mode");
-$("chip-x").onclick = () => setMode("explore");
+// leaving a tool closes the panel; an old explore point stays on the map but its card does not pop back
+$("chip-x").onclick = () => { setMode("explore"); sheetClose(); };
 $("sheet-tools").onclick = () => showPane("tools");
 $("tl-run-back").onclick = () => showPane("mode");
 $("tl-run-x").onclick = () => { setMode("explore"); showPane("tools"); };
@@ -720,28 +724,6 @@ function panesInit() {
   profiles.init({ wireTools, openMenu: () => menuShow(true), closeMenu: () => menuShow(false) });
   recentDraw();
   navSync();
-  toolsHint();
-}
-// first visit, no link: a note beside "כלים" saying what is in it; once only
-const HINT_KEY = "topo-tools-hint";
-function toolsHint() {
-  let seen = true;
-  try { seen = !!localStorage.getItem(HINT_KEY); } catch {}
-  if (seen || location.search) return;
-  const el = $("tools-hint"), nav = $("modes").querySelector('[data-nav="tools"]');
-  const place = () => {
-    const r = nav.getBoundingClientRect();
-    if (phone.matches) {
-      const w = el.offsetWidth, x = Math.min(Math.max(12, r.left + r.width / 2 - w / 2), innerWidth - w - 12);
-      el.style.top = ""; el.style.bottom = Math.round(innerHeight - r.top + 10) + "px"; el.style.right = ""; el.style.left = Math.round(x) + "px";
-    }
-    else { el.style.bottom = ""; el.style.top = Math.round(r.top) + "px"; el.style.right = Math.round(innerWidth - r.left + 10) + "px"; el.style.left = ""; }
-  };
-  const done = () => { el.hidden = true; try { localStorage.setItem(HINT_KEY, "1"); } catch {} removeEventListener("resize", place); };
-  el.hidden = false; place();
-  addEventListener("resize", place);
-  $("tools-hint-ok").onclick = done;
-  nav.addEventListener("click", done, { once: true });
 }
 map.on("click", (e) => {
   if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
@@ -1003,7 +985,7 @@ state.register("pl", plugins.pl, { mode: false });
 state.register("ext", plugins.extState, { mode: false });
 state.register("tl", timelapse, { mode: false });
 panesInit();
-state.restore({ map, camera: startHash }).then(() => {
+state.restore({ map, camera: startHash }).finally(() => { restoring = false; }).then(() => {
   performance.mark("ready");
   // the host page's SDK (static/sdk/omap-embed.js) may talk to the embedded map from here on
   if (EMBED) embedapi.init(map);
