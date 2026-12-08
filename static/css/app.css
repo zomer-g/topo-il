@@ -743,3 +743,24 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 .mt-list b{display:block}
 .mt-list span{color:var(--muted);font-size:12.5px}
 .mt-list a{font-size:12px}
+
+/* ---------- the map in another site's iframe (/embed, static/js/embed.js) ----------
+   No header, search, nav bar, tools list or layers pane: the link decides what shows.
+   The mode's own panel still opens (section chart, flight player). Credits stay open,
+   and "מפה לעם ↗" opens the same view on the full site. */
+html.embed #top, html.embed #modes, html.embed #tools-hint, html.embed #tool-chip,
+html.embed #sheet-tools, html.embed #btn-locate, html.embed #pt-from, html.embed #pt-to,
+html.embed #s2-note .go, html.embed #tl-running{display:none !important}
+html.embed #tools{top:12px}
+@media (min-width:761px){ html.embed #sheet{top:12px;right:12px} }
+#embed-brand{display:none}
+html.embed #embed-brand{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);display:flex;white-space:nowrap;align-items:center;gap:6px;
+  background:var(--bg);color:var(--ink,#1d2420);text-decoration:none;font-weight:700;font-size:14px;
+  border-radius:18px;box-shadow:var(--shadow);padding:6px 12px}
+html.embed #embed-brand svg{width:18px;height:18px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
+html.embed .maplibregl-ctrl-attrib{font-size:11px}
+#embed-small{display:none}
+@media (max-width:299px),(max-height:199px){
+  html.embed #embed-small{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
+    background:var(--bg);color:var(--accent);font-weight:700;text-align:center;padding:8px}
+}

@@ -5,6 +5,8 @@
 - /ride, /trees, /farm, /water, /hike, /plan, /teach, /nature
                     profile landing pages (server/landing.py, static/landing.html)
 - /help             guide to every tool and how to use it
+- /embed            the map for other sites' iframes: trimmed to the sources they may show
+                    (static/js/embed.js), no analytics; /api/embed/stats counts loads per site
 - /dem/{v}/{z}/{x}/{y}.webp  DEM tiles (Terrarium), read from the PMTiles archive in
                     object storage, cached in memory and by the browser for a year
 - /ortho/{v}/{z}/{x}/{y}.webp  MAPI's 2015 aerial photo (pipeline/09_ortho2015.py), the same way
@@ -27,6 +29,7 @@ matches, but it costs storage and bandwidth until then). Files ending in .pmtile
 .tif in downloads/, .sqlite in places/.
 """
 import hashlib, json, os, re, secrets, time
+from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -65,6 +68,20 @@ async def canonical_host(request, call_next):
         q = request.url.query
         return Response(status_code=301, headers={"Location": f"https://{CANONICAL}{request.url.path}" + (f"?{q}" if q else ""), "Cache-Control": "public, max-age=86400"})
     return await call_next(request)
+
+
+@app.middleware("http")
+async def framing(request, call_next):
+    # only /embed may sit in another site's iframe; the full site (Esri photo, GA,
+    # share and file buttons) may be framed by itself only (docs/plugins-embed-research.md)
+    resp = await call_next(request)
+    ctype = resp.headers.get("content-type", "")
+    if request.url.path == "/embed":
+        resp.headers["Content-Security-Policy"] = "frame-ancestors *"
+    elif ctype.startswith("text/html"):
+        resp.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+        resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+    return resp
 
 
 DEM = PMTilesSource(os.environ.get("DEM_NAME", "israel-dem.pmtiles"))
@@ -155,6 +172,47 @@ def index():
     return Response(html, media_type="text/html; charset=utf-8", headers=h)
 
 
+# The embedded map: the same page, with embed.js in place of analytics.js and of the
+# profile and start-view script (embed.js trims the link to what other sites may show).
+# Loads are counted per host site (the Referer's host only; no IP, no cookie), since
+# the page itself sends no analytics.
+EMBED_HITS = {"since": int(time.time()), "days": {}}
+
+
+def _count_embed(request):
+    ref = request.headers.get("referer") or ""
+    host = (urlsplit(ref).hostname or "") if ref else ""
+    host = host.lower()[:80] or "(none)"
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    days = EMBED_HITS["days"]
+    d = days.setdefault(day, {})
+    if len(d) < 500 or host in d:
+        d[host] = d.get(host, 0) + 1
+    for k in sorted(days)[:-31]:
+        del days[k]
+
+
+@app.get("/embed")
+def embed(request: Request):
+    _count_embed(request)
+    with open(os.path.join(BASE, "static", "index.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    html = html.replace('<script src="/static/js/analytics.js" defer></script>\n', "")
+    html = re.sub(r"<script>\n// A profile \(static/js/profiles\.js.*?</script>\n",
+                  '<script src="/static/js/embed.js"></script>\n<meta name="robots" content="noindex">\n', html, count=1, flags=re.S)
+    if "embed.js" not in html:
+        raise HTTPException(500, "embed page template changed")
+    v = asset_version()
+    html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)
+    return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/embed/stats")
+def embed_stats():
+    # loads of /embed per host site and day (UTC), since the server started
+    return EMBED_HITS
+
+
 @app.get("/about")
 def about():
     return FileResponse(os.path.join(BASE, "static", "about.html"), headers={"Cache-Control": "no-cache"})
@@ -184,9 +242,13 @@ def favicon():
 
 
 @app.get("/api/weather/stations")
-def weather_stations():
-    # refreshed every 20 minutes on the server; let browsers and proxies keep it 5
-    return Response(json.dumps(weather.stations(), separators=(",", ":")), media_type="application/json",
+def weather_stations(ims: int = 0):
+    # refreshed every 20 minutes on the server; let browsers and proxies keep it 5.
+    # ims=1 (the embedded map): the IMS stations only, never the Netatmo ones
+    d = weather.stations()
+    if ims:
+        d = {k: d[k] for k in ("ti", "i") if k in d}
+    return Response(json.dumps(d, separators=(",", ":")), media_type="application/json",
                     headers={"Cache-Control": "public, max-age=300"})
 
 

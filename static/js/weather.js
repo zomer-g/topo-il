@@ -7,6 +7,9 @@
 // "l-weather", link layer key "w".
 import { $ } from "./util.js";
 
+// in another site's iframe (/embed) only the IMS stations: Netatmo data stays on our own site
+const EMBED = !!window.TOPO_EMBED;
+
 const SRC = "x-wx", OLD = 3 * 3600;   // readings older than 3 hours are left out
 let map, timer = null, popup = null, last = null, count = 0, countIms = 0;
 
@@ -34,12 +37,12 @@ function info() {
   if (!el) return;
   if (!last) { el.textContent = "טוען תחנות..."; return; }
   if (!last.t && !last.ti) { el.textContent = "אין עדיין נתונים מהשרת."; return; }
-  el.textContent = `${countIms} תחנות של השירות המטאורולוגי (עיגול גדול עם מסגרת) ו-${count - countIms} תחנות ביתיות של Netatmo. עודכן ${ago(Math.max(last.t, last.ti))}.`;
+  el.textContent = EMBED ? `${countIms} תחנות של השירות המטאורולוגי. עודכן ${ago(last.ti)}.` : `${countIms} תחנות של השירות המטאורולוגי (עיגול גדול עם מסגרת) ו-${count - countIms} תחנות ביתיות של Netatmo. עודכן ${ago(Math.max(last.t, last.ti))}.`;
 }
 
 async function load() {
   try {
-    const r = await fetch("/api/weather/stations");
+    const r = await fetch(EMBED ? "/api/weather/stations?ims=1" : "/api/weather/stations");
     if (!r.ok) throw new Error(r.status);
     last = await r.json();
     const g = geojson(last);
@@ -80,7 +83,8 @@ const TEMP_COLOR = ["interpolate", ["linear"], ["get", "t"],
 export function init(m) {
   map = m;
   map.addSource(SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] },
-    attribution: '<a href="https://ims.gov.il" target="_blank" rel="noopener">השירות המטאורולוגי</a> | <a href="https://weathermap.netatmo.com" target="_blank" rel="noopener">Netatmo</a>' });
+    attribution: EMBED ? 'מקור: <a href="https://ims.gov.il" target="_blank" rel="noopener">השירות המטאורולוגי</a> (השירות אינו אחראי לפרסום)'
+      : '<a href="https://ims.gov.il" target="_blank" rel="noopener">השירות המטאורולוגי</a> | <a href="https://weathermap.netatmo.com" target="_blank" rel="noopener">Netatmo</a>' });
   map.addLayer({
     id: "x-wx-dot", type: "circle", source: SRC, layout: { visibility: "none" },
     paint: {

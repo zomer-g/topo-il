@@ -32,12 +32,15 @@ import * as profiles from "./profiles.js";
 maplibregl.setMaxParallelImageRequests(32);
 imagery.init();
 const ISRAEL = [[33.6, 29.3], [36.3, 33.5]];
+// the map in another site's iframe (/embed, static/js/embed.js): no Esri photo at all,
+// not even under the 2015 photo, and the credits never fold
+const EMBED = !!window.TOPO_EMBED;
 // Credits. Esri asks for "Powered by Esri" plus the service's own source line,
 // read from the service since it changes (Nominatim's OSM credit is in search.js).
 // The map does not wait for it (it took 0.2 to 0.5 s, up to its 3 s timeout, before the
 // map could be built; docs/perf-audit.md #6): the credit starts with the usual line and
 // is updated when the service answers.
-const esriSourceP = fetch("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer?f=json",
+const esriSourceP = EMBED ? Promise.resolve(null) : fetch("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer?f=json",
   { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((d) => d.copyrightText).catch(() => null);
 const satAttr = (src) => 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | ' + src;
 // start the three startup fetches together instead of one after the other
@@ -220,7 +223,7 @@ function earlyView(s) {
   const roads = q.get("v") !== "0" && b0 !== "satc";
   const show = (l0, on) => ((l0.layout = l0.layout || {}).visibility = on ? "visible" : "none");
   for (const l0 of s.layers) {
-    if (l0.id === "sat") { show(l0, b === "sat" || b === "m15"); continue; }
+    if (l0.id === "sat") { show(l0, !EMBED && (b === "sat" || b === "m15")); continue; }
     if (l0.id === "m15") { show(l0, b === "m15"); continue; }
     if (l0.id === "s2") { show(l0, b === "s2"); continue; }
     if (l0.id === "hillshade") { show(l0, l.includes("h")); continue; }
@@ -260,7 +263,7 @@ map.off("move", scale._onMove);
 map.on("moveend", () => { if (!flight.isPlaying()) scale._onMove(); });
 // credits always start open; on narrow screens MapLibre folds them to an (i)
 // once the map is dragged, which the OSM attribution guidelines allow
-const attrib = new maplibregl.AttributionControl();
+const attrib = new maplibregl.AttributionControl(EMBED ? { compact: false } : {});
 map.addControl(attrib, "bottom-right");
 esriSourceP.then((t) => {
   performance.mark("esri");
@@ -302,7 +305,7 @@ function applyBase() {
     if (l.id === "building" && PHOTO(base)) on = false;
     vis(l.id, on);
   }
-  vis("sat", base === "sat" || base === "m15");
+  vis("sat", !EMBED && (base === "sat" || base === "m15"));
   vis("m15", base === "m15");
   vis("x-m15-area", base === "m15");
   vis("s2", base === "s2");
