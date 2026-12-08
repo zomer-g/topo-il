@@ -147,11 +147,11 @@ function loadData() {
     if (!$("sr").hidden) update(true);
   }).catch(() => { if (!$("sr").hidden) update(true); });
   if (!places) placenames.load().then((all) => {
-    places = all.map((p) => prep({ p }, p.name, ""));
+    places = all.map((p) => prep({ p }, p.name, p.alt || ""));
     if (!$("sr").hidden) update(true);
   }).catch(() => { places = []; });
 }
-const KIND_RANK = { peak: 0, ridge: 1, spring: 2, ruin: 3, cave: 3, valley: 4, stream: 4, pass: 4, cliff: 4 };
+const KIND_RANK = { setl: -1, peak: 0, ridge: 1, spring: 2, ruin: 3, cave: 3, valley: 4, stream: 4, pass: 4, cliff: 4 };
 
 // ---------- drawing ----------
 const ul = () => $("results");
@@ -282,7 +282,7 @@ function update(keep = false) {
       res.over = rank(list, vs, org ? Infinity : cap("over"), (a, b) => profiles.prefers(b.l.id) - profiles.prefers(a.l.id) || ((b.l.n || 0) > 0) - ((a.l.n || 0) > 0));
     }
     if (inScope("place") && places) {
-      res.place = rank(places, vs, cap("place") * 3, (a, b) => (KIND_RANK[a.p.kind] ?? 5) - (KIND_RANK[b.p.kind] ?? 5) || a.p.name.length - b.p.name.length);
+      res.place = rank(places, vs, cap("place") * 3, (a, b) => (KIND_RANK[a.p.kind] ?? 5) - (KIND_RANK[b.p.kind] ?? 5) || (b.p.pop || 0) - (a.p.pop || 0) || a.p.name.length - b.p.name.length);
       // the same name a few hundred metres apart (a spring and the place named after it) once
       const seen = [];
       res.place.items = res.place.items.filter((x) => {
@@ -320,7 +320,7 @@ function update(keep = false) {
     line(group("over", GROUPS.over[0]), p ? `OVER עמוס כרגע. נסו שוב בעוד ${p} שניות.` : overlayers.catalogueFailed() ? "שכבות OVER אינן זמינות כרגע." : '<span class="loading">טוען את רשימת השכבות...</span>');
   }
   if (vs && inScope("place") && !places) line(group("place", GROUPS.place[0]), '<span class="loading">טוען שמות מקומות...</span>');
-  if (counts.place) line(null, placenames.CREDIT, "credit");
+  if (counts.place) line(null, placenames.credit(res.place.items.map((x) => x.p)), "credit");
   const n = Object.values(counts).reduce((a, b) => a + b, 0);
   if (vs && !n) {
     line(null, scope === "all" || scope === "place" ? "אין כלים או שכבות בשם הזה. <b>Enter</b>: חיפוש מקום." : "לא נמצא דבר בסינון הזה. <b>הכול</b> מחפש בכל המקורות.");
@@ -473,20 +473,31 @@ async function submit() {
   const jobs = [];
   if (wantOsm) {
     const url = "https://nominatim.openstreetmap.org/search?" + new URLSearchParams({
-      q, format: "jsonv2", limit: "7", "accept-language": "he", countrycodes: "il,ps", viewbox: "33.9,33.4,36.0,29.4", bounded: "1",
+      q, format: "jsonv2", limit: "10", "accept-language": "he", countrycodes: "il,ps", viewbox: "33.9,33.4,36.0,29.4", bounded: "1",
     });
     jobs.push(fetch(url).then((r) => r.json()).then((rs) => {
       if (my !== seq) return;
       wait1.remove();
-      // places the MAPI group already shows (same name within about a kilometre) once
+      // places the MAPI group already shows (same name within about a kilometre, 5 km for
+      // a settlement, whose CBS point may lie far from OSM's centre) once
       const shown = options.filter((o) => o.kind === "place_mapi").map((o) => o.el);
       const mapi = (places || []).filter((x) => shown.some((el) => el.querySelector(".t > span").textContent === x.p.name)).map((x) => x.p);
-      let n = 0;
+      const rows = [];
       for (const r of rs) {
         const parts = r.display_name.split(",");
-        const name = parts[0].trim(), lng = +r.lon, lat = +r.lat;
-        if (mapi.some((p) => norm(p.name) === norm(name) && Math.abs(p.lat - lat) < 0.01 && Math.abs(p.lng - lng) < 0.01)) continue;
-        placeRow(osmG, { name, sub: parts.slice(1, 3).join(","), lng, lat, bbox: r.boundingbox, kind: "place_osm" });
+        const name = parts[0].trim(), lng = +r.lon, lat = +r.lat, key = norm(name);
+        if (mapi.some((p) => { const d = p.kind === "setl" ? 0.05 : 0.01; return norm(p.name) === key && Math.abs(p.lat - lat) < d && Math.abs(p.lng - lng) < d; })) continue;
+        // the same name touching an earlier row (a neighbourhood and its street, a town and
+        // its municipal area) joins that row, which takes the larger extent
+        const bb = r.boundingbox ? r.boundingbox.map(Number) : [lat, lat, lng, lng];   // [s, n, w, e]
+        const pad = 0.002;
+        const same = rows.find((o) => o.key === key && bb[0] <= o.bb[1] + pad && o.bb[0] <= bb[1] + pad && bb[2] <= o.bb[3] + pad && o.bb[2] <= bb[3] + pad);
+        if (same) { same.bb = [Math.min(same.bb[0], bb[0]), Math.max(same.bb[1], bb[1]), Math.min(same.bb[2], bb[2]), Math.max(same.bb[3], bb[3])]; continue; }
+        rows.push({ key, name, sub: parts.slice(1, 3).join(","), lng, lat, bb });
+      }
+      let n = 0;
+      for (const o of rows.slice(0, 7)) {
+        placeRow(osmG, { name: o.name, sub: o.sub, lng: o.lng, lat: o.lat, bbox: o.bb.map(String), kind: "place_osm" });
         n++;
       }
       if (!n) line(osmG, "לא נמצאו מקומות נוספים.");
