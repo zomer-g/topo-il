@@ -5,6 +5,7 @@
 
 import * as state from "./state.js";
 import { LAYERS as MOAG, layerIds as moagIds } from "./moag.js";
+import { IDS as TRAIL_IDS } from "./trails.js";
 
 const $ = (id) => document.getElementById(id);
 export const norm = (s) => (s || "").toLowerCase().replace(/[֑-ׇ"'׳״\-–,.()]/g, " ").replace(/\s+/g, " ").trim();
@@ -43,7 +44,7 @@ export function highlight(key) {
 // The layers each toggle draws; the satellite layers share their own slider (#sat-op).
 // Not in the link: a viewer's setting for this visit.
 const LAYER_IDS = {
-  "l-contours": ["contour-lines", "contour-labels"], "l-hillshade": ["hillshade"], "l-bike": ["bike-osm"],
+  "l-contours": ["contour-lines", "contour-labels"], "l-hillshade": ["hillshade"], "l-bike": ["bike-osm"], "ly-mt": TRAIL_IDS,
   "l-weather": ["x-wx-dot", "x-wx-lbl"], "l-buildings": ["building-3d"], "ly-bld": ["x-bld"], "ly-re": ["x-re-fill", "x-re-line"],
   ...Object.fromEntries(MOAG.map((l) => ["moag-" + l.id, moagIds(l.id)])),
 };
@@ -143,7 +144,7 @@ function chips() {
 // ---------- saved layer sets (Gaia's "map packs"): per viewer, in this browser ----------
 // A set keeps the link keys that describe the map's look, not the place or the mode;
 // choosing one rewrites those keys in the link and reloads, since the link holds the view.
-const SET_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "ov", "realestate", "buildings"];
+const SET_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "realestate", "buildings"];
 const SETS = "topo-layer-sets";
 function setsGet() { try { return JSON.parse(localStorage.getItem(SETS)) || []; } catch { return []; } }
 function setsPut(a) { try { localStorage.setItem(SETS, JSON.stringify(a)); } catch {} drawSets(); }

@@ -25,6 +25,7 @@ import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
 import * as timelapse from "./timelapse.js";
 import * as moag from "./moag.js";
+import * as trails from "./trails.js";
 import * as profiles from "./profiles.js";
 
 // load performance notes: docs/perf-research.md
@@ -521,7 +522,7 @@ $("pt-coord").onclick = () => {
 };
 $("pt-clear").onclick = () => {
   ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
-  for (const id of ["wx-card", "ov-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  for (const id of ["wx-card", "ov-card", "mt-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   sheetClose(); state.touch();
 };
 $("pt-view").onclick = () => { setMode("sight"); sight.placeObserver(ptLL); };
@@ -743,6 +744,7 @@ map.on("click", (e) => {
     // one card: the point, then a station, OVER features, a price area, the parcel
     weather.onMapClick(e);
     overlayers.onMapClick(e);
+    trails.onMapClick(e);
     moag.onMapClick(e);
     if (layerOn.realestate) realestate.onClick(e);
     if (layerOn.buildings) buildings.onClick(e);
@@ -918,6 +920,7 @@ weather.init(map);
 overlayers.init(map);
 satlayers.init(map, { beforeId: "hillshade" });
 moag.init(map);
+trails.init(map, meta.trails);
 layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
 flight.init(map, { sheetMin });
@@ -986,6 +989,7 @@ state.register("trk", tracks, { mode: false });
 state.register("ov", overlayers, { mode: false });
 state.register("sat", satlayers, { mode: false });
 state.register("moag", moag, { mode: false });
+state.register("mt", trails, { mode: false });
 state.register("tl", timelapse, { mode: false });
 panesInit();
 state.restore({ map, camera: startHash }).then(() => performance.mark("ready"));

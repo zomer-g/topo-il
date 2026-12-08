@@ -30,7 +30,7 @@ export const PROFILES = {
     page: "/ride",
     name: "רכיבה",
     tools: ["ride", "measure", "section", "flight"],
-    layers: ["l-bike", "l-hillshade", "l-contours",
+    layers: ["ly-mt", "l-bike", "l-hillshade", "l-contours",
       ["ov:append_jerusalem_gis_layer_f72d8312_b1ca486c", "שבילי אופניים קיימים, ירושלים"],
       ["ov:append_jerusalem_gis_layer_12c20b3d_df3c581e", "רשת שבילי אופניים מתוכננת, ירושלים"],
       ["ov:govmap_234590_a11c3e28_87e7af83", "שבילי אופניים, אשקלון"],
@@ -76,7 +76,7 @@ export const PROFILES = {
     page: "/hike",
     name: "טיולים",
     tools: ["measure", "sight", "section", "flight"],
-    layers: ["l-hillshade", "l-contours",
+    layers: ["ly-mt", "l-hillshade", "l-contours",
       ["ov:govmap_408_f8090359_efb64b1d", "שביל ישראל"],
       ["ov:govmap_228168_adf3b7b0_02438e4e", "מעיינות"],
       ["ov:govmap_243555_d6b0b679_7b7178ca", "שטחי אש"],
@@ -305,7 +305,7 @@ function layersDraw() {
   layersSync();
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "ov", "realestate", "buildings"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "realestate", "buildings"];
 function applyStart(q) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);

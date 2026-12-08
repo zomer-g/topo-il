@@ -8,6 +8,7 @@
 - /dem/{v}/{z}/{x}/{y}.webp  DEM tiles (Terrarium), read from the PMTiles archive in
                     object storage, cached in memory and by the browser for a year
 - /ortho/{v}/{z}/{x}/{y}.webp  MAPI's 2015 aerial photo (pipeline/09_ortho2015.py), the same way
+- /trails/{v}/{z}/{x}/{y}.pbf  OSM marked trails as vector tiles (pipeline/16_marked_trails.py), the same way
 - /api/meta         tile version and bounds, so the viewer can build tile URLs
 - /api/route        bike routing that weighs climbing (see server/router.py)
 - /api/weather/stations  public Netatmo stations over Israel (see server/weather.py)
@@ -66,6 +67,7 @@ async def canonical_host(request, call_next):
 
 DEM = PMTilesSource(os.environ.get("DEM_NAME", "israel-dem.pmtiles"))
 ORTHO = PMTilesSource(os.environ.get("ORTHO_NAME", "mapi-ortho-2015.pmtiles"))
+TRAILS = PMTilesSource(os.environ.get("TRAILS_NAME", "israel-marked-trails.pmtiles"))
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.(pmtiles|npz|tif)$")
 YEAR = "public, max-age=31536000, immutable"
 
@@ -82,6 +84,10 @@ def startup():
         ORTHO.header()
     except Exception as e:
         print("ortho2015 not available", repr(e), flush=True)
+    try:
+        TRAILS.header()
+    except Exception as e:
+        print("marked trails not available", repr(e), flush=True)
 
 
 def allowed():
@@ -200,24 +206,26 @@ def meta():
         "minzoom": h["min_zoom"], "maxzoom": h["max_zoom"],
         "bounds": [h["min_lon_e7"] / 1e7, h["min_lat_e7"] / 1e7, h["max_lon_e7"] / 1e7, h["max_lat_e7"] / 1e7],
         "routing": router.status(),
-        "ortho2015": _ortho_meta(),
+        "ortho2015": _tiles_meta(ORTHO, "ortho", "webp"),
+        "trails": _tiles_meta(TRAILS, "trails", "pbf"),
     }
 
 
-_ortho_miss = [0.0]
+_meta_miss = {}
 
 
-def _ortho_meta():
-    """URL and bounds of the 2015 photo tiles, or None while the archive is not there
-    (a miss is remembered for 10 minutes, so page loads do not each ask the storage)."""
-    if time.time() - _ortho_miss[0] < 600:
+def _tiles_meta(src, path, ext):
+    """URL, zooms and bounds of an optional archive (the 2015 photo, the marked trails), or None
+    while it is not there (a miss is remembered for 10 minutes, so page loads do not each ask
+    the storage)."""
+    if time.time() - _meta_miss.get(path, 0.0) < 600:
         return None
     try:
-        h = ORTHO.header()
+        h = src.header()
     except Exception:
-        _ortho_miss[0] = time.time()
+        _meta_miss[path] = time.time()
         return None
-    return {"url": f"/ortho/{ORTHO.version}/{{z}}/{{x}}/{{y}}.webp",
+    return {"url": f"/{path}/{src.version}/{{z}}/{{x}}/{{y}}.{ext}",
             "minzoom": h["min_zoom"], "maxzoom": h["max_zoom"],
             "bounds": [h["min_lon_e7"] / 1e7, h["min_lat_e7"] / 1e7, h["max_lon_e7"] / 1e7, h["max_lat_e7"] / 1e7]}
 
@@ -245,6 +253,24 @@ def ortho_tile(ver: str, z: int, x: int, y: int):
                                                   "Access-Control-Allow-Origin": "*"})
     return Response(content=data, media_type="image/webp",
                     headers={"Cache-Control": YEAR if ver == ORTHO.version else "no-cache",
+                             "Access-Control-Allow-Origin": "*"})
+
+
+@app.get("/trails/{ver}/{z}/{x}/{y}.pbf")
+def trails_tile(ver: str, z: int, x: int, y: int):
+    # the archive keeps each tile gzipped; it goes out as it is, with Content-Encoding
+    # (the gzip middleware leaves a response that already has one alone)
+    try:
+        data = TRAILS.get(z, x, y)
+    except Exception:
+        data = None
+    if not data:
+        # no trail in this tile: an empty answer MapLibre takes as an empty tile
+        return Response(status_code=204, headers={"Cache-Control": "public, max-age=86400",
+                                                  "Access-Control-Allow-Origin": "*"})
+    return Response(content=data, media_type="application/x-protobuf",
+                    headers={"Content-Encoding": "gzip",
+                             "Cache-Control": YEAR if ver == TRAILS.version else "no-cache",
                              "Access-Control-Allow-Origin": "*"})
 
 

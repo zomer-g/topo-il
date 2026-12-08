@@ -31,11 +31,11 @@
 // dropped from the address, and "?p=" alone clears it.
 (function () {
   var P = window.TOPO_PROFILE_START = {
-    ride: { q: "b=osm&l=chk", v: ["12.5/31.95/34.93/0/50", "12.3/31.77/35.12/-20/55"] },
+    ride: { q: "b=osm&l=chk&mt=on:1", v: ["12.5/31.95/34.93/0/50", "12.3/31.77/35.12/-20/55"] },
     tree: { q: "b=sat&moag=on:ht.fr", v: ["12.2/32.73/35.03/0/50", "12/31.38/35.05/0/45"] },
     agri: { q: "b=sat&moag=on:ag&sat=on:s2;v:ndvi;o:60", v: ["13/32.62/35.27/0/40", "13/32.37/34.92/0/40"] },
     hydro: { q: "moag=on:sb", v: ["12.2/31.45/35.33/0/55", "11.5/32.12/34.95/0/40"] },
-    hike: { q: "b=terrain&l=ch", v: ["13/31.46/35.38/0/60", "12.5/33.0/35.41/0/55"] },
+    hike: { q: "b=terrain&l=ch&mt=on:1", v: ["13/31.46/35.38/0/60", "12.5/33.0/35.41/0/55"] },
     plan: { q: "b=streets&realestate=on:1", v: ["14/32.08/34.8/0/45", "14/32.8/34.99/0/45"] },
     edu: { q: "b=streets&ov=i:govmap_17_ff5573d4_1264a87f", v: ["14/31.78/35.21/0/40", "13.5/32.08/34.78/0/40", "13.5/32.8/34.99/0/45"] },
     geo: { q: "x=2", v: ["11/30.6/34.8/30/60", "10.5/31.5/35.45/0/60"] },
@@ -207,7 +207,14 @@
   <h3>שכבות מובנות</h3>
   <label class="chk"><input type="checkbox" id="l-contours" checked> קווי גובה</label>
   <label class="chk"><input type="checkbox" id="l-hillshade" checked> הצללת תבליט</label>
-  <label class="chk"><input type="checkbox" id="l-bike"> שבילי אופניים מסומנים (OSM)</label>
+  <label class="chk" title="שבילי הליכה ואופני הרים מסומנים, בצבע הסימון שבשטח, מתוך OpenStreetMap"><input type="checkbox" id="ly-mt" data-name="שבילים מסומנים"> שבילים מסומנים: הליכה ואופניים</label>
+  <div id="ly-mt-opts" class="sat-opts" hidden>
+    <div class="seg" id="mt-kind"><button type="button" data-v="a" class="on">הכול</button><button type="button" data-v="w">הליכה</button><button type="button" data-v="b">אופניים</button></div>
+    <div class="sat-classes" id="mt-legend"></div>
+    <p class="fine" id="mt-zoom" hidden></p>
+    <p class="fine">מתוך OpenStreetMap: כ-2,200 שבילים מסומנים, מתעדכן מדי פעם. לחיצה על שביל במצב חקירה מראה את שמו ואת הסימון. הסימון בשטח קובע.</p>
+  </div>
+  <label class="chk" title="שבילים שסומנו ב-OpenStreetMap כשבילי אופניים או כייעודיים לאופניים, בעיקר בערים"><input type="checkbox" id="l-bike"> שבילי אופניים (OSM)</label>
   <label class="chk"><input type="checkbox" id="l-weather"> מזג אוויר עכשיו: טמפרטורה ולחות</label>
   <p class="fine" id="wx-info" hidden></p>
   <h3>עיר ונדל"ן</h3>
@@ -343,6 +350,7 @@
     <!-- one card for a click: the point above, then what lies under it (docs/ux-research.md) -->
     <div id="wx-card" class="feat-card" hidden></div>
     <div id="ov-card" class="ov-pop feat-card" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
+    <div id="mt-card" class="ov-pop feat-card" hidden><button class="x" id="mt-card-x" aria-label="סגירה"></button><div id="mt-card-body"></div></div>
     <div id="moag-card" class="ov-pop feat-card" hidden><button class="x" id="moag-card-x" aria-label="סגירה"></button><div id="moag-card-body"></div></div>
     <p class="re-info feat-card" id="re-info" hidden></p>
     <p class="re-info feat-card" id="bld-info" hidden></p>
