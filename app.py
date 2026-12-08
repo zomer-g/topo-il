@@ -199,8 +199,9 @@ def embed(request: Request):
         html = fh.read()
     html = html.replace('<script src="/static/js/analytics.js" defer></script>\n', "")
     html = re.sub(r"<script>\n// A profile \(static/js/profiles\.js.*?</script>\n",
-                  '<script src="/static/js/embed.js"></script>\n<meta name="robots" content="noindex">\n', html, count=1, flags=re.S)
-    if "embed.js" not in html:
+                  '<script type="module" src="/static/js/embed.js"></script>\n<meta name="robots" content="noindex">\n', html, count=1, flags=re.S)
+    html = html.replace('<html lang="he" dir="rtl">', '<html lang="he" dir="rtl" class="embed">', 1)
+    if "embed.js" not in html or 'class="embed"' not in html:
         raise HTTPException(500, "embed page template changed")
     v = asset_version()
     html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)

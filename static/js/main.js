@@ -27,6 +27,7 @@ import * as timelapse from "./timelapse.js";
 import * as moag from "./moag.js";
 import * as trails from "./trails.js";
 import * as profiles from "./profiles.js";
+import * as embedcode from "./embedcode.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -981,6 +982,7 @@ for (const [k, [mod]] of Object.entries(LAYER_MODS)) state.register(k, {
 }, { mode: false });
 state.register("sec", section, { mode: false });
 $("btn-share").onclick = state.share;
+if (!EMBED) embedcode.init();
 exp3d.init(map, { maxzoom: meta.maxzoom });
 section.init(map, { sheetMin, maxzoom: meta.maxzoom });
 flightfiles.init();

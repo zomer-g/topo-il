@@ -764,3 +764,20 @@ html.embed .maplibregl-ctrl-attrib{font-size:11px}
   html.embed #embed-small{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
     background:var(--bg);color:var(--accent);font-weight:700;text-align:center;padding:8px}
 }
+
+/* the share notice's button, and the embed code dialog (embedcode.js) */
+#toast .t-act{border:0;background:rgba(255,255,255,.2);color:#fff;font:inherit;font-size:13px;font-weight:700;border-radius:9px;padding:3px 10px;margin-inline-start:6px;cursor:pointer}
+#toast .t-act:hover{background:rgba(255,255,255,.32)}
+#emb-dlg{border:0;border-radius:var(--r);box-shadow:var(--shadow);padding:0;width:min(560px,calc(100% - 24px));color:var(--fg);background:var(--bg)}
+#emb-dlg::backdrop{background:rgba(17,24,39,.35)}
+#emb-dlg .emb{padding:8px 18px 14px;display:flex;flex-direction:column;gap:10px}
+#emb-dlg h2{font-size:18px;margin:8px 0 0}
+#emb-dlg .x{position:absolute;top:10px;left:10px}
+#emb-dlg .fine{margin:0}
+#emb-code{width:100%;box-sizing:border-box;font:12px/1.45 ui-monospace,Consolas,monospace;border:1px solid #CBD5E1;border-radius:9px;padding:8px;resize:vertical;background:var(--surface-2,#f6f7f6)}
+.emb-custom{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px}
+.emb-custom input{width:70px;font:inherit;padding:4px 6px;border:1px solid #CBD5E1;border-radius:8px}
+.emb-custom input.bad{border-color:#c0392b}
+.emb-note{background:#FFF7E6;border-radius:9px;padding:7px 10px}
+.emb-acts{display:flex;gap:8px;align-items:center}
+.emb-acts a.btn{text-decoration:none}

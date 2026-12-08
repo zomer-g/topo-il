@@ -143,6 +143,8 @@ export async function share() {
     catch (e) { if (e.name === "AbortError") return; }
   }
   const extra = notes.map((f) => f()).filter(Boolean).join(" ");
-  try { await navigator.clipboard.writeText(u); toast("הקישור הועתק" + (extra ? ". " + extra : ""), { type: "success", ms: extra ? 6000 : undefined }); }
+  // the notice also offers the iframe code for this view (embedcode.js)
+  const action = { label: "קוד להטמעה באתר", id: "toast-embed", fn: () => document.dispatchEvent(new CustomEvent("topo:embed-open")) };
+  try { await navigator.clipboard.writeText(u); toast("הקישור הועתק" + (extra ? ". " + extra : ""), { type: "success", ms: extra ? 8000 : 6000, action }); }
   catch { prompt("הקישור:", u); }
 }

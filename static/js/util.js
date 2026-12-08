@@ -14,13 +14,22 @@ export const aspectName = (deg) => DIRS[Math.round(deg / 45) % 8];
 
 // ---- notices: one message at a time, top centre (see docs/ux-spec.md) ----
 // type: "info" | "success" | "error" | "loading". loading stays until replaced
-// or until the returned function is called.
+// or until the returned function is called. action: { label, fn } adds a button.
 let toastTimer, toastSeq = 0;
-export function notify(msg, { type = "info", ms } = {}) {
+export function notify(msg, { type = "info", ms, action } = {}) {
   const t = $("toast");
   const my = ++toastSeq;
   t.className = "t-" + type;
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "t-act";
+    b.id = action.id || "";
+    b.textContent = action.label;
+    b.onclick = (e) => { e.stopPropagation(); t.hidden = true; action.fn(); };
+    t.append(" ", b);
+  }
   t.hidden = false;
   t.onclick = () => (t.hidden = true);
   clearTimeout(toastTimer);
