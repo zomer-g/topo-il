@@ -6,17 +6,19 @@
 //   - layers: contours, hillshade, buildings, OSM bike paths, weather (IMS stations only,
 //     never Netatmo), marked trails, NASA GIBS (lst, sst); not OVER, MoAG, real estate,
 //     buildings card, Planetary Computer or DLR layers;
+//   - plugins (pl): only those whose licence allows it (plugins.js filters, the dialog names the rest);
+//     never a layer from an outside address (ext);
 //   - tools: explore, viewshed (sight), flight, measure, section; not the bike router.
 
 const BASES = { terrain: 1, streets: 1, osm: 1, m15: 1, s2: 1 };
 const MODES = { explore: 1, sight: 1, flight: 1, measure: 1 };
 const SAT = { lst: 1, sst: 1 };
-const KEEP = ["m", "b", "y", "l", "v", "x", "t", "cam", "explore", "sight", "flight", "measure", "sec", "mt", "sat", "trk"];
+const KEEP = ["m", "b", "y", "l", "v", "x", "t", "cam", "explore", "sight", "flight", "measure", "sec", "mt", "sat", "trk", "pl"];
 
 // names for the note in the embed dialog
 const TOOL = { ride: "מסלול רכיבה", dominance: "שולט ונשלט", drainage: "ניקוז", sun: "אור וצל" };
 const KEY = { ov: "שכבות מ-OVER", moag: "שכבות משרד החקלאות", realestate: "מחירי דיור",
-  buildings: "גובה בניינים וכרטיס חלקה", tl: "לוויין לאורך זמן" };
+  buildings: "גובה בניינים וכרטיס חלקה", tl: "לוויין לאורך זמן", ext: "שכבה מכתובת חיצונית" };
 const BASE = { sat: "צילום האוויר של Esri", s2: "הלוויין השנתי (רק 2016 מותר)" };
 
 /** The link's query trimmed for an embed: { qs, dropped: [Hebrew names], base } */

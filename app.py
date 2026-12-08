@@ -38,7 +38,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import landing, places, router, weather
+from server import landing, places, plugins, router, weather
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -254,6 +254,27 @@ def oembed(request: Request, url: str, maxwidth: int = 0, maxheight: int = 0, fo
         "thumbnail_url": f"https://{CANONICAL}/static/og.jpg", "thumbnail_width": 1200, "thumbnail_height": 630,
     }, ensure_ascii=False), media_type="application/json; charset=utf-8",
         headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=86400"})
+
+
+# Data plugins (plugins/<id>.json, server/plugins.py): checked once at startup; a bad file
+# is left out and logged. A plugin's own GeoJSON lives in plugins/data/.
+PLUGINS = plugins.load(log=lambda m: print(m, flush=True))
+
+
+@app.get("/api/plugins")
+def plugin_list():
+    return Response(json.dumps(PLUGINS, ensure_ascii=False, separators=(",", ":")), media_type="application/json; charset=utf-8",
+                    headers={"Cache-Control": "public, max-age=600"})
+
+
+@app.get("/plugins/data/{name}")
+def plugin_data(name: str):
+    if not re.fullmatch(r"[\w.-]+\.geojson", name):
+        raise HTTPException(404)
+    path = os.path.join(plugins.DATA, name)
+    if not os.path.isfile(path):
+        raise HTTPException(404)
+    return FileResponse(path, media_type="application/geo+json", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/api/embed/stats")

@@ -1,0 +1,325 @@
+// Data plugins (plugins/<id>.json in the public repo, checked by server/plugins.py and served
+// at /api/plugins; format in plugins/README.md) and a layer from an address the viewer pastes.
+//
+// A plugin is data only: one source (raster or vector tiles, or a GeoJSON), up to 6 MapLibre
+// layers whose paint and layout the server limited to their own type, a legend, a text-only
+// card and a credit and licence. Its toggle sits in the layers panel under "תוספים", so the
+// search box, the "פעילות עכשיו" chips and opacity treat it as any other layer. Link key
+// "pl" (pl=on:<id>.<id>); in an embed only plugins whose licence allows it ("embed": true).
+//
+// A layer from an address ("ext", never in an embed): XYZ raster tiles, a WMS, or a GeoJSON,
+// over https only. Nothing loads before the viewer agrees, since their browser then asks a
+// server we never checked (it sees their IP address): in the panel after pasting, and from a
+// link through a notice with a button. Requests go without cookies and without a referrer.
+// Link key "ext" (ext=u:<address>), kept while the notice waits.
+import { $, notify } from "./util.js";
+import { touch } from "./state.js";
+import { addLayerIds } from "./layerpanel.js";
+import { extendLayers } from "./profiles.js";
+
+const EMBED = !!window.TOPO_EMBED;
+const MAX_GEOJSON = 5 * 1024 * 1024;
+const FONT = ["Noto Sans Regular"];
+let map = null, list = [], ready = null;
+const byId = new Map(), allById = new Map();   // shown here; every plugin (for the embed dialog)
+const on = new Set();            // plugin ids shown
+let ext = null;                  // { url, kind, host } while an outside layer is shown or waits
+let extShown = false;
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const srcId = (id) => "x-pl-" + id;
+const layerIds = (p) => p.layers.map((_, i) => `x-pl-${p.id}-${i}`);
+
+function firstSymbol() {
+  for (const l of map.getStyle().layers) if (l.type === "symbol" && !l.id.startsWith("x-")) return l.id;
+  return undefined;
+}
+
+async function fetchGeojson(url, outside) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, credentials: outside ? "omit" : "same-origin", referrerPolicy: outside ? "no-referrer" : "strict-origin-when-cross-origin" });
+    if (!r.ok) throw new Error("השרת ענה " + r.status);
+    if (+r.headers.get("content-length") > MAX_GEOJSON) throw new Error("הקובץ גדול מ-5 מגה-בייט");
+    const text = await r.text();
+    if (text.length > MAX_GEOJSON) throw new Error("הקובץ גדול מ-5 מגה-בייט");
+    const j = JSON.parse(text);
+    if (!j || !/^(FeatureCollection|Feature)$/.test(j.type)) throw new Error("זה לא GeoJSON");
+    return j;
+  } finally { clearTimeout(t); }
+}
+
+// ---------- drawing a plugin ----------
+async function draw(p) {
+  const id = srcId(p.id), d = p.data;
+  if (map.getSource(id)) return;
+  const attribution = `<a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.credit)}</a>`;
+  const zooms = {};
+  for (const k of ["minzoom", "maxzoom", "bounds"]) if (d[k] != null) zooms[k] = d[k];
+  if (d.type === "raster") map.addSource(id, { type: "raster", tiles: [d.url], tileSize: d.tile_size || 256, attribution, ...zooms });
+  else if (d.type === "vector") map.addSource(id, { type: "vector", tiles: [d.url], attribution, ...zooms });
+  else {
+    const data = await fetchGeojson(d.url, p.outside);
+    if (!on.has(p.id) && !p.outside) return;          // turned off while loading
+    if (map.getSource(id)) return;
+    map.addSource(id, { type: "geojson", data, attribution, ...(d.maxzoom != null ? { maxzoom: d.maxzoom } : {}) });
+  }
+  const before = firstSymbol();
+  p.layers.forEach((l, i) => {
+    const spec = { ...l, id: `x-pl-${p.id}-${i}`, source: id };
+    if (d.type === "vector") spec["source-layer"] = d.source_layer;
+    if (l.type === "symbol") spec.layout = { ...(l.layout || {}), "text-font": FONT };
+    map.addLayer(spec, l.type === "symbol" ? undefined : before);
+  });
+}
+function undraw(p) {
+  for (const id of layerIds(p)) if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource(srcId(p.id))) map.removeSource(srcId(p.id));
+}
+
+async function set(p, yes, quiet) {
+  const inp = $("pl-" + p.id);
+  if (yes) on.add(p.id); else on.delete(p.id);
+  if (inp) inp.checked = yes;
+  const opts = $("pl-" + p.id + "-opts");
+  if (opts) opts.hidden = !yes;
+  if (!yes) { undraw(p); hide(); return; }
+  try { await draw(p); }
+  catch (e) {
+    on.delete(p.id);
+    if (inp) inp.checked = false;
+    if (opts) opts.hidden = true;
+    if (!quiet) notify(`לא הצלחנו לטעון את "${p.name}": ${e.message || e}`, { type: "error" });
+  }
+}
+
+// ---------- the panel ----------
+function legendHtml(p) {
+  if (!p.legend) return "";
+  return `<div class="sat-classes">${p.legend.map((r) =>
+    `<span><i class="pl-sw ${r.kind}" style="--c:${esc(r.color)}"></i>${esc(r.label)}</span>`).join("")}</div>`;
+}
+function rowFor(p, after) {
+  const lab = document.createElement("label");
+  lab.className = "chk";
+  lab.title = p.description;
+  lab.innerHTML = `<input type="checkbox" id="pl-${esc(p.id)}" data-name="${esc(p.name)}"> <span></span>`;
+  lab.querySelector("span").textContent = p.name;
+  const opts = document.createElement("div");
+  opts.id = `pl-${p.id}-opts`;
+  opts.className = "sat-opts";
+  opts.hidden = true;
+  opts.innerHTML = legendHtml(p) + `<p class="fine">${esc(p.description)}</p>`
+    + `<p class="fine">מקור: <a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.source.name)}</a>`
+    + ` · רישיון: <a href="${esc(p.license_url)}" target="_blank" rel="noopener">${esc(p.license_he)}</a>`
+    + (p.updated ? ` · עדכון ${esc(p.updated)}` : "")
+    + ` · תוסף מאת <a href="${esc(p.author.url)}" target="_blank" rel="noopener">${esc(p.author.name)}</a></p>`;
+  after.after(lab, opts);
+  lab.querySelector("input").onchange = (e) => { set(p, e.target.checked); touch(); };
+  return opts;
+}
+
+function panelInit() {
+  const head = document.createElement("h3");
+  head.id = "pl-head";
+  head.textContent = "תוספים";
+  $("ov-head").before(head);
+  let last = head;
+  for (const p of list) last = rowFor(p, last);
+  const foot = document.createElement("div");
+  foot.id = "pl-foot";
+  foot.innerHTML = (list.length ? "" : `<p class="fine">עוד אין תוספים.</p>`)
+    + (EMBED ? "" : `<button type="button" class="link" id="pl-ext-open">הוספת שכבה מכתובת: XYZ, WMS או GeoJSON</button>
+    <form id="pl-ext-form" class="pl-ext" hidden>
+      <input id="pl-ext-url" class="ov-q" type="url" dir="ltr" placeholder="https://.../{z}/{x}/{y}.png" aria-label="כתובת השכבה" required>
+      <button class="btn">המשך</button>
+    </form>
+    <div id="pl-ext-ask" class="pl-ask" hidden></div>`)
+    + `<p class="fine">תוסף הוא שכבת נתונים שמישהו הציע וגיא אישר: קובץ JSON בתיקייה <a href="https://github.com/zomer-g/topo-il/tree/main/plugins" target="_blank" rel="noopener">plugins</a> במאגר הקוד, בלי קוד שרץ באתר. <a href="/about#plugins" target="_blank" rel="noopener">איך מציעים תוסף</a></p>`;
+  last.after(foot);
+  if (EMBED) return;
+  $("pl-ext-open").onclick = () => { $("pl-ext-form").hidden = false; $("pl-ext-url").focus(); };
+  $("pl-ext-form").onsubmit = (e) => {
+    e.preventDefault();
+    const k = kindOf($("pl-ext-url").value.trim());
+    if (k.err) { notify(k.err, { type: "error" }); return; }
+    ask(k);
+  };
+}
+
+// ---------- a layer from an address ----------
+function kindOf(raw) {
+  let u;
+  try { u = new URL(raw); } catch { return { err: "זו לא כתובת" }; }
+  if (u.protocol !== "https:") return { err: "רק כתובות https" };
+  const s = u.toString().replace(/%7B/gi, "{").replace(/%7D/gi, "}");
+  const q = new URLSearchParams(u.search.toLowerCase());
+  if (/\{z\}/.test(s) && /\{x\}/.test(s) && /\{y\}/.test(s)) {
+    if (/\.(pbf|mvt)(\?|$)/i.test(u.pathname)) return { err: "אריחים וקטוריים צריכים הגדרת סגנון, ולכן הם רק כתוסף" };
+    return { url: s, kind: "xyz", host: u.hostname };
+  }
+  if (q.get("service") === "wms" || /\{bbox-epsg-3857\}/.test(s)) {
+    if (/\{bbox-epsg-3857\}/.test(s)) return { url: s, kind: "wms", host: u.hostname };
+    if (!q.get("layers")) return { err: "בכתובת WMS חסר layers=" };
+    const keep = [...u.searchParams].filter(([k]) => !/^(request|bbox|width|height|srs|crs|format|transparent|service|version|styles)$/i.test(k));
+    const base = u.origin + u.pathname + "?" + keep.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+    return { url: base + "&service=WMS&request=GetMap&version=1.1.1&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}", kind: "wms", host: u.hostname };
+  }
+  return { url: u.toString(), kind: "geojson", host: u.hostname };
+}
+const KIND_HE = { xyz: "אריחי תמונה", wms: "שכבת WMS", geojson: "קובץ GeoJSON" };
+function ask(k) {
+  const box = $("pl-ext-ask");
+  box.hidden = false;
+  box.innerHTML = `<p><b>${esc(KIND_HE[k.kind])} מהאתר <bdi dir="ltr">${esc(k.host)}</bdi></b></p>
+    <p class="fine">לא בדקנו את השכבה הזאת. הדפדפן שלכם יפנה ישירות לשרת הזה, והוא יראה את כתובת ה-IP שלכם (בלי עוגיות). התוכן באחריות מי שמפרסם אותו. השכבה לא תוצג במפה מוטמעת.</p>
+    <div class="row"><button type="button" class="btn" id="pl-ext-yes">טעינה</button><button type="button" class="btn ghost" id="pl-ext-no">ביטול</button></div>`;
+  $("pl-ext-yes").onclick = () => { box.hidden = true; $("pl-ext-form").hidden = true; showExt(k); };
+  $("pl-ext-no").onclick = () => { box.hidden = true; };
+  $("pl-ext-yes").focus();
+}
+function extPlugin(k) {
+  const geo = k.kind === "geojson";
+  const color = "#d6336c";
+  return {
+    id: "ext", outside: true, name: "שכבה מהאתר " + k.host, credit: k.host,
+    source: { url: new URL(k.url.replace(/\{[^}]+\}/g, "0")).origin, name: k.host },
+    data: geo ? { type: "geojson", url: k.url } : { type: "raster", url: k.url, tile_size: 256 },
+    layers: geo ? [
+      { type: "fill", filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": color, "fill-opacity": 0.2 } },
+      { type: "line", filter: ["!=", ["geometry-type"], "Point"], paint: { "line-color": color, "line-width": 2 } },
+      { type: "circle", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-color": color, "circle-radius": 5, "circle-stroke-color": "#fff", "circle-stroke-width": 1.2 } },
+    ] : [{ type: "raster", paint: { "raster-opacity": 0.85 } }],
+    card: geo ? { fallback: "פריט מהשכבה", all: true } : null,
+  };
+}
+async function showExt(k) {
+  hideExt();
+  ext = k;
+  const p = extPlugin(k);
+  try { await draw(p); }
+  catch (e) { notify(`לא הצלחנו לטעון את השכבה מ-${k.host}: ${e.message || e}`, { type: "error" }); ext = null; touch(); return; }
+  extShown = true;
+  byId.set("ext", p);
+  addLayerIds("pl-ext", layerIds(p));
+  // its switch in the panel, so it has a chip, opacity and a way off
+  const lab = document.createElement("label");
+  lab.className = "chk";
+  lab.id = "pl-ext-row";
+  lab.title = k.url;
+  lab.innerHTML = `<input type="checkbox" id="pl-ext" checked> <span>שכבה מהאתר <bdi dir="ltr"></bdi></span> <small class="prof-src">מכתובת</small>`;
+  lab.querySelector("bdi").textContent = k.host;
+  lab.querySelector("input").dataset.name = p.name;
+  lab.querySelector("input").onchange = () => { hideExt(); touch(); };
+  $("pl-foot").before(lab);
+  $("layers").dispatchEvent(new Event("change", { bubbles: true }));
+  touch();
+}
+function hideExt() {
+  const p = byId.get("ext");
+  if (p) undraw(p);
+  byId.delete("ext");
+  const row = $("pl-ext-row");
+  if (row) row.remove();
+  ext = null; extShown = false;
+  hide();
+}
+
+// ---------- the click card (inside the explore panel) ----------
+function fieldText(f, v) {
+  if (v == null || v === "") return null;
+  if (f.values) v = f.values[String(v)] ?? v;
+  return String(v) + (f.unit ? " " + f.unit : "");
+}
+function linkFor(c, props) {
+  if (!c.link) return "";
+  let ok = true;
+  const href = c.link.template.replace(/\{([^}]*)\}/g, (_, k) => {
+    const v = props[k];
+    if (v == null || v === "") ok = false;
+    return encodeURIComponent(v ?? "").replace(/%2F/g, "/");
+  });
+  return ok && href.startsWith("https://") ? ` <a href="${esc(href)}" target="_blank" rel="noopener">${esc(c.link.label)}</a>` : "";
+}
+export function onMapClick(e) {
+  const pad = 6, box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
+  for (const p of [...[...on].map((id) => byId.get(id)), byId.get("ext")]) {
+    if (!p || !p.card) continue;
+    const ids = layerIds(p).filter((id) => map.getLayer(id) && map.getLayer(id).type !== "symbol");
+    if (!ids.length) continue;
+    const fs = map.queryRenderedFeatures(box, { layers: ids });
+    if (!fs.length) continue;
+    const c = p.card, seen = new Set(), items = [];
+    for (const f of fs) {
+      const key = JSON.stringify(f.properties);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const pr = f.properties || {};
+      const title = (c.title && pr[c.title]) || c.fallback;
+      const rows = c.all
+        ? Object.entries(pr).slice(0, 14).filter(([, v]) => v != null && v !== "" && typeof v !== "object").map(([k, v]) => [k, String(v).slice(0, 200)])
+        : c.fields.map((fd) => [fd.label, fieldText(fd, pr[fd.field])]).filter(([, v]) => v != null);
+      items.push(`<b class="ov-h">${esc(title)}</b>${linkFor(c, pr)}`
+        + (rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""));
+      if (items.length === 3) break;
+    }
+    const credit = p.outside
+      ? `שכבה מכתובת: <span dir="ltr">${esc(p.credit)}</span>. לא נבדקה על ידינו.`
+      : `${esc(p.name)}. מקור: <a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.source.name)}</a>, רישיון ${esc(p.license_he)}.`;
+    $("pl-card-body").innerHTML = `<div dir="rtl">${items.map((s) => `<section class="ov-sec">${s}</section>`).join("")}<p class="fine">${credit}</p></div>`;
+    $("pl-card").hidden = false;
+    return true;
+  }
+  hide();
+  return false;
+}
+export function hide() { const c = $("pl-card"); if (c) c.hidden = true; }
+
+// ---------- embed dialog: plugins that an embed leaves out ----------
+export function embedDropped(ids) {
+  return ids.map((id) => allById.get(id)).filter((p) => p && !p.embed).map((p) => p.name);
+}
+
+// ---------- link state ----------
+// pl=on:<id>.<id>
+export const pl = {
+  getState: () => (on.size ? { on: [...on].join(".") } : null),
+  setState: async (s) => {
+    await ready;
+    for (const id of String(s.on || "").split(".")) {
+      const p = byId.get(id);
+      if (p && id !== "ext") await set(p, true, true);
+    }
+  },
+};
+// ext=u:<address>: from a link, only after the viewer agrees
+export const extState = {
+  getState: () => (ext ? { u: ext.url } : null),
+  setState: async (s) => {
+    if (EMBED || !s.u) return;
+    await ready;
+    const k = kindOf(String(s.u));
+    if (k.err) return;
+    ext = k;   // kept in the link while the notice waits
+    notify(`בקישור יש שכבה מאתר אחר שלא בדקנו (${KIND_HE[k.kind]} מ-${k.host}). לטעון אותה? הדפדפן שלכם יפנה ישירות לשרת שלה.`, {
+      ms: 20000,
+      action: { label: "טעינת השכבה", id: "pl-ext-link", fn: () => showExt(k) },
+    });
+  },
+};
+
+export function init(m) {
+  map = m;
+  $("pl-card-x").onclick = hide;
+  ready = fetch("/api/plugins").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((all) => {
+    list = EMBED ? all.filter((p) => p.embed) : all;
+    for (const p of all) allById.set(p.id, p);
+    for (const p of list) byId.set(p.id, p);
+    panelInit();
+    for (const p of list) addLayerIds("pl-" + p.id, layerIds(p));
+    // a profile lists the plugins that name it among its layers ("השכבות שלכם")
+    if (!EMBED) extendLayers(list.flatMap((p) => (p.profiles || []).map((pr) => [pr, ["pl-" + p.id, p.name]])));
+  });
+  return ready;
+}

@@ -8,6 +8,7 @@
 *.pmtiles.part*
 *.npy
 data/
+!plugins/data/
 __pycache__/
 .env
 .venv/

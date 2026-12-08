@@ -5,6 +5,7 @@
 import { $, toastOk } from "./util.js";
 import { trim } from "./embedrules.js";
 import * as state from "./state.js";
+import { embedDropped } from "./plugins.js";
 
 const SIZES = { s: [600, 400], m: [800, 500], w: ["100%", 500] };
 let size = "m", src = "", dlg = null;
@@ -84,6 +85,8 @@ export function open() {
   // the view right now, as /embed will show it
   const u = new URL(state.url());
   const t = trim(u.search);
+  const pl = /(?:^|;)on:([^;]*)/.exec(u.searchParams.get("pl") || "");
+  if (pl) t.dropped.push(...embedDropped(pl[1].split(".")).map((n) => `התוסף "${n}"`));
   src = u.origin + "/embed" + (t.qs ? "?" + t.qs : "") + u.hash;
   $("emb-link").href = u.href;
   const n = $("emb-note");

@@ -1,0 +1,42 @@
+{
+  "id": "osm-springs",
+  "name": "מעיינות (OSM)",
+  "description": "כ-1,000 מעיינות מ-OpenStreetMap: שם, האם המים ראויים לשתייה לפי הסימון במפה, ומעיינות עונתיים. עותק שמתעדכן מדי פעם, לא נתונים חיים.",
+  "tags": ["מעיין", "מים", "עין", "טיול", "טבע"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "OpenStreetMap", "url": "https://www.openstreetmap.org/"},
+  "license": "ODbL-1.0",
+  "license_url": "https://www.openstreetmap.org/copyright",
+  "credit": "מעיינות: © תורמי OpenStreetMap",
+  "embed": true,
+  "updated": "2026-12-08",
+  "profiles": ["hike", "hydro", "eco"],
+  "data": {"type": "geojson", "url": "data/osm-springs.geojson"},
+  "layers": [
+    {"type": "circle", "paint": {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 2.5, 12, 5, 16, 8],
+      "circle-color": ["case", ["==", ["get", "k"], 1], "#8fc1e3", "#1f78c8"],
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 7, 0.8, 14, 1.6]
+    }},
+    {"type": "symbol", "minzoom": 12, "layout": {
+      "text-field": ["coalesce", ["get", "name"], ""],
+      "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true
+    }, "paint": {"text-color": "#174f80", "text-halo-color": "#ffffff", "text-halo-width": 1.4}}
+  ],
+  "legend": [
+    {"color": "#1f78c8", "label": "מעיין", "kind": "circle"},
+    {"color": "#8fc1e3", "label": "מעיין עונתי", "kind": "circle"}
+  ],
+  "card": {
+    "title": "name",
+    "fallback": "מעיין ללא שם",
+    "fields": [
+      {"field": "en", "label": "באנגלית"},
+      {"field": "drink", "label": "מי שתייה (לפי OSM)", "values": {"1": "כן", "0": "לא"}},
+      {"field": "k", "label": "זרימה", "values": {"1": "עונתית או לסירוגין", "0": "קבועה או לא ידוע"}},
+      {"field": "ele", "label": "גובה", "unit": "מ'"}
+    ],
+    "link": {"template": "https://www.openstreetmap.org/{osm}", "label": "ב-OSM"}
+  }
+}

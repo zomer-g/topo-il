@@ -233,6 +233,15 @@ function toolsDraw() {
 
 // ---------- the layers panel: "השכבות שלכם" ----------
 const ovRow = (t) => document.querySelector(`#ov-on .ov-row[data-table="${t}"] input`);
+// plugins.js: plugins that name a profile join its layers ([profile, [input id, short name]])
+export function extendLayers(pairs) {
+  for (const [prof, entry] of pairs) {
+    const p = PROFILES[prof];
+    if (p && !p.layers.some((l) => [].concat(l)[0] === entry[0])) p.layers.push(entry);
+  }
+  if (PROFILES[cur]) layersDraw();
+}
+
 const labelOf = (inp) => {
   const lab = inp.closest("label");
   const t = (inp.dataset.name || (lab ? lab.textContent : inp.id)).replace(/\s+/g, " ").trim();

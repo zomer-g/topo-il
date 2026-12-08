@@ -48,6 +48,8 @@ const LAYER_IDS = {
   "l-weather": ["x-wx-dot", "x-wx-lbl"], "l-buildings": ["building-3d"], "ly-bld": ["x-bld"], "ly-re": ["x-re-fill", "x-re-line"],
   ...Object.fromEntries(MOAG.map((l) => ["moag-" + l.id, moagIds(l.id)])),
 };
+// modules that add toggles later (plugins.js) name the map layers behind them
+export function addLayerIds(key, ids) { LAYER_IDS[key] = ids; }
 const OPACITY = { fill: ["fill-opacity"], line: ["line-opacity"], circle: ["circle-opacity", "circle-stroke-opacity"], raster: ["raster-opacity"],
   "fill-extrusion": ["fill-extrusion-opacity"], symbol: ["text-opacity", "icon-opacity"], hillshade: ["hillshade-exaggeration"] };
 const DEFAULT = { "hillshade-exaggeration": 0.5 };

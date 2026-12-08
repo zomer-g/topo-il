@@ -797,3 +797,14 @@ html.embed-boxed body>*{display:none !important}
 html.embed-boxed body::after{content:"האתר הזה מציג את המפה במסגרת חסומה. אפשר לפתוח אותה באתר omap.org.il, או להטמיע אותה בקוד ההטמעה שבכפתור השיתוף.";
   position:fixed;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;font:15px/1.5 sans-serif;background:#f3efe4;color:#333}
 .emb-tap{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+
+/* data plugins and a layer from an address (plugins.js) */
+.sat-classes i.pl-sw{background:var(--c)}
+.sat-classes i.pl-sw.circle{border-radius:50%;box-shadow:0 0 0 1.5px #fff,0 0 0 2.5px rgba(0,0,0,.2)}
+.sat-classes i.pl-sw.line{height:3px;width:16px;vertical-align:2px;box-shadow:none}
+#pl-foot{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin-top:4px}
+.pl-ext{display:flex;gap:6px;width:100%}
+.pl-ext input{flex:1;min-width:0}
+.pl-ask{border:1px solid var(--line, #ddd);border-radius:8px;padding:8px 10px;background:rgba(214,51,108,.06);width:100%;box-sizing:border-box}
+.pl-ask p{margin:0 0 6px}
+.pl-ask .row{display:flex;gap:6px}

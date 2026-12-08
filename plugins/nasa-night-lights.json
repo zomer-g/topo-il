@@ -1,0 +1,20 @@
+{
+  "id": "nasa-night-lights",
+  "name": "אורות בלילה 2016, NASA",
+  "description": "הארץ בלילה מהחלל: תאורת ערים, כבישים ומפעלים, פסיפס ללא עננים של החיישן VIIRS לשנת 2016 (Black Marble). כ-500 מטר לפיקסל.",
+  "tags": ["לילה", "תאורה", "זיהום אור", "לוויין", "ערים"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "NASA Earth Observatory / GIBS", "url": "https://earthobservatory.nasa.gov/features/NightLights"},
+  "license": "public-domain",
+  "license_url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance",
+  "credit": "NASA Black Marble 2016 (GIBS)",
+  "embed": true,
+  "profiles": ["eco", "geo", "edu"],
+  "data": {
+    "type": "raster",
+    "url": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png",
+    "tile_size": 256,
+    "maxzoom": 8
+  },
+  "layers": [{"type": "raster", "paint": {"raster-opacity": 0.85}}]
+}
