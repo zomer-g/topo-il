@@ -2,7 +2,8 @@
 
 The server accepts a name only when UPLOAD_ALLOW lists it with its SHA-256
 ("name:sha256,..."), and checks the hash after the last chunk. .pmtiles files
-land in tiles/, .npz files in routing/.
+land in tiles/, .npz files in routing/, .tif in downloads/,
+.sqlite (the place search index) in places/.
 
 Usage:
     python upload_tiles.py <file> [name_on_server]

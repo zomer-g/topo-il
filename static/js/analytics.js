@@ -18,7 +18,7 @@
 //                                          profile's layers (its public title)
 //   search_submit  kind (text | coords)     Enter in the search box (no text sent)
 //   search_pick    kind, pos, via (click | key)   a search result chosen: kind is tool, base, layer,
-//                                          over, place_mapi, place_osm, feature, coords, more, or recent_*;
+//                                          over, place_mapi, place_idx (our index), place_osm, feature, coords, more, or recent_*;
 //                                          pos its place in the list (no text, no place)
 //   search_scope   scope                    a filter chip (all | place | tool | layer | over | org:<tag>)
 //   search_empty   (none)                   typing found nothing local (counted, nothing else sent)

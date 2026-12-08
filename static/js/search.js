@@ -3,7 +3,9 @@
 // While typing (120 ms after the last key, from 2 characters), all from the browser:
 //   tools and base maps, the layers-panel toggles (commands.js reads them from the page),
 //   OVER's ~1,500 map layers (overlayers.js catalogue, fetched once on the first focus),
-//   and MAPI place names (placenames.js, a file of this site).
+//   and MAPI place names and CBS settlements (placenames.js, files of this site); plus, from
+//   our own server, OSM places, streets, addresses and marked trails (/api/places,
+//   server/places.py), asked after the same pause, stale requests aborted.
 // On Enter, once per search: Nominatim (its usage policy forbids search-as-you-type) and
 // OVER's search inside the layers' features (/api/tables/geo/search; quietly skipped while
 // OVER answers 404, so this site does not depend on it).
@@ -29,7 +31,7 @@ const RECENT = "topo-recent-search";
 // group: [title, cap on computers, cap on phones]
 const GROUPS = {
   recent: ["אחרונים", 6, 5], coords: ["נקודת ציון", 1, 1], tool: ["כלים ומפות רקע", 3, 3], layer: ["שכבות", 4, 3],
-  over: ["שכבות מ-OVER", 4, 3], place: ["מקומות", 5, 3], osm: ["מקומות ב-OpenStreetMap", 7, 5], feat: ["בתוך שכבות OVER", 8, 5],
+  over: ["שכבות מ-OVER", 4, 3], place: ["מקומות", 6, 4], osm: ["מקומות ב-OpenStreetMap", 7, 5], feat: ["בתוך שכבות OVER", 8, 5],
 };
 const SCOPES = [["all", "הכול"], ["place", "מקומות"], ["tool", "כלים"], ["layer", "שכבות"], ["over", "OVER"]];
 const SCOPED_CAP = 60;
@@ -52,6 +54,8 @@ let map, hooks, scope = "all", active = -1, timer = null, seq = 0, lastQ = "", e
 let options = [];            // the rows that can be picked, in order: { el, run, kind }
 let catalogue = null, places = null, local = null, localAt = 0;
 let featDown = false;        // OVER's feature search answered 404: skip it for this visit
+// /api/places: the answer for one query (normalised), and the request in flight
+let idx = { q: null, items: [] }, idxCtl = null, idxDown = false;
 
 // ---------- matching ----------
 // the query as alternatives: the words as typed, and each synonym swap (at most 6)
@@ -251,6 +255,55 @@ function coordsOf(q) {
   return a > b ? { lng: b, lat: a } : { lng: a, lat: b };   // in Israel lat (29-33) > lng (34-36)
 }
 
+// ---------- our place index (server/places.py) ----------
+// POST, so the typed text is not in any address or log. The answer is kept for the query
+// it belongs to; a newer query aborts the older request. Not ready yet or failed: the
+// group shows the local names only, and Enter still asks Nominatim.
+const IDX_KIND = { setl: "יישוב", area: "שכונה", rail: "תחנת רכבת", street: "רחוב", addr: "כתובת", stop: "תחנה" };
+function askIndex(q) {
+  const k = norm(q);
+  if (idxDown || k.length < 2 || idx.q === k || (idxCtl && idxCtl.k === k)) return;
+  if (idxCtl) idxCtl.abort();
+  const ctl = new AbortController();
+  ctl.k = k;
+  idxCtl = ctl;
+  const c = map.getCenter();
+  fetch("/api/places", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: ctl.signal,
+    body: JSON.stringify({ q, lng: +c.lng.toFixed(3), lat: +c.lat.toFixed(3), limit: 10 }),
+  }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((d) => {
+    if (idxCtl === ctl) idxCtl = null;
+    if (!d.ready) return;
+    idx = { q: k, items: d.r.map((x) => ({ p: { ...x, idx: true, key: norm(x.name) } })) };
+    if (!$("sr").hidden && norm($("q").value.trim()) === k) update(true);
+  }).catch((e) => {
+    if (idxCtl === ctl) idxCtl = null;
+    if (e && e.name === "AbortError") return;
+    if (e === 404) idxDown = true;   // an older server without the endpoint
+  });
+}
+// the local names (MAPI, CBS) and the index's in one list: local names that start with the whole query first
+// (the name itself or its start), then the index in its own order, then the other local
+// ones; the same name close by (5 km for a settlement, 2 km else) once
+function mergePlaces(local, cap) {
+  const k = norm($("q").value.trim());
+  const strong = [], weak = [];
+  for (const x of local) (x.n.startsWith(k) ? strong : weak).push(x);
+  const remote = idx.q === k ? idx.items : [];
+  const out = [];
+  for (const x of [...strong, ...remote, ...weak]) {
+    const p = x.p, key = p.key || norm(p.name);
+    const dup = out.find((o) => {
+      const d = o.p.kind === "setl" || p.kind === "setl" ? 0.05 : 0.02;
+      return (o.p.key || norm(o.p.name)) === key && Math.abs(o.p.lat - p.lat) < d && Math.abs(o.p.lng - p.lng) < d;
+    });
+    if (dup) { if (p.bbox && !dup.p.bbox) dup.p.bbox = p.bbox; continue; }
+    out.push(x);
+    if (out.length === cap) break;
+  }
+  return out;
+}
+
 // ---------- the local list (while typing) ----------
 function update(keep = false) {
   const q = $("q").value.trim();
@@ -288,7 +341,18 @@ function update(keep = false) {
       res.place.items = res.place.items.filter((x) => {
         if (seen.some((o) => o.n === x.n && Math.abs(o.p.lat - x.p.lat) < 0.02 && Math.abs(o.p.lng - x.p.lng) < 0.02)) return false;
         seen.push(x); return true;
-      }).slice(0, cap("place"));
+      });
+      askIndex(q);
+      const before = res.place.total;
+      res.place.items = mergePlaces(res.place.items, cap("place"));
+      res.place.total = Math.max(before, res.place.items.length);
+      // the index's names count too: the name itself 0, its start 1
+      const kq = norm(q);
+      for (const x of res.place.items) {
+        if (!x.p.idx) continue;
+        const b = x.p.key === kq ? 0 : x.p.key.startsWith(kq) ? 1 : 2;
+        if (res.place.best === null || b < res.place.best) res.place.best = b;
+      }
     }
     // groups with a strong match (the name itself, or a name starting with the query) come
     // first, in the fixed order; an exact place name beats looser tool and layer matches
@@ -320,7 +384,11 @@ function update(keep = false) {
     line(group("over", GROUPS.over[0]), p ? `OVER עמוס כרגע. נסו שוב בעוד ${p} שניות.` : overlayers.catalogueFailed() ? "שכבות OVER אינן זמינות כרגע." : '<span class="loading">טוען את רשימת השכבות...</span>');
   }
   if (vs && inScope("place") && !places) line(group("place", GROUPS.place[0]), '<span class="loading">טוען שמות מקומות...</span>');
-  if (counts.place) line(null, placenames.credit(res.place.items.map((x) => x.p)), "credit");
+  if (counts.place) {
+    const shownP = res.place.items.map((x) => x.p);
+    const local = shownP.filter((p) => !p.idx);
+    line(null, [local.length ? placenames.credit(local) : "", shownP.some((p) => p.idx) ? '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' : ""].filter(Boolean).join(" · "), "credit");
+  }
   const n = Object.values(counts).reduce((a, b) => a + b, 0);
   if (vs && !n) {
     line(null, scope === "all" || scope === "place" ? "אין כלים או שכבות בשם הזה. <b>Enter</b>: חיפוש מקום." : "לא נמצא דבר בסינון הזה. <b>הכול</b> מחפש בכל המקורות.");
@@ -360,6 +428,11 @@ function drawItem(g, k, it) {
   }
   if (k === "place") {
     const p = it.p;
+    if (p.idx) {
+      const what = IDX_KIND[p.kind], sub = [what, p.city].filter(Boolean).join(", ");
+      const bbox = p.bbox ? [p.bbox[1], p.bbox[3], p.bbox[0], p.bbox[2]] : null;   // [s, n, w, e] as Nominatim
+      return placeRow(g, { name: p.name, sub, lng: p.lng, lat: p.lat, bbox, kind: "place_idx" });
+    }
     return placeRow(g, { name: p.name, sub: placenames.KIND_HE[p.kind] + (p.ele != null ? `, ${m(p.ele)}` : ""), lng: p.lng, lat: p.lat, kind: "place_mapi" });
   }
 }
@@ -482,6 +555,10 @@ async function submit() {
       // a settlement, whose CBS point may lie far from OSM's centre) once
       const shown = options.filter((o) => o.kind === "place_mapi").map((o) => o.el);
       const mapi = (places || []).filter((x) => shown.some((el) => el.querySelector(".t > span").textContent === x.p.name)).map((x) => x.p);
+      if (idx.q === norm(q)) {
+        const shownIdx = options.filter((o) => o.kind === "place_idx").map((o) => o.el.querySelector(".t > span").textContent);
+        for (const x of idx.items) if (shownIdx.includes(x.p.name)) mapi.push({ ...x.p, kind: x.p.kind === "setl" ? "setl" : x.p.kind });
+      }
       const rows = [];
       for (const r of rs) {
         const parts = r.display_name.split(",");

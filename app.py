@@ -11,6 +11,7 @@
 - /trails/{v}/{z}/{x}/{y}.pbf  OSM marked trails as vector tiles (pipeline/16_marked_trails.py), the same way
 - /api/meta         tile version and bounds, so the viewer can build tile URLs
 - /api/route        bike routing that weighs climbing (see server/router.py)
+- /api/places       place search while typing (POST, see server/places.py)
 - /api/weather/stations  public Netatmo stations over Israel (see server/weather.py)
 - /tiles/{name}     raw PMTiles with Range support (kept for older clients)
 - /download/{name}  data files offered on the about page (the DEM as GeoTIFF),
@@ -23,16 +24,17 @@ variable ("name:sha256,name2:sha256"), so no secret is needed and nothing
 else can be written. Clear UPLOAD_ALLOW when no upload is due: while a name is
 listed, anyone may start an upload for it (it is discarded unless the hash
 matches, but it costs storage and bandwidth until then). Files ending in .pmtiles land in tiles/, .npz in routing/,
-.tif in downloads/.
+.tif in downloads/, .sqlite in places/.
 """
 import hashlib, json, os, re, secrets, time
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import landing, router, weather
+from server import landing, places, router, weather
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -68,13 +70,14 @@ async def canonical_host(request, call_next):
 DEM = PMTilesSource(os.environ.get("DEM_NAME", "israel-dem.pmtiles"))
 ORTHO = PMTilesSource(os.environ.get("ORTHO_NAME", "mapi-ortho-2015.pmtiles"))
 TRAILS = PMTilesSource(os.environ.get("TRAILS_NAME", "israel-marked-trails.pmtiles"))
-NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.(pmtiles|npz|tif)$")
+NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.(pmtiles|npz|tif|sqlite)$")
 YEAR = "public, max-age=31536000, immutable"
 
 
 @app.on_event("startup")
 def startup():
     router.load_async()
+    places.load_async()
     weather.start()
     try:
         DEM.header()
@@ -206,6 +209,7 @@ def meta():
         "minzoom": h["min_zoom"], "maxzoom": h["max_zoom"],
         "bounds": [h["min_lon_e7"] / 1e7, h["min_lat_e7"] / 1e7, h["max_lon_e7"] / 1e7, h["max_lat_e7"] / 1e7],
         "routing": router.status(),
+        "places": places.status()["state"],
         "ortho2015": _tiles_meta(ORTHO, "ortho", "webp"),
         "trails": _tiles_meta(TRAILS, "trails", "pbf"),
     }
@@ -282,6 +286,25 @@ def _pt(s):
     if not (33.5 < lng < 36.5 and 29.0 < lat < 33.8):
         raise HTTPException(400, "נקודה מחוץ לאזור המפה")
     return lng, lat
+
+
+# Place search while typing. POST, so the typed text stays out of the address and therefore
+# out of access logs and the platform's traffic stats; nothing here logs or keeps it.
+# Answers {"ready": false, "r": []} until the index has loaded (the viewer then waits for Enter).
+@app.post("/api/places")
+async def places_search(request: Request):
+    try:
+        b = await request.json()
+        q = str(b.get("q") or "")[:80]
+        lng, lat = float(b.get("lng", 34.9)), float(b.get("lat", 31.9))
+        limit = max(1, min(int(b.get("limit", 8)), 20))
+    except Exception:
+        raise HTTPException(400, "bad request")
+    if not (-180 <= lng <= 180 and -90 <= lat <= 90):
+        lng, lat = 34.9, 31.9
+    r = await run_in_threadpool(places.search, q, lng, lat, limit)   # a few ms of SQLite off the event loop
+    return Response(json.dumps({"ready": r is not None, "r": r or []}, ensure_ascii=False),
+                    media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/route")
@@ -369,7 +392,7 @@ def object_size(c, key):
 PART_MAX = 64 << 20
 
 def _dest(name):
-    return {"npz": "routing/", "tif": "downloads/"}.get(name.rsplit(".", 1)[-1], "tiles/") + name
+    return {"npz": "routing/", "tif": "downloads/", "sqlite": "places/"}.get(name.rsplit(".", 1)[-1], "tiles/") + name
 
 def _incoming(name, key):
     if name not in allowed() or not NAME_RE.match(name):
@@ -422,7 +445,7 @@ async def up_finish(name: str, upload_id: str, key: str, request: Request):
 @app.get("/api/files")
 def files():
     out = []
-    for prefix in ("tiles/", "routing/", "downloads/"):
+    for prefix in ("tiles/", "routing/", "downloads/", "places/"):
         r = s3().list_objects_v2(Bucket=bucket(), Prefix=prefix)
         out += [{"name": o["Key"], "bytes": o["Size"]} for o in r.get("Contents", [])]
     return out

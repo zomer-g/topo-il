@@ -1,0 +1,14 @@
+{
+  "about": "Other names people search for, added to the matching names of an OSM place in the places index (pipeline/14_places_index.py). Each entry: name = the place's name as shown (name:he or name), optional kind and city (a part of the settlement or neighbourhood text) to pick one place, alt = the extra names. The build lists entries that matched nothing.",
+  "aliases": [
+    {"name": "בי\"ח איכילוב", "alt": ["איכילוב", "בית חולים איכילוב", "המרכז הרפואי תל אביב", "סוראסקי", "Ichilov"]},
+    {"name": "בית חולים תל השומר", "alt": ["שיבא", "בית חולים שיבא", "המרכז הרפואי שיבא", "תל השומר", "Sheba"]},
+    {"name": "רמב\"ם - הקריה הרפואית לבריאות האדם", "alt": ["רמבם", "בית חולים רמבם", "Rambam"]},
+    {"name": "מרכז רפואי רבין – קמפוס ביילינסון", "alt": ["בילינסון", "ביילינסון", "בית חולים בילינסון", "Beilinson"]},
+    {"name": "הדסה עין כרם", "alt": ["בית חולים הדסה", "הדסה", "Hadassah"]},
+    {"name": "בית חולים שערי צדק", "city": "מאה שערים", "alt": ["שערי צדק"]},
+    {"name": "תל אביב סבידור מרכז", "kind": "rail", "alt": ["סבידור", "תחנה מרכזית רכבת", "ארלוזורוב", "Savidor"]},
+    {"name": "תל אביב השלום", "kind": "rail", "alt": ["השלום", "עזריאלי"]},
+    {"name": "נמל תעופה בן גוריון", "alt": ["נתבג", "נתב\"ג", "שדה התעופה", "Ben Gurion Airport", "TLV"]}
+  ]
+}
