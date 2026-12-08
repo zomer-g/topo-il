@@ -1,0 +1,15 @@
+{
+  "id": "waymarked-cycling",
+  "name": "מסלולי אופניים (Waymarked Trails)",
+  "description": "מסלולי אופניים מסומנים מ-OSM, כפי ש-Waymarked Trails מצייר אותם.",
+  "tags": ["אופניים", "רכיבה"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "Waymarked Trails", "url": "https://cycling.waymarkedtrails.org/"},
+  "license": "CC-BY-SA-4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "credit": "מסלולים: Waymarked Trails, © תורמי OpenStreetMap",
+  "embed": true,
+  "profiles": ["ride"],
+  "data": {"type": "raster", "tile_size": 256, "minzoom": 8, "maxzoom": 17, "url": "https://tile.waymarkedtrails.org/cycling/{z}/{x}/{y}.png"},
+  "layers": [{"type": "raster", "paint": {"raster-opacity": 0.9}}]
+}

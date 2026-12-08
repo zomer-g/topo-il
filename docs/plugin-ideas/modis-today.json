@@ -1,0 +1,14 @@
+{
+  "id": "modis-today",
+  "name": "תצלום לוויין יומי (MODIS)",
+  "description": "תצלום הלוויין Terra של NASA מיום מסוים, ברזולוציה של כ-250 מטר: עננים, סופות אבק ועשן שריפות. מחליפים את התאריך בכתובת.",
+  "tags": ["לוויין", "עננים", "אבק", "שריפה"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "NASA GIBS", "url": "https://earthdata.nasa.gov/gibs"},
+  "license": "public-domain",
+  "license_url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance",
+  "credit": "NASA MODIS Terra (GIBS)",
+  "embed": true,
+  "data": {"type": "raster", "tile_size": 256, "maxzoom": 9, "url": "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_CorrectedReflectance_TrueColor/default/2026-12-01/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg"},
+  "layers": [{"type": "raster"}]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "openseamap",
+  "name": "סימוני ים (OpenSeaMap)",
+  "description": "מצופים, מגדלורים, נמלים ומעגנות לאורך החוף, מ-OpenSeaMap.",
+  "tags": ["ים", "מגדלור", "נמל", "שייט"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "OpenSeaMap", "url": "https://www.openseamap.org/"},
+  "license": "CC-BY-SA-4.0",
+  "license_url": "https://www.openseamap.org/index.php?id=impressum",
+  "credit": "סימוני ים: OpenSeaMap",
+  "embed": true,
+  "data": {"type": "raster", "tile_size": 256, "minzoom": 9, "maxzoom": 18, "url": "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png"},
+  "layers": [{"type": "raster"}]
+}

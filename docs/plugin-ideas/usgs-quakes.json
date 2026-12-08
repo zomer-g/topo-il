@@ -1,0 +1,21 @@
+{
+  "id": "usgs-quakes",
+  "name": "רעידות אדמה בחודש האחרון",
+  "description": "רעידות בעוצמה 2.5 ומעלה בכל העולם בשלושים הימים האחרונים, מהשירות הגאולוגי האמריקאי. נתונים חיים, מתעדכנים כל כמה דקות.",
+  "tags": ["רעידת אדמה", "סייסמי", "גאולוגיה"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "USGS Earthquake Hazards", "url": "https://earthquake.usgs.gov/earthquakes/feed/"},
+  "license": "public-domain",
+  "license_url": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
+  "credit": "רעידות: USGS",
+  "embed": true,
+  "profiles": ["geo", "edu"],
+  "data": {"type": "geojson", "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_month.geojson"},
+  "layers": [{"type": "circle", "paint": {
+    "circle-radius": ["interpolate", ["linear"], ["get", "mag"], 2.5, 4, 5, 10, 7, 22],
+    "circle-color": ["interpolate", ["linear"], ["get", "mag"], 2.5, "#f1c40f", 4.5, "#e67e22", 6, "#c0392b"],
+    "circle-opacity": 0.75, "circle-stroke-color": "#ffffff", "circle-stroke-width": 1}}],
+  "legend": [{"color": "#f1c40f", "label": "2.5", "kind": "circle"}, {"color": "#e67e22", "label": "4.5", "kind": "circle"}, {"color": "#c0392b", "label": "6 ומעלה", "kind": "circle"}],
+  "card": {"title": "place", "fallback": "רעידת אדמה", "fields": [{"field": "mag", "label": "עוצמה"}, {"field": "felt", "label": "דיווחי הרגשה"}],
+    "link": {"template": "https://earthquake.usgs.gov/earthquakes/eventpage/{net}{code}", "label": "ב-USGS"}}
+}

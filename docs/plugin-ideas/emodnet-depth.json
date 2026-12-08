@@ -1,0 +1,15 @@
+{
+  "id": "emodnet-depth",
+  "name": "עומק הים התיכון",
+  "description": "מפת עומקים של הים מול חופי הארץ, מהמאגר האירופי EMODnet (רשת של כ-115 מטר).",
+  "tags": ["ים", "עומק", "בתימטריה"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "EMODnet Bathymetry", "url": "https://emodnet.ec.europa.eu/en/bathymetry"},
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "credit": "עומקים: EMODnet Bathymetry",
+  "embed": true,
+  "profiles": ["geo", "edu", "hydro"],
+  "data": {"type": "raster", "tile_size": 256, "url": "https://ows.emodnet-bathymetry.eu/wms?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=mean_multicolour&STYLES=&FORMAT=image/png&TRANSPARENT=true&CRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}"},
+  "layers": [{"type": "raster", "paint": {"raster-opacity": 0.8}}]
+}
