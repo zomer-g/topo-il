@@ -65,6 +65,13 @@
 - Link: `sat=on:<ids joined by .>;v:<s2 view>;d:90;o:<opacity %>` (defaults tc, 30, 85 left out).
 - The annual Sentinel base map (`b=s2`) shows `#s2-note` past z14.5 ("10 מטר לפיקסל", button to the aerial photo), since 10 m is the sensor's limit.
 
+## Marked trails (layers panel "שבילים מסומנים", link key `mt`, research in `docs/osm-marked-trails.md`)
+- OSM marks sit on route relations (`type=route`, `route=hiking|foot|bicycle|mtb`, `network` lwn/rwn/nwn, lcn/rcn): the colour is the first colour of `osmc:symbol`, else the relation's `colour`, else the way's `colour` (`highway:colour` is not used in Israel). About 2,200 relations, 20,300 ways, 12,700 km. OpenFreeMap tiles carry route colours only on named ways (under 10%), so we build our own.
+- `pipeline/16_marked_trails.py`: one Overpass export (mirror fallback on 502/504; raw JSON kept in `Downloads/marked-trails/`), the routes per way plus mtb:scale, sac_scale, trail_visibility, written as vector PMTiles z8-14 in pure Python (`israel-marked-trails.pmtiles`, 7.2 MB). Upload like the DEM (`UPLOAD_ALLOW`, storage `tiles/<TRAILS_NAME>`); rerun monthly.
+- Server: `/trails/{ver}/{z}/{x}/{y}.pbf` (stored gzip, a year's cache, 204 for empty), `/api/meta` `trails` or null (layer hidden while null).
+- Drawn like the marks in the field (white band, colour core, thin dark edge), two routes on one way side by side, bike routes dashed, uncoloured bike routes grey; z8-9 only national and regional. Filter walk / bike / all: `mt=on:1`, `mt=k:w`, `mt=k:b`. Explore card: name or "שביל הליכה מסומן ב<צבע>", network, operator, OSM link, path type, difficulty. In the ride and hike profiles. The old `l-bike` toggle (cycleways only) is "שבילי אופניים (OSM)".
+- Next: trail names in search, `osm_id` into the bike graph (prefer marked singletracks), a "marked trail" kind in snapline.
+
 ## Ministry of Agriculture layers (`static/js/moag.js`, key `moag`, prototype)
 - Layers panel "משרד החקלאות": agricultural plots (`ag`, from z13), forest reserves (`fr`), fire buffers (`fb`), drainage sub-basins (`sb`), approved drainage works (`dw`), heritage trees (`ht`), soil groups (`sl`). Read live from the ministry's ArcGIS Online feature services (`services3.arcgis.com/Fqk0gVrfcnumlR5m`, CORS *, no key), the open-data Hub behind magal.moag.gov.il "מידע חופשי", listed on data.gov.il as `ministry_of_agriculture/gis` under the data.gov.il licence (credit required, no endorsement).
 - Each layer is fetched in fixed-zoom cells (`tz`) in view, envelope queries as GeoJSON, thinned per cell, paged past `maxRecordCount`, merged by OBJECTID; 4 in flight, 400-cell LRU, shared back-off on 429/5xx. Click card `#moag-card` in the explore panel. Heritage tree reporter name and e-mail are never requested.
