@@ -29,6 +29,11 @@ function build() {
       <label>גובה <input id="emb-hgt" type="text" inputmode="numeric" value="500" dir="ltr"></label>
       <span class="fine">בפיקסלים, או רוחב באחוזים (למשל 100%)</span>
     </div>
+    <label class="emb-tap">תפריט לקורא: <select id="emb-ui">
+      <option value="">כל הכלים, מפות הרקע והשכבות</option>
+      <option value="base.layers">מפות רקע ושכבות בלבד</option>
+      <option value="0">בלי תפריט, רק מה שבחרתם</option>
+    </select></label>
     <label class="emb-tap"><input type="checkbox" id="emb-tap"> המפה נטענת רק בלחיצה (תמונת תבליט עד אז; מתאים לדף ארוך או לכמה מפות בדף)</label>
     <textarea id="emb-code" dir="ltr" readonly rows="5" aria-label="קוד ההטמעה"></textarea>
     <p id="emb-note" class="fine emb-note" hidden></p>
@@ -46,7 +51,7 @@ function build() {
     size = b.dataset.s;
     render();
   };
-  $("emb-w").oninput = $("emb-hgt").oninput = $("emb-tap").onchange = render;
+  $("emb-w").oninput = $("emb-hgt").oninput = $("emb-tap").onchange = $("emb-ui").onchange = render;
   $("emb-code").onfocus = () => $("emb-code").select();
   $("emb-copy").onclick = async () => {
     try { await navigator.clipboard.writeText($("emb-code").value); toastOk("קוד ההטמעה הועתק"); }
@@ -73,8 +78,11 @@ function render() {
     if (!w) w = 800;
     if (!h || /%$/.test(h)) h = 500;
   }
-  const tap = $("emb-tap").checked;
-  const url = tap ? src.replace(/^([^#]*?)(\?[^#]*)?(#.*)?$/, (_, a, q, h) => a + (q ? q + "&" : "?") + "tap=1" + (h || "")) : src;
+  // extra keys before the "#map=" camera
+  const add = (u, kv) => u.replace(/^([^#]*?)(\?[^#]*)?(#.*)?$/, (_, a, q, h) => a + (q ? q + "&" : "?") + kv + (h || ""));
+  let url = src;
+  if ($("emb-ui").value) url = add(url, "ui=" + $("emb-ui").value);
+  if ($("emb-tap").checked) url = add(url, "tap=1");
   $("emb-preview").href = url;
   const style = "border:0" + (w === "100%" || /%$/.test(w) ? "" : ";max-width:100%");
   $("emb-code").value = `<iframe src="${esc(url)}" width="${w}" height="${h}" style="${style}" loading="lazy" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin" title="מפה לעם: מפה טופוגרפית של ישראל"></iframe>`;

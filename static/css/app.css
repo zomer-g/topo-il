@@ -758,6 +758,24 @@ html.embed #embed-brand{position:absolute;z-index:3;top:12px;left:50%;transform:
   border-radius:18px;box-shadow:var(--shadow);padding:6px 12px}
 html.embed #embed-brand svg{width:18px;height:18px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
 html.embed .maplibregl-ctrl-attrib{font-size:11px}
+/* the reader's menu (embedmenu.js): a button on the start side, its list under it; the side
+   panel moves down to leave the button free */
+#embed-menu-btn,#embed-menu{display:none}
+html.embed-menu #embed-menu-btn{position:absolute;z-index:7;top:12px;right:12px;display:flex;align-items:center;gap:6px;height:38px;padding:0 12px;
+  border:0;border-radius:19px;background:var(--bg);box-shadow:var(--shadow);font:inherit;font-size:14px;font-weight:700;color:var(--fg);cursor:pointer}
+html.embed-menu #embed-menu-btn svg{width:18px;height:18px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round}
+html.embed-menu #embed-menu-btn.on{background:var(--accent);color:#fff}
+html.embed-menu #embed-menu-btn.on svg{stroke:#fff}
+html.embed-menu #embed-menu:not([hidden]){position:absolute;z-index:8;top:56px;right:12px;display:block;width:250px;max-width:calc(100% - 24px);
+  max-height:calc(100% - 64px - var(--sheet-bot,26px));overflow:auto;background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:4px 12px 10px}
+#embed-menu h3{font-size:12.5px;color:var(--muted);font-weight:600;margin:10px 0 4px}
+#embed-menu .em-tools{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#embed-menu .em-tools button{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:9px;padding:6px 8px;font:inherit;font-size:13.5px;cursor:pointer;text-align:start;color:var(--fg)}
+#embed-menu .em-tools button svg{width:18px;height:18px;flex:none;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#embed-menu .em-tools button.on{border-color:var(--accent);background:var(--accent-2);font-weight:600}
+#embed-menu .chk{margin:5px 0;font-size:13.5px}
+@media (min-width:761px){ html.embed-menu #sheet{top:56px;max-height:calc(100% - 56px - var(--sheet-bot))} }
+@media (max-width:420px){ html.embed-menu #embed-menu-btn span{display:none} html.embed-menu #embed-menu-btn{width:38px;padding:0;justify-content:center} }
 /* no nav bar in an embed: the credits are one strip along the bottom edge (they wrap only
    when they are wider than the map), and a bottom or side panel stands just above it */
 html.embed{--sheet-bot:26px}

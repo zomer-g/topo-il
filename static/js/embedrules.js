@@ -13,7 +13,7 @@
 const BASES = { terrain: 1, streets: 1, osm: 1, m15: 1, s2: 1 };
 const MODES = { explore: 1, sight: 1, flight: 1, measure: 1 };
 const SAT = { lst: 1, sst: 1 };
-const KEEP = ["m", "b", "y", "l", "v", "x", "t", "cam", "explore", "sight", "flight", "measure", "sec", "mt", "sat", "trk", "pl"];
+const KEEP = ["m", "b", "y", "l", "v", "x", "t", "cam", "explore", "sight", "flight", "measure", "sec", "mt", "sat", "trk", "pl", "ui"];
 
 // names for the note in the embed dialog
 const TOOL = { ride: "מסלול רכיבה", dominance: "שולט ונשלט", drainage: "ניקוז", sun: "אור וצל" };

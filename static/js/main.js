@@ -30,6 +30,7 @@ import * as profiles from "./profiles.js";
 import * as embedcode from "./embedcode.js";
 import * as plugins from "./plugins.js";
 import * as embedapi from "./embedapi.js";
+import * as embedmenu from "./embedmenu.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -987,6 +988,8 @@ state.register("pl", plugins.pl, { mode: false });
 state.register("ext", plugins.extState, { mode: false });
 state.register("tl", timelapse, { mode: false });
 panesInit();
+// the reader's tools-and-layers menu in an embed (embedmenu.js; the host page limits it with "ui")
+if (EMBED) { embedmenu.init(); state.register("ui", embedmenu.uiState, { mode: false }); }
 state.restore({ map, camera: startHash }).finally(() => { restoring = false; }).then(() => {
   performance.mark("ready");
   // the host page's SDK (static/sdk/omap-embed.js) may talk to the embedded map from here on
