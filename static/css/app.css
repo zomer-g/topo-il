@@ -745,10 +745,12 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
    No header, search, nav bar, tools list or layers pane: the link decides what shows.
    The mode's own panel still opens (section chart, flight player). Credits stay open,
    and "מפה לעם ↗" opens the same view on the full site. */
-html.embed #top, html.embed #modes, html.embed #tool-chip,
+html.embed #top, html.embed #modes, html.embed #chip-x,
 html.embed #sheet-tools, html.embed #btn-locate, html.embed #pt-from, html.embed #pt-to,
 html.embed #s2-note .go, html.embed #tl-running{display:none !important}
 html.embed #tools{top:12px}
+/* the way back to a tool whose panel was closed (the page chose the tool, so no exit button) */
+html.embed #tool-chip,html.embed body:not(.sheet-closed) #tool-chip{top:auto;bottom:calc(var(--sheet-bot) + 4px);right:12px}
 @media (min-width:761px){ html.embed #sheet{top:12px;right:12px} }
 #embed-brand{display:none}
 html.embed #embed-brand{position:absolute;z-index:3;top:12px;left:50%;transform:translateX(-50%);display:flex;white-space:nowrap;align-items:center;gap:6px;
