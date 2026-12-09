@@ -20,6 +20,8 @@ import * as weather from "./weather.js";
 import * as overlayers from "./overlayers.js";
 import * as layerpanel from "./layerpanel.js";
 import * as search from "./search.js";
+import * as parcelcard from "./parcelcard.js";
+import * as parcelsearch from "./parcelsearch.js";
 import * as measure from "./measure.js";
 import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
@@ -530,6 +532,7 @@ $("pt-coord").onclick = () => {
 $("pt-clear").onclick = () => {
   ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
   for (const id of ["wx-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  parcelsearch.clear();
   sheetClose(); state.touch();
 };
 $("pt-view").onclick = () => { setMode("sight"); sight.placeObserver(ptLL); };
@@ -1011,4 +1014,13 @@ search.init(map, {
   ridePoint(k, ll) { ride.setPoint(k, ll); map.flyTo({ center: [ll.lng, ll.lat], zoom: Math.max(map.getZoom(), 12) }); },
   // a layer that is already on: the layers pane, with its chip flashing
   openLayers(key) { showPane("layers"); setTimeout(() => layerpanel.highlight(key), 50); },
+  // a parcel found by gush and helka: in explore, its point and the parcel card under it
+  // (null: close an earlier parcel's card)
+  parcel(p) {
+    if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
+    if (mode !== "explore") return;
+    for (const id of ["wx-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info"]) $(id).hidden = true;
+    explorePoint({ lng: p.lng, lat: p.lat });
+    parcelcard.openParcel(p.id);
+  },
 });

@@ -16,9 +16,9 @@
 //   base_change    base                     a base map button
 //   over_layer_add layer, via (search | pin) an OVER catalogue layer added from the search box or the
 //                                          profile's layers (its public title)
-//   search_submit  kind (text | coords)     Enter in the search box (no text sent)
+//   search_submit  kind (text | coords | parcel) Enter in the search box (no text sent)
 //   search_pick    kind, pos, via (click | key)   a search result chosen: kind is tool, base, layer,
-//                                          over, place_mapi, place_idx (our index), place_osm, feature, coords, more, or recent_*;
+//                                          over, place_mapi, place_idx (our index), place_osm, feature, coords, parcel (gush and helka), more, or recent_*;
 //                                          pos its place in the list (no text, no place)
 //   search_scope   scope                    a filter chip (all | place | tool | layer | over | org:<tag>)
 //   search_empty   (none)                   typing found nothing local (counted, nothing else sent)
@@ -189,7 +189,7 @@
     var v = e.target.value.trim();
     if (!v) return;
     via("search");
-    gtag("event", "search_submit", { kind: /^-?\d+(\.\d+)?\s*[, ]\s*-?\d+(\.\d+)?$/.test(v) ? "coords" : "text" });
+    gtag("event", "search_submit", { kind: /^-?\d+(\.\d+)?\s*[, ]\s*-?\d+(\.\d+)?$/.test(v) ? "coords" : /גוש|^\d+\s*[\/\-]\s*\d+$/.test(v) ? "parcel" : "text" });
   }, true);
 
   // --- files saved by a tool: modules save through a temporary <a download>

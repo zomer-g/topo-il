@@ -27,6 +27,14 @@ export function openParcel(id) {
   if (cache.has(id)) { show(cache.get(id)); return; }
   load(`gush=${g}&helka=${h}`, id);
 }
+/** The card's answer for a parcel, kept for openParcel (the search box's gush and helka). */
+export async function lookup(g, h) {
+  const id = `${g}-${h}`;
+  if (cache.has(id)) return cache.get(id);
+  const c = await fetchCard(`gush=${g}&helka=${h}`);
+  if (c.parcel && c.parcel.id) { cache.set(c.parcel.id, c); if (c.parcel.id !== id) cache.set(id, c); }
+  return c;
+}
 export function close() {
   cur = null; seq++;
   $("pc-card").hidden = true;

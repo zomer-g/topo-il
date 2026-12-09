@@ -15,12 +15,16 @@
 // Matching: every word must appear (Hebrew endings folded by stem()); a few synonym groups;
 // and when a group finds nothing, one typo (a letter missing, extra, wrong or swapped) per word.
 // Keyboard: arrows, Home/End, Enter, Escape (twice clears). aria: combobox + listbox.
+// Gush and helka ("גוש 6638 חלקה 12", "6638/12", "גוש 6638"): parcelsearch.js parses them and
+// the group "גוש וחלקה" offers the parcel (OVER's parcel card answer: outline, then the card in
+// explore) and the whole gush (a bbox from a file of this site, the outline from OVER).
 // Nothing typed is sent to analytics: analytics.js counts only the kind and the position of a pick.
 
 import * as commands from "./commands.js";
 import * as overlayers from "./overlayers.js";
 import * as placenames from "./placenames.js";
 import * as profiles from "./profiles.js";
+import * as parcels from "./parcelsearch.js";
 import { norm, stem } from "./layerpanel.js";
 import { toast, toastErr } from "./util.js";
 
@@ -30,7 +34,7 @@ const RECENT = "topo-recent-search";
 
 // group: [title, cap on computers, cap on phones]
 const GROUPS = {
-  recent: ["אחרונים", 6, 5], coords: ["נקודת ציון", 1, 1], tool: ["כלים ומפות רקע", 3, 3], layer: ["שכבות", 4, 3],
+  recent: ["אחרונים", 6, 5], coords: ["נקודת ציון", 1, 1], parcel: ["גוש וחלקה", 2, 2], tool: ["כלים ומפות רקע", 3, 3], layer: ["שכבות", 4, 3],
   over: ["שכבות מ-OVER", 4, 3], place: ["מקומות", 6, 4], osm: ["מקומות ב-OpenStreetMap", 7, 5], feat: ["בתוך שכבות OVER", 8, 5],
 };
 const SCOPES = [["all", "הכול"], ["place", "מקומות"], ["tool", "כלים"], ["layer", "שכבות"], ["over", "OVER"]];
@@ -245,7 +249,7 @@ function show(v) {
 function say(t) { $("sr-live").textContent = t; }
 const cap = (k) => (scope === "all" ? GROUPS[k][phone.matches ? 2 : 1] : SCOPED_CAP);
 const inScope = (k) => scope === "all" || scope === k || (scope === "layer" && (k === "layer" || k === "over" || k === "base"))
-  || (scope.startsWith("org:") && k === "over") || (scope === "place" && (k === "osm" || k === "feat" || k === "coords")) || (scope === "over" && k === "feat");
+  || (scope.startsWith("org:") && k === "over") || (scope === "place" && (k === "osm" || k === "feat" || k === "coords" || k === "parcel")) || (scope === "over" && k === "feat");
 const m = (v) => `${Math.round(v).toLocaleString("he-IL")} מ'`;
 
 function coordsOf(q) {
@@ -318,14 +322,20 @@ function update(keep = false) {
 
   const vs = q.length >= 2 ? variants(q) : null;
   const counts = {};
-  let order = ["coords", "tool", "layer", "over", "place"];
+  let order = ["coords", "parcel", "tool", "layer", "over", "place"];
   const res = {};
   const ll = coordsOf(q);
   if (ll && inScope("coords")) res.coords = { total: 1, best: 0, items: [ll] };
+  const pc = !ll && parcels.parse(q);
+  if (pc && inScope("parcel")) {
+    if (!parcels.ready() && !parcels.loadFailed()) parcels.load().then(() => { if (!$("sr").hidden) update(true); });
+    const items = pc.h ? [pc, { g: pc.g, h: null }] : [pc];
+    res.parcel = { total: items.length, best: 0, items };
+  }
   const loc = localItems();
   const tools = loc.filter((it) => it.kind === "tool" || it.kind === "base");
   const lays = loc.filter((it) => it.kind === "layer");
-  if (vs && !ll) {
+  if (vs && !ll && !pc) {
     // within a group, equal matches: the viewer's profile first (profiles.js)
     const pref = (a, b) => profiles.prefers(b.id) - profiles.prefers(a.id);
     if (inScope("tool") || inScope("base")) res.tool = rank(scope === "layer" ? tools.filter((t) => t.kind === "base") : tools, vs, cap("tool"), pref);
@@ -357,8 +367,9 @@ function update(keep = false) {
     // groups with a strong match (the name itself, or a name starting with the query) come
     // first, in the fixed order; an exact place name beats looser tool and layer matches
     const strong = (k) => res[k] && res[k].best !== null && res[k].best <= 1;
-    if (res.place && res.place.best === 0 && !strong("tool") && !strong("layer")) order = ["coords", "place", "tool", "layer", "over"];
-    order = [...order.filter((k) => k === "coords" || strong(k)), ...order.filter((k) => k !== "coords" && !strong(k))];
+    if (res.place && res.place.best === 0 && !strong("tool") && !strong("layer")) order = ["coords", "parcel", "place", "tool", "layer", "over"];
+    const first = (k) => k === "coords" || k === "parcel";
+    order = [...order.filter((k) => first(k) || strong(k)), ...order.filter((k) => !first(k) && !strong(k))];
   } else if (!vs && scope !== "all") {
     // a filter with an empty box: the whole short lists, or all of a source's layers
     if (scope === "tool") res.tool = { total: tools.length, items: tools };
@@ -379,11 +390,11 @@ function update(keep = false) {
     if (r.total > r.items.length && scope === "all") more(g, r.total - r.items.length, k === "tool" ? "tool" : k);
   }
   // loading and failures of the two files
-  if (vs && inScope("over") && !catalogue) {
+  if (vs && !pc && inScope("over") && !catalogue) {
     const p = overlayers.pausedFor();
     line(group("over", GROUPS.over[0]), p ? `OVER עמוס כרגע. נסו שוב בעוד ${p} שניות.` : overlayers.catalogueFailed() ? "שכבות OVER אינן זמינות כרגע." : '<span class="loading">טוען את רשימת השכבות...</span>');
   }
-  if (vs && inScope("place") && !places) line(group("place", GROUPS.place[0]), '<span class="loading">טוען שמות מקומות...</span>');
+  if (vs && !pc && inScope("place") && !places) line(group("place", GROUPS.place[0]), '<span class="loading">טוען שמות מקומות...</span>');
   if (counts.place) {
     const shownP = res.place.items.map((x) => x.p);
     const local = shownP.filter((p) => !p.idx);
@@ -394,7 +405,8 @@ function update(keep = false) {
     line(null, scope === "all" || scope === "place" ? "אין כלים או שכבות בשם הזה. <b>Enter</b>: חיפוש מקום." : "לא נמצא דבר בסינון הזה. <b>הכול</b> מחפש בכל המקורות.");
     if (q.length >= 3 && emptySent !== q && catalogue && places) { emptySent = q; document.dispatchEvent(new CustomEvent("topo:search-empty")); }
   }
-  if (vs && !ll && (scope === "all" || scope === "place" || scope === "over" || org)) {
+  if (counts.parcel) line(null, `גושים: ${parcels.credit()}. חלקות: דרך <a href="https://www.over.org.il/projects/nadlan" target="_blank" rel="noopener">גרסאות לעם</a>`, "credit");
+  if (vs && !ll && !pc && (scope === "all" || scope === "place" || scope === "over" || org)) {
     line(null, `<b>Enter</b>: חיפוש מקום גם ב-OpenStreetMap${featDown ? "" : " ובתוך שכבות OVER"}`, "hint");
   }
   if (!vs && scope === "layer") line(null, "הקלידו כדי לחפש גם בכ-1,500 שכבות של OVER.", "hint");
@@ -412,6 +424,7 @@ function drawItem(g, k, it) {
     return option(g, { name: `${it.lat.toFixed(5)}, ${it.lng.toFixed(5)}`, sub: "מעבר לנקודה", kind: "coords",
       run: () => hooks.goTo({ lng: it.lng, lat: it.lat, name: `${it.lat.toFixed(5)}, ${it.lng.toFixed(5)}` }) });
   }
+  if (k === "parcel") return parcelRow(g, it);
   if (k === "tool" || k === "layer") {
     const on = it.on ? it.on() : false;
     const sub = it.sub + (on ? (it.kind === "base" ? " (מוצגת)" : it.kind === "layer" ? " · דלוקה" : "") : "");
@@ -451,10 +464,66 @@ function placeRow(g, { name, sub, lng, lat, bbox, kind }) {
   return option(g, { name, sub, kind, extra, run: () => { remember({ k: "place", name, sub, lng, lat }); hooks.goTo({ lng, lat, name, bbox }); } });
 }
 
+// ---------- gush and helka (parcelsearch.js) ----------
+const parcelName = ({ g, h }) => (h ? `גוש ${g} חלקה ${h}` : `גוש ${g}`);
+function parcelRow(g, it, kind = "parcel") {
+  const info = parcels.gush(it.g);
+  const where = info ? info.place : parcels.ready() ? "לא נמצא במפת הגושים" : parcels.loadFailed() ? "" : "...";
+  const what = it.h ? "החלקה, קווי הגבול ופרטיה" : "הגוש כולו";
+  const sub = [where, what].filter(Boolean).join(" · ");
+  return option(g, { name: parcelName(it), sub, kind, run: () => runParcel(it) });
+}
+let parcelSeq = 0;
+async function runParcel({ g, h }) {
+  const my = ++parcelSeq;
+  remember({ k: "parcel", g, h: h || null, name: parcelName({ g, h }) });
+  await parcels.load();
+  if (my !== parcelSeq) return;
+  const info = parcels.gush(g);
+  parcels.clear();
+  hooks.parcel(null);   // the card of an earlier parcel
+  if (!h) return runGush(g, info, my);
+  // the gush first, so the map moves at once; the parcel's own outline follows
+  if (info) fit(info.bbox, 16, true);
+  let p;
+  try { p = await parcels.parcel(g, h); }
+  catch { if (my === parcelSeq) toastErr("לא ניתן להתחבר כרגע לגרסאות לעם, שמחזיק את מפת החלקות. נסו שוב בעוד רגע."); return; }
+  if (my !== parcelSeq) return;
+  if (!p) {
+    toastErr(info ? `לא נמצאה חלקה ${h} בגוש ${g} במאגר החלקות. מוצג הגוש כולו.` : `לא נמצאו גוש ${g} וחלקה ${h}.`);
+    if (info) runGush(g, info, my);
+    return;
+  }
+  parcels.outline(p.geometry);
+  fit(p.bbox, 18, true);
+  hooks.parcel(p);
+}
+async function runGush(g, info, my) {
+  if (!info) { toastErr(`גוש ${g} לא נמצא במפת הגושים של המרכז למיפוי ישראל.`); return; }
+  fit(info.bbox, 17);
+  try {
+    const fc = await parcels.gushShape(g, info.bbox);
+    if (my === parcelSeq && fc.features.length) parcels.outline(fc, "gush");
+  } catch { if (my === parcelSeq) toastErr("קווי הגוש לא נטענו מגרסאות לעם. המפה מראה את האזור שלו."); }
+}
+// fit an area, clear of the side panel (bottom sheet on phones) that explore is about to open
+function fit([w, s, e, n], maxZoom, opens = false) {
+  const base = phone.matches ? 40 : 80, pad = { top: base, bottom: base, left: base, right: base };
+  const sh = $("sheet"), m = map.getContainer().getBoundingClientRect();
+  if (sh && hooks.mode() === "explore" && (opens || !document.body.classList.contains("sheet-closed"))) {
+    const r = sh.getBoundingClientRect();
+    if (phone.matches) pad.bottom += Math.min(m.height * 0.45, 260);
+    else if (r.width && r.width < m.width / 2) {
+      if (r.left - m.left > m.width / 2) pad.right += m.right - r.left; else pad.left += r.right - m.left;
+    }
+  }
+  map.fitBounds([[w, s], [e, n]], { padding: pad, maxZoom, pitch: map.getPitch(), essential: true });
+}
+
 // ---------- recents (this browser only, never sent) ----------
 function recentGet() { try { return JSON.parse(localStorage.getItem(RECENT)) || []; } catch { return []; } }
 function remember(r) {
-  const key = (x) => x.k + ":" + (x.id || `${x.name}@${x.lat},${x.lng}`);
+  const key = (x) => x.k + ":" + (x.id || (x.k === "parcel" ? x.name : `${x.name}@${x.lat},${x.lng}`));
   const list = [r, ...recentGet().filter((x) => key(x) !== key(r))].slice(0, 8);
   try { localStorage.setItem(RECENT, JSON.stringify(list)); } catch {}
 }
@@ -465,6 +534,7 @@ function drawRecent() {
     if (r.k === "local") { const it = loc.find((x) => x.id === r.id); if (it) rows.push(["l", it]); }
     else if (r.k === "over") rows.push(["o", r]);
     else if (r.k === "place" && Number.isFinite(r.lat)) rows.push(["p", r]);
+    else if (r.k === "parcel" && r.g) rows.push(["g", r]);
     if (rows.length >= cap("recent")) break;
   }
   if (rows.length) {
@@ -475,14 +545,17 @@ function drawRecent() {
         const l = (catalogue && catalogue.find((c) => c.l.id === r.id)) || null;
         if (l) drawItem(g, "over", l);
         else option(g, { name: r.name, sub: "שכבה מ-OVER", kind: "over", title: r.name, run: () => runOver({ id: r.id, title: r.name }) });
+      } else if (t === "g") {
+        if (!parcels.ready()) parcels.load().then((ok) => { if (ok && !$("sr").hidden && !$("q").value.trim()) update(true); });
+        parcelRow(g, { g: r.g, h: r.h }, "recent_parcel");
       } else placeRow(g, { name: r.name, sub: r.sub, lng: r.lng, lat: r.lat, kind: "recent_place" });
     }
-    options.forEach((o) => { if (o.kind !== "recent_place") o.el.dataset.kind = "recent_" + o.kind; });
+    options.forEach((o) => { if (!o.kind.startsWith("recent_")) o.el.dataset.kind = "recent_" + o.kind; });
     line(null, '<button type="button" class="link" id="sr-clear">ניקוי האחרונים</button>', "hint");
     $("sr-clear").onmousedown = (e) => e.preventDefault();
     $("sr-clear").onclick = () => { try { localStorage.removeItem(RECENT); } catch {} update(); };
   } else {
-    line(null, 'הקלידו שם של מקום, נ"צ, כלי (למשל "ניקוז") או שכבה (למשל "מקלטים"). <kbd>Ctrl</kbd>+<kbd>K</kbd> מגיע לכאן מכל מקום.', "hint");
+    line(null, 'הקלידו שם של מקום, נ"צ, גוש וחלקה, כלי (למשל "ניקוז") או שכבה (למשל "מקלטים"). <kbd>Ctrl</kbd>+<kbd>K</kbd> מגיע לכאן מכל מקום.', "hint");
   }
 }
 
@@ -531,6 +604,8 @@ async function submit() {
   if (options[active]) return pick(options[active]);
   const ll = coordsOf(q);
   if (ll) { close(true); return hooks.goTo({ lng: ll.lng, lat: ll.lat, name: `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}` }); }
+  const pc = parcels.parse(q);
+  if (pc) { close(false); $("q").blur(); return runParcel(pc); }
   clearTimeout(timer);
   update();
   ul().querySelectorAll("li.hint").forEach((x) => x.remove());
@@ -628,6 +703,7 @@ export function open(sc = "all", q = "") {
 
 export function init(m, h) {
   map = m; hooks = h;
+  parcels.init(m);
   const q = $("q");
   q.addEventListener("focus", () => { loadData(); if (!q.value.trim() || $("sr").hidden) update(); });
   q.addEventListener("input", () => {
