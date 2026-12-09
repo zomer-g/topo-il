@@ -53,6 +53,12 @@ export const ORGS = [
   { tag: "GIS ירושלים", name: "שרת ה-GIS של עיריית ירושלים", credit: "עיריית ירושלים",
     test: (l) => l.org === "jerusalem-municipality" || /^append_jerusalem_gis_/.test(l.id || ""),
     prefix: /^עיריית ירושלים\s*[‐-―-]\s*/ },
+  // The Ministry of Environmental Protection's climate risk portal
+  // (israel-climate-risks.sviva.gov.il, ArcGIS FeatureServer layers): OVER source
+  // climate_risks, tables append_climate_risks_layer_*, titles "סיכוני אקלים", a dash, the layer.
+  { tag: "סיכוני אקלים", name: "פורטל סיכוני האקלים של המשרד להגנת הסביבה", credit: "המשרד להגנת הסביבה",
+    test: (l) => /^append_climate_risks_/.test(l.id || ""),
+    prefix: /^סיכוני אקלים\s*[‐-―-]\s*/ },
 ];
 export const orgOf = (l) => ORGS.find((o) => o.test(l));
 export const shortTitle = (l) => { const o = orgOf(l); return o ? l.title.replace(o.prefix, "") || l.title : l.title; };
@@ -199,6 +205,7 @@ function fromOver(d, st) {
   const lg = d.legend;
   if (!lg || !Array.isArray(lg.c) || !lg.c.length) return null;
   const props = d.props || [];
+  if (lg.t === "cb") return lg.f && props.includes(lg.f) ? fromBreaks(lg) : null;
   if (lg.t !== "uv" || !lg.f) return null;
   let fs = Array.isArray(lg.fs) && lg.fs.length > 1 ? lg.fs : [lg.f];
   let byLabel = false;
@@ -232,6 +239,36 @@ function fromOver(d, st) {
   if (st && st.f === out.f && st.k) out.k = st.k;
   return out;
 }
+// t "cb", class breaks of a number field: classes {v: [min, max], l, c}, each up to and
+// including its max (ArcGIS classMaxValue), the first from its min. The field is binned into
+// the class index ("0", "1", ...; "" outside them or without a number), which then works as a
+// unique value everywhere else (colour, hiding, the card, the link).
+function fromBreaks(lg) {
+  const cs = lg.c.filter((c) => c.c && !c.default && Array.isArray(c.v) && Number.isFinite(+c.v[1]))
+    .sort((a, b) => a.v[1] - b.v[1]);
+  if (!cs.length) return null;
+  const cb = [];
+  for (const c of cs) if (!cb.length || +c.v[1] > cb[cb.length - 1]) cb.push(+c.v[1]);
+  if (cb.length !== cs.length) return null;
+  const lo = Number.isFinite(+cs[0].v[0]) ? Math.min(+cs[0].v[0], cb[0]) : -1e12;
+  return { f: lg.f, cb, lo, dl: ", ", over: true,
+    c: cs.map((c, i) => ({ v: [String(i)], l: c.l || `${c.v[0]} - ${c.v[1]}`, c: c.c, d: !!c.d })) };
+}
+const EPS = 1e-9;
+function binExpr(lg) {
+  const x = ["to-number", ["get", lg.f], -1e12];
+  const e = ["step", x, ""];
+  if (lg.lo < lg.cb[0]) e.push(lg.lo, "0"); else e[2] = "0";
+  lg.cb.forEach((m, i) => e.push(m + EPS, i + 1 < lg.cb.length ? String(i + 1) : ""));
+  return ["case", ["==", one(lg.f), ""], "", e];
+}
+function binOf(lg, raw) {
+  if (raw == null || String(raw).trim() === "") return "";
+  const x = +raw;
+  if (!Number.isFinite(x) || x < lg.lo) return "";
+  const i = lg.cb.findIndex((m) => x < m + EPS);
+  return i < 0 ? "" : String(i);
+}
 // a "simple" legend: the layer's one colour in the source's own viewer
 function simpleColor(d) {
   const lg = d.legend;
@@ -240,8 +277,8 @@ function simpleColor(d) {
 }
 const vals = (c) => (Array.isArray(c.v) ? c.v : [c.v]).map(String);
 const one = (f) => ["to-string", ["coalesce", ["get", f], ""]];
-const KEY = (lg) => (lg.fs ? ["concat", ...lg.fs.flatMap((f, i) => (i ? [lg.dl, one(f)] : [one(f)]))] : one(lg.f));
-const keyOf = (lg, p) => (lg.fs ? lg.fs.map((f) => String(p[f] ?? "")).join(lg.dl) : String(p[lg.f] ?? ""));
+const KEY = (lg) => (lg.cb ? binExpr(lg) : lg.fs ?["concat", ...lg.fs.flatMap((f, i) => (i ? [lg.dl, one(f)] : [one(f)]))] : one(lg.f));
+const keyOf = (lg, p) => (lg.cb ? binOf(lg, p[lg.f]) : lg.fs ?lg.fs.map((f) => String(p[f] ?? "")).join(lg.dl) : String(p[lg.f] ?? ""));
 const otherCol = (lg) => (lg.other && lg.other.c) || "#8a8a8a";
 // MapLibre's match wants at least one label: [] stands for "no value"
 const matchIn = (lg, list, yes, no) => (list.length ? ["match", KEY(lg), list, yes, no] : no);
