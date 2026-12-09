@@ -22,6 +22,7 @@ import * as layerpanel from "./layerpanel.js";
 import * as search from "./search.js";
 import * as parcelcard from "./parcelcard.js";
 import * as parcelsearch from "./parcelsearch.js";
+import * as placefacts from "./placefacts.js";
 import * as measure from "./measure.js";
 import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
@@ -520,6 +521,8 @@ async function explorePoint(ll) {
   showPane("mode");
   if (low) sheetSet("peek");
   $("pt-ele").textContent = "...";
+  // the place under the point (OVER: settlement, address, gush and helka); not in an embed
+  if (!EMBED) placefacts.at(ll);
   const p = await call("point", { lng: ll.lng, lat: ll.lat });
   $("pt-ele").textContent = Number.isNaN(p.ele) || p.ele == null ? "אין נתונים" : Math.round(p.ele).toLocaleString("he-IL");
   $("pt-slope").textContent = Number.isNaN(p.slope) ? "-" : fmt.pct(p.slope, 1) + " (" + Math.round(Math.atan(p.slope / 100) * 180 / Math.PI) + "°)";
@@ -531,10 +534,13 @@ $("pt-coord").onclick = () => {
 };
 $("pt-clear").onclick = () => {
   ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
+  placefacts.clear();
   for (const id of ["wx-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   parcelsearch.clear();
   sheetClose(); state.touch();
 };
+// the full parcel card (deals, building, area) under the point's card, on demand
+placefacts.init({ more(id) { parcelcard.openParcel(id); $("pc-card").scrollIntoView({ behavior: "smooth", block: "start" }); } });
 $("pt-view").onclick = () => { setMode("sight"); sight.placeObserver(ptLL); };
 $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };

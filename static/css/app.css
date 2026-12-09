@@ -181,6 +181,12 @@ details.about .fine{margin:6px 0 0}
 .big small{font-size:13px;font-weight:400;color:var(--muted)}
 dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:6px 0;font-size:14px}
 dt{color:var(--muted)} dd{margin:0}
+/* the place under an explore click (placefacts.js) */
+#pt-place{background:var(--soft);border-radius:12px;padding:7px 10px;margin:4px 0 8px}
+#pf-name{margin:0 0 2px;font-weight:700;font-size:15px}
+#pt-place dl{margin:2px 0}
+#pt-place small{color:var(--muted)}
+#pf-more{font-size:13px;margin-top:2px}
 .pts{background:var(--soft);border-radius:12px;padding:8px 10px;margin:6px 0}
 .pt{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:14px}
 .dot{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#fff;font-style:normal;font-size:12px;font-weight:700;flex:none}
