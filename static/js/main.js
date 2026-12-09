@@ -796,6 +796,18 @@ addEventListener("resize", measureLeftBar);
 measureLeftBar();
 addEventListener("resize", measureModes);
 measureModes();
+// phones: the low "peek" panel does not scroll (overflow hidden), so a finger that tries
+// to scroll it, a tap on its text, or a wheel opens it to half, where it scrolls as usual
+let peekY = null;
+sheet.addEventListener("touchstart", (e) => { peekY = sheetState() === "peek" ? e.touches[0].clientY : null; }, { passive: true });
+sheet.addEventListener("touchmove", (e) => {
+  if (peekY == null || e.target.closest("#sheet-grip")) return;
+  if (peekY - e.touches[0].clientY > 10) { peekY = null; sheetSet("half"); }
+}, { passive: true });
+sheet.addEventListener("click", (e) => {
+  if (sheetState() === "peek" && !e.target.closest("button, a, input, select, label, #sheet-grip, [tabindex]")) sheetSet("half");
+});
+sheet.addEventListener("wheel", (e) => { if (sheetState() === "peek" && e.deltaY > 0) sheetSet("half"); }, { passive: true });
 let grip = null;
 const gripEl = $("sheet-grip");
 gripEl.addEventListener("pointerdown", (e) => {
