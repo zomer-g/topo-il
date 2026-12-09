@@ -324,13 +324,15 @@ function update(keep = false) {
   const counts = {};
   let order = ["coords", "parcel", "tool", "layer", "over", "place"];
   const res = {};
-  const ll = coordsOf(q);
+  // gush and helka win over a coordinate ("6638 12" is a parcel; "31.77 35.21" is not); a
+  // lone number ("11877") only adds the gush, when there is one, next to the other groups
+  const pq = parcels.parse(q), pc = pq && !pq.bare ? pq : null;
+  const ll = pc ? null : coordsOf(q);
   if (ll && inScope("coords")) res.coords = { total: 1, best: 0, items: [ll] };
-  const pc = !ll && parcels.parse(q);
-  if (pc && inScope("parcel")) {
+  if (pq && inScope("parcel")) {
     if (!parcels.ready() && !parcels.loadFailed()) parcels.load().then(() => { if (!$("sr").hidden) update(true); });
-    const items = pc.h ? [pc, { g: pc.g, h: null }] : [pc];
-    res.parcel = { total: items.length, best: 0, items };
+    const items = pq.h ? [pq, { g: pq.g, h: null }] : [pq];
+    if (pc || parcels.gush(pq.g)) res.parcel = { total: items.length, best: 0, items };
   }
   const loc = localItems();
   const tools = loc.filter((it) => it.kind === "tool" || it.kind === "base");
@@ -602,10 +604,12 @@ async function submit() {
   const q = $("q").value.trim();
   if (!q) return;
   if (options[active]) return pick(options[active]);
+  const pq = parcels.parse(q);
+  if (pq && !pq.bare) { close(false); $("q").blur(); return runParcel(pq); }
   const ll = coordsOf(q);
   if (ll) { close(true); return hooks.goTo({ lng: ll.lng, lat: ll.lat, name: `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}` }); }
-  const pc = parcels.parse(q);
-  if (pc) { close(false); $("q").blur(); return runParcel(pc); }
+  // a lone number that is a gush: the gush (a zip code or a house number would find nothing here)
+  if (pq && (await parcels.load()) && parcels.gush(pq.g)) { close(false); $("q").blur(); return runParcel(pq); }
   clearTimeout(timer);
   update();
   ul().querySelectorAll("li.hint").forEach((x) => x.remove());

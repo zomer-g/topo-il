@@ -189,7 +189,7 @@
     var v = e.target.value.trim();
     if (!v) return;
     via("search");
-    gtag("event", "search_submit", { kind: /^-?\d+(\.\d+)?\s*[, ]\s*-?\d+(\.\d+)?$/.test(v) ? "coords" : /גוש|^\d+\s*[\/\-]\s*\d+$/.test(v) ? "parcel" : "text" });
+    gtag("event", "search_submit", { kind: /^-?\d+(\.\d+)?\s*[, ]\s*-?\d+(\.\d+)?$/.test(v) ? "coords" : /גוש|חלק|גו"ח|^\d{3,6}\D{1,3}\d{1,5}$/.test(v) ? "parcel" : "text" });
   }, true);
 
   // --- files saved by a tool: modules save through a temporary <a download>

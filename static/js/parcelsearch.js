@@ -1,6 +1,8 @@
 // Search by gush and helka (Israeli land registry block and parcel) for the main search box.
 //
-// parse() reads "גוש 6638 חלקה 12", "ג' 6638 ח' 12", "6638/12", "6638-12" or "גוש 6638".
+// parse() reads "גוש 6638 חלקה 12", "11877 גוש", "ג' 6638 ח' 12", "גוש11877", "6638/12",
+// "6638-12", "6638 12", "6638.12", "גו"ח 6638/12/3" and many more (see parse), and a lone
+// number as a suggested gush.
 // Where is a gush: static/data/gush-index.json (pipeline/18_gush_index.py, MAPI's gush layer
 // via OVER), fetched on the first query that looks like one: bbox and place per gush.
 // A parcel: OVER's /api/nadlan/card?gush=&helka= through parcelcard.lookup (the same answer
@@ -17,26 +19,60 @@ let map = null, index = null, loading = null, failed = false;
 
 export function init(m) { map = m; }
 
-/** "גוש 6638 חלקה 12" and friends -> { g, h } (h null for a whole gush), else null. */
+// The words, as tokens: G gush, H helka, T sub-gush and S sub-helka (their numbers are
+// dropped: the registry answers by gush and helka), GH "gush and helka" (the numbers follow
+// in that order). A one-letter Hebrew prefix (בגוש, לחלקה, ובחלקה) is allowed; ג and ח
+// alone only right before a number. Longer phrases first.
+const L = "א-ת";
+const w = (re, tok) => [new RegExp(`(?<![${L}a-z])(?:[ובלמ]{1,2})?(?:${re})(?![${L}a-z])`, "g"), ` ${tok} `];
+const WORDS = [
+  w('גו"ח|גוש[ /-]*(?:ו|/)?[ ]*חלקה|ג/ח|ג"ח|gush[ /-]*helka|block[ /-]*parcel', "GH"),
+  w('תת[- ]?חלקה|ת"ח', "S"), w("תת[- ]?גוש", "T"),
+  w("גוש|גושים|ג'|ג[.]|gush|block", "G"), w("חלקה|חלקות|ח'|ח[.]|helka|parcel|plot", "H"),
+  [new RegExp(String.raw`(?<![${L}])[ובלמ]?ג(?=\s*[-:.]?\s*\d)`, "g"), " G "], [new RegExp(String.raw`(?<![${L}])[ובלמ]?ח(?=\s*[-:.]?\s*\d)`, "g"), " H "],
+  w("מס'|מס[.]|מספר|מס|no[.]?|nr[.]?|num", ""),
+];
+/** "גוש 6638 חלקה 12" and friends -> { g, h, bare } (h null for a whole gush; bare: a lone
+ *  number, only a suggestion), else null. Reads the words before or after the number,
+ *  without spaces ("גוש11877"), and any separator between gush and helka (/ \ - , . : ; |
+ *  _ space and dashes), plus a third number (sub-helka, dropped). */
 export function parse(q) {
-  const s = String(q || "").replace(/[״"]/g, '"').replace(/[׳`’]/g, "'").trim();
+  let s = String(q || "").toLowerCase().replace(/[״“”]/g, '"').replace(/[׳`’‘]/g, "'").replace(/[־–—]/g, "-").trim();
   if (!s || s.length > 60) return null;
-  const n = (x) => (x == null ? null : parseInt(x, 10));
-  const ok = (g, h) => g >= 1 && g <= 999999 && (h == null || (h >= 1 && h <= 99999)) ? { g, h } : null;
-  // the plain pair: 6638/12, 6638-12, 6638\12 (a helka of up to 5 digits; gush numbers
-  // start at 118, so 3 to 6 digits, and "1-2" is not one)
-  let m = s.match(/^(\d{3,6})\s*[/\\-]\s*(\d{1,5})$/);
-  if (m) return ok(n(m[1]), n(m[2]));
-  if (!/גוש|^ג'|\sג'|חלק|ח'/.test(s)) return null;
-  // words: גוש / ג' then a number (maybe "6638/12"); חלקה / ח' then a number; nothing else
-  // but punctuation and "תת גוש N" (left out: the registry answers by gush and helka)
-  const rest = s.replace(/תת[- ]?גוש\s*:?\s*\d+/, " ");
-  const g = rest.match(/(?:גוש|(?:^|\s)ג')\s*:?\s*(\d{1,6})(?:\s*[/\\-]\s*(\d{1,5}))?/);
-  const h = rest.match(/(?:חלקה|חלקות|(?:^|\s)ח')\s*:?\s*(\d{1,5})/);
-  if (!g) return null;
-  const left = rest.replace(g[0], " ").replace(h ? h[0] : "", " ").replace(/[\s,.:;'"()]+/g, "");
-  if (left) return null;
-  return ok(n(g[1]), g[2] ? n(g[2]) : h ? n(h[1]) : null);
+  const words = /[א-תa-z]/.test(s);
+  // no words: a coordinate ("31.77 35.21") or a decimal is not a parcel
+  if (!words && /\d[.,]\d+\s*[, ]\s*\d/.test(s) && /\d\.\d/.test(s)) return null;
+  for (const [re, tok] of WORDS) s = s.replace(re, tok);
+  if (/[א-תa-z]/.test(s)) return null;   // other words: a place, not a parcel
+  const toks = s.split(/[^0-9A-Z]+/).filter(Boolean);
+  if (!toks.length || toks.some((t) => !/^(\d{1,6}|G|H|T|S|GH)$/.test(t))) return null;   // other words: not a parcel query
+  const isNum = (t) => /^\d+$/.test(t);
+  const used = new Set(), got = {};
+  // a word takes the number after it ("גוש 6638"), else the one before; when the text starts
+  // with a number and ends with a word ("12 חלקה 6638 גוש") the words follow their numbers
+  const back = isNum(toks[0]) && !isNum(toks[toks.length - 1]);
+  toks.forEach((t, i) => {
+    if (isNum(t) || t === "GH") return;
+    const a = i + 1 < toks.length && isNum(toks[i + 1]) && !used.has(i + 1) ? i + 1 : -1;
+    const b = i > 0 && isNum(toks[i - 1]) && !used.has(i - 1) ? i - 1 : -1;
+    const j = back ? (b >= 0 ? b : a) : (a >= 0 ? a : b);
+    if (j < 0) return;
+    used.add(j);
+    if (!(t in got)) got[t] = +toks[j];
+  });
+  const free = toks.map((t, i) => (isNum(t) && !used.has(i) ? +t : null)).filter((x) => x !== null);
+  let g = got.G, h = got.H;
+  if (g == null) g = free.shift();
+  if (h == null && free.length) h = free.shift();
+  if (free.length > 1) return null;          // a fourth number: something else
+  if (free.length && toks.includes("S")) return null;
+  const kw = toks.some((t) => !isNum(t));
+  if (g == null || g < 1 || g > 999999) return null;
+  if (h != null && (h < 1 || h > 99999)) return null;
+  // without words: gush numbers start at 118, so 3 to 6 digits ("1-2" is not one); a lone
+  // number is only a suggestion
+  if (!kw && g < 100) return null;
+  return { g, h: h ?? null, bare: !kw && h == null };
 }
 
 /** The gush index (once). Resolves to true when loaded. */
