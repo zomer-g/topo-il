@@ -217,7 +217,7 @@ function more(parent, n, sc, label) {
   return li;
 }
 function chips() {
-  const box = $("sr-scopes");
+  const box = $("sr-scopes"), keep = box.scrollLeft;
   box.innerHTML = "";
   const all = [...SCOPES, ...overlayers.ORGS.map((o) => ["org:" + o.tag, o.tag])];
   for (const [k, label] of all) {
@@ -230,7 +230,16 @@ function chips() {
     b.onclick = () => setScope(scope === k && k !== "all" ? "all" : k, true);
     box.appendChild(b);
   }
+  // phones scroll the row sideways (computers wrap it): keep where it was, and bring the
+  // chosen chip into view, which had sat cut off at the far end
+  box.scrollLeft = keep;
+  const on = box.querySelector(".on"), r = on && on.getBoundingClientRect(), br = box.getBoundingClientRect();
+  if (r && (r.left < br.left || r.right > br.right)) box.scrollLeft += r.left < br.left ? r.left - br.left - 8 : r.right - br.right + 8;
+  // the box says where it searches
+  const label = scope === "all" ? null : scope.startsWith("org:") ? scope.slice(4) : (SCOPES.find(([k]) => k === scope) || [])[1];
+  $("q").placeholder = label ? `חיפוש בתוך: ${label}` : PLACEHOLDER;
 }
+let PLACEHOLDER = "";
 function setActive(i, scroll = true) {
   if (options[active]) { options[active].el.classList.remove("sel"); options[active].el.setAttribute("aria-selected", "false"); }
   active = i;
@@ -321,6 +330,7 @@ function update(keep = false) {
   if (q.length < 2 && scope === "all") { drawRecent(); show(true); return; }
 
   const vs = q.length >= 2 ? variants(q) : null;
+  orgHits = [];
   const counts = {};
   let order = ["coords", "parcel", "tool", "layer", "over", "place"];
   const res = {};
@@ -368,6 +378,14 @@ function update(keep = false) {
     }
     // groups with a strong match (the name itself, or a name starting with the query) come
     // first, in the fixed order; an exact place name beats looser tool and layer matches
+    // a query that names a source ("אקלים", "ירושלים GIS"): a row for all its layers, first
+    if (scope === "all" && catalogue) {
+      orgHits = overlayers.ORGS.filter((o) => vs.some((v) => v.words.every((w) => has(norm(o.tag + " " + o.name), w))));
+      if (orgHits.length) {
+        res.over = res.over || { total: 0, best: null, items: [] };
+        res.over.best = Math.min(res.over.best ?? 1, 1);
+      }
+    }
     const strong = (k) => res[k] && res[k].best !== null && res[k].best <= 1;
     if (res.place && res.place.best === 0 && !strong("tool") && !strong("layer")) order = ["coords", "parcel", "place", "tool", "layer", "over"];
     const first = (k) => k === "coords" || k === "parcel";
@@ -384,10 +402,15 @@ function update(keep = false) {
 
   for (const k of order) {
     const r = res[k];
-    if (!r || !r.items.length) continue;
-    counts[k] = r.items.length;
+    if (!r || (!r.items.length && !(k === "over" && orgHits.length))) continue;
+    counts[k] = r.items.length + (k === "over" ? orgHits.length : 0);
     const title = k === "tool" && scope === "layer" ? "מפות רקע" : k === "over" && org ? `שכבות מ${org.name}` : GROUPS[k][0];
     const g = group(k, title, r.total > r.items.length ? `${r.items.length} מתוך ${r.total.toLocaleString("he-IL")}` : k === "over" && org ? `${r.total.toLocaleString("he-IL")}` : "");
+    if (k === "over") for (const o of orgHits) {
+      const n = catalogue.filter((c) => c.org === o).length;
+      const li = option(g, { name: `כל ${n.toLocaleString("he-IL")} השכבות של ${o.tag}`, sub: o.name, kind: "more", run: () => { $("q").value = ""; setScope("org:" + o.tag, true); } });
+      li.classList.add("more");
+    }
     for (const it of r.items) drawItem(g, k, it);
     if (r.total > r.items.length && scope === "all") more(g, r.total - r.items.length, k === "tool" ? "tool" : k);
   }
@@ -411,6 +434,7 @@ function update(keep = false) {
   if (vs && !ll && !pc && (scope === "all" || scope === "place" || scope === "over" || org)) {
     line(null, `<b>Enter</b>: חיפוש מקום גם ב-OpenStreetMap${featDown ? "" : " ובתוך שכבות OVER"}`, "hint");
   }
+  if (!vs && org && !catalogue) line(group("over", `שכבות מ${org.name}`), overlayers.catalogueFailed() ? "שכבות OVER אינן זמינות כרגע." : '<span class="loading">טוען את רשימת השכבות...</span>');
   if (!vs && scope === "layer") line(null, "הקלידו כדי לחפש גם בכ-1,500 שכבות של OVER.", "hint");
   if (!vs && (scope === "place" || scope === "over")) line(null, scope === "place" ? "הקלידו שם של מקום, הר, מעיין או יישוב." : "הקלידו שם של שכבה, למשל מקלטים או גני ילדים.", "hint");
   if (prev) { const i = options.findIndex((o) => o.el.id === prev); if (i >= 0) setActive(i, false); }
@@ -419,7 +443,7 @@ function update(keep = false) {
   clearTimeout(sayT);
   sayT = setTimeout(() => say(n ? `${n === 1 ? "תוצאה אחת" : n + " תוצאות"}: ` + order.filter((k) => counts[k]).map((k) => `${counts[k]} ${GROUPS[k][0]}`).join(", ") : vs ? "אין תוצאות" : ""), 600);
 }
-let sayT = null;
+let sayT = null, orgHits = [];
 
 function drawItem(g, k, it) {
   if (k === "coords") {
@@ -707,6 +731,7 @@ export function open(sc = "all", q = "") {
 
 export function init(m, h) {
   map = m; hooks = h;
+  PLACEHOLDER = $("q").placeholder;
   parcels.init(m);
   const q = $("q");
   q.addEventListener("focus", () => { loadData(); if (!q.value.trim() || $("sr").hidden) update(); });

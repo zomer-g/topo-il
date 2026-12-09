@@ -47,6 +47,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #sr[hidden]{display:none}
 #sr-scopes{display:flex;gap:5px;padding:8px 8px 6px;overflow-x:auto;scrollbar-width:none;flex:none;border-bottom:1px solid var(--line)}
 #sr-scopes::-webkit-scrollbar{display:none}
+@media (min-width:761px){#sr-scopes{flex-wrap:wrap;overflow:visible}}
 .sr-scope{flex:none;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:999px;padding:3px 11px;font:inherit;font-size:12.5px;cursor:pointer;white-space:nowrap}
 .sr-scope:hover{border-color:var(--accent)}
 .sr-scope.on{background:var(--accent);border-color:var(--accent);color:#fff}
