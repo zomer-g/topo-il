@@ -59,9 +59,33 @@ export const ORGS = [
   { tag: "סיכוני אקלים", name: "פורטל סיכוני האקלים של המשרד להגנת הסביבה", credit: "המשרד להגנת הסביבה",
     test: (l) => /^append_climate_risks_/.test(l.id || ""),
     prefix: /^סיכוני אקלים\s*[‐-―-]\s*/ },
+  // The Ministry of Communications' cellular coverage map (israelmoc.cellmaps.com, Ookla
+  // Speedtest medians per H3 hexagon and per municipality): OVER source moc_cellmaps, tables
+  // append_moc_cellmaps_*, nine layers, titles "מפת הסלולר של משרד התקשורת", a dash, the layer.
+  // Every place has one row per operator (and "Max", the best of them), stacked.
+  { tag: "קליטה סלולרית", name: "מפת קליטת הסלולר של משרד התקשורת", credit: "משרד התקשורת (נתוני Ookla Speedtest)",
+    test: (l) => /^append_moc_cellmaps_/.test(l.id || ""),
+    prefix: /^מפת הסלולר של משרד התקשורת\s*[‐-―-]\s*/ },
+  // The ministry's Tableau dashboard of antenna sites: OVER source moc_cellular, the current
+  // sites (main) and every half-year report since 2021 stacked (history), both titled
+  // "משרד התקשורת", a dash, "דשבורד אתרי הסלולר"; told apart here by table name.
+  { tag: "אתרי סלולר", name: "דשבורד אתרי הסלולר של משרד התקשורת", credit: "משרד התקשורת",
+    test: (l) => /^append_moc_cellular_/.test(l.id || ""),
+    prefix: /^משרד התקשורת\s*[‐-―-]\s*/,
+    short: (l) => (/_history_/.test(l.id) ? "אתרי הסלולר, כל הדיווחים מאז 2021 (חצי שנתיים)"
+      : /_main_/.test(l.id) ? "אתרי הסלולר, הדיווח האחרון" : null),
+    // OVER has no renderer for a Tableau sheet: colour the sites by network (company)
+    legend: (d) => (d.props || []).includes("חברה") && { t: "uv", f: "חברה", c: [
+      { v: "PHI", l: "PHI (פרטנר והוט)", c: "#8e24aa" },
+      { v: "פלאפון", l: "פלאפון", c: "#2b6cb0" },
+      { v: "CMG", l: "CMG (סלקום וגולן)", c: "#d7301f" },
+      { default: true, l: "אחר", c: "#666666" }] } },
 ];
 export const orgOf = (l) => ORGS.find((o) => o.test(l));
-export const shortTitle = (l) => { const o = orgOf(l); return o ? l.title.replace(o.prefix, "") || l.title : l.title; };
+export const shortTitle = (l) => {
+  const o = orgOf(l);
+  return o ? (o.short && o.short(l)) || l.title.replace(o.prefix, "") || l.title : l.title;
+};
 const GT_NAME = { POINT: "נקודות", MULTIPOINT: "נקודות", LINESTRING: "קווים", MULTILINESTRING: "קווים",
   POLYGON: "שטחים", MULTIPOLYGON: "שטחים" };
 
@@ -70,7 +94,9 @@ const on = [];                 // [{id, info, color, slot, visible, dense}]
 const infoCache = new Map();   // table -> geo-info
 const LEGENDS_URL = "/static/data/jerusalem-legends.json";
 let legendsP = null;
-let infoCtrl = null, noteT = null;
+let noteT = null;
+const infoP = new Map();    // table -> geo-info in flight
+const adding = new Map();   // table -> {title, p}: picked, geo-info not back yet
 
 // ---------- requests to OVER: pause on 429/5xx ----------
 let pauseUntil = 0, backoff = 0;
@@ -169,7 +195,7 @@ export async function findFeatures(q, { bbox, tables, limit = 8 } = {}) {
 }
 
 export const isOn = (table) => on.some((o) => o.id === table);
-export const count = () => on.length;
+export const count = () => on.length + adding.size;
 
 // ---------- layers on the map ----------
 const ids = (o) => [`x-ov${o.slot}-fill`, `x-ov${o.slot}-line`, `x-ov${o.slot}-pt`];
@@ -177,13 +203,22 @@ const src = (o) => `x-ov${o.slot}`;
 const POLY = ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]];
 const PT = ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]];
 
-async function info(table) {
-  if (infoCache.has(table)) return infoCache.get(table);
-  infoCtrl && infoCtrl.abort();
-  infoCtrl = new AbortController();
-  const d = await getJSON(`${API}/tables/${encodeURIComponent(table)}/geo-info`, infoCtrl.signal);
-  infoCache.set(table, d);
-  return d;
+// geo-info of a table OVER has not read for a while takes seconds (2 to 7 s seen on
+// 2026-12-10 for tables of 60k to 90k rows; then 0.1 s from its 6 h cache), so the search
+// list asks for it as soon as the pointer or the arrow keys rest on a row (prefetch).
+function info(table) {
+  if (infoCache.has(table)) return Promise.resolve(infoCache.get(table));
+  if (!infoP.has(table)) {
+    infoP.set(table, getJSON(`${API}/tables/${encodeURIComponent(table)}/geo-info`)
+      .then((d) => { infoCache.set(table, d); return d; })
+      .finally(() => infoP.delete(table)));
+  }
+  return infoP.get(table);
+}
+/** Warm geo-info for a layer the viewer may pick next (a row they point at). */
+export function prefetch(table) {
+  if (infoCache.has(table) || infoP.has(table) || pausedFor() > 0 || isOn(table)) return;
+  info(table).catch(() => {});
 }
 
 // ---------- legends ----------
@@ -195,7 +230,10 @@ function legends() {
 async function legendFor(table, d) {
   const st = orgOf(d) ? (await legends())[table] : null;
   const own = st && st.f && (d.props || []).includes(st.f) ? st : null;
-  return fromOver(d, own) || own;
+  // a source tag may lend a legend in OVER's shape where OVER has none (ORGS legend)
+  const org = !d.legend && orgOf(d);
+  const lent = org && org.legend ? org.legend(d) : null;
+  return fromOver(lent ? { ...d, legend: lent } : d, own) || own;
 }
 // OVER's geo-info legend is the source's own renderer (OVER PR #94): t "uv" (unique values
 // of field f, or of the fields fs joined by dl) or "simple" (one symbol). Classes {v, l, c,
@@ -320,16 +358,25 @@ function classOf(o, props) {
   return c ? { l: c.l, c: c.c } : { l: v.trim() || (lg.other && lg.other.l) || "ללא ערך", c: otherCol(lg) };
 }
 
-export async function add(table, { fit = false, quiet = false } = {}) {
-  if (on.some((o) => o.id === table)) return;
-  if (on.length >= MAX_ON) {
+/** Add a layer; resolves to its geo-info (undefined when it was on already). A picked layer
+ * shows at once as a waiting row in the panel (title: its name there) until geo-info is back. */
+export function add(table, { fit = false, quiet = false, title = "" } = {}) {
+  if (on.some((o) => o.id === table)) return Promise.resolve();
+  if (adding.has(table)) return adding.get(table).p;
+  if (count() >= MAX_ON) {
     if (!quiet) toastErr(`אפשר להציג עד ${MAX_ON} שכבות מ-OVER בבת אחת. הסירו שכבה כדי להוסיף אחרת.`);
-    throw new Error("too many");
+    return Promise.reject(new Error("too many"));
   }
+  const cat = (catalogue || []).find((c) => c.id === table);
+  const p = addNow(table, { fit, quiet }).finally(() => { adding.delete(table); renderOn(); });
+  adding.set(table, { title: title || (cat ? shortTitle(cat) : table), p });
+  renderOn();
+  return p;
+}
+async function addNow(table, { fit, quiet }) {
   let d;
   try { d = await info(table); }
   catch (e) {
-    if (e.name === "AbortError") throw e;
     if (!quiet) toastErr(pausedFor() ? "OVER עמוס כרגע. נסו שוב בעוד רגע." : "לא ניתן לטעון את השכבה מ-OVER.");
     throw e;
   }
@@ -366,6 +413,7 @@ export async function add(table, { fit = false, quiet = false } = {}) {
     if (!inView) map.fitBounds([[w, s0], [e, n]], { padding: 40, maxZoom: Math.max(mz, 12), pitch: map.getPitch() });
     else if (map.getZoom() < mz && (e - w) < 1.5) map.fitBounds([[w, s0], [e, n]], { padding: 40, maxZoom: Math.max(mz, 12) });
   }
+  return d;
 }
 
 function remove(table) {
@@ -405,7 +453,7 @@ function setVisible(o, v) {
 function renderOn() {
   const box = $("ov-on");
   box.innerHTML = "";
-  box.hidden = !on.length;
+  box.hidden = !on.length && !adding.size;
   for (const o of on) {
     const row = document.createElement("div");
     row.className = "ov-row";
@@ -426,7 +474,13 @@ function renderOn() {
     o.row = row;
     box.appendChild(row);
   }
-  $("ov-max").hidden = on.length < MAX_ON;
+  for (const [, a] of adding) {
+    const row = document.createElement("div");
+    row.className = "ov-row ov-wait";
+    row.innerHTML = `<p class="fine"><span class="loading">טוענת את "${esc(a.title)}" מ-OVER...</span></p>`;
+    box.appendChild(row);
+  }
+  $("ov-max").hidden = count() < MAX_ON;
   scheduleNote();
 }
 
@@ -497,9 +551,13 @@ function notes() {
     else {
       let dense = false;
       try { dense = map.querySourceFeatures(src(o), { sourceLayer: "_over" }).length > 0; } catch { /* not loaded yet */ }
-      if (dense) t = `צפוף מדי כאן: בכל אריח מוצגות עד ${o.info.max_features_per_tile || 2000} ישויות בלבד. התקרבו כדי לראות הכול.`;
+      let ready = true;
+      try { ready = map.isSourceLoaded(src(o)); } catch { /* removed meanwhile */ }
+      if (!ready) t = "טוען את הישויות מ-OVER...";
+      else if (dense) t = `צפוף מדי כאן: בכל אריח מוצגות עד ${o.info.max_features_per_tile || 2000} ישויות בלבד. התקרבו כדי לראות הכול.`;
     }
     el.textContent = t;
+    el.classList.toggle("loading", t === "טוען את הישויות מ-OVER...");
     el.hidden = !t;
   }
   if (p) noteT = setTimeout(notes, 1000);

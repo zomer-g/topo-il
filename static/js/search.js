@@ -26,7 +26,7 @@ import * as placenames from "./placenames.js";
 import * as profiles from "./profiles.js";
 import * as parcels from "./parcelsearch.js";
 import { norm, stem } from "./layerpanel.js";
-import { toast, toastErr } from "./util.js";
+import { toast, toastErr, notify } from "./util.js";
 
 const $ = (id) => document.getElementById(id);
 const phone = matchMedia("(max-width: 760px)");
@@ -187,7 +187,7 @@ function line(parent, text, cls = "note") {
   (parent || ul()).appendChild(li);
   return li;
 }
-function option(parent, { name, sub, kind, run, extra, title }) {
+function option(parent, { name, sub, kind, run, extra, title, warm }) {
   const li = document.createElement("li");
   li.className = "opt";
   li.id = `sr-o${options.length}`;
@@ -204,7 +204,7 @@ function option(parent, { name, sub, kind, run, extra, title }) {
   if (sub) { const s = document.createElement("small"); if (sub instanceof Node) s.appendChild(sub); else s.textContent = sub; t.appendChild(s); }
   li.appendChild(t);
   if (extra) li.appendChild(extra);
-  const o = { el: li, run, kind };
+  const o = { el: li, run, kind, warm };
   li.onclick = (e) => { if (e.target.closest("button")) return; pick(o); };
   li.onmousemove = () => { if (active !== options.indexOf(o)) setActive(options.indexOf(o), false); };
   options.push(o);
@@ -240,6 +240,7 @@ function chips() {
   $("q").placeholder = label ? `חיפוש בתוך: ${label}` : PLACEHOLDER;
 }
 let PLACEHOLDER = "";
+let warmT = 0;
 function setActive(i, scroll = true) {
   if (options[active]) { options[active].el.classList.remove("sel"); options[active].el.setAttribute("aria-selected", "false"); }
   active = i;
@@ -248,6 +249,8 @@ function setActive(i, scroll = true) {
     o.el.classList.add("sel"); o.el.setAttribute("aria-selected", "true");
     $("q").setAttribute("aria-activedescendant", o.el.id);
     if (scroll) o.el.scrollIntoView({ block: "nearest" });
+    clearTimeout(warmT);
+    if (o.warm) warmT = setTimeout(o.warm, 150);
   } else $("q").removeAttribute("aria-activedescendant");
 }
 function show(v) {
@@ -463,7 +466,7 @@ function drawItem(g, k, it) {
     else sub.append(overlayers.srcName(l));
     if (l.n) sub.append(` · ${l.n >= 100 ? "כ-" : ""}${Math.round(l.n).toLocaleString("he-IL")} ישויות`);
     if (isOn) sub.append(" · מוצגת");
-    return option(g, { name: overlayers.shortTitle(l), sub, kind: "over", title: l.title, run: () => runOver(l) });
+    return option(g, { name: overlayers.shortTitle(l), sub, kind: "over", title: l.title, run: () => runOver(l), warm: () => overlayers.prefetch(l.id) });
   }
   if (k === "place") {
     const p = it.p;
@@ -616,10 +619,22 @@ async function runOver(l, { fly = true } = {}) {
     hooks.openLayers("ov");
     return false;
   }
-  try { await overlayers.add(l.id, { fit: fly, quiet: false }); }
-  catch { return false; }
+  // geo-info can take seconds on OVER (a table it has not read lately), so say so at once;
+  // the layers panel shows a waiting row meanwhile
+  const name = overlayers.shortTitle(l);
+  const busy = notify(`טוענת את השכבה "${name}" מ-OVER...`, { type: "loading" });
+  let d;
+  try { d = await overlayers.add(l.id, { fit: fly, quiet: true, title: name }); }
+  catch (e) {
+    busy();
+    if (e && e.message === "too many") toastErr(`אפשר להציג עד ${overlayers.MAX_ON} שכבות מ-OVER בבת אחת. הסירו אחת כדי להוסיף אחרת.`);
+    else notify(overlayers.pausedFor() ? `OVER עמוס כרגע, "${name}" לא נטענה.` : `לא ניתן לטעון את "${name}" מ-OVER.`,
+      { type: "error", ms: 12000, action: { label: "ניסיון חוזר", fn: () => runOver(l, { fly }) } });
+    return false;
+  }
   remember({ k: "over", id: l.id, name: l.title });
-  toast(`נוספה: ${overlayers.shortTitle(l)}`);
+  const mz = d && d.mz;
+  toast(mz != null && map.getZoom() < mz - 0.5 ? `נוספה: ${name}. היא מוצגת מזום ${mz}, התקרבו כדי לראות.` : `נוספה: ${name}`);
   return true;
 }
 
