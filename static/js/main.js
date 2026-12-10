@@ -785,6 +785,21 @@ function measureModes() {
   if (r.height) document.documentElement.style.setProperty("--sheet-bot", Math.round(Math.max(innerHeight, vh) - r.top + 8) + "px");
 }
 new ResizeObserver(measureModes).observe(modesEl);
+// computers: the brand heads the nav rail and the help menu ends it, so the search box
+// lines up with the panel; phones keep them in the top row. --sr-h is the open search
+// list's height, which moves the panel down below it.
+const brandEl = document.querySelector("#top .brand"), menuWrap = $("menu-wrap"), topEl = $("top");
+function railPlace() {
+  if (phone.matches) { topEl.prepend(menuWrap); topEl.prepend(brandEl); }
+  else { modesEl.prepend(brandEl); modesEl.append(menuWrap); }
+}
+phone.addEventListener("change", railPlace);
+railPlace();
+const srEl = $("sr");
+new ResizeObserver(() => {
+  const h = srEl.hidden || phone.matches ? 0 : srEl.offsetHeight;
+  document.documentElement.style.setProperty("--sr-h", h ? h + "px" : "0px");
+}).observe(srEl);
 // desktop: docks and the tool chip start beside the tool column (the map controls)
 const toolsEl = $("tools");
 function measureLeftBar() {

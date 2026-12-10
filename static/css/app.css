@@ -455,7 +455,24 @@ body.recording #fly-rec{pointer-events:auto}
   #modes{top:66px;right:12px;left:auto;bottom:auto;transform:none;flex-direction:column;gap:2px;padding:4px;border-radius:14px}
   #modes button{width:62px;min-width:0;padding:7px 2px 6px;gap:2px;font-size:11.5px;border-radius:10px}
   #modes svg{width:20px;height:20px}
-  #sheet{right:90px;top:66px}
+  /* the brand and the help menu sit in the rail (main.js moves them), so the search box
+     takes the panel's column: same width, and its list pushes the panel down (--sr-h,
+     the open list's height) instead of covering it */
+  #modes{top:12px}
+  #modes .brand{flex-direction:column;justify-content:center;gap:1px;width:62px;height:auto;padding:6px 2px 5px;box-shadow:none;border-radius:10px;font-size:12px;margin-bottom:2px}
+  #modes .brand svg{width:22px;height:22px}
+  #modes #menu-wrap{position:static;border-top:1px solid var(--line);margin-top:2px;padding-top:2px}
+  #modes #btn-help{flex-direction:column;width:62px;height:auto;padding:7px 2px 6px;gap:2px;font-weight:400;box-shadow:none;border-radius:10px;background:transparent;color:inherit;line-height:1.15}
+  #modes #btn-help:hover{background:var(--accent-2);filter:none}
+  #modes #btn-help.on{background:var(--accent);color:#fff}
+  #modes #btn-help>span{white-space:normal}
+  #modes #btn-help .chev{display:none}
+  #modes #menu{top:0;right:calc(100% + 8px);max-height:calc(100vh - 24px);overflow:auto}
+  #top{right:90px;max-width:none}
+  #search{width:330px}
+  #sr{width:100%;max-width:none}
+  body:not(.sheet-closed) #sr{max-height:45vh}
+  #sheet{right:90px;top:calc(66px + var(--sr-h,0px));max-height:calc(100% - 160px - var(--sr-h,0px))}
   #tools{width:62px}
   .tgroup .tool{width:62px}
   .dock{left:var(--lbar-w,80px);right:434px;bottom:48px}
@@ -658,7 +675,8 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 /* phones: the nav bar names the running tool */
 /* computers: on the start side, beside the nav rail, or left of the panel while another pane is open */
 @media (min-width:761px){
-  #tool-chip{top:66px;right:90px}
+  #tool-chip{top:calc(66px + var(--sr-h,0px));right:90px}
+  body:not(.sheet-closed) #tool-chip{top:66px}
   body:not(.sheet-closed) #tool-chip{right:432px}
 }
 
