@@ -323,7 +323,7 @@ body.recording #fly-rec{pointer-events:auto}
   /* the column ends above the panel; when it does not fit it wraps into a second column
      (ltr, so the new column grows into the map, not off the edge) */
   #tools{top:66px;gap:6px;flex-wrap:wrap;direction:ltr;align-content:flex-start;
-    max-height:calc(100vh - 76px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px));max-height:calc(100dvh - 76px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px))}
+    max-height:calc(100vh - 102px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px));max-height:calc(100dvh - 102px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px))}
   /* below two rows of room (a tall panel on a short screen) the panel covers the column */
   body.tools-hide #tools{display:none}
   .tool{width:38px;height:38px;border-radius:11px}
@@ -366,9 +366,12 @@ body.recording #fly-rec{pointer-events:auto}
   body.flying #cam{display:none}
   /* keep the credits above the mode bar and the panel */
   /* open credits stop short of the tool column (two columns wide at most) */
-  .maplibregl-ctrl-bottom-right{bottom:calc(var(--sb) + var(--sheet-h,0px) - 4px);max-width:calc(100% - 100px)}
+  .maplibregl-ctrl-bottom-right{bottom:calc(var(--sb) + var(--sheet-h,0px) - 4px);max-width:calc(100% - 130px)}
   body.sheet-full:not(.flying) .maplibregl-ctrl-bottom-right{display:none}
-  .maplibregl-ctrl-bottom-left{bottom:auto;top:66px;left:auto;right:8px}
+  /* the scale sits at the bottom on the start of the credits' line, above the panel and any dock */
+  .maplibregl-ctrl-bottom-left{bottom:calc(var(--sb) + var(--sheet-h,0px) + var(--dock-h,0px) - 4px);left:0}
+  body.flying .maplibregl-ctrl-bottom-left{bottom:calc(74px + max(10px,env(safe-area-inset-bottom)))}
+  body.sheet-full:not(.flying) .maplibregl-ctrl-bottom-left{display:none}
 }
 
 /* a phone on its side: too short for a bottom sheet, so the panel goes back to the side
@@ -381,8 +384,7 @@ body.recording #fly-rec{pointer-events:auto}
   body.sheet-closed .dock{right:8px}
   .maplibregl-ctrl-bottom-right{bottom:calc(var(--sb) - 4px);right:calc(min(330px,48%) + 8px);max-width:calc(52% - 108px)}
   body.sheet-closed .maplibregl-ctrl-bottom-right{right:0}
-  .maplibregl-ctrl-bottom-left{right:calc(min(330px,48%) + 16px)}
-  body.sheet-closed .maplibregl-ctrl-bottom-left{right:8px}
+  .maplibregl-ctrl-bottom-left{bottom:calc(var(--sb) + var(--dock-h,0px) - 4px)}
 }
 
 /* small pieces that follow the shared rules */
