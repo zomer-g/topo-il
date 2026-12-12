@@ -24,7 +24,7 @@
 //   search_empty   (none)                   typing found nothing local (counted, nothing else sent)
 //   file_open      tool, ext                a route or flight file opened (type only)
 //   file_export    tool, ext                a file saved from a tool (GPX, KML, STL, PNG, video...)
-//   file_download  file_name                the DEM GeoTIFF
+//   file_download  file_name                the DEM GeoTIFF, or the plugin skill ZIP
 //   nav_open       item                     a nav bar item; share: method (link | embed: iframe code copied)
 //                  item embed, via (share | menu)   the embed code dialog opened
 //                  item profile_page, profile   the ↗ beside a profile in the menu (its landing page)
@@ -103,7 +103,7 @@
   document.addEventListener("click", function (e) {
     var t = e.target.closest && e.target.closest("button, a, [role=button], li");
     if (!t) return;
-    if (t.matches("a[href^='/download/']")) { gtag("event", "file_download", { file_name: t.getAttribute("href").split("/").pop() }); return; }
+    if (t.matches("a[href^='/download/'], a[href^='/skills/']")) { gtag("event", "file_download", { file_name: t.getAttribute("href").split("/").pop() }); return; }
     if (t.dataset.nav === "share") { gtag("event", "share", { method: "link" }); return; }
     // the embed code dialog (embedcode.js): opened from the share notice or the menu, code copied
     if (t.id === "toast-embed" || t.id === "menu-embed") { gtag("event", "nav_open", { item: "embed", via: t.id === "menu-embed" ? "menu" : "share" }); return; }
