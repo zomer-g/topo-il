@@ -523,13 +523,17 @@ function setPast(on, t) {
     clearTimeout(timer); timer = null;
     if (pollAbort) pollAbort.abort();
     if (map.getSource(SRCT)) map.getSource(SRCT).setData(emptyFC);
+    const t0 = t != null ? t : Date.now() - HOUR;
     fetch("/api/aircraft/range").then((r) => r.json()).then((d) => {
       histFirst = d.first; if (d.rec) histRec = d.rec;
       if (histFirst) $("air-when").min = inputVal(histFirst);
+      // an hour back may be before the recording began: open on its start instead of
+      // "אין הקלטה" (unless a link asked for a time, or the viewer moved meanwhile)
+      if (t == null && past && playT === t0 && histFirst && histFirst > t0) seek(histFirst);
       info();
     }).catch(() => {});
     $("air-when").max = inputVal(Date.now());
-    seek(t != null ? t : Date.now() - HOUR);
+    seek(t0);
   } else {
     setPlaying(false);
     chunks.clear(); tracks = new Map();

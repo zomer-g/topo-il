@@ -49,6 +49,11 @@ def _load():
                 s3().download_file(bucket(), key, path + ".part")
                 os.replace(path + ".part", path)
         _graph = Graph(path)
+        if not os.environ.get("BIKE_GRAPH_PATH"):
+            # every array is in memory now; /tmp may be RAM in the container, and during a
+            # deploy two processes overlap, so the 179 MB copy would count twice
+            try: os.remove(path)
+            except OSError: pass
         _status["state"] = "ready"
         print(f"bike graph ready in {time.time()-t0:.1f}s: {_graph.N} nodes", flush=True)
     except Exception as e:  # keep serving tiles even when routing data is missing

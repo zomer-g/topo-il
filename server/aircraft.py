@@ -27,6 +27,8 @@ Data: adsb.lol, ODbL 1.0 (https://api.adsb.lol/docs, https://www.adsb.lol/docs/p
 import datetime, gzip, json, os, tempfile, threading, time, urllib.error, urllib.request
 from collections import OrderedDict
 
+from server import keep
+
 URL = "https://api.adsb.lol/v2/point/31.6/35.0/250"
 ASK_TTL = 90          # keep polling this long after the last viewer's request
 MIN_GAP = float(os.environ.get("AIRCRAFT_MIN_S", "12"))
@@ -46,7 +48,8 @@ _trails = {}                       # hex -> [[t_ms, lon, lat, alt_ft or None], .
 _hours = OrderedDict()             # "YYYYMMDDHH" -> [[t_ms, rows], ...] (an LRU of hour files)
 _hist = {"first": None, "lock": threading.Lock()}
 _state = {"last_ask": 0, "tokens": float(BURST), "refill_t": time.time(), "hold_until": 0,
-          "calls": 0, "errors": 0, "error": None, "last_call": 0, "started": False}
+          "calls": 0, "errors": 0, "error": None, "last_call": 0, "started": False, "kept": 0}
+KEEP_S = 60           # the bucket goes to storage at most this often, so a restart does not refill it
 
 
 def _rate():
@@ -258,9 +261,30 @@ def _call():
         s["errors"] += 1
         s["error"] = type(e).__name__
         s["hold_until"] = time.time() + 30
+    if s["last_call"] - s["kept"] >= KEEP_S:
+        s["kept"] = s["last_call"]
+        keep.save("aircraft", {"t": s["last_call"], "tokens": s["tokens"], "last_call": s["last_call"],
+                               "hold_until": s["hold_until"]})
+
+
+def _restore():
+    """Pick up the bucket where the last process left it, refilled for the time since."""
+    k = keep.load("aircraft")
+    if not k: return
+    now, s = time.time(), _state
+    try:
+        s["tokens"] = min(BURST, float(k["tokens"]) + max(0.0, now - float(k["t"])) * _rate())
+        s["refill_t"] = now
+        s["last_call"] = max(s["last_call"], float(k.get("last_call") or 0))
+        s["hold_until"] = max(s["hold_until"], float(k.get("hold_until") or 0))
+        s["kept"] = s["last_call"]
+        print(f"aircraft: kept bucket {s['tokens']:.1f} tokens", flush=True)
+    except (KeyError, TypeError, ValueError):
+        pass
 
 
 def _loop():
+    _restore()
     while True:
         now = time.time()
         if now - _state["last_ask"] > ASK_TTL:

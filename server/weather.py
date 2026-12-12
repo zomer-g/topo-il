@@ -27,6 +27,8 @@ One pass is about 70 to 100 requests, every 20 minutes.
 import datetime, hashlib, json, os, threading, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
+from server import keep
+
 API = "https://api.netatmo.com"
 REFRESH = 20 * 60
 KEY = "weather/netatmo-refresh.txt"
@@ -189,9 +191,22 @@ def _pass():
         _data.update(t=int(time.time()), s=stations)
         _status.update(state="ok" if stations else "error", error=err, failed=failed, calls=calls, pass_s=round(time.time() - t0), stations=len(stations), t=int(time.time()))
     print(f"weather: {len(stations)} stations in {calls} calls, {time.time() - t0:.0f} s", flush=True)
+    keep.save("netatmo", {"t": _data["t"], "s": stations, "calls": calls})
 
 
 def _loop():
+    # a pass that ran less than REFRESH ago (in the process a deploy replaced) is shown
+    # as it is, and the next pass waits for its turn: three deploys in 15 minutes used
+    # to run three full passes, the whole hourly quota
+    k = keep.load("netatmo")
+    if k and isinstance(k.get("s"), list):
+        age = time.time() - float(k.get("t") or 0)
+        if 0 <= age < REFRESH:
+            with _lock:
+                _data.update(t=int(k["t"]), s=k["s"])
+                _status.update(state="ok", stations=len(k["s"]), t=int(k["t"]), calls=0)
+            print(f"weather: kept pass from {age:.0f} s ago, next in {REFRESH - age:.0f} s", flush=True)
+            time.sleep(REFRESH - age)
     while True:
         try:
             _pass()

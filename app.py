@@ -30,7 +30,7 @@ listed, anyone may start an upload for it (it is discarded unless the hash
 matches, but it costs storage and bandwidth until then). Files ending in .pmtiles land in tiles/, .npz in routing/,
 .tif in downloads/, .sqlite in places/.
 """
-import hashlib, json, os, re, secrets, time
+import base64, hashlib, json, logging, os, re, secrets, time
 from html import escape
 from urllib.parse import quote, urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -45,6 +45,22 @@ from server import aircraft, landing, places, plugins, radar, router, weather
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
 app.add_middleware(GZipMiddleware, minimum_size=2000)
+
+
+SLOW_S = float(os.environ.get("SLOW_LOG_S", "1"))
+
+
+@app.middleware("http")
+async def slow_log(request, call_next):
+    # the access log has no timings, so a slow tail (p99 26 s on 2026-12-12) could not be
+    # traced; a request slower than SLOW_S prints its path (never the query) and its time
+    # to the first byte. A streamed download counts only until its headers.
+    t0 = time.monotonic()
+    resp = await call_next(request)
+    dt = time.monotonic() - t0
+    if dt >= SLOW_S:
+        print(f"slow: {request.method} {request.url.path} {resp.status_code} {dt:.2f} s", flush=True)
+    return resp
 
 
 @app.middleware("http")
@@ -86,6 +102,13 @@ async def framing(request, call_next):
         resp.headers["X-Frame-Options"] = "SAMEORIGIN"
     return resp
 
+
+# tiles the archives do not hold (all sea, or outside the photo sheets) answer with a
+# tile instead of a 404, which every browser logs as a red error near the coast:
+# DEM: a flat 512 px Terrarium tile at sea level with the no-data mark (blue 1, read as
+# NaN by analysis.worker.js); photo: one transparent pixel
+SEA_DEM = base64.b64decode("UklGRiwAAABXRUJQVlA4TCAAAAAv/8F/AAcQBcz+BwQCyf7eMxTR/4z//Oc///nPf/7zfw==")
+CLEAR_PX = base64.b64decode("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==")
 
 DEM = PMTilesSource(os.environ.get("DEM_NAME", "israel-dem.pmtiles"))
 ORTHO = PMTilesSource(os.environ.get("ORTHO_NAME", "mapi-ortho-2015.pmtiles"))
@@ -370,6 +393,16 @@ for _slug in landing.PAGES:
     app.get("/" + _slug)(_landing(_slug))
 
 
+@app.get("/robots.txt")
+def robots():
+    # pages and the map may be indexed; the API, tiles and downloads are not pages
+    body = ("User-agent: *\n"
+            "Disallow: /api/\nDisallow: /dem/\nDisallow: /ortho/\nDisallow: /trails/\n"
+            "Disallow: /radar/\nDisallow: /download/\nDisallow: /tiles/\nDisallow: /upload/\n"
+            "Disallow: /embed\n")
+    return Response(content=body, media_type="text/plain", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/favicon.ico")
 def favicon():
     # for clients that ask the root path without reading the page's <link>
@@ -455,6 +488,26 @@ def radar_status():
     return radar.status()
 
 
+@app.get("/api/status/mem")
+def mem_status():
+    # this process's memory (Linux /proc): now and its peak, plus what /tmp holds, which may
+    # be RAM in the container; a deploy overlaps two such processes for a short while
+    out = {}
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                k, _, v = line.partition(":")
+                if k in ("VmRSS", "VmHWM"):
+                    out[k.lower() + "_mb"] = round(int(v.split()[0]) / 1024)
+    except OSError:
+        pass
+    try:
+        out["tmp_mb"] = round(sum(e.stat().st_size for e in os.scandir("/tmp") if e.is_file()) / 2**20)
+    except OSError:
+        pass
+    return out
+
+
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "routing": router.status()["state"]}
@@ -496,11 +549,7 @@ def _tiles_meta(src, path, ext):
 
 @app.get("/dem/{ver}/{z}/{x}/{y}.webp")
 def dem_tile(ver: str, z: int, x: int, y: int):
-    data = DEM.get(z, x, y)
-    if not data:
-        # outside the data; let it be cached too, it will not appear later in this version
-        return Response(status_code=404, headers={"Cache-Control": "public, max-age=86400",
-                                                  "Access-Control-Allow-Origin": "*"})
+    data = DEM.get(z, x, y) or SEA_DEM
     return Response(content=data, media_type="image/webp",
                     headers={"Cache-Control": YEAR if ver == DEM.version else "no-cache",
                              "Access-Control-Allow-Origin": "*"})
@@ -513,8 +562,8 @@ def ortho_tile(ver: str, z: int, x: int, y: int):
     except Exception:
         data = None
     if not data:
-        return Response(status_code=404, headers={"Cache-Control": "public, max-age=86400",
-                                                  "Access-Control-Allow-Origin": "*"})
+        return Response(content=CLEAR_PX, media_type="image/webp",
+                        headers={"Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})
     return Response(content=data, media_type="image/webp",
                     headers={"Cache-Control": YEAR if ver == ORTHO.version else "no-cache",
                              "Access-Control-Allow-Origin": "*"})
