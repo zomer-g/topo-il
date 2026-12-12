@@ -812,6 +812,12 @@
   <button data-nav="files" title="קבצי מסלול: KML, KMZ, GPX, GeoJSON"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 18c1.5-4 3.5 0 5-4"/><circle cx="9" cy="11" r="1.3"/></svg><span>קבצים</span></button>
   <button data-nav="share" title="שיתוף: קישור לתצוגה הזאת"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4m-7.6 6.8 7.6 4.4"/></svg><span>שיתוף</span></button>
 </nav>
+<script>
+  // computers: the brand and the help menu sit in the rail (main.js railPlace keeps them there);
+  // moved here, before the first paint, so a reload does not show the old top row first
+  (function () { if (matchMedia("(max-width: 760px)").matches) return; var m = document.getElementById("modes"), t = document.getElementById("top");
+    m.prepend(t.querySelector(".brand")); m.append(document.getElementById("menu-wrap")); })();
+</script>
 
 <div id="readout" aria-live="off"></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
