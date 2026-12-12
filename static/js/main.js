@@ -35,6 +35,7 @@ import * as plugins from "./plugins.js";
 import * as embedapi from "./embedapi.js";
 import * as embedmenu from "./embedmenu.js";
 import * as air from "./aircraft.js";
+import * as sim from "./airsim.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -268,7 +269,7 @@ map.addControl(scale, "bottom-left");
 // A flight moves the camera with jumpTo, which fires "moveend" on every frame, so
 // the scale waits for the flight to stop.
 map.off("move", scale._onMove);
-map.on("moveend", () => { if (!flight.isPlaying()) scale._onMove(); });
+map.on("moveend", () => { if (!flight.isPlaying() && !sim.isPlaying()) scale._onMove(); });
 // credits always start open; on narrow screens MapLibre folds them to an (i)
 // once the map is dragged, which the OSM attribution guidelines allow
 const attrib = new maplibregl.AttributionControl(EMBED ? { compact: false } : {});
@@ -472,7 +473,7 @@ $("exag").onchange = () => settleCenter();
 // move the centre down to the ground without moving the camera at all.
 function settleCenter() {
   // the flight sets the centre itself (see cameraOptions in flight.js)
-  if (!map.terrain || map.isMoving() || flight.holdsCamera() || mousemode.orbiting()) return;
+  if (!map.terrain || map.isMoving() || flight.holdsCamera() || sim.holdsCamera() || mousemode.orbiting()) return;
   const cur = map.transform;
   const e = map.terrain.getElevationForLngLatZoom(cur.center, cur.tileZoom);
   if (!Number.isFinite(e) || Math.abs(e - cur.elevation) < 2) return;
@@ -547,7 +548,7 @@ $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
 
 // ---------- modes ----------
-const modules = { ride, sight, dominance, flight, drainage, sun, measure, air };
+const modules = { ride, sight, dominance, flight, drainage, sun, measure, air, sim };
 // Real estate and building heights are layers, not modes (docs/ux-research.md phase 3):
 // a toggle in the layers panel turns them on in any mode, their settings sit under the
 // toggle, and in explore a click adds their card under the point's card.
@@ -956,6 +957,7 @@ timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y,
 flight.init(map, { sheetMin });
 measure.init(map, { sheetMin, maxzoom: meta.maxzoom });
 air.init(map, { sheetMin });
+sim.init(map);
 
 // ---------- view state in the URL (see state.js and CLAUDE.md) ----------
 const LAYERS = { c: "l-contours", h: "l-hillshade", d: "l-buildings", k: "l-bike", w: "l-weather" };
