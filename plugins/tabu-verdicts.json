@@ -1,0 +1,49 @@
+{
+  "id": "tabu-verdicts",
+  "name": "פסקי דין של המפקחים על רישום מקרקעין",
+  "description": "פסקי דין והחלטות של המפקחים על רישום מקרקעין (סכסוכים בבתים משותפים: רכוש משותף, הרחבות, תמ\"א 38, רטיבות, הוצאות אחזקה), כל אחד בחלקה שבה עסק: כ-840 מתוך כ-1,770 שפורסמו מאז 2018. ממוקמים לפי גוש וחלקה, ובהעדרם לפי הכתובת או במרכז הגוש; פסקי דין בלי גוש ובלי כתובת לא מופיעים. הצבע לפי השנה. לחיצה מראה את התיק, הצדדים, תקציר ההחלטה וקישור למסמך.",
+  "tags": ["פסקי דין", "פסק דין", "מפקח", "מפקחת", "המפקחים על רישום מקרקעין", "רישום מקרקעין", "טאבו", "בית משותף", "רכוש משותף", "תמא 38", "משפט", "גוש וחלקה"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "משרד המשפטים, מאגר פסקי הדין של המפקחים, דרך גרסאות לעם", "url": "https://www.over.org.il/versions/9628311a-ce45-4d24-8e1f-126f7c4da5e7"},
+  "license": "gov.il",
+  "license_url": "https://www.gov.il/he/pages/terms_of_use",
+  "credit": "פסקי דין: משרד המשפטים, דרך גרסאות לעם",
+  "embed": false,
+  "updated": "2026-12-12",
+  "profiles": ["law"],
+  "data": {"type": "geojson", "url": "data/tabu-verdicts.geojson"},
+  "layers": [
+    {"type": "circle",
+     "layout": {"circle-sort-key": ["get", "year"]},
+     "paint": {
+       "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 3, 11, 5, 15, 8, 18, 11],
+       "circle-color": ["step", ["get", "year"], "#7f8c9a", 2021, "#2e86c1", 2023, "#8e44ad", 2025, "#d35400"],
+       "circle-opacity": 0.88,
+       "circle-stroke-color": "#ffffff",
+       "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 7, 0.6, 14, 1.6]
+     }}
+  ],
+  "legend": [
+    {"color": "#7f8c9a", "label": "2018 עד 2020", "kind": "circle"},
+    {"color": "#2e86c1", "label": "2021 עד 2022", "kind": "circle"},
+    {"color": "#8e44ad", "label": "2023 עד 2024", "kind": "circle"},
+    {"color": "#d35400", "label": "מ-2025", "kind": "circle"}
+  ],
+  "card": {
+    "title": "title",
+    "fallback": "פסק דין של המפקח על רישום מקרקעין",
+    "fields": [
+      {"field": "date", "label": "תאריך", "format": "date"},
+      {"field": "city", "label": "יישוב"},
+      {"field": "address", "label": "כתובת"},
+      {"field": "gh", "label": "גוש / חלקה"},
+      {"field": "inspector", "label": "המפקח/ת"},
+      {"field": "office", "label": "לשכה"},
+      {"field": "subject", "label": "תקציר"},
+      {"field": "plaintiffs", "label": "תובעים"},
+      {"field": "defendants", "label": "נתבעים"},
+      {"field": "how", "label": "מיקום על המפה", "values": {"p": "לפי גוש וחלקה", "a": "לפי הכתובת", "g": "במרכז הגוש (החלקה לא נמצאה)"}}
+    ],
+    "link": {"template": "https://free-justice.openapi.gov.il/free/moj/portal/rest/searchpredefinedapi/v1/SearchPredefinedApi/Documents/Tabu/{doc}", "label": "המסמך המלא ↗"}
+  }
+}

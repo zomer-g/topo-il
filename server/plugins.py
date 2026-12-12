@@ -28,6 +28,7 @@ LICENSES = {
     "CC-BY-SA-4.0": {"embed": True, "he": "CC BY-SA 4.0"},
     "ODbL-1.0": {"embed": True, "he": "ODbL"},
     "data.gov.il": {"embed": True, "he": "תנאי השימוש של data.gov.il"},
+    "gov.il": {"embed": False, "he": "תנאי השימוש של gov.il"},
     "CC-BY-NC-4.0": {"embed": False, "he": "CC BY-NC 4.0"},
     "CC-BY-NC-SA-4.0": {"embed": False, "he": "CC BY-NC-SA 4.0"},
     "permission": {"embed": False, "he": "באישור בעל הנתונים"},
@@ -43,7 +44,7 @@ TOP_KEYS = {"id", "name", "description", "tags", "author", "source", "license", 
 # card value formats: a date or a date and time (Israel time) from epoch milliseconds or ISO text;
 # a number rounded to 0-2 decimals
 FORMATS = {"date", "datetime", "round0", "round1", "round2"}
-PROFILES = {"ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco"}
+PROFILES = {"ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco", "avi", "law"}
 SECRET = re.compile(r"[?&](key|apikey|api_key|token|access_token|secret|sig|signature)=", re.I)
 
 

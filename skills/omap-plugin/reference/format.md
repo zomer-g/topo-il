@@ -17,14 +17,14 @@ One JSON object. Unknown keys at any level are rejected. Texts are plain (no `<`
 | `credit` | required | optional (defaults to `name`) | text, up to 120; shown on the map |
 | `embed` | optional | ignored (always off) | boolean; honoured only for licences marked "embed" |
 | `updated` | optional | optional | `YYYY-MM` or `YYYY-MM-DD` |
-| `profiles` | optional | optional | subset of ride, tree, agri, hydro, hike, plan, edu, geo, eco |
+| `profiles` | optional | optional | subset of ride, tree, agri, hydro, hike, plan, edu, geo, eco, avi, law |
 | `data` | required | required | see below |
 | `layers` | required (raster: optional) | same | 1 to 6 MapLibre layers |
 | `legend` | optional | optional | up to 20 rows |
 | `card` | optional | optional | vector and geojson only |
 
 Licences (embed allowed?): `public-domain` (yes), `CC0-1.0` (yes), `CC-BY-4.0` (yes),
-`CC-BY-SA-4.0` (yes), `ODbL-1.0` (yes), `data.gov.il` (yes), `CC-BY-NC-4.0` (no),
+`CC-BY-SA-4.0` (yes), `ODbL-1.0` (yes), `data.gov.il` (yes), `gov.il` (no), `CC-BY-NC-4.0` (no),
 `CC-BY-NC-SA-4.0` (no), `permission` (no).
 
 ## data

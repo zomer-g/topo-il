@@ -41,7 +41,7 @@
     geo: { q: "x=2", v: ["11/30.6/34.8/30/60", "10.5/31.5/35.45/0/60"] },
     eco: { q: "b=sat", v: ["12/33.07/35.61/0/45", "12/32.67/34.98/0/50"] },
     avi: { q: "air=on:1", v: ["11.2/32.0/34.86/0/50", "11.5/32.8/35.03/0/50"] },
-    law: { q: "b=streets&ov=i:govmap_215_a1837a6d_30cd114d.govmap_230790_a8083dee_ccdc7201", v: ["12/31.78/35.2/0/30", "12/32.07/34.8/0/30"] }
+    law: { q: "b=streets&pl=on:tabu-verdicts", v: ["12/31.78/35.2/0/30", "12/32.07/34.8/0/30"] }
   };
   var prof = "", u = new URLSearchParams(location.search), p = u.get("p");
   try { prof = localStorage.getItem("topo-profile") || ""; } catch (e) {}

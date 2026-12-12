@@ -19,7 +19,7 @@
 - **נתונים:** אריחי תמונה (`raster`, XYZ או WMS עם `{bbox-epsg-3857}`), אריחים וקטוריים (`vector`, MVT), או קובץ GeoJSON אחד (`geojson`). רק כתובות https, ובלי מפתחות או טוקנים בכתובת, כי הקובץ ציבורי.
 - **GeoJSON קטן** (עד 3 מגה-בייט) אפשר לשים בתיקייה `plugins/data/` ולכתוב `"url": "data/<name>.geojson"`. כך הוא מוגש מהשרת שלנו.
 - **עיצוב:** עד 6 שכבות MapLibre מהסוגים fill, line, circle, symbol (טקסט בלבד, בגופן של האתר), fill-extrusion, heatmap ו-raster. מותרים `paint`, `layout`, `filter`, `minzoom` ו-`maxzoom`, ומותרות רק תכונות מהסוג של השכבה (`line-*` בשכבת line וכן הלאה). אין תמונות, אייקונים או דפוסים. מותר להשתמש ב[ביטויים](https://maplibre.org/maplibre-style-spec/expressions/) של MapLibre.
-- **רישיון:** חובה. אחד מאלה: `public-domain`, `CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, `ODbL-1.0`, `data.gov.il`, `CC-BY-NC-4.0`, `CC-BY-NC-SA-4.0`, `permission` (באישור בכתב של בעל הנתונים).
+- **רישיון:** חובה. אחד מאלה: `public-domain`, `CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, `ODbL-1.0`, `data.gov.il`, `gov.il` (מידע שפורסם באתרי gov.il), `CC-BY-NC-4.0`, `CC-BY-NC-SA-4.0`, `permission` (באישור בכתב של בעל הנתונים).
 - **הטמעה באתרים אחרים:** `"embed": true` מבקש שהתוסף יוצג גם במפה המוטמעת (`/embed`). זה עובד רק ברישיונות שמתירים שימוש מסחרי (לא NC ולא `permission`).
 
 ## הפורמט
@@ -59,7 +59,7 @@
 | `license`, `license_url`, `credit` | כן | הרישיון, קישור אליו, ושורת הקרדיט שתופיע על המפה. |
 | `embed` | | `true` כדי להופיע גם במפות מוטמעות (ראו למעלה). |
 | `updated` | | תאריך הנתונים, `YYYY-MM` או `YYYY-MM-DD`. |
-| `profiles` | | תחומים שהתוסף יופיע אצלם ב"השכבות שלכם": ride, tree, agri, hydro, hike, plan, edu, geo, eco. |
+| `profiles` | | תחומים שהתוסף יופיע אצלם ב"השכבות שלכם": ride, tree, agri, hydro, hike, plan, edu, geo, eco, avi, law. |
 | `data` | כן | `type`; `url` (תבנית אריחים, או קובץ); ולפי הצורך `minzoom`, `maxzoom`, `bounds` [מערב, דרום, מזרח, צפון], `tile_size` (256 או 512, ב-raster), `source_layer` (ב-vector). |
 | `layers` | | שכבות MapLibre בלי `id` ובלי `source`. ב-raster אפשר לוותר: תצויר שכבה אחת. |
 | `legend` | | עד 20 שורות `{color, label, kind}`, כש-kind הוא fill, line או circle. |
