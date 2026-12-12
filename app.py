@@ -40,7 +40,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import aircraft, landing, places, plugins, radar, router, weather
+from server import aircraft, landing, places, plugins, radar, router, tagit, weather
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -486,6 +486,12 @@ def radar_frame(key: str):
 @app.get("/api/radar/status")
 def radar_status():
     return radar.status()
+
+
+@app.get("/api/tagit/status")
+def tagit_status():
+    # whether the TAG-IT key works (server/tagit.py); the key itself never leaves the server
+    return tagit.status()
 
 
 @app.get("/api/status/mem")
