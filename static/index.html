@@ -39,7 +39,8 @@
     plan: { q: "b=streets&realestate=on:1", v: ["14/32.08/34.8/0/45", "14/32.8/34.99/0/45"] },
     edu: { q: "b=streets&ov=i:govmap_17_ff5573d4_1264a87f", v: ["14/31.78/35.21/0/40", "13.5/32.08/34.78/0/40", "13.5/32.8/34.99/0/45"] },
     geo: { q: "x=2", v: ["11/30.6/34.8/30/60", "10.5/31.5/35.45/0/60"] },
-    eco: { q: "b=sat", v: ["12/33.07/35.61/0/45", "12/32.67/34.98/0/50"] }
+    eco: { q: "b=sat", v: ["12/33.07/35.61/0/45", "12/32.67/34.98/0/50"] },
+    avi: { q: "air=on:1", v: ["11.2/32.0/34.86/0/50", "11.5/32.8/35.03/0/50"] }
   };
   var prof = "", u = new URLSearchParams(location.search), p = u.get("p");
   try { prof = localStorage.getItem("topo-profile") || ""; } catch (e) {}
@@ -227,6 +228,7 @@
     <p class="fine">מתוך OpenStreetMap: כ-2,200 שבילים מסומנים, מתעדכן מדי פעם. לחיצה על שביל במצב חקירה מראה את שמו ואת הסימון. הסימון בשטח קובע.</p>
   </div>
   <label class="chk" title="שבילים שסומנו ב-OpenStreetMap כשבילי אופניים או כייעודיים לאופניים, בעיקר בערים"><input type="checkbox" id="l-bike"> שבילי אופניים (OSM)</label>
+  <h3>זמן אמת</h3>
   <label class="chk"><input type="checkbox" id="l-weather"> מזג אוויר עכשיו: טמפרטורה ולחות</label>
   <p class="fine" id="wx-info" hidden></p>
   <label class="chk" title="תמונת מכ&quot;ם הגשם של השירות המטאורולוגי, כל 5 דקות, בשעתיים האחרונות"><input type="checkbox" id="ly-rr" data-name="מכ&quot;ם גשם"> מכ"ם גשם (השירות המטאורולוגי)</label>
@@ -234,6 +236,41 @@
     <p class="fine" id="rr-info" hidden></p>
     <button type="button" class="btn ghost" id="rr-open" hidden>הצגת הנגן</button>
     <p class="fine">התמונות של מכ"ם הגשם של <a href="https://ims.gov.il/he/RadarSatellite" target="_blank" rel="noopener">השירות המטאורולוגי</a>, כפי שהן מתפרסמות באתר שלו. לחיצה על המפה במצב חקירה מראה את עוצמת הגשם בנקודה, בקירוב. השירות המטאורולוגי אינו אחראי לפרסום כאן.</p>
+  </div>
+  <label class="chk" title="מטוסים, מסוקים וטיסות בשמי ישראל וסביבתה, לפי מה שהם משדרים (adsb.lol)"><input type="checkbox" id="ly-air" data-name="מטוסים עכשיו"> מטוסים עכשיו</label>
+  <div id="ly-air-opts" class="sat-opts" hidden>
+    <div class="seg small" id="air-mode">
+      <button data-w="live" class="on">עכשיו</button>
+      <button data-w="past" title="הצגה של כלי הטיס בזמן אחר, מההקלטות שהשרת שומר">זמן אחר</button>
+    </div>
+    <div id="air-past" hidden>
+      <div class="air-when"><label for="air-when">מתי (שעון ישראל)</label> <input type="datetime-local" id="air-when" step="60"></div>
+      <label class="slider">שעה ביום <input type="range" id="air-t" min="0" max="1439" step="1" value="720"></label>
+      <p class="air-clock" id="air-clock" aria-live="off"></p>
+      <div class="actions air-play">
+        <button class="btn ghost" id="air-back" title="10 דקות אחורה">10 דק' אחורה</button>
+        <button class="btn" id="air-play" aria-pressed="false">הפעלה</button>
+        <button class="btn ghost" id="air-fwd" title="10 דקות קדימה">10 דק' קדימה</button>
+      </div>
+      <div class="seg small" id="air-spd" aria-label="מהירות ההפעלה">
+        <button data-x="1">פי 1</button><button data-x="10">פי 10</button><button data-x="60" class="on">פי 60</button><button data-x="300">פי 300</button>
+      </div>
+    </div>
+    <p class="fine" id="air-info" role="status">טוען כלי טיס...</p>
+    <label class="chk"><input type="checkbox" id="air-lbl" checked> שמות הטיסות על המפה (בהתקרבות)</label>
+    <label class="chk"><input type="checkbox" id="air-gnd" checked> גם כלי טיס על הקרקע</label>
+    <label class="chk"><input type="checkbox" id="air-trail" checked> המסלול האחרון של כלי הטיס שנבחר</label>
+    <div class="legend" id="air-legend" aria-label="מקרא גובה ברגל"></div>
+    <details id="air-list-box" class="air-listbox"><summary>רשימת כלי הטיס <span id="air-list-n"></span></summary>
+      <div id="air-list" class="air-list"></div>
+    </details>
+    <details class="about"><summary>על הנתונים</summary>
+      <p class="fine">הצבע לפי הגובה. לחיצה על מטוס במצב חקירה מציגה את פרטיו ואת המסלול שעשה ב-20 הדקות האחרונות. בתלת-ממד, כשהמפה מוטה, המטוסים מרחפים בגובה שלהם.</p>
+      <p class="fine">המיקומים מ-<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, רשת קהילתית של מקלטי ADS-B, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. מטוס שיש בו משדר ADS-B מודיע בעצמו על מיקומו, גובהו, מהירותו וזהותו, ומקלטים של מתנדבים קולטים את השידור. מטוסים בלי משדר כזה, ורוב המטוסים הצבאיים, לא מופיעים, ובאזורים שאין בהם מקלט קרוב המיקום חסר או מאחר.</p>
+      <p class="fine">השרת שלנו מבקש את הנתונים בשביל כל הצופים יחד, רק כשמישהו מסתכל, ולכן העדכון יכול להגיע כל כמה דקות. בין עדכון לעדכון המטוס נע על המפה לפי המהירות, הכיוון וקצב הטיפוס שדיווח, וכשמגיע עדכון הוא מחליק למקום המדווח. הגובה הוא גובה ברומטרי ברגל, כמו שמקובל בתעופה (בערך מעל פני הים), ובקירוב לגובה האמיתי.</p>
+      <p class="fine">"זמן אחר" מציג את ההקלטות שהשרת שלנו שומר: תמונת מצב של כל כלי הטיס כל כמה דקות, מהיום שהכלי עלה לאתר. בין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שנקלטו, ולכן בפניות ובנחיתות הוא מקוצר.</p>
+      <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
+    </details>
   </div>
   <h3>עיר ונדל"ן</h3>
   <label class="chk"><input type="checkbox" id="l-buildings"> בניינים בתלת-ממד</label>
@@ -328,7 +365,6 @@
       <button class="tl-item" data-act="section" title="חתך שטח לאורך קו שמציירים על המפה"><svg viewBox="0 0 24 24"><path d="M3 19h18"/><path d="m3 15 5-6 4 4 3-5 6 7"/></svg>חתך שטח</button>
       <button class="tl-item" data-mode="flight"><svg viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>טיסה</button>
       <button class="tl-item" data-mode="sim" title="מטוס טס לפי תוכניות הנחיתה וההמראה הרשמיות של נתב&quot;ג, רמון וחיפה (פמ&quot;ת), עם ציר זמן ודף התוכנית"><svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="m5 17 3-1 1-4 2-.5V15l2-.6v-3.8l5.5-1.5a1.5 1.5 0 0 0-.8-2.9L6 9.3 4 8l-1.2.4L4 11l-1.5.4z" transform="translate(0 1)"/></svg>המראה ונחיתה</button>
-      <button class="tl-item" data-mode="air" title="מטוסים, מסוקים וטיסות בשמי ישראל עכשיו, לפי רשת adsb.lol (תעופה, כלי טיס, מכ&quot;ם)"><svg viewBox="0 0 24 24"><path transform="rotate(45 12 12) translate(2.4 2.4) scale(.8)" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/><path d="M3 7a9 9 0 0 1 4-4M3 11a13 13 0 0 1 8-8" transform="translate(0 0)"/></svg>מטוסים עכשיו</button>
     </div>
     <h3 class="sub">ניתוח שטח</h3>
     <div class="tl-grid">
@@ -376,6 +412,7 @@
     <!-- one card for a click: the point above, then what lies under it (docs/ux-research.md) -->
     <div id="wx-card" class="feat-card" hidden></div>
     <div id="rr-card" class="feat-card" hidden></div>
+    <div id="air-card" class="air-card feat-card" hidden></div>
     <div id="ov-card" class="ov-pop feat-card" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
     <div id="mt-card" class="ov-pop feat-card" hidden><button class="x" id="mt-card-x" aria-label="סגירה"></button><div id="mt-card-body"></div></div>
     <div id="pl-card" class="ov-pop feat-card" hidden><button class="x" id="pl-card-x" aria-label="סגירה"></button><div id="pl-card-body"></div></div>
@@ -685,42 +722,6 @@
     </details>
   </section>
 
-  <section data-panel="air" hidden>
-    <h2>מטוסים עכשיו</h2>
-    <p class="hint">כלי הטיס בשמי ישראל וסביבתה, לפי מה שהם משדרים. הצבע לפי הגובה; לחיצה על מטוס מציגה את פרטיו ואת המסלול שעשה ב-20 הדקות האחרונות. בתלת-ממד, כשהמפה מוטה, המטוסים מרחפים בגובה שלהם.</p>
-    <div class="seg small" id="air-mode">
-      <button data-w="live" class="on">עכשיו</button>
-      <button data-w="past" title="הצגה של כלי הטיס בזמן אחר, מההקלטות שהשרת שומר">זמן אחר</button>
-    </div>
-    <div id="air-past" hidden>
-      <div class="air-when"><label for="air-when">מתי (שעון ישראל)</label> <input type="datetime-local" id="air-when" step="60"></div>
-      <label class="slider">שעה ביום <input type="range" id="air-t" min="0" max="1439" step="1" value="720"></label>
-      <p class="air-clock" id="air-clock" aria-live="off"></p>
-      <div class="actions air-play">
-        <button class="btn ghost" id="air-back" title="10 דקות אחורה">10 דק' אחורה</button>
-        <button class="btn" id="air-play" aria-pressed="false">הפעלה</button>
-        <button class="btn ghost" id="air-fwd" title="10 דקות קדימה">10 דק' קדימה</button>
-      </div>
-      <div class="seg small" id="air-spd" aria-label="מהירות ההפעלה">
-        <button data-x="1">פי 1</button><button data-x="10">פי 10</button><button data-x="60" class="on">פי 60</button><button data-x="300">פי 300</button>
-      </div>
-    </div>
-    <p class="fine" id="air-info" role="status">טוען כלי טיס...</p>
-    <div id="air-card" class="air-card" hidden></div>
-    <label class="chk"><input type="checkbox" id="air-lbl" checked> שמות הטיסות על המפה (בהתקרבות)</label>
-    <label class="chk"><input type="checkbox" id="air-gnd" checked> גם כלי טיס על הקרקע</label>
-    <label class="chk"><input type="checkbox" id="air-trail" checked> המסלול האחרון של כלי הטיס שנבחר</label>
-    <div class="legend" id="air-legend" aria-label="מקרא גובה ברגל"></div>
-    <details id="air-list-box" class="air-listbox"><summary>רשימת כלי הטיס <span id="air-list-n"></span></summary>
-      <div id="air-list" class="air-list"></div>
-    </details>
-    <details class="about"><summary>על הנתונים</summary>
-      <p class="fine">המיקומים מ-<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, רשת קהילתית של מקלטי ADS-B, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. מטוס שיש בו משדר ADS-B מודיע בעצמו על מיקומו, גובהו, מהירותו וזהותו, ומקלטים של מתנדבים קולטים את השידור. מטוסים בלי משדר כזה, ורוב המטוסים הצבאיים, לא מופיעים, ובאזורים שאין בהם מקלט קרוב המיקום חסר או מאחר.</p>
-      <p class="fine">השרת שלנו מבקש את הנתונים בשביל כל הצופים יחד, רק כשמישהו מסתכל, ולכן העדכון יכול להגיע כל כמה דקות. בין עדכון לעדכון המטוס נע על המפה לפי המהירות, הכיוון וקצב הטיפוס שדיווח, וכשמגיע עדכון הוא מחליק למקום המדווח. הגובה הוא גובה ברומטרי ברגל, כמו שמקובל בתעופה (בערך מעל פני הים), ובקירוב לגובה האמיתי.</p>
-      <p class="fine">"זמן אחר" מציג את ההקלטות שהשרת שלנו שומר: תמונת מצב של כל כלי הטיס כל כמה דקות, מהיום שהכלי עלה לאתר. בין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שנקלטו, ולכן בפניות ובנחיתות הוא מקוצר.</p>
-      <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
-    </details>
-  </section>
   <section data-panel="sim" hidden>
     <h2>המראה ונחיתה</h2>
     <p class="hint">מטוס טס על המפה לפי תוכנית רשמית מפרסום המידע התעופתי (פמ"ת): גישה לנחיתה או נתיב יציאה אחרי המראה. בוחרים שדה, תוכנית וסוג מטוס, ומפעילים.</p>

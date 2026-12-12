@@ -1,4 +1,4 @@
-// Aircraft mode: the aircraft over Israel now, from the adsb.lol network (ODbL).
+// Aircraft layer ("זמן אמת" in the layers panel): the aircraft over Israel now, from the adsb.lol network (ODbL).
 // The browser asks our server (/api/aircraft, server/aircraft.py), never adsb.lol: one
 // upstream call serves everyone, within adsb.lol's daily quota. Updates may be minutes
 // apart, so between them every aircraft moves by its own speed, course and climb rate
@@ -7,7 +7,7 @@
 // the callsign beside it from z7.5; in 3D (terrain on and the map tilted) a plane shape
 // floats at its altitude (fill-extrusion) over a thin stalk, and the icon on the ground
 // becomes its shadow. A click picks one: card in the panel, the trail of its last
-// 20 minutes (kept by our server). Polls only while the mode is on and the tab shows.
+// 20 minutes (kept by our server). Polls only while the layer is on and the tab shows.
 // "זמן אחר" replays the snapshots the server records (one every few minutes, kept an
 // hour per file): pick a date and time (Israel time), scrub the day, play at x1 to x300;
 // between two snapshots an aircraft moves on the straight line between its two places.
@@ -432,6 +432,8 @@ export function select(hex, { fly = false } = {}) {
   selTrail = [];
   if (map.getSource(SRCT)) map.getSource(SRCT).setData(emptyFC);
   card();
+  if (sel && opts.show) opts.show();
+  else if (!sel && opts.hide) opts.hide();
   if (sel) {
     loadTrail();
     const p = curBy.get(sel);
@@ -450,11 +452,9 @@ export function onClick(e) {
     const q = map.project(f.geometry.coordinates), d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
     if (d < bd) { bd = d; best = f.properties.h; }
   }
-  select(best);
-  // phones: a folded panel opens to half, so the picked aircraft's card shows
-  const sh = $("sheet");
-  if (best && opts.sheetMin && sh && sh.classList.contains("min")) opts.sheetMin(false);
-  if (best) requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "start" }));
+  if (best) select(best);
+  else if (sel) select(null);
+  return !!best;
 }
 
 function setLabels() {
@@ -544,7 +544,7 @@ function setPast(on, t) {
   touch();
 }
 
-// ---------- mode ----------
+// ---------- layer on / off (main.js LAYER_MODS) ----------
 const enter = () => { map.getCanvas().style.cursor = "pointer"; };
 const leave = () => { map.getCanvas().style.cursor = ""; };
 export function activate() {
