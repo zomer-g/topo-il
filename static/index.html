@@ -310,6 +310,7 @@
       <button class="tl-item" data-mode="measure"><svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg>מדידה</button>
       <button class="tl-item" data-act="section" title="חתך שטח לאורך קו שמציירים על המפה"><svg viewBox="0 0 24 24"><path d="M3 19h18"/><path d="m3 15 5-6 4 4 3-5 6 7"/></svg>חתך שטח</button>
       <button class="tl-item" data-mode="flight"><svg viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>טיסה</button>
+      <button class="tl-item" data-mode="sim" title="מטוס טס לפי תוכניות הנחיתה וההמראה הרשמיות של נתב&quot;ג, רמון וחיפה (פמ&quot;ת), עם ציר זמן ודף התוכנית"><svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="m5 17 3-1 1-4 2-.5V15l2-.6v-3.8l5.5-1.5a1.5 1.5 0 0 0-.8-2.9L6 9.3 4 8l-1.2.4L4 11l-1.5.4z" transform="translate(0 1)"/></svg>המראה ונחיתה</button>
       <button class="tl-item" data-mode="air" title="מטוסים, מסוקים וטיסות בשמי ישראל עכשיו, לפי רשת adsb.lol (תעופה, כלי טיס, מכ&quot;ם)"><svg viewBox="0 0 24 24"><path transform="rotate(45 12 12) translate(2.4 2.4) scale(.8)" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/><path d="M3 7a9 9 0 0 1 4-4M3 11a13 13 0 0 1 8-8" transform="translate(0 0)"/></svg>מטוסים עכשיו</button>
     </div>
     <h3 class="sub">ניתוח שטח</h3>
@@ -702,6 +703,35 @@
       <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
     </details>
   </section>
+  <section data-panel="sim" hidden>
+    <h2>המראה ונחיתה</h2>
+    <p class="hint">מטוס טס על המפה לפי תוכנית רשמית מפרסום המידע התעופתי (פמ"ת): גישה לנחיתה או נתיב יציאה אחרי המראה. בוחרים שדה, תוכנית וסוג מטוס, ומפעילים.</p>
+    <div class="seg" id="sim-ap" role="group" aria-label="שדה תעופה">
+      <button data-ap="LLBG" class="on">נתב"ג</button><button data-ap="LLER">רמון</button><button data-ap="LLHA">חיפה</button>
+    </div>
+    <div class="seg small" id="sim-kind" role="group" aria-label="נחיתה או המראה">
+      <button data-kind="app" class="on">נחיתה</button><button data-kind="sid">המראה</button>
+    </div>
+    <label class="sim-fld">תוכנית <select id="sim-proc"></select></label>
+    <label class="sim-fld" id="sim-br-row" hidden>כניסה לגישה מנקודה <select id="sim-br"></select></label>
+    <label class="sim-fld">סוג מטוס <select id="sim-cat"></select></label>
+    <label class="chk" id="sim-ma-row"><input type="checkbox" id="sim-ma"> גישה מוחמצת: המטוס לא נוחת, מטפס חזרה וממשיך לפי הנוהל</label>
+    <div class="actions">
+      <button class="btn" id="sim-go">הפעלה</button>
+      <button class="btn ghost" id="sim-chart-btn" title="דף התוכנית מהפמ&quot;ת, בחלון ליד המפה">דף התוכנית</button>
+    </div>
+    <p class="fine" id="sim-sum"></p>
+    <details id="sim-fixes-box"><summary>ציר הזמן: נקודות הדרך</summary>
+      <p class="fine">לחיצה על שורה מעבירה את המטוס לשם.</p>
+      <table id="sim-fixes" class="sim-fixes"></table>
+    </details>
+    <details class="about"><summary>על הסימולציה</summary>
+      <p class="fine">המסלולים, הגבהים, המהירויות והנקודות לקוחים מתרשימי הגישה והיציאה ומטבלאות הקידוד שבפרסום המידע התעופתי של ישראל (פמ"ת, AIP) של רשות התעופה האזרחית. המטוס "מוטס" על ידי מודל טייס פשוט: פניות בהטיה של עד 25 מעלות שמתחילות מוקדם לפי רדיוס הפנייה, טיפוס בקצב קבוע לפי סוג המטוס בכפוף להגבלות "לא מעל", ירידה רציפה אל הגובה של כל נקודה, ואחרי נקודת הגישה הסופית (FAF) דאייה בשיפוע שבתרשים עד 50 רגל מעל הסף, יישור, נגיעה ובלימה.</p>
+      <p class="fine">אין רוח, האוויר סטנדרטי, ולכל קטגוריית מטוס יש ביצועים קבועים, כך שהזמנים והגבהים בין הנקודות מקורבים. בגישה מוחמצת המטוס מתחיל לטפס בגובה המינימלי שבתרשים (OCA). בחיפה אין גישת מכשירים: ההגעה המכשירית (STAR) מסתיימת ב-GALIM, ומשם המעגל לנחיתה מצויר כאן בקירוב לפי תרשים המעגל, ואינו נוהל מפורסם.</p>
+      <p class="fine">הגבהים בתעופה נמדדים ברגל מעל פני הים ומהירויות בקשר (מייל ימי לשעה). מייל ימי הוא 1,852 מטר.</p>
+      <p class="fine"><b>ללימוד ולהמחשה בלבד. אין להשתמש בזה לניווט או לתכנון טיסה.</b> התרשימים המעודכנים נמצאים באתר רשות התעופה האזרחית.</p>
+    </details>
+  </section>
 </aside>
 
 <div id="profile" class="dock" hidden>
@@ -725,6 +755,35 @@
   </div>
   <button id="fly-rec" class="tool" title="הקלטת הטיסה לסרטון" aria-label="הקלטה"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg></button>
   <button id="fly-exit" class="tool" title="מבט על כל המסלול" aria-label="מבט על כל המסלול"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+
+<div id="sim-bar" class="dock" hidden>
+  <button id="sim-play" class="tool" aria-label="הפעלה" title="הפעלה והשהיה (רווח)">
+    <svg class="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg><svg class="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <div class="sb-mid">
+    <div class="sb-track"><input type="range" id="sim-seek" min="0" max="1000" value="0" aria-label="מיקום בציר הזמן"><div id="sim-ticks" aria-hidden="true"></div></div>
+    <div class="sb-txt"><span id="sim-time">0:00</span><span id="sim-ph" class="sim-ph"></span><span id="sim-alt"></span><span id="sim-spd"></span><span id="sim-vs"></span><span id="sim-next"></span></div>
+  </div>
+  <div class="sb-side">
+    <button id="sim-x" class="tool txt" title="מהירות ההרצה">×4</button>
+    <div class="seg small" id="sim-view" role="group" aria-label="מצלמה">
+      <button data-v="f" class="on" title="המצלמה עוקבת אחרי המטוס מאחור; אפשר לסובב ולהטות">עוקבת</button>
+      <button data-v="k" title="מבט מתא הטייס">תא הטייס</button>
+      <button data-v="o" title="המצלמה חופשית">חופשית</button>
+    </div>
+    <button id="sim-chart-open" class="tool" title="דף התוכנית" aria-label="דף התוכנית"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/></svg></button>
+    <button id="sim-fit" class="tool" title="מבט על כל המסלול" aria-label="מבט על כל המסלול"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</div>
+
+<div id="sim-chart" class="sim-chart" hidden role="dialog" aria-label="דף התוכנית">
+  <div class="sc-head">
+    <b id="sc-title"></b>
+    <div id="sc-tabs" class="seg small" hidden></div>
+    <span class="sc-btns"><button id="sc-out" title="הקטנה" aria-label="הקטנה">−</button><button id="sc-fit" title="כל הדף" aria-label="כל הדף">⤢</button><button id="sc-in" title="הגדלה" aria-label="הגדלה">+</button><button id="sc-close" title="סגירה" aria-label="סגירה">×</button></span>
+  </div>
+  <div id="sc-view" class="sc-view"><img id="sc-img" alt="" draggable="false"></div>
+  <p class="sc-foot"><span id="sc-date"></span>. מקור: פרסום המידע התעופתי (פמ"ת) של רשות התעופה האזרחית. ללימוד בלבד, לא לניווט.</p>
 </div>
 
 <nav id="modes" aria-label="ניווט">

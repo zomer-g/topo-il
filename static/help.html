@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>מדריך למפה לעם: הכלים, ואיך הם מחשבים</title>
-<meta name="description" content="מדריך לכל הכלים במפה לעם ואיך כל אחד מחשב: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, חתך, ייצוא מודל ושיתוף, ומקור הגבהים והנתונים.">
+<meta name="description" content="מדריך לכל הכלים במפה לעם ואיך כל אחד מחשב: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, המראה ונחיתה, חתך, ייצוא מודל ושיתוף, ומקור הגבהים והנתונים.">
 <link rel="icon" href="/static/icons/favicon.ico" sizes="48x48">
 <link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -12,7 +12,7 @@
 <link rel="canonical" href="https://omap.org.il/help">
 <meta property="og:site_name" content="מפה לעם">
 <meta property="og:title" content="מדריך למפה לעם: הכלים, ואיך הם מחשבים">
-<meta property="og:description" content="מדריך לכל הכלים במפה לעם ואיך כל אחד מחשב: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, חתך, ייצוא מודל ושיתוף, ומקור הגבהים והנתונים.">
+<meta property="og:description" content="מדריך לכל הכלים במפה לעם ואיך כל אחד מחשב: חקירה, רכיבה, תצפית, פסגות, שליטה, ניקוז, אור וצל, טיסה, המראה ונחיתה, חתך, ייצוא מודל ושיתוף, ומקור הגבהים והנתונים.">
 <meta property="og:locale" content="he_IL">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://omap.org.il/help">
@@ -99,6 +99,7 @@
   <a href="#measure"><svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg>מדידה</a>
   <a href="#flight"><svg viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>טיסה</a>
   <a href="#air"><svg viewBox="0 0 24 24"><path transform="rotate(45 12 12) translate(2.4 2.4) scale(.8)" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/><path d="M3 7a9 9 0 0 1 4-4M3 11a13 13 0 0 1 8-8"/></svg>מטוסים עכשיו</a>
+  <a href="#sim"><svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="m5 17 3-1 1-4 2-.5V15l2-.6v-3.8l5.5-1.5a1.5 1.5 0 0 0-.8-2.9L6 9.3 4 8l-1.2.4L4 11l-1.5.4z" transform="translate(0 1)"/></svg>המראה ונחיתה</a>
   <a href="#files"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 18c1.5-4 3.5 0 5-4"/><circle cx="9" cy="11" r="1.3"/></svg>קבצי מסלול</a>
   <a href="#export"><svg viewBox="0 0 24 24"><path d="m3 15 5-6 4 4 3-3 6 5"/><path d="M12 3v7m-3-3 3 3 3-3"/><path d="M3 15v4h18v-4"/></svg>ייצוא מודל</a>
   <a href="#share"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4m-7.6 6.8 7.6 4.4"/></svg>שיתוף</a>
@@ -489,9 +490,23 @@
   <p class="note">הנתונים מ-adsb.lol, רשת קהילתית של מקלטים, והשרת שלנו מבקש אותם בשביל כל הצופים יחד, לכן העדכון יכול להגיע כל כמה דקות. בינתיים כל מטוס ממשיך לנוע על המפה לפי המהירות והכיוון שדיווח. מטוסים בלי משדר ADS-B ורוב המטוסים הצבאיים לא מופיעים. להתעניינות בלבד, לא לניווט.</p>
 </section>
 
+<section id="sim">
+  <h3><span class="ic"><svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="m5 17 3-1 1-4 2-.5V15l2-.6v-3.8l5.5-1.5a1.5 1.5 0 0 0-.8-2.9L6 9.3 4 8l-1.2.4L4 11l-1.5.4z" transform="translate(0 1)"/></svg></span>המראה ונחיתה: תוכניות הטיסה של שדות התעופה</h3>
+  <p class="where">בחלונית <span class="k">כלים</span>, "המראה ונחיתה". <b>מה עושים:</b> רואים מטוס טס לפי תוכנית רשמית של גישה לנחיתה או של יציאה אחרי המראה, ולצדו את דף התוכנית מהפמ"ת.</p>
+  <ol>
+    <li>בוחרים שדה (נתב"ג, רמון או חיפה), נחיתה או המראה, ואת התוכנית. בנתב"ג וברמון יש את כל גישות המכשירים (ILS, LOC, RNP) ואת נתיבי היציאה; בחיפה יש רק נתיב ההגעה GALIM, ומשם מעגל ראייה לנחיתה שמצויר בקירוב.</li>
+    <li>בגישה שאפשר להתחיל מכמה נקודות, "כניסה לגישה מנקודה" בוחרת מאיפה. "סוג מטוס" קובע מהירויות, קצב טיפוס והטיה, מססנה קטנה ועד בואינג 777. "גישה מוחמצת" מראה מה קורה כשהטייס לא רואה את המסלול בגובה המינימלי: המטוס מטפס חזרה וממשיך לפי הנוהל.</li>
+    <li>על המפה: המסלול באוויר בצבע של כל שלב (טיפוס, גישה ראשונית, גישת ביניים, גישה סופית, גישה מוחמצת) עם "וילון" שקוף עד הקרקע, הקו על הקרקע, והנקודות עם הגובה וההגבלות שלהן.</li>
+    <li>בנגן שבתחתית: הפעלה והשהיה (גם ברווח), ציר זמן עם סימן לכל נקודה, מהירות ההרצה (פי 1 עד פי 32), ומצלמה שעוקבת אחרי המטוס, מבט מתא הטייס או מצלמה חופשית. לצד זה מוצגים השלב, הגובה ברגל ובמטרים, המהירות, קצב הטיפוס או הירידה והנקודה הבאה.</li>
+    <li><span class="k">דף התוכנית</span> פותח את תרשים הפמ"ת בחלון ליד המפה. מגדילים בכפתורים, בגלגלת או בלחיצה כפולה, וגוררים כדי לזוז בתוכו.</li>
+  </ol>
+  <p class="note">הטיסה מחושבת בדפדפן לפי הנקודות, הגבהים והמהירויות שבתרשימים ובטבלאות הקידוד, בלי רוח ובביצועים קבועים לכל סוג מטוס, כך שהזמנים מקורבים. ללימוד ולהמחשה בלבד, לא לניווט ולא לתכנון טיסה.</p>
+</section>
+
 <section id="sources">
   <h3><span class="ic"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></span>מקורות הנתונים והתוכנה</h3>
   <ul>
+    <li>תוכניות ההמראה והנחיתה ודפי התוכנית: פרסום המידע התעופתי של ישראל (פמ"ת, AIP Israel) של רשות התעופה האזרחית.</li>
     <li>מפת בסיס: <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a>, נתונים מ-<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>. מאותה מפה גם שמות הפסגות והמקומות בכלי הפסגות ושבילי האופניים המסומנים.</li>
     <li>רשת הדרכים לניתוב: נתוני <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> ברישיון ODbL, מקובץ של <a href="https://download.geofabrik.de" target="_blank" rel="noopener">Geofabrik</a>. הגרף לניתוב נבנה מהם מראש.</li>
     <li>חיפוש מקומות: קודם שמות גיאוגרפיים של <a href="https://www.govmap.gov.il/?lay=45" target="_blank" rel="noopener">המרכז למיפוי ישראל</a> (כ-10,500 הרים, מעיינות, חורבות, מערות ומעלות, מקובץ שנשמר באתר; משמשים גם במוצא הפסגות) ורשימת 1,235 היישובים של <a href="https://www.cbs.gov.il/" target="_blank" rel="noopener">הלשכה המרכזית לסטטיסטיקה</a> (גם בשמם באנגלית), וכבר בזמן ההקלדה גם מאגר משלנו מ-<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>: כ-320 אלף יישובים, שכונות, רחובות, כתובות עם מספר בית, מוסדות, תחנות רכבת ושבילים מסומנים בשמם (גם באנגלית ובערבית, ומוצא גם כתיב חסר או מלא, למשל "אהל" ו"אוהל"). ב-Enter מתווסף גם שירות הגאוקודינג <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a> של OpenStreetMap, שמתרגם שם של מקום למיקום.</li>
