@@ -146,12 +146,11 @@ export const PROFILES = {
     page: "/law",
     name: "משפט",
     tools: ["bld", "re", "measure", "sight"],
-    layers: [["ly-bld", "כרטיס חלקה: פסקי דין, שומות ומאגרים לפי גוש וחלקה"],
+    layers: [["ly-bld", "כרטיס חלקה (פסקי דין, שומות ומאגרים לפי גוש וחלקה) וגובה בניינים"],
       ["ov:govmap_238500_829613d4_ccac8d05", "שומות מכריעות"],
       ["ov:govmap_242719_95a20aae_2abf506a", "החלטות ועדת השגות על שומות רמ\"י"],
       ["ov:govmap_242721_e1ed53fd_256b7b0b", "החלטות בהשגה ראשונה (רמ\"י)"],
       ["ov:govmap_242720_701ca357_3b0a30ea", "החלטות ועדת השגות לפיצוי הפקעה"],
-      ["ov:govmap_230701_48eeb3f4_549065b9", "בתי משפט ותחומי שיפוט"],
       ["ov:govmap_230790_a8083dee_ccdc7201", "מחוזות הרשות השופטת"],
       ["ov:govmap_230702_9636e468_b42da659", "תחומי שיפוט, בית המשפט לענייני משפחה"],
       ["ov:govmap_215_a1837a6d_30cd114d", "בתי המשפט"],
@@ -165,7 +164,7 @@ export const PROFILES = {
     // one press shows a whole group (up to OVER's 5 layers at once); see setsDraw
     sets: [
       { name: "החלטות ושומות", q: "ov=i:govmap_238500_829613d4_ccac8d05.govmap_242719_95a20aae_2abf506a.govmap_242721_e1ed53fd_256b7b0b.govmap_242720_701ca357_3b0a30ea&buildings=on:1", title: "שומות מכריעות, החלטות ועדות ההשגות של רמ\"י ופיצוי הפקעה, וכרטיס החלקה עם פסקי הדין והמאגרים לפי גוש וחלקה" },
-      { name: "בתי משפט ותחומי שיפוט", q: "b=streets&ov=i:govmap_230701_48eeb3f4_549065b9.govmap_230790_a8083dee_ccdc7201.govmap_230702_9636e468_b42da659.govmap_215_a1837a6d_30cd114d.govmap_29_239efc6d_9ddc3c4f", title: "בתי המשפט ותחומי השיפוט שלהם, מחוזות הרשות השופטת, בית המשפט לענייני משפחה ובתי הדין הרבניים" },
+      { name: "בתי משפט ותחומי שיפוט", q: "b=streets&ov=i:govmap_215_a1837a6d_30cd114d.govmap_230790_a8083dee_ccdc7201.govmap_230702_9636e468_b42da659.govmap_29_239efc6d_9ddc3c4f.govmap_171_93f9480d_335fb6c1", title: "בתי המשפט, מחוזות הרשות השופטת, תחומי בתי המשפט לענייני משפחה, בתי הדין הרבניים ויחידות משרד המשפטים" },
       { name: "רשויות, תכנון ומשטרה", q: "b=streets&ov=i:govmap_125_eddf0e6e_53d1b1e3.govmap_202_4df04ad3_e9dbbf16.govmap_24_62c3f626_b10742b8.govmap_168_0c0bc394_a838cf10.govmap_236003_6df16b55_7fbfc2bf", title: "שטחי השיפוט של הרשויות המקומיות, מרחבי התכנון, אזורי תחנות המשטרה ושטחי A ו-B" },
     ],
   },

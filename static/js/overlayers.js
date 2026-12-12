@@ -612,7 +612,7 @@ export function onMapClick(e) {
       return head + (rows ? `<dl>${rows}</dl>` : '<p class="fine">אין מאפיינים לישות הזו.</p>');
     }).join('<hr class="ov-sep">');
     const more = feats.length > PER_LAYER ? `<p class="fine">ועוד ${feats.length - PER_LAYER} ישויות מהשכבה הזו בנקודה.</p>` : "";
-    return `<section class="ov-sec"><b class="ov-h"><i class="ov-sw" style="background:${swatch(o)}"></i>${esc(shortTitle(o.info))}</b>${cards}${more}</section>`;
+    return `<section class="ov-sec" data-table="${esc(o.info.id)}"><b class="ov-h"><i class="ov-sw" style="background:${swatch(o)}"></i>${esc(shortTitle(o.info))}</b>${cards}${more}</section>`;
   });
   if (!sections.length) { cardHide(); return false; }
   const html = `<div dir="rtl">${sections.join("")}` +

@@ -121,8 +121,13 @@ function draw(box, res, p) {
     box.innerHTML = `<h3 class="sub">עוד על החלקה</h3><p class="fine">לא נמצאו רשומות על החלקה הזו במאגרים הנוספים של גרסאות לעם.</p>`;
     return;
   }
-  let h = `<h3 class="sub">עוד על החלקה</h3><p class="fine">רשומות במאגרים של גרסאות לעם שמציינות את הגוש והחלקה האלה. לחיצה על מאגר פותחת את הרשומות:</p>`;
-  h += res.cubes.map((x) => cube(x, open.has(x.c.id))).join("");
+  // a register whose map layer is on and already shows this spot in the layer card above
+  // (#ov-card) is not repeated here, only named
+  const shown = (x) => x.layer && overlayers.isOn(x.layer.id) && !!document.querySelector(`#ov-card:not([hidden]) .ov-sec[data-table="${x.layer.id}"]`);
+  const dup = res.cubes.filter(shown), rest = res.cubes.filter((x) => !shown(x));
+  let h = `<h3 class="sub">עוד על החלקה</h3>`;
+  if (rest.length) h += `<p class="fine">רשומות במאגרים של גרסאות לעם שמציינות את הגוש והחלקה האלה. לחיצה על מאגר פותחת את הרשומות:</p>` + rest.map((x) => cube(x, open.has(x.c.id))).join("");
+  if (dup.length) h += `<p class="fine">${rest.length ? "ועוד " : ""}${dup.map((x) => `"${esc(x.c.title)}"`).join(", ")}: ${dup.length > 1 ? "מוצגים" : "מוצג"} כבר בכרטיס השכבה שלמעלה.</p>`;
   const note = res.cubes.map((x) => x.d && (x.d.notes || [])[0]).find(Boolean);
   if (note) h += `<p class="fine">${esc(note)}</p>`;
   box.innerHTML = h;
