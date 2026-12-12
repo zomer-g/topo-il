@@ -98,6 +98,7 @@ def startup():
     router.load_async()
     places.load_async()
     weather.start()
+    aircraft.start()   # records a snapshot every few minutes for the history, watched or not
     try:
         DEM.header()
     except Exception as e:
@@ -408,6 +409,21 @@ def aircraft_trail(hex_: str):
         raise HTTPException(404)
     return Response(json.dumps({"p": aircraft.trail(hex_)}, separators=(",", ":")), media_type="application/json",
                     headers={"Cache-Control": "no-store"})
+
+
+# Recorded snapshots (server/aircraft.py), for replaying another time: t0, t1 in ms, up to 3 h
+@app.get("/api/aircraft/history")
+def aircraft_history(t0: int, t1: int):
+    if t1 < t0:
+        raise HTTPException(400)
+    past = t1 < time.time() * 1000 - 3600 * 1000
+    return Response(json.dumps(aircraft.history(t0, t1), separators=(",", ":")), media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=86400" if past else "no-store"})
+
+
+@app.get("/api/aircraft/range")
+def aircraft_range():
+    return Response(json.dumps(aircraft.history_range()), media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/aircraft/status")

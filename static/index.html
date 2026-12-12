@@ -669,6 +669,23 @@
   <section data-panel="air" hidden>
     <h2>מטוסים עכשיו</h2>
     <p class="hint">כלי הטיס בשמי ישראל וסביבתה, לפי מה שהם משדרים. הצבע לפי הגובה; לחיצה על מטוס מציגה את פרטיו ואת המסלול שעשה ב-20 הדקות האחרונות. בתלת-ממד, כשהמפה מוטה, המטוסים מרחפים בגובה שלהם.</p>
+    <div class="seg small" id="air-mode">
+      <button data-w="live" class="on">עכשיו</button>
+      <button data-w="past" title="הצגה של כלי הטיס בזמן אחר, מההקלטות שהשרת שומר">זמן אחר</button>
+    </div>
+    <div id="air-past" hidden>
+      <div class="air-when"><label for="air-when">מתי (שעון ישראל)</label> <input type="datetime-local" id="air-when" step="60"></div>
+      <label class="slider">שעה ביום <input type="range" id="air-t" min="0" max="1439" step="1" value="720"></label>
+      <p class="air-clock" id="air-clock" aria-live="off"></p>
+      <div class="actions air-play">
+        <button class="btn ghost" id="air-back" title="10 דקות אחורה">10 דק' אחורה</button>
+        <button class="btn" id="air-play" aria-pressed="false">הפעלה</button>
+        <button class="btn ghost" id="air-fwd" title="10 דקות קדימה">10 דק' קדימה</button>
+      </div>
+      <div class="seg small" id="air-spd" aria-label="מהירות ההפעלה">
+        <button data-x="1">פי 1</button><button data-x="10">פי 10</button><button data-x="60" class="on">פי 60</button><button data-x="300">פי 300</button>
+      </div>
+    </div>
     <p class="fine" id="air-info" role="status">טוען כלי טיס...</p>
     <div id="air-card" class="air-card" hidden></div>
     <label class="chk"><input type="checkbox" id="air-lbl" checked> שמות הטיסות על המפה (בהתקרבות)</label>
@@ -681,6 +698,7 @@
     <details class="about"><summary>על הנתונים</summary>
       <p class="fine">המיקומים מ-<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, רשת קהילתית של מקלטי ADS-B, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. מטוס שיש בו משדר ADS-B מודיע בעצמו על מיקומו, גובהו, מהירותו וזהותו, ומקלטים של מתנדבים קולטים את השידור. מטוסים בלי משדר כזה, ורוב המטוסים הצבאיים, לא מופיעים, ובאזורים שאין בהם מקלט קרוב המיקום חסר או מאחר.</p>
       <p class="fine">השרת שלנו מבקש את הנתונים בשביל כל הצופים יחד, רק כשמישהו מסתכל, ולכן העדכון יכול להגיע כל כמה דקות. בין עדכון לעדכון המטוס נע על המפה לפי המהירות, הכיוון וקצב הטיפוס שדיווח, וכשמגיע עדכון הוא מחליק למקום המדווח. הגובה הוא גובה ברומטרי ברגל, כמו שמקובל בתעופה (בערך מעל פני הים), ובקירוב לגובה האמיתי.</p>
+      <p class="fine">"זמן אחר" מציג את ההקלטות שהשרת שלנו שומר: תמונת מצב של כל כלי הטיס כל כמה דקות, מהיום שהכלי עלה לאתר. בין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שנקלטו, ולכן בפניות ובנחיתות הוא מקוצר.</p>
       <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
     </details>
   </section>
