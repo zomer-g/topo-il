@@ -8,6 +8,8 @@ Yes, and it is better data than Stride gives us, but only through a server with 
 
 Recommendation: start the MOT application now (it costs nothing and approval is said to be slow), build the layer on Stride meanwhile behind a server proxy (`/api/transit/now`), and switch the server's source to MOT once a key and a whitelisted relay exist. The browser side does not change.
 
+**Guy's decision (2026-12-12):** apply to MOT now, but build nothing yet: no transit layer, and no pulling from Stride or any other source in the meantime. The draft form and cover email are in `docs/mot-application/` (not committed; they wait for Guy's details, the static IP and his signature).
+
 ## 1. MOT SIRI real-time service
 
 Sources read: the gov.il page "מידע בזמן אמת – ממשק למפתחים" (`https://www.gov.il/he/pages/real_time_information_siri`, updated 13.05.2025; it answers 403 to scripts, read through Chrome), its two attachments (the request form and `ICD_SM_28_32.pdf`, both downloadable with a browser User-Agent), the 2017 FAQ, and Hasadna's `open-bus-siri-requester` source.
