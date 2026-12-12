@@ -142,6 +142,33 @@ export const PROFILES = {
       ["ov:govmap_167_d6a11d75_de1dc64b", "מגבלות תעופה לשמירת טבע"],
       "ly-rr"],
   },
+  law: {
+    page: "/law",
+    name: "משפט",
+    tools: ["bld", "re", "measure", "sight"],
+    layers: [["ly-bld", "כרטיס חלקה: פסקי דין, שומות ומאגרים לפי גוש וחלקה"],
+      ["ov:govmap_238500_829613d4_ccac8d05", "שומות מכריעות"],
+      ["ov:govmap_242719_95a20aae_2abf506a", "החלטות ועדת השגות על שומות רמ\"י"],
+      ["ov:govmap_242721_e1ed53fd_256b7b0b", "החלטות בהשגה ראשונה (רמ\"י)"],
+      ["ov:govmap_242720_701ca357_3b0a30ea", "החלטות ועדת השגות לפיצוי הפקעה"],
+      ["ov:govmap_230701_48eeb3f4_549065b9", "בתי משפט ותחומי שיפוט"],
+      ["ov:govmap_230790_a8083dee_ccdc7201", "מחוזות הרשות השופטת"],
+      ["ov:govmap_230702_9636e468_b42da659", "תחומי שיפוט, בית המשפט לענייני משפחה"],
+      ["ov:govmap_215_a1837a6d_30cd114d", "בתי המשפט"],
+      ["ov:govmap_29_239efc6d_9ddc3c4f", "בתי דין רבניים"],
+      ["ov:govmap_171_93f9480d_335fb6c1", "משרד המשפטים: יחידות ולשכות"],
+      ["ov:govmap_125_eddf0e6e_53d1b1e3", "רשויות מקומיות (שטחי שיפוט)"],
+      ["ov:govmap_202_4df04ad3_e9dbbf16", "מרחבי תכנון"],
+      ["ov:govmap_24_62c3f626_b10742b8", "אזורי תחנות משטרה"],
+      ["ov:govmap_190_8debf97a_74e86305", "צווי הפקעה (יו\"ש)"],
+      ["ov:govmap_236003_6df16b55_7fbfc2bf", "שטחי A ו-B"]],
+    // one press shows a whole group (up to OVER's 5 layers at once); see setsDraw
+    sets: [
+      { name: "החלטות ושומות", q: "ov=i:govmap_238500_829613d4_ccac8d05.govmap_242719_95a20aae_2abf506a.govmap_242721_e1ed53fd_256b7b0b.govmap_242720_701ca357_3b0a30ea&buildings=on:1", title: "שומות מכריעות, החלטות ועדות ההשגות של רמ\"י ופיצוי הפקעה, וכרטיס החלקה עם פסקי הדין והמאגרים לפי גוש וחלקה" },
+      { name: "בתי משפט ותחומי שיפוט", q: "b=streets&ov=i:govmap_230701_48eeb3f4_549065b9.govmap_230790_a8083dee_ccdc7201.govmap_230702_9636e468_b42da659.govmap_215_a1837a6d_30cd114d.govmap_29_239efc6d_9ddc3c4f", title: "בתי המשפט ותחומי השיפוט שלהם, מחוזות הרשות השופטת, בית המשפט לענייני משפחה ובתי הדין הרבניים" },
+      { name: "רשויות, תכנון ומשטרה", q: "b=streets&ov=i:govmap_125_eddf0e6e_53d1b1e3.govmap_202_4df04ad3_e9dbbf16.govmap_24_62c3f626_b10742b8.govmap_168_0c0bc394_a838cf10.govmap_236003_6df16b55_7fbfc2bf", title: "שטחי השיפוט של הרשויות המקומיות, מרחבי התכנון, אזורי תחנות המשטרה ושטחי A ו-B" },
+    ],
+  },
 };
 
 let cur = "";
@@ -315,6 +342,7 @@ function layersDraw() {
     }
     box.appendChild(lab);
   }
+  setsDraw(box, p);
   const start = (window.TOPO_PROFILE_START || {})[cur];
   if (start && start.q) {
     const b = document.createElement("button");
@@ -326,6 +354,27 @@ function layersDraw() {
     box.appendChild(b);
   }
   layersSync();
+}
+// a profile's quick groups: one press shows the group's layers in place of the view's own
+// (the same rewrite as the start button below; the map reloads, the place stays)
+function setsDraw(box, p) {
+  if (!p.sets || !p.sets.length) return;
+  const wrap = document.createElement("div");
+  wrap.className = "prof-sets";
+  wrap.innerHTML = `<p class="fine">הצגה מהירה של קבוצה שלמה (מחליפה את השכבות שבתצוגה):</p>`;
+  const row = document.createElement("div");
+  row.className = "chips";
+  for (const s of p.sets) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip prof-set";
+    b.textContent = s.name;
+    b.title = s.title || "";
+    b.onclick = () => applyStart(s.q);
+    row.appendChild(b);
+  }
+  wrap.appendChild(row);
+  box.appendChild(wrap);
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
 const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "realestate", "buildings"];
