@@ -129,6 +129,19 @@ export const PROFILES = {
       ["sat-wc", "כיסוי קרקע WorldCover"], ["sat-s2", "Sentinel-2 עדכני"], "moag-fr",
       ["ov:govmap_212874_eca548c3_6a939402", "ממצאים בסקרי טבע"]],
   },
+  avi: {
+    page: "/fly",
+    name: "תעופה",
+    tools: ["sim", "flight", "sight", "section"],
+    layers: ["ly-air",
+      ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"],
+      ["ov:govmap_301_6b519171_91b518f8", "חשיפה לרעש משדות תעופה"],
+      ["ov:govmap_243692_5d5ee4ad_3b0aa95e", "שדות תעופה (תמ\"א 35)"],
+      ["ov:append_airstrip_44ad8cdc", "מנחתים"],
+      ["ov:govmap_453_2cbe327a_9de810e1", "נתיבי טיסה אזרחיים"],
+      ["ov:govmap_167_d6a11d75_de1dc64b", "מגבלות תעופה לשמירת טבע"],
+      "ly-rr"],
+  },
 };
 
 let cur = "";

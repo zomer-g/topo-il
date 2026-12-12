@@ -539,6 +539,7 @@ $("pt-clear").onclick = () => {
   ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
   placefacts.clear();
   for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  air.select(null);
   parcelsearch.clear();
   sheetClose(); state.touch();
 };
@@ -549,12 +550,12 @@ $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
 
 // ---------- modes ----------
-const modules = { ride, sight, dominance, flight, drainage, sun, measure, air, sim };
-// Real estate and building heights are layers, not modes (docs/ux-research.md phase 3):
+const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim };
+// Real estate, building heights and aircraft now are layers, not modes (docs/ux-research.md phase 3):
 // a toggle in the layers panel turns them on in any mode, their settings sit under the
 // toggle, and in explore a click adds their card under the point's card.
-const LAYER_MODS = { realestate: [realestate, "ly-re"], buildings: [buildings, "ly-bld"] };
-const layerOn = { realestate: false, buildings: false };
+const LAYER_MODS = { realestate: [realestate, "ly-re"], buildings: [buildings, "ly-bld"], air: [air, "ly-air"] };
+const layerOn = { realestate: false, buildings: false, air: false };
 function layerMod(k, on) {
   const [mod, id] = LAYER_MODS[k];
   $(id).checked = on;
@@ -596,8 +597,8 @@ function popHide(id) {
   if (POP_CLOSE[id]) $(POP_CLOSE[id]).click();   // the module's own close tidies up (drawing, markers)
   else $(id).hidden = true;
 }
-// what the explore pane has to show: a picked point or a section being drawn
-const exploreHas = () => !!ptLL || ($("sec-draw") && !$("sec-draw").hidden);
+// what the explore pane has to show: a picked point, a picked aircraft or a section being drawn
+const exploreHas = () => !!ptLL || !$("air-card").hidden || ($("sec-draw") && !$("sec-draw").hidden);
 function showPane(p) {
   for (const [q, ids] of Object.entries(PANE_POPS)) if (q !== p) ids.forEach(popHide);
   if (p === "layers") { $("basemap").hidden = false; $("layers").hidden = false; }
@@ -745,6 +746,8 @@ map.on("click", (e) => {
   if (section.onMapClick(e)) return;
   if (mode === "explore") {
     // one card: the point, then a station, OVER features, a price area, the parcel
+    // an aircraft under the click: its card alone, not the ground under it
+    if (layerOn.air && air.onClick(e)) return;
     weather.onMapClick(e);
     radar.onMapClick(e);
     overlayers.onMapClick(e);
@@ -950,7 +953,7 @@ numedit.init();
 mousemode.init(map);
 weather.init(map);
 // IMS rain radar, never in an embed (IMS has no terms for reuse)
-if (EMBED) $("ly-rr").closest("label").hidden = true;
+if (EMBED) { $("ly-rr").closest("label").hidden = true; $("ly-air").closest("label").hidden = true; }
 else radar.init(map, { beforeId: OVERLAY_BEFORE });
 overlayers.init(map);
 satlayers.init(map, { beforeId: "hillshade" });
@@ -961,7 +964,20 @@ layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
 flight.init(map, { sheetMin });
 measure.init(map, { sheetMin, maxzoom: meta.maxzoom });
-air.init(map, { sheetMin });
+air.init(map, {
+  // a picked aircraft (map or list): the explore panel with its card alone
+  show() {
+    if (restoring) return;   // a link's aircraft: its card waits for a click
+    if (mode !== "explore") setMode("explore");
+    ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
+    placefacts.clear();
+    for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    showPane("mode");
+    requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
+  },
+  // unpicked: an explore panel left with nothing in it closes
+  hide() { if (mode === "explore" && pane === "mode" && !exploreHas()) sheetClose(); },
+});
 sim.init(map);
 
 // ---------- view state in the URL (see state.js and CLAUDE.md) ----------
