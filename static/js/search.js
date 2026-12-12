@@ -216,10 +216,12 @@ function more(parent, n, sc, label) {
   li.classList.add("more");
   return li;
 }
+// a source tag marked "soon" (its layers are not in OVER's catalogue yet) gets no chip and no row
+const orgsShown = () => overlayers.ORGS.filter((o) => !o.soon || (catalogue && catalogue.some((x) => x.org === o)));
 function chips() {
   const box = $("sr-scopes"), keep = box.scrollLeft;
   box.innerHTML = "";
-  const all = [...SCOPES, ...overlayers.ORGS.map((o) => ["org:" + o.tag, o.tag])];
+  const all = [...SCOPES, ...orgsShown().map((o) => ["org:" + o.tag, o.tag])];
   for (const [k, label] of all) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "sr-scope" + (scope === k ? " on" : "");
@@ -383,7 +385,7 @@ function update(keep = false) {
     // first, in the fixed order; an exact place name beats looser tool and layer matches
     // a query that names a source ("אקלים", "ירושלים GIS"): a row for all its layers, first
     if (scope === "all" && catalogue) {
-      orgHits = overlayers.ORGS.filter((o) => vs.some((v) => v.words.every((w) => has(norm(o.tag + " " + o.name), w))));
+      orgHits = orgsShown().filter((o) => vs.some((v) => v.words.every((w) => has(norm(o.tag + " " + o.name), w))));
       if (orgHits.length) {
         res.over = res.over || { total: 0, best: null, items: [] };
         res.over.best = Math.min(res.over.best ?? 1, 1);

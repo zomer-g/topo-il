@@ -9,6 +9,7 @@
 // localStorage "bld-api" points it at another OVER (as buildings.js).
 import { $, geojson, emptyFC } from "./util.js";
 import { touch } from "./state.js";
+import * as refs from "./parcelrefs.js";
 
 const OVER = localStorage.getItem("bld-api") || "https://www.over.org.il";
 const NA = '<span class="pc-na">אין נתון</span>';
@@ -109,8 +110,10 @@ function show(card) {
   if (card.error) { box.innerHTML = head("פרטי החלקה") + `<p class="notice error">לא ניתן להתחבר כרגע לגרסאות לעם. נסו שוב בעוד רגע.</p>`; bindClose(); outline(null); return; }
   if (!card.parcel) { box.innerHTML = head("פרטי החלקה") + `<p class="notice warn">${esc(card.miss || "לא נמצאה חלקה רשומה בנקודה הזו.")}</p>`; bindClose(); outline(null); return; }
   box.innerHTML = head(`גוש ${card.parcel.gush} חלקה ${card.parcel.helka}`) +
-    identity(card.parcel) + building(card.building) + deals(card.deals) + area(card.area, card.partial, card.parcel) + about(card);
+    identity(card.parcel) + building(card.building) + deals(card.deals) + area(card.area, card.partial, card.parcel) +
+    `<div class="pc-refs" hidden></div>` + about(card);
   bindClose();
+  refs.load(box.querySelector(".pc-refs"), card.parcel);
   const more = box.querySelector(".pc-more");
   if (more) more.onclick = () => { box.querySelectorAll(".pc-deals tr.x").forEach((t) => t.classList.remove("x")); more.remove(); };
   outline(card.parcel.geometry);
