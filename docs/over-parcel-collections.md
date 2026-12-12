@@ -133,3 +133,8 @@ Find a parcel by a file number, an endowment name or an appraisal title. Low dem
 1. Option A, built on a crosswalk in OVER. It is where the data is strongest (rows with dates, decisions and PDFs) and costs OVER almost nothing at run time.
 2. Option B for ownership type first, then the others, once the crosswalk exists.
 3. Small OVER fixes worth doing anyway: add `שם מחלקה` to the exclusions, and see why the Land Registry verdicts dataset (`9628311a`) is not flagged.
+
+## 6. Status (2026-12-12, later)
+
+- The request to OVER, with the exact endpoints and field names, is `docs/over-request-2026-12-12-parcel-collections.md` (Hebrew, a prompt for an OVER session).
+- topo-il side done against that contract and tested with a local stub: option A (`static/js/parcelrefs.js`, the "עוד על החלקה" section of the parcel card) and the client side of option B (the `ORGS` tag "לפי גוש וחלקה" in `overlayers.js`, which needs no other code once OVER lists `parcelref_*` tables). Both stay invisible until OVER answers.

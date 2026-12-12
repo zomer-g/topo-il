@@ -80,7 +80,15 @@ export const ORGS = [
       { v: "פלאפון", l: "פלאפון", c: "#2b6cb0" },
       { v: "CMG", l: "CMG (סלקום וגולן)", c: "#d7301f" },
       { default: true, l: "אחר", c: "#666666" }] } },
+  // OVER collections with a gush/helka and no geometry of their own (ownership type, decisive
+  // appraisals, Jerusalem licensing files...), drawn by OVER on the parcel polygons: virtual
+  // tables parcelref_<8 hex of the dataset id>, kind "parcel_join", from z14
+  // (docs/over-request-2026-12-12-parcel-collections.md). New collections are picked up by themselves.
+  { tag: "לפי גוש וחלקה", name: "מאגרים לפי גוש וחלקה, על החלקות", credit: (l) => l.owner || "גרסאות לעם",
+    test: (l) => l.kind === "parcel_join" || /^parcelref_/.test(l.id || l.table || ""),
+    prefix: /\s*\(לפי גוש וחלקה\)\s*$/, soon: true },
 ];
+const creditOf = (o, d) => (typeof o.credit === "function" ? o.credit(d) : o.credit);
 export const orgOf = (l) => ORGS.find((o) => o.test(l));
 export const shortTitle = (l) => {
   const o = orgOf(l);
@@ -391,7 +399,7 @@ async function addNow(table, { fit, quiet }) {
   const mz = Math.max(0, Math.min(MAX_Z, d.mz ?? 11));
   map.addSource(src(o), {
     type: "vector", tiles: [`${PROTO}://${table}/{z}/{x}/{y}`], minzoom: mz, maxzoom: Math.max(mz, d.maxzoom || MAX_Z),
-    attribution: (orgOf(d) ? `${esc(orgOf(d).credit)}, דרך ` : "") + '<a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם (OVER)</a>',
+    attribution: (orgOf(d) ? `${esc(creditOf(orgOf(d), d))}, דרך ` : "") + '<a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם (OVER)</a>',
   });
   const c = colorExpr(o);
   map.addLayer({ id: ids(o)[0], type: "fill", source: src(o), "source-layer": "f", filter: POLY,
