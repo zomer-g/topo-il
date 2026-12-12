@@ -54,10 +54,9 @@ deployed, pushed or changed on prod.
    against memory) at once. There was no OOM, but the margin is about 3%. The per-container
    figure after a deploy is not exposed; this should be measured (for example a
    `/api/debug/rss` reading `resource.getrusage`) before more in-memory features are added.
-2. **The AIP chart pages are live on prod.** `/static/aip/llbg-iac-08rnp.webp` answers 200,
-   and the simulator's "chart page" button shows them. CLAUDE.md says the rights to show
-   them are not cleared and Guy checks before any deploy. Guy needs to confirm this was
-   cleared. If not, hide the chart button and keep the WebPs out of `static/`.
+2. **The AIP chart pages are live on prod** (`/static/aip/llbg-iac-08rnp.webp` answers 200).
+   CLAUDE.md said their rights were not cleared yet; Guy confirmed on 2026-12-12 that they
+   are cleared, so this is resolved and CLAUDE.md now says so.
 3. **Each process start refills the outside-service budgets.**
    - Aircraft: the token bucket starts full (`BURST`, 41) on every start. A deploy-heavy day
      with viewers can spend roughly 400 + 41 per deploy, plus the overlap minutes when both
@@ -108,7 +107,7 @@ deployed, pushed or changed on prod.
 
 1. Measure per-container memory, and consider `rollout` other than overlap or a smaller
    footprint (mmap the graph npz, keep the places SQLite on disk, not in /tmp if that is RAM).
-2. Guy: confirm the AIP chart rights, or hide the chart pages.
+2. (Done: Guy confirmed the AIP chart rights are cleared.)
 3. Persist the aircraft tokens and the Netatmo last-pass time in storage; skip the start pass
    when recent.
 4. Log request durations; then chase the p99.
