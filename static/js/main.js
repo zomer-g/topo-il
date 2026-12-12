@@ -1,5 +1,5 @@
 // topo-il viewer: map setup, base maps and layers, modes, search.
-import { $, fmt, aspectName, toast, toastOk, toastErr, call, latestOnly } from "./util.js";
+import { $, fmt, aspectName, toast, toastOk, toastErr, call, latestOnly, notify } from "./util.js";
 import * as ride from "./ride.js";
 import * as sight from "./sight.js";
 import * as dominance from "./dominance.js";
@@ -565,6 +565,12 @@ function layerMod(k, on) {
   if (on) mod.activate(); else mod.deactivate();
   if (!on && k === "realestate") $("re-info").hidden = true;
   if (!on && k === "buildings") { $("bld-info").hidden = true; }
+  // a point already picked in explore: the parcel card opens for it now, not only on the next
+  // click; from another pane (the layers list) a notice leads to it
+  if (on && k === "buildings" && mode === "explore" && ptLL && !restoring) {
+    buildings.onClick({ lngLat: ptLL, point: map.project(ptLL) });
+    if (pane !== "mode") notify("כרטיס החלקה נטען בחקירה, לנקודה שבחרתם", { action: { label: "הצגה", fn: () => showPane("mode") } });
+  }
 }
 for (const k of Object.keys(LAYER_MODS)) $(LAYER_MODS[k][1]).onchange = (e) => layerMod(k, e.target.checked);
 let mode = "explore";
