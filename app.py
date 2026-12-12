@@ -299,6 +299,39 @@ def plugin_data(name: str):
     return FileResponse(path, media_type="application/geo+json", headers={"Cache-Control": "public, max-age=86400"})
 
 
+# The Claude skill for writing a plugin (skills/omap-plugin/, a download on /plugins#skill).
+# Zipped once per process, with the live checkers (server/plugins.py and pluginrules.js), the
+# Hebrew guide and the plugins themselves as examples, so the copy never drifts from the rules.
+SKILL_ZIP = None
+
+
+def skill_zip():
+    global SKILL_ZIP
+    if SKILL_ZIP is None:
+        import io, zipfile
+        top, src = "omap-plugin/", os.path.join(BASE, "skills", "omap-plugin")
+        extra = [(os.path.join(BASE, "server", "plugins.py"), "scripts/plugin_rules.py"),
+                 (os.path.join(BASE, "static", "js", "pluginrules.js"), "scripts/pluginrules.js"),
+                 (os.path.join(plugins.ROOT, "README.md"), "reference/README-he.md")]
+        extra += [(os.path.join(plugins.ROOT, f), "examples/" + f) for f in sorted(os.listdir(plugins.ROOT)) if f.endswith(".json")]
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for d, _, files in sorted(os.walk(src)):
+                for f in sorted(files):
+                    path = os.path.join(d, f)
+                    z.write(path, top + os.path.relpath(path, src).replace(os.sep, "/"))
+            for path, name in extra:
+                z.write(path, top + name)
+        SKILL_ZIP = buf.getvalue()
+    return SKILL_ZIP
+
+
+@app.get("/skills/omap-plugin.zip")
+def skill_download():
+    return Response(skill_zip(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="omap-plugin.zip"', "Cache-Control": "public, max-age=3600"})
+
+
 # The host side of the embed SDK (static/sdk/omap-embed.js, docs/embed-sdk.md), at a fixed
 # address per major version; the embedded map answers it in static/js/embedapi.js.
 @app.get("/sdk/v1.js")
