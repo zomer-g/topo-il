@@ -2,7 +2,7 @@
 
 - /                 the viewer (static/)
 - /about            about page: why the site exists, privacy, accessibility
-- /ride, /trees, /farm, /water, /hike, /plan, /teach, /nature, /fly
+- /ride, /trees, /farm, /water, /hike, /plan, /teach, /nature, /fly, /law
                     profile landing pages (server/landing.py, static/landing.html)
 - /help             guide to every tool and how to use it
 - /embed            the map for other sites' iframes: trimmed to the sources they may show
