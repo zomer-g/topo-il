@@ -93,8 +93,8 @@
   }, true);
 
   // --- clicks: nav, tools list, search, base maps, OVER, buttons inside a tool
-  var PANEL = "[data-panel], #tl-bar, #exp-pop, #trk-pop, #cam";
-  function panelName(p) { return p.dataset.panel || ({ "tl-bar": "timelapse", "exp-pop": "export", "trk-pop": "files", "cam": "camera" })[p.id] || p.id; }
+  var PANEL = "[data-panel], #tl-bar, #rr-bar, #exp-pop, #trk-pop, #cam";
+  function panelName(p) { return p.dataset.panel || ({ "tl-bar": "timelapse", "rr-bar": "radar", "exp-pop": "export", "trk-pop": "files", "cam": "camera" })[p.id] || p.id; }
   function control(b) {
     if (b.id) return b.id;
     for (var k in b.dataset) if (k !== "tip") return k + ":" + b.dataset[k];

@@ -17,6 +17,7 @@ import * as numedit from "./numedit.js";
 import * as mousemode from "./mousemode.js";
 import * as imagery from "./imagery.js";
 import * as weather from "./weather.js";
+import * as radar from "./radar.js";
 import * as overlayers from "./overlayers.js";
 import * as layerpanel from "./layerpanel.js";
 import * as search from "./search.js";
@@ -537,7 +538,7 @@ $("pt-coord").onclick = () => {
 $("pt-clear").onclick = () => {
   ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
   placefacts.clear();
-  for (const id of ["wx-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   parcelsearch.clear();
   sheetClose(); state.touch();
 };
@@ -745,6 +746,7 @@ map.on("click", (e) => {
   if (mode === "explore") {
     // one card: the point, then a station, OVER features, a price area, the parcel
     weather.onMapClick(e);
+    radar.onMapClick(e);
     overlayers.onMapClick(e);
     trails.onMapClick(e);
     plugins.onMapClick(e);
@@ -947,6 +949,9 @@ buildings.init(map);
 numedit.init();
 mousemode.init(map);
 weather.init(map);
+// IMS rain radar, never in an embed (IMS has no terms for reuse)
+if (EMBED) $("ly-rr").closest("label").hidden = true;
+else radar.init(map, { beforeId: OVERLAY_BEFORE });
 overlayers.init(map);
 satlayers.init(map, { beforeId: "hillshade" });
 moag.init(map);
@@ -1024,6 +1029,7 @@ state.register("ov", overlayers, { mode: false });
 state.register("sat", satlayers, { mode: false });
 state.register("moag", moag, { mode: false });
 state.register("mt", trails, { mode: false });
+if (!EMBED) state.register("rr", radar, { mode: false });
 state.register("pl", plugins.pl, { mode: false });
 state.register("ext", plugins.extState, { mode: false });
 state.register("tl", timelapse, { mode: false });
@@ -1056,7 +1062,7 @@ search.init(map, {
   parcel(p) {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
-    for (const id of ["wx-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info"]) $(id).hidden = true;
     explorePoint({ lng: p.lng, lat: p.lat });
     parcelcard.openParcel(p.id);
   },
