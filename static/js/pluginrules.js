@@ -14,6 +14,7 @@ export const LICENSES = {
   "CC-BY-SA-4.0": { embed: true, he: "CC BY-SA 4.0" },
   "ODbL-1.0": { embed: true, he: "ODbL" },
   "data.gov.il": { embed: true, he: "תנאי השימוש של data.gov.il" },
+  "gov.il": { embed: false, he: "תנאי השימוש של gov.il" },
   "CC-BY-NC-4.0": { embed: false, he: "CC BY-NC 4.0" },
   "CC-BY-NC-SA-4.0": { embed: false, he: "CC BY-NC-SA 4.0" },
   permission: { embed: false, he: "באישור בעל הנתונים" },
@@ -25,7 +26,7 @@ const SYMBOL_BAD = /^(icon-|text-font$)/;
 const LAYER_KEYS = new Set(["type", "paint", "layout", "filter", "minzoom", "maxzoom"]);
 const TOP_KEYS = new Set(["id", "name", "description", "tags", "author", "source", "license", "license_url", "credit", "embed",
   "data", "layers", "legend", "card", "profiles", "updated"]);
-const PROFILES = new Set(["ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco"]);
+const PROFILES = new Set(["ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco", "avi", "law"]);
 const FORMATS = new Set(["date", "datetime", "round0", "round1", "round2"]);
 const SECRET = /[?&](key|apikey|api_key|token|access_token|secret|sig|signature)=/i;
 const ID = /^[a-z0-9][a-z0-9-]{2,39}$/;
