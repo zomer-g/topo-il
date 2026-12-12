@@ -16,6 +16,7 @@
 - /api/places       place search while typing (POST, see server/places.py)
 - /api/weather/stations  public Netatmo stations over Israel (see server/weather.py)
 - /api/aircraft     live aircraft over Israel from adsb.lol, one shared upstream call (server/aircraft.py)
+- /api/radar/frames, /radar/{key}.png  the IMS rain radar, one shared upstream fetch (server/radar.py)
 - /tiles/{name}     raw PMTiles with Range support (kept for older clients)
 - /download/{name}  data files offered on the about page (the DEM as GeoTIFF),
                     streamed from object storage with Range support
@@ -39,7 +40,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import aircraft, landing, places, plugins, router, weather
+from server import aircraft, landing, places, plugins, radar, router, weather
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -429,6 +430,29 @@ def aircraft_range():
 @app.get("/api/aircraft/status")
 def aircraft_status():
     return aircraft.status()
+
+
+# IMS rain radar (server/radar.py): the frame list (every 5 minutes, about 2 hours back) and
+# the frames themselves, which IMS serves without CORS. "f": [[key, unix], ...] oldest first,
+# "b": the image's west, south, east, north, "c": the mm/h colour bar [[from, colour], ...].
+@app.get("/api/radar/frames")
+def radar_frames():
+    return Response(json.dumps(radar.frames(), separators=(",", ":")), media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=60"})
+
+
+@app.get("/radar/{key}.png")
+def radar_frame(key: str):
+    b = radar.frame(key)
+    if b is None:
+        raise HTTPException(404)
+    # a frame's time is in its name and it does not change; it drops out of the list after 2 hours
+    return Response(b, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/radar/status")
+def radar_status():
+    return radar.status()
 
 
 @app.get("/healthz")

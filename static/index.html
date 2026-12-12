@@ -157,6 +157,17 @@
     <label class="chk"><input type="checkbox" id="tl-rec-date" checked> התאריך בסרטון</label>
   </div>
 </div>
+<div id="rr-bar" hidden>
+  <div class="tl-head"><span><b id="rr-now" aria-live="polite"></b> <span id="rr-ago"></span></span><button class="x" id="rr-bar-x" aria-label="סגירת נגן המכ&quot;ם" title="סגירה"></button></div>
+  <span id="rr-load"></span>
+  <p id="rr-note" hidden></p>
+  <div class="tl-ctl">
+    <button id="rr-play" aria-label="הפעלה" title="הפעלה">▶</button>
+    <input type="range" id="rr-range" dir="ltr" min="0" max="0" step="1" value="0" aria-label="זמן התמונה">
+    <button class="btn ghost" id="rr-last" title="חזרה לתמונה האחרונה" hidden>עכשיו</button>
+  </div>
+  <div class="rr-leg"><div id="rr-legend" dir="ltr"></div><span>מ"מ לשעה · מכ"ם השירות המטאורולוגי</span></div>
+</div>
 <div id="s2-note" role="status" hidden><span id="s2-note-t"></span><button class="go" id="s2-note-go"></button><button class="x" id="s2-note-x" aria-label="סגירה" title="סגירה"></button></div>
 
 <div id="basemap" class="pop" hidden>
@@ -218,6 +229,12 @@
   <label class="chk" title="שבילים שסומנו ב-OpenStreetMap כשבילי אופניים או כייעודיים לאופניים, בעיקר בערים"><input type="checkbox" id="l-bike"> שבילי אופניים (OSM)</label>
   <label class="chk"><input type="checkbox" id="l-weather"> מזג אוויר עכשיו: טמפרטורה ולחות</label>
   <p class="fine" id="wx-info" hidden></p>
+  <label class="chk" title="תמונת מכ&quot;ם הגשם של השירות המטאורולוגי, כל 5 דקות, בשעתיים האחרונות"><input type="checkbox" id="ly-rr" data-name="מכ&quot;ם גשם"> מכ"ם גשם (השירות המטאורולוגי)</label>
+  <div id="ly-rr-opts" class="sat-opts" hidden>
+    <p class="fine" id="rr-info" hidden></p>
+    <button type="button" class="btn ghost" id="rr-open" hidden>הצגת הנגן</button>
+    <p class="fine">התמונות של מכ"ם הגשם של <a href="https://ims.gov.il/he/RadarSatellite" target="_blank" rel="noopener">השירות המטאורולוגי</a>, כפי שהן מתפרסמות באתר שלו. לחיצה על המפה במצב חקירה מראה את עוצמת הגשם בנקודה, בקירוב. השירות המטאורולוגי אינו אחראי לפרסום כאן.</p>
+  </div>
   <h3>עיר ונדל"ן</h3>
   <label class="chk"><input type="checkbox" id="l-buildings"> בניינים בתלת-ממד</label>
   <label class="chk" title="צבע לכל בניין לפי גובה הגג, וכרטיס חלקה בלחיצה (גוש וחלקה, עסקאות, נתוני האזור)"><input type="checkbox" id="ly-bld" data-name="גובה בניינים"> גובה בניינים וכרטיס חלקה</label>
@@ -358,6 +375,7 @@
     </div>
     <!-- one card for a click: the point above, then what lies under it (docs/ux-research.md) -->
     <div id="wx-card" class="feat-card" hidden></div>
+    <div id="rr-card" class="feat-card" hidden></div>
     <div id="ov-card" class="ov-pop feat-card" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
     <div id="mt-card" class="ov-pop feat-card" hidden><button class="x" id="mt-card-x" aria-label="סגירה"></button><div id="mt-card-body"></div></div>
     <div id="pl-card" class="ov-pop feat-card" hidden><button class="x" id="pl-card-x" aria-label="סגירה"></button><div id="pl-card-body"></div></div>

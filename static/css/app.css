@@ -619,6 +619,29 @@ body.recording #fly-rec{pointer-events:auto}
 #tl-hint .btn{min-height:26px;padding:2px 10px;font-size:12px;margin-top:4px}
 #tl-rec.on{background:#c0392b;border-color:#c0392b;color:#fff}
 #tl-bar .chk{font-size:12.5px;margin:0}
+/* IMS rain radar player (radar.js) */
+#rr-bar{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);z-index:6;background:var(--bg);box-shadow:var(--shadow);border-radius:14px;padding:8px 12px 8px;width:300px;max-width:calc(100% - 24px)}
+#rr-bar[hidden]{display:none}
+#rr-bar .tl-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#rr-now{font-size:19px;font-variant-numeric:tabular-nums}
+#rr-ago{font-size:12.5px;color:var(--muted)}
+#rr-bar.stale #rr-now,#rr-bar.stale #rr-ago{color:#8a8f8c}
+#rr-load{display:block;font-size:12px;color:var(--muted);min-height:0}
+#rr-note{margin:2px 0 6px;font-size:12.5px;line-height:1.45;background:#eef0ef;color:#555;border-radius:8px;padding:5px 8px}
+#rr-bar .tl-ctl{display:flex;align-items:center;gap:8px}
+#rr-play{border:0;border-radius:50%;width:36px;height:36px;background:var(--accent);color:#fff;font-size:14px;cursor:pointer;flex:none}
+#rr-play:disabled{opacity:.4;cursor:default}
+#rr-range{flex:1;min-width:0}
+#rr-last{min-height:28px;padding:2px 10px;font-size:12px}
+.rr-leg{margin-top:6px;font-size:11px;color:var(--muted)}
+#rr-legend{display:flex;height:10px;border-radius:3px;overflow:visible;margin-bottom:13px}
+#rr-legend span{flex:1;position:relative}
+#rr-legend i{position:absolute;top:11px;left:0;transform:translateX(-50%);font-style:normal;font-size:10.5px;color:var(--fg,#1d2420)}
+#rr-card .rr-v{font-size:18px;font-weight:700;margin:2px 0}
+#rr-card .fine{margin:4px 0 0;font-size:11px}
+#rr-open{margin:4px 0}
+/* phones: above the credits and scale line, which rides on the bottom bar, the panel and any dock */
+@media (max-width:760px){#rr-bar{bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 30px)} body.sheet-full #rr-bar{display:none}}
 /* OVER feature card on phones: a card above the mode bar instead of a popup */
 #ov-card{position:absolute;z-index:6;left:8px;right:8px;bottom:calc(var(--sb,90px) + 8px);max-height:45vh;max-height:45dvh;overflow:auto;
   background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:10px 14px 8px;overscroll-behavior:contain}

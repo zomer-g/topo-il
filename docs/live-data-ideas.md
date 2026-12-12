@@ -80,6 +80,8 @@ Two traps when querying:
 
 ## 3. IMS rain radar
 
+**Built** (2026-12-12): layer "מכ"ם גשם", see `CLAUDE.md` (IMS rain radar) for the bounds and how it works.
+
 **What it shows.** The real Israeli radar every 5 minutes: 23 frames, as 940x940 paletted PNGs with a mm/h scale.
 
 **Source.**
