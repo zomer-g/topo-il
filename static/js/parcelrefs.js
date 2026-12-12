@@ -1,25 +1,24 @@
 // "עוד על החלקה": OVER's registers that name the parcel by gush/helka (decisive appraisals,
 // Land Registry verdicts, green buildings, contaminated land, endowments, Jerusalem licensing
 // files...), shown under the parcel card. Research: docs/over-parcel-collections.md.
-// OVER serves them as cubes (OVER PRs #108 to #110, 2026-12-12):
-//   GET /api/nadlan/parcel/{g}/{h}/layers            every cube with `hits`; the register cubes have
-//                                                    ids reg_<8 hex of the dataset id>, grain gush_helka
+// OVER serves them as cubes (OVER PRs #108 to #112, 2026-12-12):
+//   GET /api/nadlan/parcel/{g}/{h}/registers         the registers with rows on the parcel or its gush
+//                                                    (about 0.3 to 0.7 s): id reg_<8 hex of the dataset
+//                                                    id>, title, hits, hits_parcel, hits_gush, has_geometry
 //   GET /api/nadlan/parcel/{g}/{h}/layer/reg_<8>     up to 25 rows: features[].fields[{key, label, value, url?}],
-//                                                    sources[{page_url, row_url}], notes. Rows naming the
-//                                                    parcel first, then rows naming only its gush, which
-//                                                    start with a field _match.
-// /layers also runs OVER's spatial probes (about 1 to 4 s warm, 13 to 19 s cold), so the section
-// shows a waiting line and fills in after the rest of the card. Every cube with hits is then read
-// (3 at a time) so that the GovMap gush maps (גושים shape, שכבת גושים, תת"ג...), which match every
-// parcel of the gush, can be left out: a cube with no rows, or with only gush-level rows of a
-// dataset that is also an OVER map layer, is dropped. A register that is also a map layer gets
-// "הצגה במפה". Values are shown as OVER sends them (party names included: public records, Guy's
-// call). A 404 or an error hides the section. localStorage "bld-api" points it at another OVER.
+//                                                    count, sources[{page_url, row_url}], notes. Rows naming
+//                                                    the parcel first, then rows naming only its gush,
+//                                                    which start with a field _match.
+// The list shows at once from /registers; a register's rows are read only when it is opened
+// (`?rows=` on /registers took about 6 s, so it is not used). Gush maps (a map layer with no
+// row on the parcel itself) are left out here as well as by OVER (block_layer). If /registers fails, the slow /layers (all spatial probes, 4 to 33 s)
+// gives the list instead. A register that is also an OVER map layer gets "הצגה במפה". Values
+// are shown as OVER sends them (party names included: public records, Guy's call). An error
+// hides the section. localStorage "bld-api" points it at another OVER.
 import * as overlayers from "./overlayers.js";
 
 const OVER = localStorage.getItem("bld-api") || "https://www.over.org.il";
-const PAR = 3;
-const cache = new Map();   // "g-h" -> {cubes: [...]} with rows, or null
+const cache = new Map();   // "g-h" -> {cubes: [...]}; a cube's rows land in its `d` once read
 let seq = 0;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -70,67 +69,69 @@ export async function load(box, p) {
   if (!box || !p || !p.gush || !p.helka) return;
   const my = ++seq, id = `${p.gush}-${p.helka}`;
   const alive = () => my === seq && box.isConnected;
-  if (cache.has(id)) { draw(box, cache.get(id), false); return; }
+  if (cache.has(id)) { draw(box, cache.get(id), p); return; }
   box.hidden = false;
   box.innerHTML = `<h3 class="sub">עוד על החלקה</h3><p class="loading">מחפש את הגוש והחלקה במאגרים של גרסאות לעם...</p>`;
+  const base = `${OVER}/api/nadlan/parcel/${p.gush}/${p.helka}`;
   let list;
   try {
-    const r = await fetch(`${OVER}/api/nadlan/parcel/${p.gush}/${p.helka}/layers`);
-    if (!r.ok) throw new Error(r.status);
-    list = ((await r.json()).data || []).filter((c) => /^reg_/.test(c.id) && c.hits > 0 && c.available !== false);
+    let r = await fetch(`${base}/registers`);
+    // gush maps (גושים shape, תת"ג...) match every parcel of the gush: a map layer with no row
+    // on the parcel itself is left out (OVER drops them too once its block_layer rule covers them)
+    if (r.ok) list = ((await r.json()).data || []).filter((c) => c.hits > 0 && !(c.hits_parcel === 0 && c.has_geometry));
+    else {
+      r = await fetch(`${base}/layers`);
+      if (!r.ok) throw new Error(r.status);
+      list = ((await r.json()).data || []).filter((c) => /^reg_/.test(c.id) && c.hits > 0 && c.available !== false);
+    }
   } catch (e) {
     if (alive()) { box.hidden = true; box.innerHTML = ""; }
     return;
   }
   // datasets that are also OVER map layers: table ids end with _<8 hex of the dataset id>
   let geo = new Map();
-  try {
-    const cat = await overlayers.loadCatalogue();
-    for (const l of cat || []) { const m = /_([0-9a-f]{8})$/.exec(l.id || ""); if (m && !geo.has(m[1])) geo.set(m[1], l); }
-  } catch (e) { geo = new Map(); }
-  const res = { cubes: list.map((c) => ({ c, d: null, layer: geo.get(c.id.slice(4)) || null })) };
-  let next = 0;
-  const work = async () => {
-    while (next < res.cubes.length) {
-      const x = res.cubes[next++];
-      try {
-        const r = await fetch(`${OVER}/api/nadlan/parcel/${p.gush}/${p.helka}/layer/${encodeURIComponent(x.c.id)}`);
-        x.d = r.ok ? await r.json() : { features: [] };
-      } catch (e) { x.d = { features: [], failed: true }; }
-      if (alive()) draw(box, res, true);
-    }
-  };
-  await Promise.all(Array.from({ length: PAR }, work));
+  if (list.some((c) => c.has_geometry !== false)) {
+    try {
+      const cat = await overlayers.loadCatalogue();
+      for (const l of cat || []) { const m = /_([0-9a-f]{8})$/.exec(l.id || ""); if (m && !geo.has(m[1])) geo.set(m[1], l); }
+    } catch (e) { geo = new Map(); }
+  }
+  const res = { cubes: list.map((c) => ({ c, d: null, layer: c.has_geometry === false ? null : geo.get(c.id.slice(4)) || null })) };
   cache.set(id, res);
   if (cache.size > 100) cache.delete(cache.keys().next().value);
-  if (alive()) draw(box, res, false);
+  if (alive()) draw(box, res, p);
 }
 
-// gush maps and empty answers are left out
-function shown(x) {
-  if (!x.d) return true;
-  const f = x.d.features || [];
-  if (!f.length) return false;
-  if (x.layer && f.every(gushOnly)) return false;
-  return true;
+// a register's rows, read when it is first opened
+async function rows(box, res, p, x) {
+  if (x.d || x.busy) return;
+  x.busy = true;
+  try {
+    const r = await fetch(`${OVER}/api/nadlan/parcel/${p.gush}/${p.helka}/layer/${encodeURIComponent(x.c.id)}`);
+    x.d = r.ok ? await r.json() : { features: [], failed: true };
+  } catch (e) { x.d = { features: [], failed: true }; }
+  x.busy = false;
+  if (box.isConnected) draw(box, res, p);
 }
 
-function draw(box, res, busy) {
+function draw(box, res, p) {
   const open = new Set([...box.querySelectorAll("details.pr-c[open]")].map((d) => d.dataset.id));
-  const items = res.cubes.filter(shown);
-  const done = items.filter((x) => x.d);
-  if (!busy && !done.length) {
-    box.hidden = false;
+  box.hidden = false;
+  if (!res.cubes.length) {
     box.innerHTML = `<h3 class="sub">עוד על החלקה</h3><p class="fine">לא נמצאו רשומות על החלקה הזו במאגרים הנוספים של גרסאות לעם.</p>`;
     return;
   }
-  box.hidden = false;
-  let h = `<h3 class="sub">עוד על החלקה</h3><p class="fine">רשומות במאגרים של גרסאות לעם שמציינות את הגוש והחלקה האלה:</p>`;
-  h += done.map((x) => cube(x, open.has(x.c.id))).join("");
-  if (busy) h += `<p class="loading">בודק עוד ${items.length - done.length} מאגרים...</p>`;
-  const note = done.map((x) => (x.d.notes || [])[0]).find(Boolean);
-  if (note && !busy) h += `<p class="fine">${esc(note)}</p>`;
+  let h = `<h3 class="sub">עוד על החלקה</h3><p class="fine">רשומות במאגרים של גרסאות לעם שמציינות את הגוש והחלקה האלה. לחיצה על מאגר פותחת את הרשומות:</p>`;
+  h += res.cubes.map((x) => cube(x, open.has(x.c.id))).join("");
+  const note = res.cubes.map((x) => x.d && (x.d.notes || [])[0]).find(Boolean);
+  if (note) h += `<p class="fine">${esc(note)}</p>`;
   box.innerHTML = h;
+  box.querySelectorAll("details.pr-c").forEach((d) => {
+    d.addEventListener("toggle", () => {
+      const x = res.cubes.find((c) => c.c.id === d.dataset.id);
+      if (d.open && x && !x.d) rows(box, res, p, x);
+    });
+  });
   box.querySelectorAll(".pr-map").forEach((b) => {
     b.onclick = async () => {
       const x = res.cubes.find((c) => c.c.id === b.dataset.id);
@@ -142,22 +143,31 @@ function draw(box, res, busy) {
 }
 
 function cube(x, open) {
-  const f = x.d.features || [];
+  const c = x.c, d = x.d;
+  const f = d ? d.features || [] : [];
   const own = f.filter((ft) => !gushOnly(ft)), gush = f.filter(gushOnly);
-  const total = x.d.count ?? x.c.hits;
+  // counts: from /registers when it split them, else from the rows read
+  const np = c.hits_parcel ?? (d ? own.length : null), ng = c.hits_gush ?? (d ? gush.length : null);
   const parts = [];
-  if (own.length) parts.push(`<bdi>${n(own.length)}</bdi> על החלקה`);
-  if (gush.length) parts.push(`<bdi>${n(gush.length)}</bdi> על הגוש`);
-  const src = (x.d.sources || [])[0] || {};
-  let body = own.map(rowHtml).join("");
-  if (gush.length) body += `<p class="pr-g">רשומות שמציינות רק את הגוש, בלי חלקה:</p>` + gush.map(rowHtml).join("");
-  if (total > f.length) body += `<p class="fine">מוצגות <bdi>${n(f.length)}</bdi> מתוך <bdi>${n(total)}</bdi>.</p>`;
+  if (np) parts.push(`<bdi>${n(np)}</bdi> על החלקה`);
+  if (ng) parts.push(`<bdi>${n(ng)}</bdi> על הגוש`);
+  if (np == null && ng == null) parts.push(`<bdi>${n(c.hits)}</bdi>`);
+  let body;
+  if (!d) body = `<p class="loading">טוען את הרשומות...</p>`;
+  else if (d.failed && !f.length) body = `<p class="fine">לא הצלחתי לקרוא את הרשומות כרגע.</p>`;
+  else {
+    const total = d.count ?? c.hits;
+    body = own.map(rowHtml).join("");
+    if (gush.length) body += `<p class="pr-g">רשומות שמציינות רק את הגוש, בלי חלקה:</p>` + gush.map(rowHtml).join("");
+    if (total > f.length) body += `<p class="fine">מוצגות <bdi>${n(f.length)}</bdi> מתוך <bdi>${n(total)}</bdi>.</p>`;
+  }
+  const src = (d && d.sources || [])[0] || {};
   const links = [];
   if (safeUrl(src.row_url)) links.push(`<a href="${esc(src.row_url)}" target="_blank" rel="noopener">כל השורות ב-OVER</a>`);
   if (safeUrl(src.page_url)) links.push(`<a href="${esc(src.page_url)}" target="_blank" rel="noopener">המאגר וגרסאותיו</a>`);
-  if (x.layer) links.push(`<button class="btn ghost pr-map" data-id="${esc(x.c.id)}"${overlayers.isOn(x.layer.id) ? " disabled>מוצגת במפה" : ">הצגה במפה"}</button>`);
-  body += `<p class="fine pr-links">${links.join(" · ")}</p>`;
-  return `<details class="pr-c" data-id="${esc(x.c.id)}"${open ? " open" : ""}><summary>` +
-    `<span class="pr-t">${esc(x.d.cube && x.d.cube.title || x.c.title)}</span><span class="pr-n">${parts.join(" · ")}</span>` +
+  if (x.layer) links.push(`<button class="btn ghost pr-map" data-id="${esc(c.id)}"${overlayers.isOn(x.layer.id) ? " disabled>מוצגת במפה" : ">הצגה במפה"}</button>`);
+  if (links.length) body += `<p class="fine pr-links">${links.join(" · ")}</p>`;
+  return `<details class="pr-c" data-id="${esc(c.id)}"${open ? " open" : ""}><summary>` +
+    `<span class="pr-t">${esc(d && d.cube && d.cube.title || c.title)}</span><span class="pr-n">${parts.join(" · ")}</span>` +
     `</summary><div class="pr-rows">${body}</div></details>`;
 }
