@@ -12,12 +12,20 @@ the quota allows (about one every 3.5 min without a key). A 429 empties the buck
 waits its Retry-After. The browser moves the aircraft between updates by their speed
 and course, so a slow pace still looks live.
 
+History: every snapshot is also kept, an hour per file (aircraft/hist/YYYYMMDDHH.json.gz,
+UTC, in object storage, or AIRCRAFT_HIST_DIR / the temp folder when there is no bucket),
+and while nobody watches the thread still takes one every REC_S seconds (360 by
+default, 240 calls a day), so /api/aircraft/history can replay any time since the
+recording began. The archive adsb.lol publishes (github.com/adsblol/globe_history_*) is
+about 4 GB a day for the whole world, too much to fetch for one country here.
+
 ADSBLOL_API_KEY (an xhostd secret, optional) is sent as x-api-key; set ADSBLOL_DAILY to
 its tier's quota (adhoc 1,000, feeder 7,200). Nothing of the viewer goes upstream.
 
 Data: adsb.lol, ODbL 1.0 (https://api.adsb.lol/docs, https://www.adsb.lol/docs/privacy-license).
 """
-import json, os, threading, time, urllib.error, urllib.request
+import datetime, gzip, json, os, tempfile, threading, time, urllib.error, urllib.request
+from collections import OrderedDict
 
 URL = "https://api.adsb.lol/v2/point/31.6/35.0/250"
 ASK_TTL = 90          # keep polling this long after the last viewer's request
@@ -27,11 +35,16 @@ BUDGET_SHARE = 0.8    # leave a fifth of the quota spare
 BURST = max(3, min(60, DAILY // 12))
 TRAIL_S = 20 * 60     # positions kept per aircraft for the trail
 STALE_POS = 60        # drop aircraft whose last position is older than this (s)
+REC_S = float(os.environ.get("AIRCRAFT_REC_S", "360"))   # a snapshot at least this often, watched or not
+HIST_PREFIX = "aircraft/hist/"
+HIST_MAX_SPAN = 3 * 3600 * 1000   # longest window one history request may ask (ms)
 
 _lock = threading.Lock()
 _wake = threading.Event()
 _data = {"t": 0, "a": []}          # t: upstream "now" (ms); a: compact rows
 _trails = {}                       # hex -> [[t_ms, lon, lat, alt_ft or None], ...]
+_hours = OrderedDict()             # "YYYYMMDDHH" -> [[t_ms, rows], ...] (an LRU of hour files)
+_hist = {"first": None, "lock": threading.Lock()}
 _state = {"last_ask": 0, "tokens": float(BURST), "refill_t": time.time(), "hold_until": 0,
           "calls": 0, "errors": 0, "error": None, "last_call": 0, "started": False}
 
@@ -109,6 +122,114 @@ def _store(body):
             tr = [p for p in _trails[h] if p[0] >= cut]
             if tr: _trails[h] = tr
             else: del _trails[h]
+    _record(now_ms, rows)
+
+
+# ---------- history: one file per UTC hour ----------
+def _hour_key(t_ms):
+    return datetime.datetime.fromtimestamp(t_ms / 1000, datetime.timezone.utc).strftime("%Y%m%d%H")
+
+
+def _local_dir():
+    d = os.environ.get("AIRCRAFT_HIST_DIR") or os.path.join(tempfile.gettempdir(), "topo-il-aircraft")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _use_s3():
+    return bool(os.environ.get("S3_BUCKET"))
+
+
+def _read_hour(key):
+    try:
+        if _use_s3():
+            from server.tiles import s3, bucket
+            body = s3().get_object(Bucket=bucket(), Key=HIST_PREFIX + key + ".json.gz")["Body"].read()
+        else:
+            with open(os.path.join(_local_dir(), key + ".json.gz"), "rb") as f:
+                body = f.read()
+        return json.loads(gzip.decompress(body))["s"]
+    except Exception:
+        return []
+
+
+def _write_hour(key, snaps):
+    body = gzip.compress(json.dumps({"s": snaps}, separators=(",", ":")).encode(), 6)
+    try:
+        if _use_s3():
+            from server.tiles import s3, bucket
+            s3().put_object(Bucket=bucket(), Key=HIST_PREFIX + key + ".json.gz", Body=body, ContentType="application/gzip")
+        else:
+            with open(os.path.join(_local_dir(), key + ".json.gz"), "wb") as f:
+                f.write(body)
+    except Exception as e:
+        print("aircraft: storing history failed", repr(e), flush=True)
+
+
+def _hour(key, current=False):
+    """The snapshots of one hour, from the cache or storage (past hours never change)."""
+    with _hist["lock"]:
+        if key in _hours:
+            _hours.move_to_end(key)
+            return _hours[key]
+    snaps = _read_hour(key)
+    with _hist["lock"]:
+        if key in _hours:      # another thread read it meanwhile
+            return _hours[key]
+        _hours[key] = snaps
+        while len(_hours) > 72:
+            _hours.popitem(last=False)
+    return snaps
+
+
+def _record(t_ms, rows):
+    key = _hour_key(t_ms)
+    snaps = _hour(key)
+    with _hist["lock"]:
+        if snaps and snaps[-1][0] >= t_ms:
+            return
+        snaps.append([t_ms, rows])
+        data = list(snaps)
+        if _hist["first"] is None or t_ms < _hist["first"]:
+            _hist["first"] = t_ms
+    _write_hour(key, data)
+
+
+def _find_first():
+    """The time of the oldest kept snapshot (once, at start)."""
+    try:
+        if _use_s3():
+            from server.tiles import s3, bucket
+            r = s3().list_objects_v2(Bucket=bucket(), Prefix=HIST_PREFIX, MaxKeys=1)
+            keys = [o["Key"][len(HIST_PREFIX):len(HIST_PREFIX) + 10] for o in r.get("Contents", [])]
+        else:
+            keys = sorted(f[:10] for f in os.listdir(_local_dir()) if f.endswith(".json.gz"))[:1]
+        if keys:
+            snaps = _hour(keys[0])
+            if snaps:
+                with _hist["lock"]:
+                    t = snaps[0][0]
+                    if _hist["first"] is None or t < _hist["first"]:
+                        _hist["first"] = t
+    except Exception as e:
+        print("aircraft: listing history failed", repr(e), flush=True)
+
+
+def history(t0, t1):
+    """Snapshots with t0 <= t <= t1 (ms), at most HIST_MAX_SPAN long."""
+    t1 = min(t1, t0 + HIST_MAX_SPAN, int(time.time() * 1000))
+    out = []
+    t = t0 - t0 % 3600000
+    while t <= t1:
+        for snap in _hour(_hour_key(t)):
+            if t0 <= snap[0] <= t1:
+                out.append(snap)
+        t += 3600000
+    return {"s": out, "first": _hist["first"], "rec": REC_S}
+
+
+def history_range():
+    return {"first": _hist["first"], "last": _data["t"] or None, "rec": REC_S}
 
 
 def _call():
@@ -143,6 +264,11 @@ def _loop():
     while True:
         now = time.time()
         if now - _state["last_ask"] > ASK_TTL:
+            # nobody watching: one snapshot every REC_S for the history, when a token is there
+            if now - _state["last_call"] >= REC_S and now >= _state["hold_until"]:
+                _refill(now)
+                if _state["tokens"] >= 1:
+                    _call(); continue
             _wake.wait(30); _wake.clear(); continue
         gap = next_gap()
         if gap > 0:
@@ -154,6 +280,7 @@ def start():
     if _state["started"]: return
     _state["started"] = True
     threading.Thread(target=_loop, daemon=True, name="aircraft").start()
+    threading.Thread(target=_find_first, daemon=True, name="aircraft-hist").start()
 
 
 def snapshot():
@@ -176,4 +303,4 @@ def status():
     return {"calls": s["calls"], "errors": s["errors"], "error": s["error"], "tokens": round(s["tokens"], 2),
             "burst": BURST, "daily": DAILY, "key": bool(os.environ.get("ADSBLOL_API_KEY")),
             "next": round(next_gap(), 1), "aircraft": len(_data["a"]), "t": _data["t"],
-            "polling": time.time() - s["last_ask"] <= ASK_TTL}
+            "polling": time.time() - s["last_ask"] <= ASK_TTL, "history_from": _hist["first"], "rec_s": REC_S}

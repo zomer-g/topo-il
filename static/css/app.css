@@ -876,3 +876,9 @@ html.sdk-nocard body[data-mode="explore"] #sheet{display:none}
 .air-list button i{width:10px;height:10px;border-radius:50%}
 .air-list button span{color:var(--muted);white-space:nowrap}
 .air-list button span[dir=ltr]{min-width:3.5em}
+#air-mode{margin:8px 0}
+#air-past{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}
+.air-when{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.air-when input{font:inherit;font-size:14px}
+.air-clock{font-weight:600;font-size:15px;margin:4px 0}
+.air-play{flex-wrap:wrap}

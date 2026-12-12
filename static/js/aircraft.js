@@ -8,8 +8,11 @@
 // floats at its altitude (fill-extrusion) over a thin stalk, and the icon on the ground
 // becomes its shadow. A click picks one: card in the panel, the trail of its last
 // 20 minutes (kept by our server). Polls only while the mode is on and the tab shows.
+// "זמן אחר" replays the snapshots the server records (one every few minutes, kept an
+// hour per file): pick a date and time (Israel time), scrub the day, play at x1 to x300;
+// between two snapshots an aircraft moves on the straight line between its two places.
 // Link key `air`: s selected hex, l=0 labels off, g=0 aircraft on the ground hidden,
-// tr=0 trail off.
+// tr=0 trail off; replay: w the time shown (minutes since 1970, UTC), p=1 playing, x speed.
 import { $, emptyFC } from "./util.js";
 import { touch } from "./state.js";
 
@@ -37,6 +40,13 @@ const ac = new Map();          // hex -> { r (row), t0 (ms of the position), cor
 let sel = null, selTrail = [];
 let labels = true, ground = true, trailOn = true, linkSel = null, linkCamera = false;
 let lastList = 0, was3d = null;
+let cur = [], curBy = new Map();   // what is drawn now: [{ hex, r, lon, lat, alt, trk, dt, ts }]
+// replay of the recorded history
+let past = false, playT = 0, playing = false, speed = 60, lastTick = 0, histFirst = null, histRec = 360;
+const chunks = new Map();          // hour start (ms) -> snapshots [[t, rows]] or "loading"
+let tracks = new Map();            // hex -> [{ t, lon, lat, alt, r }] over the loaded hours
+const HOUR = 3600000, GAP_MAX = 20 * 60000;
+const SPEEDS = [1, 10, 60, 300];
 
 const band = (ft) => { for (let i = 0; i < BANDS.length; i++) if (ft < BANDS[i][0]) return i; return BANDS.length - 1; };
 const altFt = (r) => (r[14] ? 0 : r[4] != null ? r[4] : r[5]);
@@ -109,19 +119,98 @@ function ingest(d) {
   for (const h of [...ac.keys()]) if (!seen.has(h)) ac.delete(h);
 }
 
+// ---------- replay: the recorded snapshots ----------
+async function loadChunk(h) {
+  if (chunks.has(h)) return;
+  chunks.set(h, "loading");
+  try {
+    const r = await fetch(`/api/aircraft/history?t0=${h}&t1=${h + HOUR - 1}`);
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    if (d.first) histFirst = d.first;
+    if (d.rec) histRec = d.rec;
+    chunks.set(h, d.s || []);
+  } catch (e) {
+    console.warn("aircraft history", e);
+    chunks.delete(h);
+    return;
+  }
+  // keep the hours around the time shown, drop the rest
+  for (const k of [...chunks.keys()]) if (Math.abs(k - (playT - playT % HOUR)) > 3 * HOUR) chunks.delete(k);
+  rebuildTracks();
+  applyLink();
+}
+/** Asks for the hours that the time shown needs (the one before, its own, the next while playing). */
+function needChunks() {
+  const h = playT - playT % HOUR;
+  for (const k of [h - HOUR, h, h + HOUR]) if (k <= Date.now()) loadChunk(k);
+}
+function rebuildTracks() {
+  const m = new Map();
+  for (const k of [...chunks.keys()].sort((a, b) => a - b)) {
+    const snaps = chunks.get(k);
+    if (!Array.isArray(snaps)) continue;
+    for (const [t, rows] of snaps) for (const r of rows) {
+      const ts = t - r[13] * 1000;
+      let a = m.get(r[0]);
+      if (!a) m.set(r[0], (a = []));
+      if (!a.length || a[a.length - 1].t < ts) a.push({ t: ts, lon: r[2], lat: r[3], alt: altFt(r), r });
+    }
+  }
+  tracks = m;
+}
+function bearing(a, b) {
+  const y = (b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180), x = b.lat - a.lat;
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+/** An aircraft's place at time t from its recorded samples, or null when it was not seen then. */
+function at(samples, t) {
+  let lo = 0, hi = samples.length - 1;
+  if (t < samples[0].t - 60000 || hi < 0) return null;
+  if (t <= samples[0].t) { const s = samples[0]; return { r: s.r, lon: s.lon, lat: s.lat, alt: s.alt, trk: s.r[7] || 0, ts: s.t }; }
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (samples[mid].t <= t) lo = mid; else hi = mid - 1; }
+  const a = samples[lo], b = samples[lo + 1];
+  if (b && b.t - a.t <= GAP_MAX) {
+    const f = (t - a.t) / (b.t - a.t);
+    const far = Math.abs(b.lat - a.lat) + Math.abs(b.lon - a.lon) > 0.003;
+    return { r: a.r, lon: a.lon + (b.lon - a.lon) * f, lat: a.lat + (b.lat - a.lat) * f,
+      alt: a.alt == null || b.alt == null ? a.alt : a.alt + (b.alt - a.alt) * f,
+      trk: far && !a.r[14] ? bearing(a, b) : a.r[7] || 0, ts: a.t };
+  }
+  // after its last sample: on by its speed and course for a little while, then gone
+  if (t - a.t > Math.min(GAP_MAX, histRec * 1500)) return null;
+  const [lon, lat, alt] = predict({ r: a.r, t0: a.t, corr: null }, t);
+  return { r: a.r, lon, lat, alt, trk: a.r[7] || 0, ts: a.t };
+}
+
+/** What to draw at time `now` (live: by the last reports; replay: from the recorded samples). */
+function view(now) {
+  const out = [];
+  if (past) {
+    for (const [hex, samples] of tracks) {
+      const p = at(samples, now);
+      if (p && (ground || !p.r[14])) out.push({ hex, ...p, dt: (now - p.ts) / 1000 });
+    }
+  } else {
+    for (const [hex, o] of ac) {
+      if (!ground && o.r[14]) continue;
+      const [lon, lat, alt, dt] = predict(o, now);
+      out.push({ hex, r: o.r, lon, lat, alt, trk: o.r[7] || 0, dt, ts: o.t0 });
+    }
+  }
+  return out;
+}
+
 // ---------- drawing ----------
-function features(now) {
+function features() {
   const pts = [], solids = [], stalks = [];
   const is3d = !!map.getTerrain() && map.getPitch() > 15;
   const mpp = 40075016 * Math.cos(map.getCenter().lat * Math.PI / 180) / (512 * 2 ** map.getZoom());
-  for (const [hex, o] of ac) {
-    const r = o.r;
-    if (!ground && r[14]) continue;
-    const [lon, lat, alt, dt] = predict(o, now);
+  for (const { hex, r, lon, lat, alt, trk, dt } of cur) {
     const ft = alt == null ? 0 : alt, b = r[14] ? 0 : band(ft) + 1;
-    const props = { h: hex, i: `air-${shapeOf(r[12])}-${b}`, s: sizeOf(r[12]), tr: r[7] || 0,
+    const props = { h: hex, i: `air-${shapeOf(r[12])}-${b}`, s: sizeOf(r[12]), tr: trk,
       cs: r[1] || r[10] || hex.toUpperCase(), fl: r[14] ? "קרקע" : alt == null ? "" : String(Math.round(ft / 100)).padStart(3, "0"),
-      old: dt > MAX_DR ? 1 : 0, sel: hex === sel ? 1 : 0, c: b ? BANDS[b - 1][1] : GROUND, alt: ft };
+      old: !past && dt > MAX_DR ? 1 : 0, sel: hex === sel ? 1 : 0, c: b ? BANDS[b - 1][1] : GROUND, alt: ft };
     pts.push({ type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] }, properties: props });
     if (is3d && !r[14] && alt != null) {
       const m = ft * FT;
@@ -129,7 +218,7 @@ function features(now) {
       try { g = map.queryTerrainElevation([lon, lat]) || 0; } catch { g = 0; }
       const base = Math.max(40, m - g);
       const size = Math.max(70, 30 * mpp) * props.s;
-      solids.push(shape3d(lon, lat, r[7] || 0, size, base, Math.max(15, size * 0.06), props));
+      solids.push(shape3d(lon, lat, trk, size, base, Math.max(15, size * 0.06), props));
       const w = Math.max(6, 1.6 * mpp);
       stalks.push({ type: "Feature", properties: { c: props.c, top: base },
         geometry: { type: "Polygon", coordinates: [square(lon, lat, w)] } });
@@ -155,10 +244,24 @@ function square(lon, lat, w) {
   return [[lon - dx, lat - dy], [lon + dx, lat - dy], [lon + dx, lat + dy], [lon - dx, lat + dy], [lon - dx, lat - dy]];
 }
 
+/** The time shown: now, or the replay clock (moved on by the speed while playing). */
+function clock() {
+  const real = Date.now();
+  if (!past) return real;
+  if (playing && lastTick) {
+    playT += (real - lastTick) * speed;
+    if (playT >= real - 60000) { playT = real - 60000; setPlaying(false); }
+  }
+  lastTick = real;
+  return playT;
+}
 function draw() {
   if (!active || !map.getSource(SRC)) return;
-  const now = Date.now();
-  const { pts, solids, stalks, is3d } = features(now);
+  const now = clock();
+  if (past && playing) needChunks();
+  cur = view(now);
+  curBy = new Map(cur.map((p) => [p.hex, p]));
+  const { pts, solids, stalks, is3d } = features();
   map.getSource(SRC).setData({ type: "FeatureCollection", features: pts });
   map.getSource(SRC3).setData({ type: "FeatureCollection", features: solids });
   map.getSource(SRC3 + "-s").setData({ type: "FeatureCollection", features: stalks });
@@ -167,13 +270,15 @@ function draw() {
     map.setPaintProperty(L_ICON, "icon-opacity", is3d ? ["case", ["==", ["get", "old"], 1], 0.2, 0.45] : ["case", ["==", ["get", "old"], 1], 0.35, 1]);
   }
   if (sel && trailOn) drawTrail(now);
-  if (now - lastList > 1000) { lastList = now; info(); if (sel) card(); }
+  const real = Date.now();
+  if (real - lastList > 1000) { lastList = real; info(); if (sel) card(); if (past) clockShow(); }
 }
 
 function drawTrail(now) {
-  const o = ac.get(sel);
-  const pts = selTrail.slice();
-  if (o) { const [lon, lat, alt] = predict(o, now); pts.push([now, lon, lat, alt]); }
+  const p = curBy.get(sel);
+  const pts = past ? (tracks.get(sel) || []).filter((s) => s.t <= now && s.t >= now - 20 * 60000).map((s) => [s.t, s.lon, s.lat, s.alt])
+    : selTrail.slice();
+  if (p) pts.push([now, p.lon, p.lat, p.alt]);
   const f = [];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i], ft = b[3] == null ? 0 : b[3];
@@ -216,7 +321,7 @@ function removeLayers() {
 // ---------- polling ----------
 async function poll() {
   clearTimeout(timer); timer = null;
-  if (!active) return;
+  if (!active || past) return;
   if (document.hidden) return;   // visibilitychange starts it again
   let wait = 15000;
   try {
@@ -241,13 +346,13 @@ async function poll() {
 function onVisible() {
   if (!active) return;
   if (document.hidden) { clearTimeout(timer); timer = null; stopFrames(); }
-  else { startFrames(); poll(); }
+  else { lastTick = 0; startFrames(); poll(); }
 }
 function startFrames() { if (!frameT) frameT = setInterval(draw, FRAME); }
 function stopFrames() { clearInterval(frameT); frameT = null; }
 
 async function loadTrail() {
-  if (!sel || !trailOn) return;
+  if (!sel || !trailOn || past) return;
   const hex = sel;
   try {
     const r = await fetch("/api/aircraft/trail/" + encodeURIComponent(hex));
@@ -260,6 +365,15 @@ async function loadTrail() {
 function info() {
   const el = $("air-info");
   if (!el) return;
+  if (past) {
+    const loading = [...chunks.values()].some((c) => c === "loading");
+    if (cur.length) el.textContent = `${nf(cur.length)} כלי טיס באזור בזמן הזה. ההקלטות כל כ-${Math.round(histRec / 60)} דקות, ובין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שלו.`;
+    else if (loading) el.textContent = "טוען את ההקלטות של השעה הזאת...";
+    else el.textContent = histFirst ? `אין הקלטה מהזמן הזה. ההקלטות מתחילות ב-${fmtIL(histFirst)}.`
+      : "אין עדיין הקלטות. השרת שומר את מיקומי המטוסים כל כמה דקות מהרגע שהכלי עלה לאתר.";
+    list();
+    return;
+  }
   if (!snap) { el.textContent = "טוען כלי טיס..."; return; }
   if (!snap.t) { el.textContent = snap.err ? "השירות לא זמין כרגע. ננסה שוב בעוד רגע." : "מבקש נתונים מ-adsb.lol..."; return; }
   const age = Math.max(0, (Date.now() - snap.t) / 1000);
@@ -273,13 +387,8 @@ function info() {
 function list() {
   const box = $("air-list");
   if (!box || box.closest("details:not([open])")) return;
-  const b = map.getBounds(), now = Date.now(), rows = [];
-  for (const [hex, o] of ac) {
-    if (!ground && o.r[14]) continue;
-    const [lon, lat, alt] = predict(o, now);
-    if (!b.contains([lon, lat])) continue;
-    rows.push([hex, o.r, alt]);
-  }
+  const b = map.getBounds(), rows = [];
+  for (const p of cur) if (b.contains([p.lon, p.lat])) rows.push([p.hex, p.r, p.alt]);
   rows.sort((x, y) => (y[2] || 0) - (x[2] || 0));
   $("air-list-n").textContent = `(${nf(rows.length)} בתצוגה)`;
   box.innerHTML = rows.slice(0, 60).map(([hex, r, alt]) => `<button type="button" data-h="${esc(hex)}"${hex === sel ? ' class="on"' : ""}>`
@@ -290,13 +399,13 @@ function list() {
 
 function card() {
   const el = $("air-card");
-  const o = sel && ac.get(sel);
+  const o = sel && curBy.get(sel);
   if (!o) {
     el.hidden = !sel;
-    if (sel) el.innerHTML = `<p class="fine">כלי הטיס <span dir="ltr">${esc(sel.toUpperCase())}</span> לא נמצא בדיווח האחרון (נחת, יצא מהאזור או הפסיק לשדר).</p><button type="button" class="btn ghost" id="air-unsel">סגירה</button>`;
+    if (sel) el.innerHTML = `<p class="fine">כלי הטיס <span dir="ltr">${esc(sel.toUpperCase())}</span> לא נמצא ${past ? "בהקלטה של הזמן הזה" : "בדיווח האחרון"} (נחת, יצא מהאזור או הפסיק לשדר).</p><button type="button" class="btn ghost" id="air-unsel">סגירה</button>`;
     return;
   }
-  const r = o.r, now = Date.now(), [, , alt, dt] = predict(o, now);
+  const { r, alt, dt, ts } = o;
   const row = (k, v) => (v === "" || v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
   const altTxt = r[14] ? "על הקרקע" : alt == null ? "" : `${nf(Math.round(alt / 25) * 25)} רגל (${nf(Math.round(alt * FT / 5) * 5)} מ')`;
   const geom = !r[14] && r[5] != null && r[4] != null && Math.abs(r[5] - r[4]) > 150 ? `<br><span class="fine">לפי GPS: ${nf(r[5])} רגל</span>` : "";
@@ -305,7 +414,7 @@ function card() {
   const trk = r[7] != null ? `<span dir="ltr">${Math.round(r[7])}°</span> (${DIRS[Math.round(r[7] / 45) % 8]})` : "";
   const sq = r[11] ? `<span dir="ltr">${esc(r[11])}</span>${SQK[r[11]] ? ` <b class="air-alert">${SQK[r[11]]}</b>` : ""}` : "";
   const src = r[17] === "m" ? "מולטילטרציה (חישוב מכמה מקלטים)" : r[17] === "t" ? "TIS-B (ממכ\"ם)" : "ADS-B (המטוס משדר את מיקומו)";
-  const posAge = dt < 2 ? "עכשיו" : ago(dt);
+  const posAge = past ? `נקלט ב-${fmtIL(ts, true)}` + (dt > 30 ? ", ומכאן מוצג משוער" : "") : dt < 2 ? "עכשיו" : ago(dt);
   el.hidden = false;
   el.innerHTML = `<div class="air-head"><b dir="ltr">${esc(r[1] || r[10] || r[0].toUpperCase())}</b>`
     + (r[15] ? ` <b class="air-alert">חירום: ${esc(r[15])}</b>` : "")
@@ -313,9 +422,9 @@ function card() {
     + `<dl>${row("גובה", altTxt + geom)}${row("קצב אנכי", vr)}${row("מהירות קרקע", spd)}${row("כיוון", trk)}`
     + row("סוג", r[9] ? `<span dir="ltr">${esc(r[9])}</span>` : "") + row("רישום", r[10] ? `<span dir="ltr">${esc(r[10])}</span>` : "")
     + row("קטגוריה", CAT[r[12]] || "") + row("סקווק", sq) + row("כתובת ICAO", `<span dir="ltr">${esc(r[0].toUpperCase())}</span>`)
-    + row("מיקום מדווח", posAge + (dt > 20 ? ", מוצג משוער לפי המהירות והכיוון" : "")) + row("מקור", src)
+    + row("מיקום מדווח", posAge + (!past && dt > 20 ? ", מוצג משוער לפי המהירות והכיוון" : "")) + row("מקור", src)
     + (r[16] ? row("הערה", "כלי טיס צבאי לפי מאגר adsb.lol") : "") + `</dl>`
-    + `<p class="fine"><a href="https://adsb.lol/?icao=${encodeURIComponent(r[0])}" target="_blank" rel="noopener">פתיחה ב-adsb.lol ↗</a></p>`;
+    + `<p class="fine"><a href="https://adsb.lol/?icao=${encodeURIComponent(r[0])}${past ? `&showTrace=${new Date(ts).toISOString().slice(0, 10)}&timestamp=${Math.round(ts / 1000)}` : ""}" target="_blank" rel="noopener">פתיחה ב-adsb.lol ↗</a></p>`;
 }
 
 export function select(hex, { fly = false } = {}) {
@@ -325,8 +434,8 @@ export function select(hex, { fly = false } = {}) {
   card();
   if (sel) {
     loadTrail();
-    const o = ac.get(sel);
-    if (fly && o) { const [lon, lat] = predict(o, Date.now()); map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 9) }); }
+    const p = curBy.get(sel);
+    if (fly && p) map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 9) });
   }
   draw();
   touch();
@@ -357,8 +466,78 @@ function setLabels() {
 function applyLink() {
   if (!linkSel) return;
   const hex = linkSel;
+  cur = view(past ? playT : Date.now());
+  curBy = new Map(cur.map((p) => [p.hex, p]));
+  if (past && !curBy.has(hex) && [...chunks.values()].some((c) => c === "loading")) return;   // its hour is still on the way
   linkSel = null;
-  select(hex, { fly: !linkCamera && ac.has(hex) });
+  select(hex, { fly: !linkCamera && curBy.has(hex) });
+}
+
+// ---------- replay controls (Israel time) ----------
+const TZ = "Asia/Jerusalem";
+const partsFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, hourCycle: "h23",
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+function tzParts(ms) { const o = {}; for (const p of partsFmt.formatToParts(new Date(ms))) o[p.type] = +p.value; return o; }
+const tzOffset = (ms) => { const p = tzParts(ms); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000; };
+/** UTC ms of an Israel wall-clock time. */
+function ilToUtc(y, mo, d, h, mi) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  let t = guess - tzOffset(guess);
+  const off2 = tzOffset(t);
+  if (guess - off2 !== t) t = guess - off2;
+  return t;
+}
+const p2 = (n) => String(n).padStart(2, "0");
+function fmtIL(ms, secs = false) {
+  const p = tzParts(ms);
+  return `${p.day}.${p.month}.${p.year} ${p2(p.hour)}:${p2(p.minute)}${secs ? ":" + p2(p.second) : ""}`;
+}
+const inputVal = (ms) => { const p = tzParts(ms); return `${p.year}-${p2(p.month)}-${p2(p.day)}T${p2(p.hour)}:${p2(p.minute)}`; };
+function dayStart(ms) { const p = tzParts(ms); return ilToUtc(p.year, p.month, p.day, 0, 0); }
+function clockShow() {
+  const p = tzParts(playT);
+  $("air-clock").textContent = fmtIL(playT, true) + " (שעון ישראל)";
+  if (document.activeElement !== $("air-t")) $("air-t").value = p.hour * 60 + p.minute;
+  if (document.activeElement !== $("air-when")) $("air-when").value = inputVal(playT);
+}
+function setPlaying(on) {
+  playing = on;
+  lastTick = 0;
+  $("air-play").textContent = on ? "עצירה" : "הפעלה";
+  $("air-play").setAttribute("aria-pressed", on ? "true" : "false");
+  touch();
+}
+function seek(t) {
+  playT = Math.min(t, Date.now() - 60000);
+  needChunks();
+  rebuildTracks();
+  clockShow();
+  draw();
+  touch();
+}
+function setPast(on, t) {
+  past = on;
+  for (const b of $("air-mode").querySelectorAll("button")) b.classList.toggle("on", (b.dataset.w === "past") === on);
+  $("air-past").hidden = !on;
+  if (on) {
+    clearTimeout(timer); timer = null;
+    if (pollAbort) pollAbort.abort();
+    if (map.getSource(SRCT)) map.getSource(SRCT).setData(emptyFC);
+    fetch("/api/aircraft/range").then((r) => r.json()).then((d) => {
+      histFirst = d.first; if (d.rec) histRec = d.rec;
+      if (histFirst) $("air-when").min = inputVal(histFirst);
+      info();
+    }).catch(() => {});
+    $("air-when").max = inputVal(Date.now());
+    seek(t != null ? t : Date.now() - HOUR);
+  } else {
+    setPlaying(false);
+    chunks.clear(); tracks = new Map();
+    if (sel) loadTrail();
+    poll();
+  }
+  info();
+  touch();
 }
 
 // ---------- mode ----------
@@ -373,7 +552,7 @@ export function activate() {
   document.addEventListener("visibilitychange", onVisible);
   startFrames();
   info();
-  poll();
+  if (!past) poll();
 }
 export function deactivate() {
   if (!active) return;
@@ -388,6 +567,9 @@ export function deactivate() {
   removeLayers();
   was3d = null;
   ac.clear(); snap = null; sel = null; linkSel = null; selTrail = [];
+  if (past) setPast(false);
+  clearTimeout(timer); timer = null;
+  if (pollAbort) pollAbort.abort();
   $("air-card").hidden = true;
 }
 
@@ -397,6 +579,7 @@ export function getState() {
   if (!labels) o.l = 0;
   if (!ground) o.g = 0;
   if (!trailOn) o.tr = 0;
+  if (past) { o.w = Math.round(playT / 60000); if (playing) o.p = 1; if (speed !== 60) o.x = speed; }
   return Object.keys(o).length ? o : null;
 }
 export function setState(o, ctx = {}) {
@@ -404,7 +587,13 @@ export function setState(o, ctx = {}) {
   $("air-lbl").checked = labels; $("air-gnd").checked = ground; $("air-trail").checked = trailOn;
   setLabels();
   linkCamera = !!ctx.camera;
-  if (o.s != null) { linkSel = String(o.s).toLowerCase(); if (snap && snap.t) applyLink(); }
+  if (o.s != null) linkSel = String(o.s).toLowerCase();
+  if (o.w) {
+    speed = SPEEDS.includes(o.x) ? o.x : 60;
+    for (const b of $("air-spd").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.x === speed);
+    setPast(true, o.w * 60000);
+    if (o.p) setPlaying(true);
+  } else if (linkSel && snap && snap.t) applyLink();
 }
 
 export function init(m, o = {}) {
@@ -423,6 +612,25 @@ export function init(m, o = {}) {
     if (b) select(b.dataset.h, { fly: true });
   });
   $("air-list-box").addEventListener("toggle", () => list());
+  $("air-mode").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-w]");
+    if (b && (b.dataset.w === "past") !== past) setPast(b.dataset.w === "past");
+  });
+  $("air-when").addEventListener("change", (e) => {
+    const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(e.target.value);
+    if (m) seek(ilToUtc(+m[1], +m[2], +m[3], +m[4], +m[5]));
+  });
+  $("air-t").addEventListener("input", (e) => seek(dayStart(playT) + e.target.value * 60000));
+  $("air-play").onclick = () => { if (!playing && playT >= Date.now() - 2 * 60000) seek(Date.now() - HOUR); setPlaying(!playing); };
+  $("air-back").onclick = () => seek(playT - 10 * 60000);
+  $("air-fwd").onclick = () => seek(playT + 10 * 60000);
+  $("air-spd").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-x]");
+    if (!b) return;
+    speed = +b.dataset.x;
+    for (const x of $("air-spd").querySelectorAll("button")) x.classList.toggle("on", x === b);
+    touch();
+  });
   $("air-legend").innerHTML = `<span class="k"><i style="background:${GROUND}"></i>קרקע</span>`
     + BANDS.map((b, i) => `<span class="k"><i style="background:${b[1]}"></i>${i === BANDS.length - 1 ? "מעל " + nf(BANDS[i - 1][0]) : "עד " + nf(b[0])}</span>`).join("");
 }
