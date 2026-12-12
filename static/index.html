@@ -310,6 +310,7 @@
       <button class="tl-item" data-mode="measure"><svg viewBox="0 0 24 24"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></svg>מדידה</button>
       <button class="tl-item" data-act="section" title="חתך שטח לאורך קו שמציירים על המפה"><svg viewBox="0 0 24 24"><path d="M3 19h18"/><path d="m3 15 5-6 4 4 3-5 6 7"/></svg>חתך שטח</button>
       <button class="tl-item" data-mode="flight"><svg viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>טיסה</button>
+      <button class="tl-item" data-mode="air" title="מטוסים, מסוקים וטיסות בשמי ישראל עכשיו, לפי רשת adsb.lol (תעופה, כלי טיס, מכ&quot;ם)"><svg viewBox="0 0 24 24"><path transform="rotate(45 12 12) translate(2.4 2.4) scale(.8)" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/><path d="M3 7a9 9 0 0 1 4-4M3 11a13 13 0 0 1 8-8" transform="translate(0 0)"/></svg>מטוסים עכשיו</button>
     </div>
     <h3 class="sub">ניתוח שטח</h3>
     <div class="tl-grid">
@@ -662,6 +663,25 @@
       <p class="fine">"צמוד לתוואי" מצמיד כל נקודה לכביש, לשביל, לנחל או למסילה הקרובים ללחיצה (הקו מודגש בכתום כשהעכבר מעליו), ובין שתי נקודות כאלה המסלול הולך לאורך הקווים ולא בקו ישר. הנקודות שבדרך מסומנות בעיגולים קטנים. הקווים באים מהמפה של OpenStreetMap, ולכן נחל או שביל שלא מופיעים בה לא יימצאו. "ביטול נקודה" מוריד את הנקודה האחרונה יחד עם הדרך אליה, וגרירה של נקודה מחשבת את הדרך מחדש.</p>
       <p class="fine">פתיחת קובץ מסמנת את המסלול שבו כנקודות הטיסה<span class="kbd-only"> (אפשר גם לגרור את הקובץ אל המפה)</span>. בקובץ עם כמה מסלולים נבחר הארוך. אם יש בקובץ גבהים מעל הקרקע אפשר לטוס לפיהם, וסיור של Google Earth מביא גם את הזווית, המהירות וכיוון המבט. "הורדת KML" שומרת את מסלול המצלמה וסיור שמתנגן בגוגל ארץ, ו"הורדת GPX" את מסלול המצלמה עם הגובה. פתיחה של קובץ כזה כאן מחזירה את הטיסה כמו שהייתה.</p>
       <p class="fine"><span class="kbd-only">רווח מפעיל ועוצר. </span>לחיצה על המפה בזמן הטיסה עוצרת אותה. מקרוב רואים שהמודל בנוי מקווי גובה כל 5 מטר; מגובה של כמה מאות מטרים הוא נראה טוב יותר.</p>
+    </details>
+  </section>
+
+  <section data-panel="air" hidden>
+    <h2>מטוסים עכשיו</h2>
+    <p class="hint">כלי הטיס בשמי ישראל וסביבתה, לפי מה שהם משדרים. הצבע לפי הגובה; לחיצה על מטוס מציגה את פרטיו ואת המסלול שעשה ב-20 הדקות האחרונות. בתלת-ממד, כשהמפה מוטה, המטוסים מרחפים בגובה שלהם.</p>
+    <p class="fine" id="air-info" role="status">טוען כלי טיס...</p>
+    <div id="air-card" class="air-card" hidden></div>
+    <label class="chk"><input type="checkbox" id="air-lbl" checked> שמות הטיסות על המפה (בהתקרבות)</label>
+    <label class="chk"><input type="checkbox" id="air-gnd" checked> גם כלי טיס על הקרקע</label>
+    <label class="chk"><input type="checkbox" id="air-trail" checked> המסלול האחרון של כלי הטיס שנבחר</label>
+    <div class="legend" id="air-legend" aria-label="מקרא גובה ברגל"></div>
+    <details id="air-list-box" class="air-listbox"><summary>רשימת כלי הטיס <span id="air-list-n"></span></summary>
+      <div id="air-list" class="air-list"></div>
+    </details>
+    <details class="about"><summary>על הנתונים</summary>
+      <p class="fine">המיקומים מ-<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, רשת קהילתית של מקלטי ADS-B, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. מטוס שיש בו משדר ADS-B מודיע בעצמו על מיקומו, גובהו, מהירותו וזהותו, ומקלטים של מתנדבים קולטים את השידור. מטוסים בלי משדר כזה, ורוב המטוסים הצבאיים, לא מופיעים, ובאזורים שאין בהם מקלט קרוב המיקום חסר או מאחר.</p>
+      <p class="fine">השרת שלנו מבקש את הנתונים בשביל כל הצופים יחד, רק כשמישהו מסתכל, ולכן העדכון יכול להגיע כל כמה דקות. בין עדכון לעדכון המטוס נע על המפה לפי המהירות, הכיוון וקצב הטיפוס שדיווח, וכשמגיע עדכון הוא מחליק למקום המדווח. הגובה הוא גובה ברומטרי ברגל, כמו שמקובל בתעופה (בערך מעל פני הים), ובקירוב לגובה האמיתי.</p>
+      <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
     </details>
   </section>
 </aside>

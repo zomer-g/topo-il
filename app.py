@@ -15,6 +15,7 @@
 - /api/route        bike routing that weighs climbing (see server/router.py)
 - /api/places       place search while typing (POST, see server/places.py)
 - /api/weather/stations  public Netatmo stations over Israel (see server/weather.py)
+- /api/aircraft     live aircraft over Israel from adsb.lol, one shared upstream call (server/aircraft.py)
 - /tiles/{name}     raw PMTiles with Range support (kept for older clients)
 - /download/{name}  data files offered on the about page (the DEM as GeoTIFF),
                     streamed from object storage with Range support
@@ -38,7 +39,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import landing, places, plugins, router, weather
+from server import aircraft, landing, places, plugins, router, weather
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -388,6 +389,30 @@ def weather_stations(ims: int = 0):
 @app.get("/api/weather/status")
 def weather_status():
     return weather.status()
+
+
+# Live aircraft (server/aircraft.py): the browser polls this while the aircraft tool is open;
+# upstream is asked at most every 12 s, and much less when the daily quota is short.
+# Fields of each row in "a": hex, callsign, lon, lat, alt_baro (ft, 0 on the ground), alt_geom (ft),
+# gs (kt), track (deg), vertical rate (ft/min), type, registration, squawk, category,
+# position age (s, at t), on ground, emergency, military, mlat ("m") / tis-b ("t").
+@app.get("/api/aircraft")
+def aircraft_now():
+    return Response(json.dumps(aircraft.snapshot(), separators=(",", ":")), media_type="application/json",
+                    headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/aircraft/trail/{hex_}")
+def aircraft_trail(hex_: str):
+    if not re.fullmatch(r"~?[0-9a-fA-F]{6}", hex_):
+        raise HTTPException(404)
+    return Response(json.dumps({"p": aircraft.trail(hex_)}, separators=(",", ":")), media_type="application/json",
+                    headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/aircraft/status")
+def aircraft_status():
+    return aircraft.status()
 
 
 @app.get("/healthz")

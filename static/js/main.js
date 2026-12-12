@@ -34,6 +34,7 @@ import * as embedcode from "./embedcode.js";
 import * as plugins from "./plugins.js";
 import * as embedapi from "./embedapi.js";
 import * as embedmenu from "./embedmenu.js";
+import * as air from "./aircraft.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -546,7 +547,7 @@ $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
 
 // ---------- modes ----------
-const modules = { ride, sight, dominance, flight, drainage, sun, measure };
+const modules = { ride, sight, dominance, flight, drainage, sun, measure, air };
 // Real estate and building heights are layers, not modes (docs/ux-research.md phase 3):
 // a toggle in the layers panel turns them on in any mode, their settings sit under the
 // toggle, and in explore a click adds their card under the point's card.
@@ -954,6 +955,7 @@ layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
 flight.init(map, { sheetMin });
 measure.init(map, { sheetMin, maxzoom: meta.maxzoom });
+air.init(map, { sheetMin });
 
 // ---------- view state in the URL (see state.js and CLAUDE.md) ----------
 const LAYERS = { c: "l-contours", h: "l-hillshade", d: "l-buildings", k: "l-bike", w: "l-weather" };
