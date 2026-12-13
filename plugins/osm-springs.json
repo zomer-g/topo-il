@@ -10,6 +10,7 @@
   "credit": "מעיינות: © תורמי OpenStreetMap",
   "embed": true,
   "updated": "2026-12-08",
+  "group": "hike",
   "profiles": ["hike", "hydro", "eco"],
   "data": {"type": "geojson", "url": "data/osm-springs.geojson"},
   "layers": [

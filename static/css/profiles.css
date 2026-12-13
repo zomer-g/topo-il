@@ -20,3 +20,5 @@
 /* the profile's layers are marked where they are in the panel, not copied into "השכבות שלכם" */
 #layers label.prof-star::after{content:"★";color:#E0A100;margin-inline-start:5px;font-size:12px}
 #ly-prof .prof-star-note{margin:4px 0 6px}
+#layers .ly-grp.all-star label.prof-star::after{content:none}
+#layers label.prof-ov .prof-src{margin-inline-start:6px;color:var(--muted);font-size:10.5px;border:1px solid var(--line);border-radius:6px;padding:0 4px}

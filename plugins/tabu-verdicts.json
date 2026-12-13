@@ -10,6 +10,7 @@
   "credit": "פסקי דין: משרד המשפטים, דרך גרסאות לעם",
   "embed": false,
   "updated": "2026-12-12",
+  "group": "law",
   "profiles": ["law"],
   "data": {"type": "geojson", "url": "data/tabu-verdicts.geojson"},
   "layers": [

@@ -9,6 +9,7 @@
   "license_url": "https://www.earthdata.nasa.gov/engage/open-data-services-software-policies/data-use-guidance",
   "credit": "NASA Black Marble 2016 (GIBS)",
   "embed": true,
+  "group": "sci",
   "profiles": ["eco", "geo", "edu"],
   "data": {
     "type": "raster",

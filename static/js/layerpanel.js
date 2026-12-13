@@ -17,7 +17,10 @@ export const stem = (w) => (w.length >= 5 ? w.replace(/(ים|ות)$/, "") : w).r
 let panel;
 
 // the built-in and satellite toggles (OVER rows live in #ov-on and are handled apart)
-const toggles = () => [...panel.querySelectorAll(":scope > label.chk")];
+// (each sits straight in its subject group, a <details class="ly-grp">; option blocks hold
+// their own label.chk rows, which are settings, not layers)
+// (a profile's OVER rows, .prof-ov, only open an OVER layer, which has its own chip)
+const toggles = () => [...panel.querySelectorAll(".ly-grp > label.chk:not(.prof-ov)")];
 const nameOf = (lab) => {
   const inp = lab.querySelector("input");
   return (inp.dataset.name || lab.textContent).replace(/\s*\([^)]*\)\s*$/, "").replace(/:.*/, "").trim();
@@ -142,7 +145,36 @@ function chips() {
   }
   if (opKey && !keys.includes(opKey)) { opKey = null; $("ly-op").hidden = true; }
   $("ly-on").hidden = !box.children.length;
+  groups();
 }
+
+// ---------- subject groups: closed <details>, each with its layers' names and how many are on ----------
+const EMBED = document.documentElement.classList.contains("embed");
+function groups() {
+  for (const g of panel.querySelectorAll(".ly-grp")) {
+    const labs = [...g.querySelectorAll(":scope > label.chk")].filter((l) => !l.hidden);
+    let on = labs.filter((l) => l.querySelector("input").checked).length;
+    if (g.dataset.g === "over") on = [...document.querySelectorAll("#ov-on .ov-row input")].filter((i) => i.checked).length;
+    const badge = g.querySelector(".lg-on");
+    badge.hidden = !on;
+    const bt = on === 1 ? "אחת מוצגת" : `${on} מוצגות`;
+    if (badge.textContent !== bt) badge.textContent = bt;   // (no change, no mutation: the observer below)
+    if (g.dataset.g !== "over") {
+      const names = labs.map(nameOf);
+      const nt = names.slice(0, 4).join(", ") + (names.length > 4 ? ` ועוד ${names.length - 4}` : ""), ne = g.querySelector(".lg-names");
+      if (ne.textContent !== nt) ne.textContent = nt;
+      // an empty subject is left out ("השכבות שלי" always has the "from an address" form)
+      g.hidden = !labs.length && !(g.dataset.g === "mine" && !EMBED);
+    }
+  }
+}
+// a layer turned on (in the panel or by the search box, which ticks the same input): open its
+// group, so its settings show
+function openFor(inp) {
+  const g = inp && inp.closest(".ly-grp");
+  if (g && !g.open && inp.closest(".ly-grp > label.chk")) g.open = true;
+}
+export function openGroupOf(id) { const i = $(id); if (i) { const g = i.closest(".ly-grp"); if (g) g.open = true; } }
 // ---------- saved layer sets (Gaia's "map packs"): per viewer, in this browser ----------
 // A set keeps the link keys that describe the map's look, not the place or the mode;
 // choosing one rewrites those keys in the link and reloads, since the link holds the view.
@@ -202,7 +234,9 @@ export function init(m) {
   $("ly-find").onclick = () => document.dispatchEvent(new CustomEvent("topo:search-open", { detail: { scope: "layer" } }));
   // a change anywhere in the panel, an OVER layer added or removed, and the panel opening
   // (modules restore their toggles from the link without events)
-  panel.addEventListener("change", () => setTimeout(chips));
+  // plugins add their rows later, and profiles move rows between and within groups
+  new MutationObserver(() => groups()).observe(panel, { childList: true, subtree: true });
+  panel.addEventListener("change", (e) => { if (e.target.checked) openFor(e.target); setTimeout(chips); });
   new MutationObserver(() => chips()).observe($("ov-on"), { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
   new MutationObserver(() => { if (!panel.hidden) chips(); }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
   chips();

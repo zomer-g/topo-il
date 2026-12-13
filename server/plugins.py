@@ -40,10 +40,11 @@ SYMBOL_OK = {"symbol-placement", "symbol-spacing", "symbol-sort-key", "symbol-z-
 SYMBOL_BAD = re.compile(r"^(icon-|text-font$)")
 LAYER_KEYS = {"type", "paint", "layout", "filter", "minzoom", "maxzoom"}
 TOP_KEYS = {"id", "name", "description", "tags", "author", "source", "license", "license_url", "credit", "embed",
-            "data", "layers", "legend", "card", "profiles", "updated"}
+            "data", "layers", "legend", "card", "profiles", "group", "updated"}
 # card value formats: a date or a date and time (Israel time) from epoch milliseconds or ISO text;
 # a number rounded to 0-2 decimals
 FORMATS = {"date", "datetime", "round0", "round1", "round2"}
+GROUPS = {"terrain", "hike", "live", "city", "agri", "water", "sat", "law", "sci"}   # the layers pane subject a plugin sits under
 PROFILES = {"ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco", "avi", "law"}
 SECRET = re.compile(r"[?&](key|apikey|api_key|token|access_token|secret|sig|signature)=", re.I)
 
@@ -152,6 +153,10 @@ def check(m, name=None):
     if not isinstance(prof, list) or set(prof) - PROFILES:
         raise Bad(f"profiles: some of {sorted(PROFILES)}")
     out["profiles"] = prof
+    if m.get("group") is not None:
+        if m["group"] not in GROUPS:
+            raise Bad(f"group: one of {sorted(GROUPS)}")
+        out["group"] = m["group"]
 
     d = m.get("data")
     if not isinstance(d, dict) or d.get("type") not in TYPES:

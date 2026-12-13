@@ -10,6 +10,7 @@
   "credit": "רעידות אדמה: USGS",
   "embed": true,
   "updated": "2026-12-08",
+  "group": "sci",
   "profiles": ["geo", "edu"],
   "data": {
     "type": "geojson",
