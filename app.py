@@ -34,7 +34,7 @@ import base64, hashlib, json, logging, os, re, secrets, time
 from html import escape
 from urllib.parse import quote, urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
@@ -502,6 +502,36 @@ async def tagit_tob():
                     headers={"Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*"})
 
 
+# the page a reader sees when a decision's file cannot be opened (Hebrew, RTL, the site's colours)
+_TAGIT_ERR = {
+    403: ("TAG-IT לא מאפשר לפתוח את המסמך הזה", "ייתכן שהמסמך הוסר מהפרסום. אפשר לנסות שוב מאוחר יותר."),
+    404: ("המסמך לא נמצא", "ייתכן שהקישור ישן או שהמסמך הוסר מ-TAG-IT."),
+    410: ("הקובץ כבר לא נשמר ב-TAG-IT", "פרטי ההחלטה עדיין מופיעים בכרטיס שעל המפה."),
+    503: ("פתיחת מסמכים לא מוגדרת כרגע", "נסו שוב מאוחר יותר."),
+}
+_TAGIT_DOWN = ("פסק הדין לא זמין כרגע", "המסמכים נשמרים אצל TAG-IT, והשרת שלהם לא עונה כרגע. זו בדרך כלל תקלה זמנית: נסו שוב בעוד כמה דקות.")
+
+
+def _tagit_error_page(status):
+    import html as _h
+    title, text = _TAGIT_ERR.get(status, _TAGIT_DOWN)
+    retry = status not in (404, 410)
+    btn = '<button onclick="location.reload()">ניסיון חוזר</button>' if retry else ""
+    return f"""<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>{_h.escape(title)} | מפה לעם</title><link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/css/fonts.css"><style>
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#F6F6F6;color:#111827;
+  font-family:"Rubik",system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif;line-height:1.65}}
+main{{background:#fff;border:1px solid #E5E7EB;border-radius:16px;padding:28px 30px;max-width:440px;margin:20px}}
+h1{{font-size:21px;margin:0 0 8px;color:#044E66}} p{{margin:0 0 20px;color:#464F5E}}
+.row{{display:flex;gap:10px;flex-wrap:wrap}}
+button,a{{font:inherit;font-weight:600;border-radius:10px;padding:8px 16px;cursor:pointer;text-decoration:none}}
+button{{background:#065B76;color:#fff;border:0}} a{{background:#E8F5F9;color:#065B76}}
+</style></head><body><main><h1>{_h.escape(title)}</h1><p>{_h.escape(text)}</p>
+<div class="row">{btn}<a href="https://omap.org.il/">חזרה למפה</a></div></main></body></html>"""
+
+
 @app.get("/api/tagit/file/{doc_id}")
 def tagit_file(doc_id: int):
     # the original file of one TAG-IT document: a redirect to a signed link that opens it
@@ -511,8 +541,8 @@ def tagit_file(doc_id: int):
     try:
         url = tagit.file_link(doc_id)
     except tagit.FileError as e:
-        msg = {403: "link refused", 404: "no such document", 410: "file no longer kept", 503: "not configured"}
-        return Response(msg.get(e.status, "TAG-IT unavailable"), status_code=e.status, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(_tagit_error_page(e.status), status_code=e.status,
+                            headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex"})
 
 

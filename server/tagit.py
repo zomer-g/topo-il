@@ -49,6 +49,9 @@ def status():
 # it expires. /api/tagit/file/{id} redirects to it, so pages hold our address, never a signed
 # one. A link is reused until 2 minutes before it expires, so repeated clicks cost one call.
 FILE_TTL = 900
+FILE_WAIT = 10  # seconds to wait for TAG-IT before giving up
+DOWN_S = 60  # after a timeout, answer "unavailable" at once for this long
+_down = {"until": 0.0}
 _links = {}  # id -> (url, expires at, epoch s)
 
 
@@ -65,12 +68,18 @@ def file_link(doc_id):
         hit = _links.get(doc_id)
         if hit and hit[1] - now > 120:
             return hit[0]
+    # TAG-IT did not answer a moment ago: fail at once rather than make every reader wait
+    if now < _down["until"]:
+        raise FileError(504)
     try:
-        d = _get(f"/documents/{doc_id}/file-link?ttl={FILE_TTL}", timeout=20)
+        d = _get(f"/documents/{doc_id}/file-link?ttl={FILE_TTL}", timeout=FILE_WAIT)
     except urllib.error.HTTPError as e:
         raise FileError(e.code if e.code in (403, 404, 410) else 502)
-    except Exception:
-        raise FileError(502)
+    except Exception as e:
+        timed_out = isinstance(e, TimeoutError) or "timed out" in str(e)
+        if timed_out:
+            _down["until"] = time.time() + DOWN_S
+        raise FileError(504 if timed_out else 502)
     url = d.get("url") if isinstance(d, dict) else None
     if not isinstance(url, str) or not url.startswith("https://"):
         raise FileError(502)
