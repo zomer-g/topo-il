@@ -44,12 +44,14 @@ export function highlight(key) {
 }
 
 // ---------- per-layer opacity (Gaia, CalTopo): ◐ on a chip opens a slider ----------
-// The layers each toggle draws; the satellite layers share their own slider (#sat-op).
+// The layers each toggle draws. Each satellite layer has its own, on top of the base opacity
+// satlayers.js keeps (the link's sat=o:, no slider any more).
 // Not in the link: a viewer's setting for this visit.
 const LAYER_IDS = {
   "l-contours": ["contour-lines", "contour-labels"], "l-hillshade": ["hillshade"], "l-bike": ["bike-osm"], "ly-mt": TRAIL_IDS,
   "l-weather": ["x-wx-dot", "x-wx-lbl"], "l-buildings": ["building-3d"], "ly-bld": ["x-bld"], "ly-re": ["x-re-fill", "x-re-line"],
   ...Object.fromEntries(MOAG.map((l) => ["moag-" + l.id, moagIds(l.id)])),
+  ...Object.fromEntries(["s2", "s1", "wc", "lst", "sst", "ai"].map((id) => ["sat-" + id, ["x-sat-" + id]])),
 };
 // modules that add toggles later (plugins.js) name the map layers behind them
 export function addLayerIds(key, ids) { LAYER_IDS[key] = ids; }
@@ -99,16 +101,14 @@ function opRow(key, name) {
   const row = $("ly-op");
   if (opKey === key || !key) { opKey = null; row.hidden = true; return; }
   opKey = key;
-  const sat = key.startsWith("sat-");
-  const v = sat ? +$("sat-op").value : Math.round((op.get(key) ?? 1) * 100);
+  const v = Math.round((op.get(key) ?? 1) * 100);
   row.hidden = false;
-  $("ly-op-n").textContent = sat ? "שכבות הלוויין (כולן יחד)" : name;
+  $("ly-op-n").textContent = name;
   $("ly-op-r").value = v; $("ly-op-v").textContent = v + "%";
   $("ly-op-r").oninput = (e) => {
     const n = +e.target.value;
     $("ly-op-v").textContent = n + "%";
-    if (sat) { $("sat-op").value = n; $("sat-op").dispatchEvent(new Event("input", { bubbles: true })); $("sat-op").dispatchEvent(new Event("change", { bubbles: true })); }
-    else { op.set(key, n / 100); applyOp(key); }
+    op.set(key, n / 100); applyOp(key);
   };
 }
 
@@ -121,13 +121,22 @@ function chips() {
     const w = document.createElement("span");
     w.className = "ly-chip-w" + (opKey === key ? " sel" : "");
     w.dataset.key = id || key;
-    const canOp = !!map && (key.startsWith("sat-") || key.startsWith("ov:") || !!LAYER_IDS[key]);
+    const canOp = !!map && (key.startsWith("ov:") || !!LAYER_IDS[key]);
+    const canSet = !!settingsOf(key);
+    w.className += canSet && setKey === key ? " set" : "";
     w.innerHTML = (canOp ? '<button type="button" class="ly-chip-op"></button>' : '<span class="ly-chip-op"></span>') +
+      (canSet ? '<button type="button" class="ly-chip-set" aria-hidden="false">⚙</button>' : "") +
       '<button type="button" class="x" title="כיבוי השכבה"></button>';
     const b = w.firstChild;
     b.innerHTML = (color ? `<i style="background:${color}"></i>` : "") + "<span></span>" + (canOp ? ' <small aria-hidden="true">◐</small>' : "");
     b.querySelector("span").textContent = name;
     if (canOp) { b.title = "שקיפות השכבה"; b.setAttribute("aria-label", `שקיפות השכבה ${name}`); b.onclick = () => { opRow(key, name); chips(); }; }
+    if (canSet) {
+      const g = w.querySelector(".ly-chip-set");
+      g.title = "הגדרות השכבה"; g.setAttribute("aria-label", `הגדרות השכבה ${name}`);
+      g.setAttribute("aria-expanded", setKey === key ? "true" : "false");
+      g.onclick = () => { setOpen(key, name); chips(); };
+    }
     w.lastChild.setAttribute("aria-label", `כיבוי השכבה ${name}`);
     w.lastChild.onclick = off;
     box.appendChild(w);
@@ -144,8 +153,50 @@ function chips() {
     add("ov:" + row.dataset.slot, row.querySelector("label span").textContent, () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); }, col, "ov:" + row.dataset.table);
   }
   if (opKey && !keys.includes(opKey)) { opKey = null; $("ly-op").hidden = true; }
+  if (setKey && !keys.includes(setKey)) setClose();
   $("ly-on").hidden = !box.children.length;
   groups();
+}
+
+// ---------- a layer's settings, opened from ⚙ on its chip (docs/layers-panel-ux.md 2.1) ----------
+// The block "<toggle id>-opts" moves from under its toggle to #ly-set, under the chips, and
+// goes back when closed or when the layer goes off. Blocks are found by id, so modules that
+// fill or hide them do not notice the move. Only blocks with controls; a legend stays put.
+let setKey = null, setHome = null;
+function settingsOf(key) {
+  const el = $(key + "-opts");
+  return el && el.querySelector(".seg, select, input, .btn") ? el : null;
+}
+function setClose() {
+  if (setHome) { setHome.before(setKey && $(setKey + "-opts")); setHome.remove(); }
+  setKey = null; setHome = null;
+  $("ly-set").hidden = true;
+}
+function setOpen(key, name) {
+  const was = setKey;
+  setClose();
+  if (was === key) return;
+  const el = settingsOf(key);
+  if (!el) return;
+  setKey = key;
+  setHome = document.createComment("opts");
+  el.before(setHome);
+  $("ly-set-body").appendChild(el);
+  $("ly-set-n").textContent = name;
+  $("ly-set").hidden = false;
+}
+// long "about the data" notes in a layer's block fold into one "על השכבה" (4.4)
+function foldAbout() {
+  for (const el of panel.querySelectorAll(".ly-grp > [id$='-opts']")) {
+    if (el.querySelector(":scope > details.about")) continue;
+    const ps = [...el.querySelectorAll(":scope > p.fine:not([id])")].filter((p) => p.textContent.length > 70);
+    if (!ps.length) continue;
+    const d = document.createElement("details");
+    d.className = "about";
+    d.innerHTML = "<summary>על השכבה</summary>";
+    ps[0].before(d);
+    d.append(...ps);
+  }
 }
 
 // ---------- subject groups: closed <details>, each with its layers' names and how many are on ----------
@@ -193,22 +244,25 @@ function applySet(o) {
   for (const [k, v] of Object.entries(o)) u.searchParams.set(k, v);
   location.replace(u.toString());
 }
-function drawSets() {
+// one row "תצוגות מוכנות": the field's (profiles.js fills #ly-prof-sets) and then the viewer's own
+export function drawSets() {
   const sets = setsGet(), box = $("ly-sets");
-  box.innerHTML = "";
+  for (const el of box.querySelectorAll(".ly-set-w")) el.remove();
   sets.forEach((st, i) => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "ly-set";
-    b.title = "הצגת הצירוף (המפה נטענת מחדש)";
+    b.title = "תצוגה ששמרתם (המפה נטענת מחדש)";
     b.textContent = st.n;
     b.onclick = () => applySet(st.q);
     const x = document.createElement("button");
-    x.type = "button"; x.className = "x"; x.title = "הסרת הצירוף"; x.setAttribute("aria-label", `הסרת הצירוף ${st.n}`);
+    x.type = "button"; x.className = "x"; x.title = "מחיקת התצוגה"; x.setAttribute("aria-label", `מחיקת התצוגה ${st.n}`);
     x.onclick = () => setsPut(setsGet().filter((_, j) => j !== i));
     const w = document.createElement("span"); w.className = "ly-set-w"; w.append(b, x);
     box.appendChild(w);
   });
-  $("ly-sets-box").hidden = !sets.length && $("ly-save-form").hidden;
+  const form = !$("ly-save-form").hidden;
+  $("ly-sets-box").hidden = !sets.length && !$("ly-prof-sets").children.length && !form;
+  $("ly-sets-note").hidden = !sets.length && !form;
 }
 
 export function init(m) {
@@ -217,7 +271,7 @@ export function init(m) {
   // a module that rebuilds its layer (buildings, price areas) gets the viewer's opacity back
   if (map) map.on("styledata", () => { for (const k of op.keys()) applyOp(k); });
   $("ly-save").onclick = () => {
-    $("ly-save-form").hidden = false; $("ly-sets-box").hidden = false;
+    $("ly-save-form").hidden = false; $("ly-sets-box").hidden = false; $("ly-sets-note").hidden = false;
     $("ly-save-n").value = ""; $("ly-save-n").focus();
   };
   $("ly-save-form").onsubmit = (e) => {
@@ -231,6 +285,8 @@ export function init(m) {
   };
   $("ly-save-cancel").onclick = () => { $("ly-save-form").hidden = true; drawSets(); };
   drawSets();
+  foldAbout();
+  $("ly-set-x").onclick = () => { setClose(); chips(); };
   $("ly-find").onclick = () => document.dispatchEvent(new CustomEvent("topo:search-open", { detail: { scope: "layer" } }));
   // a change anywhere in the panel, an OVER layer added or removed, and the panel opening
   // (modules restore their toggles from the link without events)

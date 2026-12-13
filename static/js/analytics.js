@@ -159,10 +159,9 @@
       if (exts.length) gtag("event", "file_open", { tool: el.id === "fly-input" ? "flight" : "files", ext: exts.join(",") });
       return;
     }
-    // "השכבות שלכם" (profiles.js): its switches pass the change on to the panel's own
-    if (el.closest("#ly-prof")) {
-      if (el.dataset.ov) { if (el.checked) gtag("event", "over_layer_add", { layer: clip(el.dataset.title), via: "pin" }); }
-      else pinAt = Date.now();
+    // a profile's OVER rows in the layers pane (profiles.js): they open an OVER layer
+    if (el.closest(".prof-ov")) {
+      if (el.checked) gtag("event", "over_layer_add", { layer: clip(el.dataset.ov), via: "pin" });
       return;
     }
     if (el.matches("#layers input[type=checkbox], #basemap input[type=checkbox]")) {

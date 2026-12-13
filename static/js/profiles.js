@@ -19,6 +19,7 @@
 
 import { $, toastOk } from "./util.js";
 import * as overlayers from "./overlayers.js";
+import { drawSets } from "./layerpanel.js";
 
 const KEY = "topo-profile";
 
@@ -336,17 +337,11 @@ function panelReset() {
   for (const el of document.querySelectorAll("#layers label.prof-star")) el.classList.remove("prof-star");
 }
 function layersDraw() {
-  let box = $("ly-prof");
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "ly-prof";
-    $("ly-sets-box").after(box);
-  }
+  const box = $("ly-prof-sets");
   box.innerHTML = "";
   panelReset();
   const p = PROFILES[cur];
-  box.hidden = !p;
-  if (!p) return;
+  if (!p) { drawSets(); return; }
   // the profile's layers: starred and first in their own subject group; its groups open and on top,
   // in the order of its list; its OVER layers as rows in the group that fits the field.
   // Nothing is copied, so every layer is in one place (docs/layers-panel-ux.md)
@@ -377,22 +372,12 @@ function layersDraw() {
     // a group that is all the profile's: the ★ on its title says so, not on every row
     g.classList.toggle("all-star", [...g.querySelectorAll(":scope > label.chk")].every((l) => l.classList.contains("prof-star")));
   }
-  box.appendChild(head(`תצוגות מוכנות: ${p.name}`));
-  setsDraw(box, p);
+  // the field's ready views, first in the one "תצוגות מוכנות" row (the viewer's own follow)
   const start = (window.TOPO_PROFILE_START || {})[cur];
-  if (start && start.q) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "btn ghost prof-apply";
-    b.textContent = `תצוגת ברירת המחדל של ${p.name}`;
-    b.title = "מחליף את מפת הרקע והשכבות בתצוגה הזאת בברירות המחדל של התחום (המפה נטענת מחדש, המקום נשמר)";
-    b.onclick = () => applyStart(start.q);
-    box.appendChild(b);
-  }
-  const note = document.createElement("p");
-  note.className = "fine prof-star-note";
-  note.textContent = `השכבות של ${p.name} מסומנות ב-★, בראש הנושאים שלהן.`;
-  box.appendChild(note);
+  if (start && start.q) box.appendChild(setChip(`ברירת המחדל של ${p.name}`,
+    "מחליף את מפת הרקע והשכבות בתצוגה הזאת בברירות המחדל של התחום (המפה נטענת מחדש, המקום נשמר)", start.q, "prof-def"));
+  for (const s of p.sets || []) box.appendChild(setChip(s.name, s.title || "", s.q));
+  drawSets();
   layersSync();
   $("layers").dispatchEvent(new Event("change", { bubbles: true }));   // group counts (layerpanel.js)
 }
@@ -418,26 +403,16 @@ function ovLabel(t, short) {
   lab.append(inp, " ", span, Object.assign(document.createElement("small"), { className: "prof-src", textContent: "OVER" }));
   return lab;
 }
-// a profile's quick groups: one press shows the group's layers in place of the view's own
-// (the same rewrite as the start button below; the map reloads, the place stays)
-function setsDraw(box, p) {
-  if (!p.sets || !p.sets.length) return;
-  const wrap = document.createElement("div");
-  wrap.className = "prof-sets";
-  wrap.innerHTML = `<p class="fine">כל אחת מחליפה את השכבות שבתצוגה:</p>`;
-  const row = document.createElement("div");
-  row.className = "chips";
-  for (const s of p.sets) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "chip prof-set";
-    b.textContent = s.name;
-    b.title = s.title || "";
-    b.onclick = () => applyStart(s.q);
-    row.appendChild(b);
-  }
-  wrap.appendChild(row);
-  box.appendChild(wrap);
+// a ready view of the field: one press shows its base map and layers in place of the view's own
+// (the map reloads, the place stays)
+function setChip(name, title, q, cls) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip prof-set" + (cls ? " " + cls : "");
+  b.textContent = name;
+  b.title = title;
+  b.onclick = () => applyStart(q);
+  return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
 const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "pl", "realestate", "buildings"];
