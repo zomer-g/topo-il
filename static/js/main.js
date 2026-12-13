@@ -754,6 +754,7 @@ map.on("click", (e) => {
     // one card: the point, then a station, OVER features, a price area, the parcel
     // an aircraft under the click: its card alone, not the ground under it
     if (layerOn.air && air.onClick(e)) return;
+    if (plugins.clusterClick(e)) return;   // a cluster of plugin points: zoom in to it
     weather.onMapClick(e);
     radar.onMapClick(e);
     overlayers.onMapClick(e);

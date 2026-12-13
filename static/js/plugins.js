@@ -40,7 +40,12 @@ let extShown = false;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const srcId = (id) => "x-pl-" + id;
-const layerIds = (p) => p.layers.map((_, i) => `x-pl-${p.id}-${i}`);
+// a GeoJSON plugin drawn only with circles and labels is points: zoomed out they gather into
+// clusters (a count in a circle of the legend's first colour), so a whole country is not a rain of dots
+const clusters = (p) => p.data.type === "geojson" && p.layers.every((l) => l.type === "circle" || l.type === "symbol");
+const clusterIds = (p) => (clusters(p) ? [`x-pl-${p.id}-cl`, `x-pl-${p.id}-cn`] : []);
+const layerIds = (p) => [...p.layers.map((_, i) => `x-pl-${p.id}-${i}`), ...clusterIds(p)];
+const CLUSTER_MAX = 11;   // clusters up to this zoom, single points from the next
 
 function firstSymbol() {
   for (const l of map.getStyle().layers) if (l.type === "symbol" && !l.id.startsWith("x-")) return l.id;
@@ -77,7 +82,8 @@ async function draw(p) {
     const data = await fetchGeojson(d.url, p.outside || /^https?:/.test(d.url), !!d.credentials);   // another site: no cookies, no referrer
     if (!on.has(p.id) && !p.outside) return;          // turned off while loading
     if (map.getSource(id)) return;
-    map.addSource(id, { type: "geojson", data, attribution, ...(d.maxzoom != null ? { maxzoom: d.maxzoom } : {}) });
+    map.addSource(id, { type: "geojson", data, attribution, ...(d.maxzoom != null ? { maxzoom: d.maxzoom } : {}),
+      ...(clusters(p) ? { cluster: true, clusterMaxZoom: CLUSTER_MAX, clusterRadius: 44 } : {}) });
   }
   const before = firstSymbol();
   // MapLibre reports a layer it rejects (a bad expression) as an "error" event, not a throw:
@@ -86,12 +92,25 @@ async function draw(p) {
   const onErr = (e) => bad.push(String(e.error?.message || e.error || e).replace(/^layers\.x-pl-[\w-]+?-(\d+)\./, "layers[$1]."));
   map.on("error", onErr);
   try {
+    const single = ["!", ["has", "point_count"]];
     p.layers.forEach((l, i) => {
       const spec = { ...l, id: `x-pl-${p.id}-${i}`, source: id };
       if (d.type === "vector") spec["source-layer"] = d.source_layer;
       if (l.type === "symbol") spec.layout = { ...(l.layout || {}), "text-font": FONT };
-      map.addLayer(spec, l.type === "symbol" ? undefined : before);
+      if (clusters(p)) spec.filter = l.filter ? ["all", single, l.filter] : single;
+      // points and labels lie on top of the streets, buildings and place names; areas and lines under the names
+      map.addLayer(spec, l.type === "symbol" || l.type === "circle" ? undefined : before);
     });
+    if (clusters(p)) {
+      const c = (p.legend && p.legend[0] && p.legend[0].color) || "#065B76";
+      const [cl, cn] = clusterIds(p);
+      map.addLayer({ id: cl, type: "circle", source: id, filter: ["has", "point_count"],
+        paint: { "circle-color": c, "circle-opacity": 0.85, "circle-stroke-color": "#ffffff", "circle-stroke-width": 2,
+          "circle-radius": ["step", ["get", "point_count"], 12, 10, 16, 50, 21, 200, 26] } });
+      map.addLayer({ id: cn, type: "symbol", source: id, filter: ["has", "point_count"],
+        layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": FONT, "text-size": 12, "text-allow-overlap": true },
+        paint: { "text-color": "#ffffff" } });
+    }
   } finally { map.off("error", onErr); }
   if (bad.length) { undraw(p); throw new Error(bad[0]); }
 }
@@ -290,11 +309,27 @@ function linkFor(c, props) {
   });
   return ok && href.startsWith("https://") ? ` <a href="${esc(href)}" target="_blank" rel="noopener">${esc(c.link.label)}</a>` : "";
 }
+// a click on a cluster (explore): zoom in until it comes apart, and nothing else (main.js)
+export function clusterClick(e) {
+  const pad = 4, box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
+  for (const p of [...on].map((id) => byId.get(id)).filter(Boolean)) {
+    const cl = clusterIds(p)[0];
+    if (!cl || !map.getLayer(cl)) continue;
+    const f = map.queryRenderedFeatures(box, { layers: [cl] })[0];
+    if (!f) continue;
+    Promise.resolve(map.getSource(srcId(p.id)).getClusterExpansionZoom(f.properties.cluster_id))
+      .then((z) => map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(z + 0.3, CLUSTER_MAX + 2) }))
+      .catch(() => map.easeTo({ center: f.geometry.coordinates, zoom: map.getZoom() + 2 }));
+    return true;
+  }
+  return false;
+}
 export function onMapClick(e) {
   const pad = 6, box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
   for (const p of [...[...on].map((id) => byId.get(id)), byId.get("ext")]) {
     if (!p || !p.card) continue;
-    const ids = layerIds(p).filter((id) => map.getLayer(id) && map.getLayer(id).type !== "symbol");
+    const skip = new Set(clusterIds(p));
+    const ids = layerIds(p).filter((id) => !skip.has(id) && map.getLayer(id) && map.getLayer(id).type !== "symbol");
     if (!ids.length) continue;
     const fs = map.queryRenderedFeatures(box, { layers: ids });
     if (!fs.length) continue;
