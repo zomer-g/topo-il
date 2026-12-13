@@ -1,0 +1,48 @@
+{
+  "id": "tagit-tob",
+  "name": "פסקי דין בעבירות תכנון ובנייה",
+  "description": "גזרי דין והכרעות דין של בתי המשפט לעניינים מקומיים בעבירות תכנון ובנייה (בנייה ושימוש בלי היתר, אי קיום צו), כל אחד במקום הנכס כפי שהוא כתוב בהחלטה: בגוש ובחלקה, בשכונה או בכפר, ובהעדרם במרכז היישוב. החלטות שהמקום בהן נלקח רק משם הוועדה המאשימה לא מופיעות. מתעדכן מ-TAG-IT כל כמה שעות. לחיצה מראה את התיק, העבירות, הצווים והעונש, המשפט שממנו נלקח המקום, וקישור לפסק הדין המלא.",
+  "tags": ["תכנון ובנייה", "תו\"ב", "בנייה בלי היתר", "בנייה לא חוקית", "צו הריסה", "פסקי דין", "פסק דין", "גזר דין", "בית משפט לעניינים מקומיים", "ועדה מקומית", "משפט", "TAG-IT"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "TAG-IT, מאגר פסקי דין בתכנון ובנייה", "url": "https://tag-it.biz/"},
+  "license": "permission",
+  "license_url": "https://tag-it.biz/static/index.html?tab=api",
+  "credit": "פסקי דין: בתי המשפט לעניינים מקומיים, דרך TAG-IT",
+  "embed": false,
+  "updated": "2026-12-13",
+  "profiles": ["law", "plan"],
+  "data": {"type": "geojson", "url": "https://omap.org.il/api/tagit/tob.geojson"},
+  "layers": [
+    {"type": "circle",
+     "paint": {
+       "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, ["match", ["get", "prec"], "t", 4, 5], 12, ["match", ["get", "prec"], "t", 6, 7], 16, ["match", ["get", "prec"], "t", 8, 10]],
+       "circle-color": ["match", ["get", "prec"], "p", "#c0392b", "n", "#e67e22", "#8e6c8a"],
+       "circle-opacity": 0.9,
+       "circle-stroke-color": "#ffffff",
+       "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 7, 0.8, 14, 2]
+     }}
+  ],
+  "legend": [
+    {"color": "#c0392b", "label": "בגוש ובחלקה", "kind": "circle"},
+    {"color": "#e67e22", "label": "בשכונה או בכפר", "kind": "circle"},
+    {"color": "#8e6c8a", "label": "במרכז היישוב", "kind": "circle"}
+  ],
+  "card": {
+    "title": "title",
+    "fallback": "פסק דין בעבירת תכנון ובנייה",
+    "fields": [
+      {"field": "date", "label": "תאריך", "format": "date"},
+      {"field": "court", "label": "בית המשפט"},
+      {"field": "judge", "label": "שופט/ת"},
+      {"field": "place", "label": "מקום הנכס"},
+      {"field": "prec", "label": "דיוק המיקום", "values": {"p": "החלקה עצמה", "n": "השכונה או הכפר", "t": "היישוב בלבד"}},
+      {"field": "quote", "label": "מתוך ההחלטה"},
+      {"field": "build", "label": "הבנייה"},
+      {"field": "offenses", "label": "עבירות"},
+      {"field": "orders", "label": "צווים"},
+      {"field": "fine", "label": "קנס"},
+      {"field": "summary", "label": "תקציר"}
+    ],
+    "link": {"template": "https://omap.org.il/api/tagit/file/{id}", "label": "פסק הדין המלא ↗"}
+  }
+}
