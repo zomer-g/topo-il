@@ -398,24 +398,39 @@ def _sc_feature(it, pl, quote):
 
 
 def _sc_items(scope, by_year):
+    """(items, windows that failed). Big scopes go by half-year windows (an ai.* filter over the
+    whole scope times out at TAG-IT); a window that fails is skipped, so one slow half-year does
+    not empty the layer, and the build is retried sooner (warm)."""
     base = {"scope": scope, "fields": ",".join(SC_FIELDS), "sort": "-meta.document_date", "size": 100}
     if by_year:
         y = time.gmtime().tm_year
-        wins = [(f"{yr}-01-01", f"{yr}-12-31") for yr in range(y + 1, 2009, -1)] + [("1900-01-01", "2009-12-31")]
+        wins = [w for yr in range(y + 1, 2014, -1) for w in ((f"{yr}-07-01", f"{yr}-12-31"), (f"{yr}-01-01", f"{yr}-06-30"))]
+        wins.append(("1900-01-01", "2014-12-31"))
     else:
         wins = [None]
-    items = []
+    items, failed = [], 0
     for w in wins:
         f = MENT if not w else {"op": "and", "clauses": [MENT, {"field": "meta.document_date", "op": "ge", "value": w[0]},
                                                          {"field": "meta.document_date", "op": "le", "value": w[1]}]}
         q = {**base, "filter": json.dumps(f, ensure_ascii=False)}
-        for page in range(1, 31):
-            d = _get("/documents?" + urllib.parse.urlencode({**q, "page": page}), timeout=60)
-            rows = d.get("items") or []
-            items += rows
-            if len(rows) < 100:
-                break
-    return items
+        got = []
+        try:
+            for page in range(1, 31):
+                d = _get("/documents?" + urllib.parse.urlencode({**q, "page": page}), timeout=60)
+                rows = d.get("items") or []
+                got += rows
+                if len(rows) < 100:
+                    break
+        except Exception as e:
+            if not w:
+                raise
+            failed += 1
+            print("tagit scope", scope, "window", w[0], "failed:", repr(e)[:120], flush=True)
+            time.sleep(5)
+        items += got
+    if by_year and failed == len(wins):
+        raise RuntimeError("every window failed")
+    return items, failed
 
 
 def scope_build(items):
@@ -434,9 +449,14 @@ def scope_build(items):
 def _scope_refresh(slug):
     c = _sc.setdefault(slug, {"t": 0.0, "v": None})
     try:
-        c["v"] = scope_build(_sc_items(*SCOPES[slug]))
+        items, failed = _sc_items(*SCOPES[slug])
+        v = scope_build(items)
+        if failed:
+            v["meta"]["partial"] = failed   # windows missing: retried in 10 minutes
+        if not (failed and c["v"] and len(c["v"]["features"]) > len(v["features"])):
+            c["v"] = v   # a partial build never replaces a fuller one
         c["t"] = time.time()
-        return True
+        return not failed
     except Exception as e:
         print("tagit scope", slug, "failed:", repr(e)[:200], flush=True)
         return False
