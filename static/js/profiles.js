@@ -318,10 +318,25 @@ function layersDraw() {
     $("ly-sets-box").after(box);
   }
   box.innerHTML = "";
+  for (const el of document.querySelectorAll("#layers label.prof-star")) el.classList.remove("prof-star");
   const p = PROFILES[cur];
   box.hidden = !p;
   if (!p) return;
   box.appendChild(head(`השכבות שלכם: ${p.name}`));
+  // the panel's own toggles are not copied here (they were shown twice): they get a ★ where they are
+  let starred = 0;
+  for (const l of p.layers) {
+    const k = [].concat(l)[0];
+    if (k.startsWith("ov:")) continue;
+    const lab = $(k) && $(k).closest("label");
+    if (lab) { lab.classList.add("prof-star"); starred++; }
+  }
+  if (starred) {
+    const n = document.createElement("p");
+    n.className = "fine prof-star-note";
+    n.textContent = `השכבות של ${p.name} מסומנות ב-★ ברשימה למטה.`;
+    box.appendChild(n);
+  }
   for (const l of p.layers) {
     const lab = document.createElement("label");
     lab.className = "chk";
@@ -342,17 +357,7 @@ function layersDraw() {
         layersSync();
       };
       lab.append(inp, " ", span, Object.assign(document.createElement("small"), { className: "prof-src", textContent: "OVER" }));
-    } else {
-      const o = $(key);
-      if (!o) continue;
-      inp.dataset.for = key;
-      span.textContent = short || labelOf(o);
-      inp.onchange = () => {
-        if (o.checked !== inp.checked) { o.checked = inp.checked; o.dispatchEvent(new Event("change", { bubbles: true })); }
-        layersSync();
-      };
-      lab.append(inp, " ", span);
-    }
+    } else continue;   // the panel's own toggle: starred there instead
     box.appendChild(lab);
   }
   setsDraw(box, p);
@@ -361,7 +366,7 @@ function layersDraw() {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "btn ghost prof-apply";
-    b.textContent = `מפת הרקע והשכבות של ${p.name}`;
+    b.textContent = `תצוגת ברירת המחדל של ${p.name}`;
     b.title = "מחליף את מפת הרקע והשכבות בתצוגה הזאת בברירות המחדל של התחום (המפה נטענת מחדש, המקום נשמר)";
     b.onclick = () => applyStart(start.q);
     box.appendChild(b);
@@ -374,7 +379,7 @@ function setsDraw(box, p) {
   if (!p.sets || !p.sets.length) return;
   const wrap = document.createElement("div");
   wrap.className = "prof-sets";
-  wrap.innerHTML = `<p class="fine">הצגה מהירה של קבוצה שלמה (מחליפה את השכבות שבתצוגה):</p>`;
+  wrap.innerHTML = `<p class="fine">תצוגות מוכנות (כל אחת מחליפה את השכבות שבתצוגה):</p>`;
   const row = document.createElement("div");
   row.className = "chips";
   for (const s of p.sets) {

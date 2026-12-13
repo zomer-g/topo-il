@@ -613,6 +613,8 @@ function showPane(p) {
   pane = p;
   document.body.dataset.pane = p;
   if (p !== "mode" || mode !== "explore" || exploreHas()) sheetOpen(); else sheetClose();
+  // phones: the layers list is long, so it opens tall (the map still shows above it)
+  if (p === "layers" && phone.matches && !restoring) sheetSet("full");
   // phones: a panel a link opens (its tool, its point) starts folded, so the shared map is seen first
   // (an embed is the exception: its page chose the tool, so its panel with the instructions
   // shows, unless the frame is too short to leave room for the map)

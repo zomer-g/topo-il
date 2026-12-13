@@ -19,7 +19,7 @@ export function items() {
     while (h && !(h.tagName === "H3" && !h.classList.contains("sub"))) h = h.previousElementSibling;
     out.push({
       id: inp.id, kind: "layer", panel: lab.parentElement.id,
-      name: clean(lab.querySelector("b") || lab), sub: "שכבה" + (h ? ", " + clean(h).replace(/\s*שמירה כצירוף$/, "") : ""),
+      name: clean(lab.querySelector("b") || lab), sub: "שכבה" + (h ? ", " + clean(h).replace(/\s*שמירת התצוגה$/, "") : ""),
       extra: (lab.title || "") + " " + (inp.dataset.name || ""),
       on: () => inp.checked,
       run: () => { inp.checked = !inp.checked; inp.dispatchEvent(new Event("change", { bubbles: true })); },

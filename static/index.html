@@ -180,7 +180,7 @@
     <button data-base="streets"><i class="bt bt-streets" aria-hidden="true"></i>רחובות</button>
     <button data-base="osm"><i class="bt bt-osm" aria-hidden="true"></i>OSM</button>
     <button data-base="m15" title="צילום אוויר של המרכז למיפוי ישראל משנת 2015, 2 מטר לפיקסל" hidden><i class="bt bt-m15" aria-hidden="true"></i>צילום 2015</button>
-    <button data-base="s2" title="תמונות לוויין Sentinel-2 בלי עננים, לפי שנה או רבעון מ-2016, 10 מטר לפיקסל"><i class="bt bt-s2" aria-hidden="true"></i>לוויין לאורך זמן</button>
+    <button data-base="s2" title="לוויין לאורך זמן: תמונות Sentinel-2 בלי עננים, לפי שנה או רבעון מ-2016, 10 מטר לפיקסל"><i class="bt bt-s2" aria-hidden="true"></i>לוויין לפי שנה</button>
   </div>
   <label class="switch-row" for="l-roads">
     <span class="sw-t"><b>כבישים, שמות וגבולות</b><small id="l-roads-s">מוצגים מעל המפה. כבו כדי לראות צילום או מפה נקיים.</small></span>
@@ -211,28 +211,28 @@
 </div>
 
 <div id="layers" class="pop" hidden>
-  <div class="ph"><b>שכבות מידע</b><button id="layers-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
-  <button type="button" id="ly-find" class="ov-q ly-find" title="פותח את תיבת החיפוש הראשית על השכבות (Ctrl+K)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>חיפוש שכבה, גם ב-OVER</button>
-  <div id="ly-on" hidden><h3>פעילות עכשיו <button type="button" class="link" id="ly-save" title="שמירת השכבות ומפת הרקע של עכשיו בשם, כדי לחזור אליהן בלחיצה">שמירה כצירוף</button></h3><div class="chips" id="ly-chips"></div>
+  <div class="ph"><b>שכבות מעל המפה</b><button id="layers-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+  <button type="button" id="ly-find" class="ov-q ly-find" title="פותח את תיבת החיפוש הראשית על השכבות (Ctrl+K)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>חיפוש בכל השכבות</button>
+  <div id="ly-on" hidden><h3>מוצגות עכשיו <button type="button" class="link" id="ly-save" title="שמירת השכבות ומפת הרקע של עכשיו בשם, כדי לחזור אליהן בלחיצה (צירוף)">שמירת התצוגה</button></h3><div class="chips" id="ly-chips"></div>
     <div id="ly-op" hidden><span id="ly-op-n"></span><input type="range" id="ly-op-r" min="10" max="100" step="5" aria-label="שקיפות השכבה"><output id="ly-op-v"></output></div></div>
-  <div id="ly-sets-box" hidden><h3>צירופים שמורים</h3><div class="chips" id="ly-sets"></div>
-    <form id="ly-save-form" class="row" hidden><input id="ly-save-n" class="ov-q" placeholder="שם לצירוף, למשל: טיול במדבר" maxlength="30" aria-label="שם לצירוף"><button class="btn">שמירה</button><button type="button" class="btn quiet" id="ly-save-cancel">ביטול</button></form>
-    <p class="fine">נשמרים בדפדפן הזה בלבד. בחירה בצירוף טוענת את המפה מחדש עם השכבות שלו, באותו מקום.</p></div>
-  <h3>שכבות מובנות</h3>
+  <div id="ly-sets-box" hidden><h3>התצוגות שלי</h3><div class="chips" id="ly-sets"></div>
+    <form id="ly-save-form" class="row" hidden><input id="ly-save-n" class="ov-q" placeholder="שם לתצוגה, למשל: טיול במדבר" maxlength="30" aria-label="שם לתצוגה"><button class="btn">שמירה</button><button type="button" class="btn quiet" id="ly-save-cancel">ביטול</button></form>
+    <p class="fine">נשמרים בדפדפן הזה בלבד. בחירה בתצוגה טוענת את המפה מחדש עם השכבות שלו, באותו מקום.</p></div>
+  <h3>שטח, טיולים ורכיבה</h3>
   <label class="chk"><input type="checkbox" id="l-contours" checked> קווי גובה</label>
   <label class="chk"><input type="checkbox" id="l-hillshade" checked> הצללת תבליט</label>
-  <label class="chk" title="שבילי הליכה ואופני הרים מסומנים, בצבע הסימון שבשטח, מתוך OpenStreetMap"><input type="checkbox" id="ly-mt" data-name="שבילים מסומנים"> שבילים מסומנים: הליכה ואופניים</label>
+  <label class="chk" title="שבילי הליכה ואופני הרים מסומנים, בצבע הסימון שבשטח, מתוך OpenStreetMap"><input type="checkbox" id="ly-mt" data-name="שבילים מסומנים"> שבילים מסומנים</label>
   <div id="ly-mt-opts" class="sat-opts" hidden>
     <div class="seg" id="mt-kind"><button type="button" data-v="a" class="on">הכול</button><button type="button" data-v="w">הליכה</button><button type="button" data-v="b">אופניים</button></div>
     <div class="sat-classes" id="mt-legend"></div>
     <p class="fine" id="mt-zoom" hidden></p>
     <p class="fine">מתוך OpenStreetMap: כ-2,200 שבילים מסומנים, מתעדכן מדי פעם. לחיצה על שביל במצב חקירה מראה את שמו ואת הסימון. הסימון בשטח קובע.</p>
   </div>
-  <label class="chk" title="שבילים שסומנו ב-OpenStreetMap כשבילי אופניים או כייעודיים לאופניים, בעיקר בערים"><input type="checkbox" id="l-bike"> שבילי אופניים (OSM)</label>
-  <h3>זמן אמת</h3>
+  <label class="chk" title="שבילים שסומנו ב-OpenStreetMap (OSM) כשבילי אופניים או כייעודיים לאופניים, בעיקר בערים"><input type="checkbox" id="l-bike" data-name="שבילי אופניים בעיר"> שבילי אופניים בעיר</label>
+  <h3>מזג אוויר ועכשיו</h3>
   <label class="chk"><input type="checkbox" id="l-weather"> מזג אוויר עכשיו: טמפרטורה ולחות</label>
   <p class="fine" id="wx-info" hidden></p>
-  <label class="chk" title="תמונת מכ&quot;ם הגשם של השירות המטאורולוגי, כל 5 דקות, בשעתיים האחרונות"><input type="checkbox" id="ly-rr" data-name="מכ&quot;ם גשם"> מכ"ם גשם (השירות המטאורולוגי)</label>
+  <label class="chk" title="תמונת מכ&quot;ם הגשם של השירות המטאורולוגי, כל 5 דקות, בשעתיים האחרונות"><input type="checkbox" id="ly-rr" data-name="מכ&quot;ם גשם"> מכ"ם גשם</label>
   <div id="ly-rr-opts" class="sat-opts" hidden>
     <p class="fine" id="rr-info" hidden></p>
     <button type="button" class="btn ghost" id="rr-open" hidden>הצגת הנגן</button>
@@ -273,19 +273,19 @@
       <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
     </details>
   </div>
-  <h3>עיר ונדל"ן</h3>
+  <h3>עיר, בנייה ונדל"ן</h3>
   <label class="chk"><input type="checkbox" id="l-buildings"> בניינים בתלת-ממד</label>
-  <label class="chk" title="צבע לכל בניין לפי גובה הגג, וכרטיס חלקה בלחיצה (גוש וחלקה, עסקאות, נתוני האזור)"><input type="checkbox" id="ly-bld" data-name="גובה בניינים"> גובה בניינים וכרטיס חלקה</label>
+  <label class="chk" title="צבע לכל בניין לפי גובה הגג, וכרטיס חלקה בלחיצה (גוש וחלקה, עסקאות, נתוני האזור)"><input type="checkbox" id="ly-bld" data-name="גובה הבניינים"> גובה הבניינים</label>
   <div id="ly-bld-opts" class="sat-opts" hidden>
     <p class="fine" id="bld-status" hidden></p>
     <div class="legend re-legend" id="bld-legend"></div>
     <p class="fine">מקורות: קווי הבניינים מ-OpenStreetMap (דרך מפת הבסיס), מספר הקומות מגזטיר הנכסים של רשות המסים וחלקות הקדסטר, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>, וגובה הקרקע ממודל הגבהים של האתר (הנקודה הנמוכה מתחת לבניין). גובה הבניין מוערך: 3 מ' לקומה ועוד 1.5 מ'. מספר הקומות הוא המרבי בחלקה, כך שבחלקה עם כמה בניינים כולם מקבלים אותו.</p>
   </div>
-  <label class="chk" title="חציון המחיר למ&quot;ר בעסקאות הדיור, לפי שכונה, אזור סטטיסטי, גוש או חלקה"><input type="checkbox" id="ly-re" data-name="מחירי דיור"> מחירי דיור: חציון המחיר למ"ר</label>
+  <label class="chk" title="חציון המחיר למ&quot;ר בעסקאות הדיור, לפי שכונה, אזור סטטיסטי, גוש או חלקה"><input type="checkbox" id="ly-re" data-name="מחירי דירות"> מחירי דירות</label>
   <div id="ly-re-opts" class="sat-opts" hidden>
     <div class="seg" id="re-level">
       <button data-v="hood" class="on">שכונות</button>
-      <button data-v="stat">א"ס</button>
+      <button data-v="stat">אזורים סטטיסטיים</button>
       <button data-v="gush">גושים</button>
       <button data-v="parcel">חלקות</button>
     </div>
@@ -309,29 +309,28 @@
     <div class="legend re-legend" id="re-legend"></div>
     <p class="fine">מקור: מאגר עסקאות הנדל"ן של רשות המסים, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. המחיר מנורמל לפי החלק הנמכר. "שינוי" משווה לתקופה באותו אורך שלפניה, רק כשבשתיהן יש 5 עסקאות לפחות. שכונות ואזורים סטטיסטיים כוללים את החלקות שמרכזן בתוכם. זה שווי מדווח ולא הערכת שמאי.</p>
   </div>
-  <h3>שכבות לוויין</h3>
-  <label class="chk" title="פסיפס של המעברים הנקיים ביותר מעננים, מזום 9"><input type="checkbox" id="sat-s2" data-name="Sentinel-2"> <span>Sentinel-2 עדכני: צילום ומדדים (<span id="sat-s2-res">10 מ'</span>)</span></label>
+  <h3>צילומי לוויין עדכניים</h3>
+  <label class="chk" title="Sentinel-2: פסיפס של המעברים הנקיים ביותר מעננים, מזום 9, ברזולוציה של 10 מטר"><input type="checkbox" id="sat-s2" data-name="צילום לוויין מהחודש האחרון"> צילום לוויין מהחודש האחרון<span id="sat-s2-res" hidden></span></label>
   <div id="sat-s2-opts" class="sat-opts" hidden>
     <select id="sat-s2-view" aria-label="תצוגת Sentinel-2"></select>
     <div class="seg small" id="sat-s2-days"><button data-days="30" class="on">30 הימים האחרונים</button><button data-days="90">90 הימים האחרונים</button></div>
     <div id="sat-s2-legend" class="sat-ramp" hidden></div>
   </div>
-  <label class="chk" title="מכ&quot;ם רואה דרך עננים ובלילה. המעברים של 12 הימים האחרונים, מזום 8"><input type="checkbox" id="sat-s1" data-name="מכ&quot;ם Sentinel-1"> מכ"ם Sentinel-1: רואה דרך עננים (כ-20 מ')</label>
+  <label class="chk" title="מכ&quot;ם Sentinel-1 רואה דרך עננים ובלילה. המעברים של 12 הימים האחרונים, מזום 8, כ-20 מטר"><input type="checkbox" id="sat-s1" data-name="צילום מכ&quot;ם"> צילום מכ"ם (רואה דרך עננים)</label>
   <div id="sat-s1-opts" class="sat-opts" hidden><p class="fine">ירוק: צמחייה. צהוב וכתום: שטח פתוח ובנוי. כחול כהה: מים ומשטחים חלקים. 12 הימים האחרונים.</p></div>
-  <label class="chk"><input type="checkbox" id="sat-wc" data-name="כיסוי קרקע"> כיסוי קרקע 2021, ESA WorldCover (10 מ')</label>
+  <label class="chk" title="ESA WorldCover 2021, ברזולוציה של 10 מטר"><input type="checkbox" id="sat-wc" data-name="כיסוי קרקע"> כיסוי קרקע: יער, שדה, בנוי</label>
   <div id="sat-wc-opts" class="sat-opts" hidden><div id="sat-wc-legend" class="sat-classes"></div></div>
-  <label class="chk" title="ממוצע 8 הימים האחרונים שיש, בשעות היום, MODIS (NASA)"><input type="checkbox" id="sat-lst" data-name="טמפרטורת פני הקרקע"> טמפרטורת פני הקרקע ביום (1 ק"מ)</label>
+  <label class="chk" title="טמפרטורת פני הקרקע: ממוצע 8 הימים האחרונים שיש, בשעות היום, MODIS (NASA), כ-1 ק&quot;מ"><input type="checkbox" id="sat-lst" data-name="חום פני הקרקע"> חום פני הקרקע ביום</label>
   <div id="sat-lst-opts" class="sat-opts" hidden><img class="sat-legend" src="https://gibs.earthdata.nasa.gov/legends/MODIS_Land_Surface_Temp_H.svg" alt="מקרא טמפרטורת פני הקרקע" loading="lazy"><p class="fine">ממוצע של 8 ימים, לוויין MODIS של נאס"א. אזורים מעוננים ריקים. המקרא בקלווין: 273 הוא 0 מעלות, 300 הוא 27 מעלות.</p></div>
-  <label class="chk" title="ניתוח יומי של כמה לוויינים, MUR (NASA JPL)"><input type="checkbox" id="sat-sst" data-name="טמפרטורת פני הים"> טמפרטורת פני הים (כ-1 ק"מ)</label>
+  <label class="chk" title="טמפרטורת פני הים: ניתוח יומי של כמה לוויינים, MUR (NASA JPL), כ-1 ק&quot;מ"><input type="checkbox" id="sat-sst" data-name="חום פני הים"> חום פני הים</label>
   <div id="sat-sst-opts" class="sat-opts" hidden><img class="sat-legend" src="https://gibs.earthdata.nasa.gov/legends/GHRSST_Sea_Surface_Temperature_H.svg" alt="מקרא טמפרטורת פני הים" loading="lazy"><p class="fine">היום האחרון שיש, ניתוח MUR של נאס"א מכמה לוויינים.</p></div>
-  <label class="chk" title="מדד אירוסולים יומי של Sentinel-5P, בעיבוד DLR"><input type="checkbox" id="sat-ai" data-name="אבק ועשן"> אבק ועשן באוויר, Sentinel-5P (כמה ק"מ)</label>
+  <label class="chk" title="מדד אירוסולים יומי של Sentinel-5P, בעיבוד DLR, כמה ק&quot;מ"><input type="checkbox" id="sat-ai" data-name="אבק ועשן"> אבק ועשן באוויר היום</label>
   <div id="sat-ai-opts" class="sat-opts" hidden><p class="fine">מדד אירוסולים מהמעבר של היום (בסביבות 13:30). כתמים בולטים בימי אובך, סופות אבק ועשן שריפות. ביום נקי השכבה כמעט שקופה.</p></div>
   <h3 class="sub">שקיפות שכבות הלוויין <output id="sat-op-v">85%</output></h3>
   <input type="range" id="sat-op" min="10" max="100" step="5" value="85" aria-label="שקיפות שכבות הלוויין">
   <p class="fine" id="sat-zoom" hidden></p>
-  <p class="fine">נקרא ישירות מ-Microsoft Planetary Computer, NASA GIBS ו-DLR. הרזולוציה בסוגריים היא הפרט הקטן ביותר שהחיישן רואה.</p>
-  <h3>משרד החקלאות</h3>
-  <label class="chk" title="כ-200 אלף חלקות: גידול, ענף, כיסוי וסוג המים, מזום 13"><input type="checkbox" id="moag-ag" data-name="חלקות חקלאיות"> חלקות חקלאיות: מה גדל ואיך (מזום 13)</label>
+  <h3>חקלאות, יער, קרקע וניקוז</h3>
+  <label class="chk" title="חלקות חקלאיות של משרד החקלאות: כ-200 אלף חלקות, גידול, ענף, כיסוי וסוג המים, מזום 13"><input type="checkbox" id="moag-ag" data-name="מה גדל בשדות"> מה גדל בשדות</label>
   <div id="moag-ag-opts" class="sat-opts" hidden><div id="moag-ag-legend" class="sat-classes"></div></div>
   <label class="chk" title="שמורות היער שהוכרזו לפי פקודת היערות, אוקטובר 2025"><input type="checkbox" id="moag-fr" data-name="שמורות יער"> שמורות יער מוכרזות</label>
   <label class="chk" title="רצועות בין יישובים לשטחים פתוחים, צבועות לפי רמת הסיכון לשריפה, מזום 9"><input type="checkbox" id="moag-fb" data-name="חיץ שריפות"> אזורי חיץ למניעת שריפות</label>
@@ -342,11 +341,16 @@
   <label class="chk" title="מפת חבורות הקרקע 1:250,000 (דן וראז, 1970)"><input type="checkbox" id="moag-sl" data-name="חבורות קרקע"> חבורות קרקע</label>
   <div id="moag-sl-opts" class="sat-opts" hidden><div id="moag-sl-legend" class="sat-classes"></div><p class="fine">8 החבורות הנפוצות. לחיצה על המפה מראה את החבורה במקום.</p></div>
   <p class="fine" id="moag-zoom" hidden></p>
-  <p class="fine">נקרא ישירות מ<a href="https://data1-moag.opendata.arcgis.com" target="_blank" rel="noopener">אתר המידע הגיאוגרפי הפתוח</a> של משרד החקלאות וביטחון המזון. השכבות אינן מהוות אסמכתא לכל עניין, והמשרד לא נותן חסות לאתר הזה.</p>
-  <h3 id="ov-head">שכבות מ-OVER</h3>
+  <h3 id="ov-head">עוד כ-1,500 שכבות ממשלתיות ועירוניות</h3>
   <div id="ov-on" hidden></div>
   <p class="fine" id="ov-max" hidden>מוצגות 5 שכבות, המספר המרבי. הסירו שכבה כדי להוסיף אחרת.</p>
-  <p class="fine">מוצאים אותן בתיבת החיפוש הראשית (או ב"חיפוש שכבה" למעלה): כ-1,500 שכבות מפה ממשלתיות ועירוניות (GovMap, data.gov.il, ה-GIS של עיריית ירושלים ועוד) מתוך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. נטען רק מה שבתצוגה, ושכבות גדולות רק בזום קרוב.</p>
+  <p class="fine">מוצאים אותן בחיפוש: כתבו נושא, למשל "בתי ספר" או "קווי ביוב", בתיבת החיפוש למעלה. נטען רק מה שבתצוגה.</p>
+  <details class="about ly-src" id="ly-src"><summary>מקורות ותנאי שימוש</summary>
+    <p class="fine">צילומי הלוויין: נקראים ישירות מ-Microsoft Planetary Computer (Sentinel-1, Sentinel-2, ESA WorldCover), NASA GIBS (חום הקרקע והים) ו-DLR (אבק ועשן). הרזולוציה של כל שכבה מופיעה כשמרחפים מעליה.</p>
+    <p class="fine">חקלאות, יער, קרקע וניקוז: נקרא ישירות מ<a href="https://data1-moag.opendata.arcgis.com" target="_blank" rel="noopener">אתר המידע הגיאוגרפי הפתוח</a> של משרד החקלאות וביטחון המזון. השכבות אינן מהוות אסמכתא לכל עניין, והמשרד לא נותן חסות לאתר הזה.</p>
+    <p class="fine">השכבות הממשלתיות והעירוניות (GovMap, data.gov.il, ה-GIS של עיריית ירושלים ועוד) מגיעות דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a> (OVER). שכבות גדולות נטענות רק בזום קרוב.</p>
+    <p class="fine" id="ly-src-pl">תוספים: שכבות נתונים שמישהו הציע ואושרו, בלי קוד שרץ באתר. <a href="/plugins" target="_blank" rel="noopener">איך מוסיפים שכבה</a></p>
+  </details>
 </div>
 
 

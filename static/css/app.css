@@ -967,3 +967,5 @@ html.sdk-nocard body[data-mode="explore"] #sheet{display:none}
   #sim-bar .sb-side{flex:1;justify-content:flex-end}
   .sim-chart{top:calc(64px + env(safe-area-inset-top));left:8px;right:8px;width:auto;height:min(38dvh,360px);min-height:180px;resize:none}
 }
+/* the layers pane folds its credits into one closed section at the end */
+#layers .ly-src{margin-top:10px}
