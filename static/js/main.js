@@ -801,7 +801,8 @@ new ResizeObserver(measureModes).observe(modesEl);
 // computers: the brand heads the nav rail and the help menu ends it, so the search box
 // lines up with the panel; phones keep them in the top row. --sr-h is the open search
 // list's height, which moves the panel down below it.
-const brandEl = document.querySelector("#top .brand"), menuWrap = $("menu-wrap"), topEl = $("top");
+// the inline script after #modes may already have moved the brand into the rail
+const brandEl = document.querySelector("#top > .brand, #modes > .brand"), menuWrap = $("menu-wrap"), topEl = $("top");
 function railPlace() {
   if (phone.matches) { topEl.prepend(menuWrap); topEl.prepend(brandEl); }
   else { modesEl.prepend(brandEl); modesEl.append(menuWrap); }
