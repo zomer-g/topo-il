@@ -502,6 +502,16 @@ async def tagit_tob():
                     headers={"Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*"})
 
 
+
+@app.get("/api/tagit/s/{slug}.geojson")
+async def tagit_scope(slug: str):
+    # one legal scope's documents placed by the places they name (plugins tagit-<slug>; server/tagit.py)
+    d = await run_in_threadpool(tagit.scope_geojson, slug)
+    if d is None:
+        return Response("unknown scope", status_code=404)
+    return Response(json.dumps(d, ensure_ascii=False, separators=(",", ":")), media_type="application/geo+json",
+                    headers={"Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*"})
+
 # the page a reader sees when a decision's file cannot be opened (Hebrew, RTL, the site's colours)
 _TAGIT_ERR = {
     403: ("TAG-IT לא מאפשר לפתוח את המסמך הזה", "ייתכן שהמסמך הוסר מהפרסום. אפשר לנסות שוב מאוחר יותר."),

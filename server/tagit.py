@@ -272,6 +272,9 @@ def tob_build(items):
 def tob_geojson():
     if not os.environ.get("TAGIT_API_KEY", "").strip():
         return {"type": "FeatureCollection", "features": [], "meta": {"configured": False}}
+    from server import places
+    if places._status.get("state") == "loading":   # places would all miss: wait, never cache that
+        return {"type": "FeatureCollection", "features": [], "meta": {"loading": True}}
     with _tob_lock:
         if _tob["v"] is None or time.time() - _tob["t"] > TOB_TTL:
             try:
@@ -283,3 +286,168 @@ def tob_geojson():
                     return {"type": "FeatureCollection", "features": [], "meta": {"error": str(_tob["err"])}}
             _tob["t"] = time.time()
         return _tob["v"]
+
+
+# ---- every other legal scope on the map (plugins tagit-<slug>) ----
+# /api/tagit/s/<slug>.geojson: the documents of one scope whose base analysis found a place
+# (ai.אזכורי_מיקום), one point per distinct place at the document's best precision (up to 4):
+# gush/helka (OVER's parcel point), a street address (our places index), a street, else the
+# town. Mentions are any place the text names, not only the case's own, so contexts that
+# describe somewhere else (service work, the probation officer, a court, where a party lives,
+# another case's title) are dropped until TAG-IT marks each mention's role
+# (docs/tagit-request-2026-12-13-location-role.md). Minors' sentences (scope 10) are left out:
+# a place could identify a minor. Built at most every 6 hours per scope.
+SCOPES = {  # slug: (scope id, query by year windows: scopes where an ai.* filter times out otherwise)
+    "sentences": (1, True), "appeals": (2, False), "defamation": (4, False), "foi": (6, False),
+    "arrests": (8, False), "hcj": (9, False), "class": (12, False), "conditional": (18, True),
+}
+SC_FIELDS = ["meta.case_number", "meta.case_name", "meta.court_name", "meta.document_date", "meta.judges",
+             "ai.אזכורי_מיקום", "ai.תקציר"]
+MENT = {"field": "ai.אזכורי_מיקום", "op": "not_null"}
+SKIP = re.compile(r"עבודות ה?שירות|הממונה|שירות המבחן|להתייצב|יתייצב|תתייצב|התייצבות|בית ה?משפט|בית ה?דין|"
+                  r"לשכת|בית ה?סוהר|כלא |תושב|מתגורר|מגוריו|מגוריה|כתובתו|כתובתה|מענו|מענה| נ' | נגד ")
+_sc = {}
+_sc_lock = threading.Lock()
+_addr = {}
+
+
+def _city_ok(city, town):
+    return not town or _n(town).replace(" ", "") in _n(city).replace(" ", "") or _n(city).replace(" ", "") in _n(town).replace(" ", "")
+
+
+def _ps(places, *a):
+    return places.search(*a) or []   # None while the index is still loading
+
+
+def _address(street, num, town):
+    """(lng, lat, precision, label) for a street address ("a") or a whole street ("s"), or None."""
+    k = (street, num, town)
+    if k in _addr:
+        return _addr[k]
+    from server import places
+    out, st = None, _n(street)
+    near = _town(town) if town else None
+    lng, lat = (near[0], near[1]) if near else (34.9, 31.9)
+    first = re.match(r"\d+", num or "")
+    if first:
+        for r in _ps(places, f"{street} {first.group()} {town or ''}".strip(), lng, lat, 5):
+            nm = _n(r["name"])
+            if r["kind"] == "addr" and st in nm and nm.endswith(" " + first.group()) and _city_ok(r.get("city", ""), town):
+                out = (r["lng"], r["lat"], "a", f"{street} {num}" + (f", {town}" if town else ""))
+                break
+    if not out and town:
+        for r in _ps(places, f"{street} {town}", lng, lat, 5):
+            if r["kind"] == "street" and _n(r["name"]) == st and _city_ok(r.get("city", ""), town):
+                out = (r["lng"], r["lat"], "s", f"רחוב {street}, {town}")
+                break
+    _addr[k] = out
+    return out
+
+
+def _mention(m):
+    g, h, town = _digits(m.get("גוש")), _digits(m.get("חלקה")), (m.get("יישוב") or "").strip()
+    if g and h:
+        p = _parcel(g, h)
+        if p:
+            return (*p, "p", f"גוש {g} חלקה {h}" + (f", {town}" if town else ""))
+    st = (m.get("רחוב") or "").strip()
+    if st and not st.isdigit():
+        p = _address(st, (m.get("מספר_בית") or "").strip(), town)
+        if p:
+            return p
+    if town:
+        t = _town(town)
+        if t:
+            return (t[0], t[1], "t", t[2])
+    return None
+
+
+RANK = {"p": 0, "a": 1, "s": 2, "t": 3}
+
+
+def _doc_places(it):
+    """[(place, quote)] for one document: its usable mentions at their best precision, distinct."""
+    got = []
+    for m in (it.get("ai") or {}).get("אזכורי_מיקום") or []:
+        if not isinstance(m, dict) or SKIP.search(" " + (m.get("הקשר") or "") + " "):
+            continue
+        p = _mention(m)
+        if p:
+            got.append((p, (m.get("הקשר") or "")[:300]))
+    if not got:
+        return []
+    best = min(RANK[p[2]] for p, _ in got)
+    out, seen = [], set()
+    for p, q in got:
+        k = (round(p[0], 4), round(p[1], 4))
+        if RANK[p[2]] == best and k not in seen:
+            seen.add(k)
+            out.append((p, q))
+    return out[:4]
+
+
+def _sc_feature(it, pl, quote):
+    m, a = it.get("meta") or {}, it.get("ai") or {}
+    date = str(m.get("document_date") or "")[:10]
+    p = {"id": it["id"], "title": m.get("case_name") or m.get("case_number") or "", "case": m.get("case_number") or "",
+         "court": m.get("court_name") or "", "date": date, "year": int(date[:4]) if date[:4].isdigit() else None,
+         "judge": _list(m.get("judges")), "place": pl[3], "prec": pl[2], "quote": quote,
+         "summary": (a.get("תקציר") or "")[:500]}
+    p = {k: v for k, v in p.items() if v not in ("", None)}
+    return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(pl[0], 6), round(pl[1], 6)]}, "properties": p}
+
+
+def _sc_items(scope, by_year):
+    base = {"scope": scope, "fields": ",".join(SC_FIELDS), "sort": "-meta.document_date", "size": 100}
+    if by_year:
+        y = time.gmtime().tm_year
+        wins = [(f"{yr}-01-01", f"{yr}-12-31") for yr in range(y + 1, 2009, -1)] + [("1900-01-01", "2009-12-31")]
+    else:
+        wins = [None]
+    items = []
+    for w in wins:
+        f = MENT if not w else {"op": "and", "clauses": [MENT, {"field": "meta.document_date", "op": "ge", "value": w[0]},
+                                                         {"field": "meta.document_date", "op": "le", "value": w[1]}]}
+        q = {**base, "filter": json.dumps(f, ensure_ascii=False)}
+        for page in range(1, 31):
+            d = _get("/documents?" + urllib.parse.urlencode({**q, "page": page}), timeout=60)
+            rows = d.get("items") or []
+            items += rows
+            if len(rows) < 100:
+                break
+    return items
+
+
+def scope_build(items):
+    feats, skipped, seen = [], 0, set()
+    for it in items:
+        if not isinstance(it, dict) or it.get("id") in seen:
+            continue
+        seen.add(it.get("id"))
+        pls = _doc_places(it)
+        feats += [_sc_feature(it, p, q) for p, q in pls]
+        skipped += not pls
+    return {"type": "FeatureCollection", "features": feats,
+            "meta": {"built": int(time.time()), "documents": len(seen), "points": len(feats), "unplaced": skipped}}
+
+
+def scope_geojson(slug):
+    if slug not in SCOPES:
+        return None
+    if not os.environ.get("TAGIT_API_KEY", "").strip():
+        return {"type": "FeatureCollection", "features": [], "meta": {"configured": False}}
+    from server import places
+    if places._status.get("state") == "loading":   # places would all miss: wait, never cache that
+        return {"type": "FeatureCollection", "features": [], "meta": {"loading": True}}
+    with _sc_lock:
+        c = _sc.setdefault(slug, {"t": 0.0, "v": None, "lock": threading.Lock()})
+    with c["lock"]:
+        if c["v"] is None or time.time() - c["t"] > TOB_TTL:
+            try:
+                c["v"] = scope_build(_sc_items(*SCOPES[slug]))
+            except Exception as e:
+                if c["v"] is None:
+                    c["t"] = time.time() - TOB_TTL + 300   # try again in 5 minutes
+                    return {"type": "FeatureCollection", "features": [], "meta": {"error": str(getattr(e, "code", None) or type(e).__name__)}}
+            c["t"] = time.time()
+        return c["v"]
