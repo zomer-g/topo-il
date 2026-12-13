@@ -148,7 +148,7 @@ export const PROFILES = {
     tools: ["measure", "section", "sight"],
     // the plugin's toggle appears once plugins.js has loaded it (extendLayers redraws)
     layers: [["pl-tabu-verdicts", "פסקי דין של המפקחים על רישום מקרקעין"],
-      ["ov:govmap_238500_829613d4_ccac8d05", "שומות מכריעות"],
+      ["pl-tagit-tob", "פסקי דין בעבירות תכנון ובנייה"], ["ov:govmap_238500_829613d4_ccac8d05", "שומות מכריעות"],
       ["ov:govmap_242719_95a20aae_2abf506a", "החלטות ועדת השגות על שומות רמ\"י"],
       ["ov:govmap_242721_e1ed53fd_256b7b0b", "החלטות בהשגה ראשונה (רמ\"י)"],
       ["ov:govmap_242720_701ca357_3b0a30ea", "החלטות ועדת השגות לפיצוי הפקעה"],
@@ -165,6 +165,7 @@ export const PROFILES = {
     // one press shows a whole group (up to OVER's 5 layers at once); see setsDraw
     sets: [
       { name: "פסקי דין של המפקחים", q: "b=streets&pl=on:tabu-verdicts", title: "פסקי הדין וההחלטות של המפקחים על רישום מקרקעין, כל אחד בחלקה שבה עסק" },
+      { name: "פסקי דין בתכנון ובנייה", q: "b=streets&pl=on:tagit-tob", title: "גזרי דין והכרעות דין של בתי המשפט לעניינים מקומיים בעבירות תכנון ובנייה, כל אחד במקום הנכס כפי שהוא כתוב בהחלטה" },
       { name: "שומות מכריעות", q: "b=streets&ov=i:govmap_238500_829613d4_ccac8d05", title: "שומות מכריעות (היטל השבחה ופיצויים), כל שומה בחלקה שלה" },
       { name: "השגות על שומות רמ\"י", q: "b=streets&ov=i:govmap_242719_95a20aae_2abf506a.govmap_242721_e1ed53fd_256b7b0b.govmap_242720_701ca357_3b0a30ea", title: "החלטות בהשגה ראשונה, החלטות ועדת ההשגות על שומות רשות מקרקעי ישראל, והחלטות ועדת ההשגות לפיצוי הפקעה" },
       { name: "בתי משפט ותחומי שיפוט", q: "b=streets&ov=i:govmap_215_a1837a6d_30cd114d.govmap_230790_a8083dee_ccdc7201.govmap_230702_9636e468_b42da659.govmap_29_239efc6d_9ddc3c4f.govmap_171_93f9480d_335fb6c1", title: "בתי המשפט, מחוזות הרשות השופטת, תחומי בתי המשפט לענייני משפחה, בתי הדין הרבניים ויחידות משרד המשפטים" },
