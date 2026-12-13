@@ -175,7 +175,7 @@ function panelInit() {
   const foot = document.createElement("div");
   foot.id = "pl-foot";
   foot.innerHTML = (list.length ? "" : `<p class="fine">עוד אין תוספים.</p>`)
-    + (EMBED ? "" : `<button type="button" class="link" id="pl-ext-open">הוספת שכבה מכתובת: XYZ, WMS או GeoJSON</button>
+    + (EMBED ? "" : `<button type="button" class="link" id="pl-ext-open" title="אריחי XYZ, WMS או GeoJSON">הוספת שכבה מכתובת אינטרנט</button>
     <form id="pl-ext-form" class="pl-ext" hidden>
       <input id="pl-ext-url" class="ov-q" type="url" dir="ltr" placeholder="https://.../{z}/{x}/{y}.png" aria-label="כתובת השכבה" required>
       <button class="btn">המשך</button>
@@ -183,7 +183,7 @@ function panelInit() {
     <div id="pl-ext-ask" class="pl-ask" hidden></div>`)
     + (list.some((p) => p.personal) ? `<p class="fine pl-mine-note">תוספים שמסומנים "פרטי" הם התוספים שלכם: שמורים רק בדפדפן הזה, ולא נשלחים אלינו. <a href="/plugins#mine">ניהול התוספים שלי</a></p>` : "")
     + (list.some((p) => p.dev) ? `<p class="fine pl-dev-note">התוסף שמסומן "בבדיקה" הגיע ממעבדת התוספים ומוצג רק בדפדפן הזה. <a href="/plugins#lab">עריכה</a> · <button type="button" class="link" id="pl-dev-x">הסרה</button></p>` : "")
-    + `<p class="fine">תוסף הוא שכבת נתונים שמישהו הציע וגיא אישר: קובץ JSON בתיקייה <a href="https://github.com/zomer-g/topo-il/tree/main/plugins" target="_blank" rel="noopener">plugins</a> במאגר הקוד, בלי קוד שרץ באתר. <a href="/plugins" target="_blank" rel="noopener">איך כותבים תוסף</a></p>`;
+    ;   // what a plugin is: in the panel's "מקורות ותנאי שימוש" (#ly-src) and on /plugins
   last.after(foot);
   if (EMBED) return;
   const devX = $("pl-dev-x");
