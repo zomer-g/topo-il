@@ -431,23 +431,52 @@ def scope_build(items):
             "meta": {"built": int(time.time()), "documents": len(seen), "points": len(feats), "unplaced": skipped}}
 
 
+def _scope_refresh(slug):
+    c = _sc.setdefault(slug, {"t": 0.0, "v": None})
+    try:
+        c["v"] = scope_build(_sc_items(*SCOPES[slug]))
+        c["t"] = time.time()
+        return True
+    except Exception as e:
+        print("tagit scope", slug, "failed:", repr(e)[:200], flush=True)
+        return False
+
+
 def scope_geojson(slug):
+    """The last build of one scope, at once: builds run in the background (warm), since a first
+    build takes minutes and the map gives up on a plugin's data after 20 s."""
     if slug not in SCOPES:
         return None
     if not os.environ.get("TAGIT_API_KEY", "").strip():
         return {"type": "FeatureCollection", "features": [], "meta": {"configured": False}}
-    from server import places
-    if places._status.get("state") == "loading":   # places would all miss: wait, never cache that
-        return {"type": "FeatureCollection", "features": [], "meta": {"loading": True}}
-    with _sc_lock:
-        c = _sc.setdefault(slug, {"t": 0.0, "v": None, "lock": threading.Lock()})
-    with c["lock"]:
-        if c["v"] is None or time.time() - c["t"] > TOB_TTL:
-            try:
-                c["v"] = scope_build(_sc_items(*SCOPES[slug]))
-            except Exception as e:
-                if c["v"] is None:
-                    c["t"] = time.time() - TOB_TTL + 300   # try again in 5 minutes
-                    return {"type": "FeatureCollection", "features": [], "meta": {"error": str(getattr(e, "code", None) or type(e).__name__)}}
-            c["t"] = time.time()
+    c = _sc.get(slug)
+    if c and c["v"] is not None:
         return c["v"]
+    return {"type": "FeatureCollection", "features": [], "meta": {"building": True}}
+
+
+def _warm_loop():
+    from server import places
+    for _ in range(120):   # up to 10 minutes for the places index, or every place would miss
+        if places._status.get("state") not in ("idle", "loading"):
+            break
+        time.sleep(5)
+    while True:
+        t0 = time.time()
+        try:
+            tob_geojson()
+        except Exception as e:
+            print("tagit tob failed:", repr(e)[:200], flush=True)
+        ok = True
+        for slug in SCOPES:   # one at a time, so TAG-IT never sees our scopes at once
+            ok = _scope_refresh(slug) and ok
+            time.sleep(2)
+        print(f"tagit layers built in {time.time() - t0:.0f}s:",
+              {k: (v["v"] or {}).get("meta", {}).get("points") for k, v in _sc.items()}, flush=True)
+        # TAG-IT down or refusing: try again in 10 minutes instead of 6 hours
+        time.sleep(600 if not ok else max(600, TOB_TTL - (time.time() - t0)))
+
+
+def warm():
+    if os.environ.get("TAGIT_API_KEY", "").strip():
+        threading.Thread(target=_warm_loop, daemon=True, name="tagit-warm").start()

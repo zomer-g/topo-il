@@ -121,6 +121,7 @@ YEAR = "public, max-age=31536000, immutable"
 def startup():
     router.load_async()
     places.load_async()
+    tagit.warm()   # TAG-IT map layers built in the background (server/tagit.py)
     weather.start()
     aircraft.start()   # records a snapshot every few minutes for the history, watched or not
     try:
@@ -509,8 +510,9 @@ async def tagit_scope(slug: str):
     d = await run_in_threadpool(tagit.scope_geojson, slug)
     if d is None:
         return Response("unknown scope", status_code=404)
+    cc = "no-store" if not d.get("features") and d.get("meta", {}).get("building") else "public, max-age=3600"
     return Response(json.dumps(d, ensure_ascii=False, separators=(",", ":")), media_type="application/geo+json",
-                    headers={"Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*"})
+                    headers={"Cache-Control": cc, "Access-Control-Allow-Origin": "*"})
 
 # the page a reader sees when a decision's file cannot be opened (Hebrew, RTL, the site's colours)
 _TAGIT_ERR = {
