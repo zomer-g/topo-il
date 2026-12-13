@@ -159,3 +159,10 @@ TAG-IT's full text works well and could feed the main search box on Enter (as No
 3. A document with no public source is not shown (class actions without `source_url` stay off the map).
 4. The address / gush catalogue is expected on 2026-12-13.
 Still open: the key for topo-il (question 2 above), whether the AI summaries may be shown, and static build or live proxy (the static monthly build stays the plan).
+
+## Location mentions, tried on 2026-12-13 (via the TAG-IT MCP)
+- Scope 20 (תו"ב, 81 documents): `ai.אזכורי_מיקום` not_null gives 7. `sql.מיקום_הנכס.יישוב` not_null gives 30, and `eq` "ירושלים" works (5). `sql.מיקום_הנכס.גוש` not_null gives 1 (6579/403, Raanana, from the order to register at the Land Registry).
+- The `sql.מיקום_הנכס` object has town, neighbourhood or village, street, house number, gush/helka, a quote, and its source (`מקור`: `טקסט_מפורש`, `שם_הוועדה`, `צו_רישום_במקרקעין`). `שם_הוועדה` means the place was only inferred from the committee's name, so it is weaker.
+- The items have the type `כתובת` or `גוש_חלקה`. Gush and helka sometimes appear only in `ai.אזכורי_מיקום`, with the town missing, and the `sql` object fills the town in.
+- Scope 1 (criminal sentences) with an upload date of 2026-12-12 or later: 9 documents with mentions. They are mostly a town, the place where the person was caught staying illegally.
+- Blocker: `source_url` is null on all 81 documents of scope 20 and on every scope 1 document checked; only `link` (TAG-IT page, sign-in needed) is filled. Under Guy's rule (no document without a public source), none of them can be shown yet.
