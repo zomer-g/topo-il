@@ -42,3 +42,41 @@ def status():
         out["checked"] = int(time.time())
         _cache.update(t=time.time(), v=out)
         return out
+
+
+# Signed file links (TAG-IT, 2026-12-13): GET /documents/{id}/file-link?ttl= answers
+# {"id", "url", "expires_at", "ttl"}; the url opens that one file with no key or sign-in until
+# it expires. /api/tagit/file/{id} redirects to it, so pages hold our address, never a signed
+# one. A link is reused until 2 minutes before it expires, so repeated clicks cost one call.
+FILE_TTL = 900
+_links = {}  # id -> (url, expires at, epoch s)
+
+
+class FileError(Exception):
+    def __init__(self, status):
+        self.status = status
+
+
+def file_link(doc_id):
+    if not os.environ.get("TAGIT_API_KEY", "").strip():
+        raise FileError(503)
+    now = time.time()
+    with _lock:
+        hit = _links.get(doc_id)
+        if hit and hit[1] - now > 120:
+            return hit[0]
+    try:
+        d = _get(f"/documents/{doc_id}/file-link?ttl={FILE_TTL}", timeout=20)
+    except urllib.error.HTTPError as e:
+        raise FileError(e.code if e.code in (403, 404, 410) else 502)
+    except Exception:
+        raise FileError(502)
+    url = d.get("url") if isinstance(d, dict) else None
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise FileError(502)
+    with _lock:
+        if len(_links) > 500:
+            for k in [k for k, v in _links.items() if v[1] - now <= 120] or list(_links)[:250]:
+                _links.pop(k, None)
+        _links[doc_id] = (url, now + min(FILE_TTL, int(d.get("ttl") or FILE_TTL)))
+    return url

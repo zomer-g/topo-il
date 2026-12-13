@@ -34,7 +34,7 @@ import base64, hashlib, json, logging, os, re, secrets, time
 from html import escape
 from urllib.parse import quote, urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
@@ -492,6 +492,20 @@ def radar_status():
 def tagit_status():
     # whether the TAG-IT key works (server/tagit.py); the key itself never leaves the server
     return tagit.status()
+
+
+@app.get("/api/tagit/file/{doc_id}")
+def tagit_file(doc_id: int):
+    # the original file of one TAG-IT document: a redirect to a signed link that opens it
+    # with no key or sign-in for 15 minutes (server/tagit.py file_link); never cached
+    if doc_id <= 0:
+        return Response("bad id", status_code=400)
+    try:
+        url = tagit.file_link(doc_id)
+    except tagit.FileError as e:
+        msg = {403: "link refused", 404: "no such document", 410: "file no longer kept", 503: "not configured"}
+        return Response(msg.get(e.status, "TAG-IT unavailable"), status_code=e.status, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex"})
 
 
 @app.get("/api/status/mem")
