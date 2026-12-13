@@ -985,3 +985,25 @@ html.sdk-nocard body[data-mode="explore"] #sheet{display:none}
 #layers .ly-grp[open]{padding-bottom:8px}
 #layers .ly-grp.prof-g>summary .lg-t::after{content:" ★";color:#E0A100;font-size:12px}
 #layers .ly-grp>label.chk{padding-inline-start:4px}
+
+/* Layers pane, step 2 (docs/layers-panel-ux.md): one title, the base map as one row, display
+   settings folded, search and what is shown pinned on top, a layer's settings under the chips */
+#layers > .ph{display:none}
+#basemap .bm-h{margin:6px 0 4px}
+#base.thumbs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;gap:4px;padding-bottom:2px}
+#base.thumbs button{flex:1 0 56px;min-width:56px}
+#base.thumbs .bt{height:28px}
+#bm-more summary{color:var(--muted)}
+#ly-top{position:sticky;top:-6px;z-index:2;background:var(--bg);padding:6px 0 2px;margin-top:-6px}
+#ly-top #ly-chips{max-height:92px;overflow:auto}
+@media (max-width:760px){ #ly-top{top:24px} }
+#ly-set{border:1px solid var(--accent);border-radius:10px;padding:2px 10px 8px;margin:4px 0 8px;background:var(--accent-2)}
+#ly-set h3{display:flex;align-items:center;justify-content:space-between;margin:6px 0 4px}
+#ly-set .sat-opts{display:block;margin:0}
+#ly-chips .ly-chip-set{border:0;background:none;padding:0 2px;font-size:13px;color:var(--accent);cursor:pointer;line-height:1}
+.ly-chip-w.set{box-shadow:0 0 0 2px var(--accent)}
+#ly-sets-box h3 small{font-weight:400;color:var(--muted);font-size:11.5px;margin-inline-start:6px}
+.ly-prof-sets{display:contents}
+#ov-orgs{margin:6px 0 2px}
+#ov-orgs .chip{font:inherit;font-size:12.5px;cursor:pointer}
+#ov-orgs .chip:first-child{font-weight:700;border-color:var(--accent);color:var(--accent)}

@@ -458,6 +458,7 @@ $("btn-3d").onclick = () => set3d(!is3d);
 let exagRaf = 0;
 $("exag").oninput = () => {
   $("exag-v").textContent = exag() + "×";
+  $("bm-more-v").textContent = exag() + "×";
   if (exagRaf) return;
   exagRaf = requestAnimationFrame(() => {
     exagRaf = 0;

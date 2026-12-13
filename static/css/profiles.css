@@ -1,5 +1,5 @@
 /* Profiles (static/js/profiles.js): the menu chips, "בשבילכם" in the tools list and
-   "השכבות שלכם" in the layers panel */
+   the field's ready views in the layers panel */
 #prof-menu{display:block}
 #prof-menu .fine{margin:0 0 4px}
 #prof-chips{margin:4px 0 6px}
@@ -8,17 +8,14 @@
 .prof-h{display:flex;align-items:baseline;gap:8px;justify-content:space-between}
 .prof-h .prof-change{border:0;background:none;padding:0;font:inherit;font-size:12.5px;font-weight:600;color:var(--accent);text-decoration:underline;cursor:pointer}
 #tl-prof-box .tl-grid{margin-bottom:8px}
-#ly-prof{border:1px solid var(--line);border-radius:10px;padding:2px 10px 8px;margin:6px 0 10px;background:var(--surface-2,#f5f7f8)}
-#ly-prof .prof-h{margin-top:8px}
-#ly-prof label.chk{display:flex;align-items:center;gap:4px}
-#ly-prof .prof-src{margin-inline-start:auto;color:var(--muted);font-size:10.5px;border:1px solid var(--line);border-radius:6px;padding:0 4px}
-#ly-prof .prof-apply{margin-top:6px;width:100%}
 #prof-chips .prof-item{display:inline-flex;align-items:center;gap:2px}
 #prof-chips .prof-page{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:24px;border-radius:6px;color:var(--accent);text-decoration:none;font-size:13px;font-weight:600}
 #prof-chips .prof-page:hover,#prof-chips .prof-page:focus-visible{background:var(--accent-2, #E8F5F9);outline:2px solid var(--accent);outline-offset:0}
 @media (pointer:coarse){#prof-chips .prof-page{min-width:30px;height:30px}}
 /* the profile's layers are marked where they are in the panel, not copied into "השכבות שלכם" */
 #layers label.prof-star::after{content:"★";color:#E0A100;margin-inline-start:5px;font-size:12px}
-#ly-prof .prof-star-note{margin:4px 0 6px}
 #layers .ly-grp.all-star label.prof-star::after{content:none}
 #layers label.prof-ov .prof-src{margin-inline-start:6px;color:var(--muted);font-size:10.5px;border:1px solid var(--line);border-radius:6px;padding:0 4px}
+/* the field's ready views open the one "תצוגות מוכנות" row; its default view is bold */
+#ly-sets .prof-set{font:inherit;font-size:12.5px;cursor:pointer}
+#ly-sets .prof-def{font-weight:700;border-color:var(--accent);color:var(--accent)}

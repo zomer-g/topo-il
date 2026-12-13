@@ -173,7 +173,8 @@
 <div id="s2-note" role="status" hidden><span id="s2-note-t"></span><button class="go" id="s2-note-go"></button><button class="x" id="s2-note-x" aria-label="סגירה" title="סגירה"></button></div>
 
 <div id="basemap" class="pop" hidden>
-  <div class="ph"><b>מפת רקע</b><button id="basemap-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+  <div class="ph"><b>שכבות</b><button id="basemap-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+  <h3 class="bm-h">מפת רקע</h3>
   <div class="seg thumbs" id="base">
     <button data-base="terrain" class="on"><i class="bt bt-terrain" aria-hidden="true"></i>שטח</button>
     <button data-base="sat"><i class="bt bt-sat" aria-hidden="true"></i>צילום אוויר</button>
@@ -205,19 +206,24 @@
     <div class="seg small" id="tl-speed"><button data-speed="s">איטי</button><button data-speed="m" class="on">רגיל</button><button data-speed="f">מהיר</button></div>
     <p class="fine" id="tl-about"></p>
   </div>
-  <h3>הגזמת גובה <output id="exag-v">1.5×</output></h3>
-  <input type="range" id="exag" min="1" max="3" step="0.25" value="1.5" aria-label="הגזמת גובה">
-  <p class="fine"><a href="/help#dem">מקור הגבהים והחישובים</a> · <a href="/about">אודות</a></p>
+  <details class="about bm-more" id="bm-more"><summary>הגדרות תצוגה: הגזמת גובה <span id="bm-more-v">1.5×</span></summary>
+    <h3>הגזמת גובה <output id="exag-v">1.5×</output></h3>
+    <input type="range" id="exag" min="1" max="3" step="0.25" value="1.5" aria-label="הגזמת גובה">
+    <p class="fine"><a href="/help#dem">מקור הגבהים והחישובים</a> · <a href="/about">אודות</a></p>
+  </details>
 </div>
 
 <div id="layers" class="pop" hidden>
   <div class="ph"><b>שכבות מעל המפה</b><button id="layers-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+  <div id="ly-top">
   <button type="button" id="ly-find" class="ov-q ly-find" title="פותח את תיבת החיפוש הראשית על השכבות (Ctrl+K)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>חיפוש בכל השכבות</button>
   <div id="ly-on" hidden><h3>מוצגות עכשיו <button type="button" class="link" id="ly-save" title="שמירת השכבות ומפת הרקע של עכשיו בשם, כדי לחזור אליהן בלחיצה (צירוף)">שמירת התצוגה</button></h3><div class="chips" id="ly-chips"></div>
     <div id="ly-op" hidden><span id="ly-op-n"></span><input type="range" id="ly-op-r" min="10" max="100" step="5" aria-label="שקיפות השכבה"><output id="ly-op-v"></output></div></div>
-  <div id="ly-sets-box" hidden><h3>התצוגות שלי</h3><div class="chips" id="ly-sets"></div>
+  </div>
+  <div id="ly-set" hidden><h3><span id="ly-set-n"></span><button type="button" class="x" id="ly-set-x" aria-label="סגירת ההגדרות" title="סגירת ההגדרות"></button></h3><div id="ly-set-body"></div></div>
+  <div id="ly-sets-box" hidden><h3>תצוגות מוכנות <small id="ly-sets-sub">מחליפות את מה שמוצג</small></h3><div class="chips" id="ly-sets"><span id="ly-prof-sets" class="ly-prof-sets"></span></div>
     <form id="ly-save-form" class="row" hidden><input id="ly-save-n" class="ov-q" placeholder="שם לתצוגה, למשל: טיול במדבר" maxlength="30" aria-label="שם לתצוגה"><button class="btn">שמירה</button><button type="button" class="btn quiet" id="ly-save-cancel">ביטול</button></form>
-    <p class="fine">נשמרים בדפדפן הזה בלבד. בחירה בתצוגה טוענת את המפה מחדש עם השכבות שלו, באותו מקום.</p></div>
+    <p class="fine" id="ly-sets-note" hidden>התצוגות שלכם (עם ×) נשמרות בדפדפן הזה בלבד. בחירה בתצוגה טוענת את המפה מחדש עם השכבות שלה, באותו מקום.</p></div>
   <details class="ly-grp" id="lg-terrain" data-g="terrain">
     <summary><span class="lg-t">שטח ותבליט</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
     <label class="chk"><input type="checkbox" id="l-contours" checked> קווי גובה</label>
@@ -353,8 +359,7 @@
     <div id="sat-lst-opts" class="sat-opts" hidden><img class="sat-legend" src="https://gibs.earthdata.nasa.gov/legends/MODIS_Land_Surface_Temp_H.svg" alt="מקרא טמפרטורת פני הקרקע" loading="lazy"><p class="fine">ממוצע של 8 ימים, לוויין MODIS של נאס"א. אזורים מעוננים ריקים. המקרא בקלווין: 273 הוא 0 מעלות, 300 הוא 27 מעלות.</p></div>
     <label class="chk" title="טמפרטורת פני הים: ניתוח יומי של כמה לוויינים, MUR (NASA JPL), כ-1 ק&quot;מ"><input type="checkbox" id="sat-sst" data-name="חום פני הים"> חום פני הים</label>
     <div id="sat-sst-opts" class="sat-opts" hidden><img class="sat-legend" src="https://gibs.earthdata.nasa.gov/legends/GHRSST_Sea_Surface_Temperature_H.svg" alt="מקרא טמפרטורת פני הים" loading="lazy"><p class="fine">היום האחרון שיש, ניתוח MUR של נאס"א מכמה לוויינים.</p></div>
-    <h3 class="sub">שקיפות שכבות הלוויין <output id="sat-op-v">85%</output></h3>
-    <input type="range" id="sat-op" min="10" max="100" step="5" value="85" aria-label="שקיפות שכבות הלוויין">
+    <div hidden><output id="sat-op-v">85%</output><input type="range" id="sat-op" min="10" max="100" step="5" value="85" aria-label="שקיפות שכבות הלוויין" data-noedit></div>
     <p class="fine" id="sat-zoom" hidden></p>
   </details>
   <details class="ly-grp" id="lg-law" data-g="law">
@@ -373,7 +378,8 @@
     <summary id="ov-head"><span class="lg-t">עוד כ-1,500 שכבות ממשלתיות ועירוניות</span><span class="lg-on" hidden></span><small class="lg-names">GovMap, data.gov.il, עיריות ומשרדי ממשלה, דרך חיפוש</small></summary>
     <div id="ov-on" hidden></div>
     <p class="fine" id="ov-max" hidden>מוצגות 5 שכבות, המספר המרבי. הסירו שכבה כדי להוסיף אחרת.</p>
-    <p class="fine">מוצאים אותן בחיפוש: כתבו נושא, למשל "בתי ספר" או "קווי ביוב", בתיבת החיפוש למעלה. נטען רק מה שבתצוגה.</p>
+    <div class="chips ov-orgs" id="ov-orgs"><button type="button" class="chip" data-scope="over">חיפוש בכל 1,500</button></div>
+    <p class="fine">או כתבו נושא, למשל "בתי ספר" או "קווי ביוב", בתיבת החיפוש למעלה. נטען רק מה שבתצוגה, עד 5 שכבות.</p>
   </details>
   <details class="about ly-src" id="ly-src"><summary>מקורות ותנאי שימוש</summary>
     <p class="fine">צילומי הלוויין: נקראים ישירות מ-Microsoft Planetary Computer (Sentinel-1, Sentinel-2, ESA WorldCover), NASA GIBS (חום הקרקע והים) ו-DLR (אבק ועשן). הרזולוציה של כל שכבה מופיעה כשמרחפים מעליה.</p>

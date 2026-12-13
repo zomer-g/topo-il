@@ -671,6 +671,21 @@ export function init(m) {
     document.dispatchEvent(new CustomEvent("topo:search-open", { detail: { scope: "org:" + t.dataset.tag } }));
   };
   $("ov-on").addEventListener("click", byTag);
+  // the layers pane: one chip per source tag (and "all"), each opens the search on it
+  const orgs = $("ov-orgs");
+  if (orgs) {
+    for (const o of ORGS) {
+      if (o.soon) continue;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.dataset.scope = "org:" + o.tag;
+      b.textContent = o.tag; b.title = o.name;
+      orgs.appendChild(b);
+    }
+    orgs.onclick = (e) => {
+      const b = e.target.closest("button[data-scope]");
+      if (b) document.dispatchEvent(new CustomEvent("topo:search-open", { detail: { scope: b.dataset.scope } }));
+    };
+  }
   $("ov-on").addEventListener("keydown", byTag);
   map.on("moveend", scheduleNote);
   map.on("sourcedata", (e) => { if (e.sourceId && e.sourceId.startsWith("x-ov") && e.isSourceLoaded) scheduleNote(); });
