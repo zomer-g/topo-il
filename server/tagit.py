@@ -21,6 +21,30 @@ def _get(path, timeout=30):
         return json.loads(r.read().decode("utf-8"))
 
 
+class TooHeavy(Exception):
+    """TAG-IT's 504 query_too_heavy: ask a narrower window, never the same query again."""
+
+
+def _get_q(path, timeout=60, tries=3):
+    """A query of the layer builds, as TAG-IT asked (2026-12-13): on 429 or 503 wait its
+    Retry-After (30 s now) and try again, on 504 raise TooHeavy so the caller narrows the window.
+    Limits for our key: 300 requests a minute, 6 at once; heavy queries (ai.* / sql.* filters
+    without updated_since) run at most 2 at once site-wide, 30 s each, so ours go one at a time."""
+    for i in range(tries):
+        try:
+            return _get(path, timeout)
+        except urllib.error.HTTPError as e:
+            if e.code == 504:
+                raise TooHeavy() from e
+            if e.code not in (429, 503) or i == tries - 1:
+                raise
+            try:
+                wait = float(e.headers.get("Retry-After") or 30)
+            except ValueError:
+                wait = 30
+            time.sleep(min(max(wait, 5), 120))
+
+
 def status():
     if not os.environ.get("TAGIT_API_KEY", "").strip():
         return {"configured": False}
@@ -246,7 +270,7 @@ def _tob_items():
          "sort": "-meta.document_date", "size": 100}
     items = []
     for page in range(1, 21):
-        d = _get("/documents?" + urllib.parse.urlencode({**q, "page": page}), timeout=60)
+        d = _get_q("/documents?" + urllib.parse.urlencode({**q, "page": page}))
         rows = d.get("items") or []
         items += rows
         if len(rows) < 100 or len(items) >= int(d.get("total") or 0):
@@ -294,8 +318,11 @@ def tob_geojson():
 # gush/helka (OVER's parcel point), a street address (our places index), a street, else the
 # town. Mentions are any place the text names, not only the case's own, so contexts that
 # describe somewhere else (service work, the probation officer, a court, where a party lives,
-# another case's title) are dropped until TAG-IT marks each mention's role
-# (docs/tagit-request-2026-12-13-location-role.md). Minors' sentences (scope 10) are left out:
+# another case's title) are dropped. TAG-IT is adding a role per mention (`תפקיד`:
+# נכס_נשוא_ההליך, מקום_האירוע, מגורים, מוסד_או_משרד, אחר) and `עיקרי`
+# (docs/tagit-request-2026-12-13-location-role.md): once a mention has one, the case's property
+# and the event's place are kept, residence and institutions dropped, "אחר" goes through SKIP;
+# when some kept mentions are marked main, only those are drawn. Minors' sentences (scope 10) are left out:
 # a place could identify a minor. Built at most every 6 hours per scope.
 SCOPES = {  # slug: (scope id, query by year windows: scopes where an ai.* filter times out otherwise)
     "sentences": (1, True), "appeals": (2, False), "defamation": (4, False), "foi": (6, False),
@@ -365,12 +392,24 @@ def _mention(m):
 RANK = {"p": 0, "a": 1, "s": 2, "t": 3}
 
 
+ROLE_KEEP = {"נכס_נשוא_ההליך", "מקום_האירוע"}
+ROLE_DROP = {"מגורים", "מוסד_או_משרד"}
+
+
 def _doc_places(it):
     """[(place, quote)] for one document: its usable mentions at their best precision, distinct."""
-    got = []
+    ms = []
     for m in (it.get("ai") or {}).get("אזכורי_מיקום") or []:
-        if not isinstance(m, dict) or SKIP.search(" " + (m.get("הקשר") or "") + " "):
+        if not isinstance(m, dict):
             continue
+        role = (m.get("תפקיד") or "").strip()
+        if role in ROLE_DROP or (role not in ROLE_KEEP and SKIP.search(" " + (m.get("הקשר") or "") + " ")):
+            continue
+        ms.append(m)
+    if any(m.get("עיקרי") is True for m in ms):
+        ms = [m for m in ms if m.get("עיקרי") is True]
+    got = []
+    for m in ms:
         p = _mention(m)
         if p:
             got.append((p, (m.get("הקשר") or "")[:300]))
@@ -397,10 +436,32 @@ def _sc_feature(it, pl, quote):
     return {"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(pl[0], 6), round(pl[1], 6)]}, "properties": p}
 
 
+def _halves(w):
+    """A date window split in two, or None when it is a month or less."""
+    import datetime as dt
+    a, b = (dt.date.fromisoformat(x) for x in w)
+    if (b - a).days < 32:
+        return None
+    m = a + (b - a) / 2
+    return [((m + dt.timedelta(days=1)).isoformat(), w[1]), (w[0], m.isoformat())]
+
+
+def _pages(q):
+    rows_all, d = [], {}
+    for page in range(1, 31):
+        d = _get_q("/documents?" + urllib.parse.urlencode({**q, "page": page}))
+        rows = d.get("items") or []
+        rows_all += rows
+        if len(rows) < 100:
+            break
+    return rows_all, d
+
+
 def _sc_items(scope, by_year):
     """(items, windows that failed). Big scopes go by half-year windows (an ai.* filter over the
-    whole scope times out at TAG-IT); a window that fails is skipped, so one slow half-year does
-    not empty the layer, and the build is retried sooner (warm)."""
+    whole scope times out at TAG-IT); a window TAG-IT finds too heavy (504) is split in two, down
+    to a month; a window that still fails is skipped, so one slow half-year does not empty the
+    layer, and the build is retried sooner (warm)."""
     base = {"scope": scope, "fields": ",".join(SC_FIELDS), "sort": "-meta.document_date", "size": 100}
     if by_year:
         y = time.gmtime().tm_year
@@ -409,28 +470,41 @@ def _sc_items(scope, by_year):
     else:
         wins = [None]
     items, failed = [], 0
-    for w in wins:
+    while wins:
+        w = wins.pop(0)
         f = MENT if not w else {"op": "and", "clauses": [MENT, {"field": "meta.document_date", "op": "ge", "value": w[0]},
                                                          {"field": "meta.document_date", "op": "le", "value": w[1]}]}
-        q = {**base, "filter": json.dumps(f, ensure_ascii=False)}
-        got = []
         try:
-            for page in range(1, 31):
-                d = _get("/documents?" + urllib.parse.urlencode({**q, "page": page}), timeout=60)
-                rows = d.get("items") or []
-                got += rows
-                if len(rows) < 100:
-                    break
+            got, _ = _pages({**base, "filter": json.dumps(f, ensure_ascii=False)})
+        except TooHeavy:
+            parts = w and _halves(w)
+            if parts:
+                wins[:0] = parts
+                continue
+            if not w:
+                raise
+            failed += 1
+            print("tagit scope", scope, "window", w[0], "too heavy even as a month", flush=True)
+            continue
         except Exception as e:
             if not w:
                 raise
             failed += 1
             print("tagit scope", scope, "window", w[0], "failed:", repr(e)[:120], flush=True)
-            time.sleep(5)
+            continue
         items += got
-    if by_year and failed == len(wins):
+    if by_year and not items and failed:
         raise RuntimeError("every window failed")
     return items, failed
+
+
+def _sc_changes(scope, since):
+    """(documents changed since `since`, the next since) with TAG-IT's updated_since (live
+    2026-12-13): not a heavy query up to 2,000 documents. No ai.* filter, so a document that lost
+    its mentions comes back too and leaves the layer. Windows overlap, so ids repeat."""
+    q = {"scope": scope, "fields": ",".join(SC_FIELDS), "size": 100, "updated_since": since}
+    rows, d = _pages(q)
+    return rows, d.get("next_updated_since") or since
 
 
 def scope_build(items):
@@ -446,15 +520,44 @@ def scope_build(items):
             "meta": {"built": int(time.time()), "documents": len(seen), "points": len(feats), "unplaced": skipped}}
 
 
+FULL_EVERY = 7 * 86400   # a full scan a week finds documents removed, made private or merged
+
+
+def _iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t))
+
+
 def _scope_refresh(slug):
-    c = _sc.setdefault(slug, {"t": 0.0, "v": None})
+    """One scope: a full scan (the first time, after a partial one, and once a week), else only
+    the documents changed since the last pass (updated_since). The documents are kept by id."""
+    c = _sc.setdefault(slug, {"t": 0.0, "v": None, "docs": {}, "since": None, "full": 0.0, "partial": 0})
+    scope, by_year = SCOPES[slug]
     try:
-        items, failed = _sc_items(*SCOPES[slug])
-        v = scope_build(items)
+        if c["since"] and not c["partial"] and time.time() - c["full"] < FULL_EVERY:
+            rows, nxt = _sc_changes(scope, c["since"])
+            for it in rows:
+                if not isinstance(it, dict) or not it.get("id"):
+                    continue
+                if (it.get("ai") or {}).get("אזכורי_מיקום"):
+                    c["docs"][it["id"]] = it
+                else:
+                    c["docs"].pop(it["id"], None)
+            c["since"] = nxt
+            failed = 0
+        else:
+            t0 = time.time()
+            items, failed = _sc_items(scope, by_year)
+            new = {it["id"]: it for it in items if isinstance(it, dict) and it.get("id")}
+            # a complete scan replaces what we had (removals); a partial one only adds
+            c["docs"] = new if not failed else {**c["docs"], **new}
+            c["partial"] = failed
+            if not failed:
+                c["full"] = t0
+                c["since"] = _iso(t0 - 60)
+        v = scope_build(list(c["docs"].values()))
         if failed:
             v["meta"]["partial"] = failed   # windows missing: retried in 10 minutes
-        if not (failed and c["v"] and len(c["v"]["features"]) > len(v["features"])):
-            c["v"] = v   # a partial build never replaces a fuller one
+        c["v"] = v
         c["t"] = time.time()
         return not failed
     except Exception as e:
