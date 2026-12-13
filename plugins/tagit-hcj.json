@@ -1,0 +1,176 @@
+{
+  "id": "tagit-hcj",
+  "name": "פסקי דין של בג\"ץ",
+  "description": "פסקי דין של בית המשפט העליון בשבתו כבית משפט גבוה לצדק, כל מסמך במקומות שהוא מזכיר (גוש וחלקה, כתובת, רחוב או יישוב), לפי ניתוח המסמך ב-TAG-IT. לא כל מקום שמוזכר הוא מקום התיק: עבודות שירות, בתי משפט, לשכות, מגורים של צד ושמות של תיקים אחרים מסוננים, אבל הסינון חלקי. לחיצה מראה את התיק, המשפט שממנו נלקח המקום, תקציר וקישור למסמך המלא.",
+  "tags": [
+    "בג\"ץ",
+    "בגץ",
+    "בית המשפט העליון",
+    "עתירה",
+    "פסק דין",
+    "משפט",
+    "פסקי דין",
+    "TAG-IT"
+  ],
+  "author": {
+    "name": "מפה לעם",
+    "url": "https://github.com/zomer-g/topo-il"
+  },
+  "source": {
+    "name": "TAG-IT, פסקי דין של בית המשפט העליון בשבתו כבית משפט גבוה לצדק",
+    "url": "https://tag-it.biz/"
+  },
+  "license": "permission",
+  "license_url": "https://tag-it.biz/static/index.html?tab=api",
+  "credit": "פסקי דין של בג\"ץ: מסמכי בתי המשפט, דרך TAG-IT",
+  "embed": false,
+  "updated": "2026-12-13",
+  "profiles": [
+    "law"
+  ],
+  "data": {
+    "type": "geojson",
+    "url": "https://omap.org.il/api/tagit/s/hcj.geojson"
+  },
+  "layers": [
+    {
+      "type": "circle",
+      "paint": {
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          7,
+          [
+            "match",
+            [
+              "get",
+              "prec"
+            ],
+            "t",
+            4,
+            5
+          ],
+          12,
+          [
+            "match",
+            [
+              "get",
+              "prec"
+            ],
+            "t",
+            6,
+            7
+          ],
+          16,
+          [
+            "match",
+            [
+              "get",
+              "prec"
+            ],
+            "t",
+            8,
+            10
+          ]
+        ],
+        "circle-color": [
+          "match",
+          [
+            "get",
+            "prec"
+          ],
+          [
+            "p",
+            "a"
+          ],
+          "#1b2631",
+          "s",
+          "#566573",
+          "#bfc9ca"
+        ],
+        "circle-opacity": 0.9,
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          7,
+          0.8,
+          14,
+          2
+        ]
+      }
+    }
+  ],
+  "legend": [
+    {
+      "color": "#1b2631",
+      "label": "בגוש ובחלקה או בכתובת",
+      "kind": "circle"
+    },
+    {
+      "color": "#566573",
+      "label": "ברחוב",
+      "kind": "circle"
+    },
+    {
+      "color": "#bfc9ca",
+      "label": "במרכז היישוב",
+      "kind": "circle"
+    }
+  ],
+  "card": {
+    "title": "title",
+    "fallback": "פסק דין של בג\"ץ",
+    "fields": [
+      {
+        "field": "date",
+        "label": "תאריך",
+        "format": "date"
+      },
+      {
+        "field": "court",
+        "label": "בית המשפט"
+      },
+      {
+        "field": "judge",
+        "label": "שופט/ת"
+      },
+      {
+        "field": "place",
+        "label": "המקום"
+      },
+      {
+        "field": "prec",
+        "label": "דיוק המיקום",
+        "values": {
+          "p": "החלקה עצמה",
+          "a": "הכתובת",
+          "s": "הרחוב",
+          "t": "היישוב בלבד"
+        }
+      },
+      {
+        "field": "quote",
+        "label": "מתוך המסמך"
+      },
+      {
+        "field": "summary",
+        "label": "תקציר"
+      }
+    ],
+    "link": {
+      "template": "https://omap.org.il/api/tagit/file/{id}",
+      "label": "המסמך המלא ↗"
+    }
+  }
+}

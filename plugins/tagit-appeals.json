@@ -1,0 +1,174 @@
+{
+  "id": "tagit-appeals",
+  "name": "ערעורים פליליים",
+  "description": "פסקי דין בערעורים פליליים, כל מסמך במקומות שהוא מזכיר (גוש וחלקה, כתובת, רחוב או יישוב), לפי ניתוח המסמך ב-TAG-IT. לא כל מקום שמוזכר הוא מקום התיק: עבודות שירות, בתי משפט, לשכות, מגורים של צד ושמות של תיקים אחרים מסוננים, אבל הסינון חלקי. לחיצה מראה את התיק, המשפט שממנו נלקח המקום, תקציר וקישור למסמך המלא.",
+  "tags": [
+    "ערעור",
+    "ערעור פלילי",
+    "פלילי",
+    "משפט",
+    "פסקי דין",
+    "TAG-IT"
+  ],
+  "author": {
+    "name": "מפה לעם",
+    "url": "https://github.com/zomer-g/topo-il"
+  },
+  "source": {
+    "name": "TAG-IT, פסקי דין בערעורים פליליים",
+    "url": "https://tag-it.biz/"
+  },
+  "license": "permission",
+  "license_url": "https://tag-it.biz/static/index.html?tab=api",
+  "credit": "ערעורים פליליים: מסמכי בתי המשפט, דרך TAG-IT",
+  "embed": false,
+  "updated": "2026-12-13",
+  "profiles": [
+    "law"
+  ],
+  "data": {
+    "type": "geojson",
+    "url": "https://omap.org.il/api/tagit/s/appeals.geojson"
+  },
+  "layers": [
+    {
+      "type": "circle",
+      "paint": {
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          7,
+          [
+            "match",
+            [
+              "get",
+              "prec"
+            ],
+            "t",
+            4,
+            5
+          ],
+          12,
+          [
+            "match",
+            [
+              "get",
+              "prec"
+            ],
+            "t",
+            6,
+            7
+          ],
+          16,
+          [
+            "match",
+            [
+              "get",
+              "prec"
+            ],
+            "t",
+            8,
+            10
+          ]
+        ],
+        "circle-color": [
+          "match",
+          [
+            "get",
+            "prec"
+          ],
+          [
+            "p",
+            "a"
+          ],
+          "#5b2c6f",
+          "s",
+          "#9b59b6",
+          "#d2b4de"
+        ],
+        "circle-opacity": 0.9,
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          7,
+          0.8,
+          14,
+          2
+        ]
+      }
+    }
+  ],
+  "legend": [
+    {
+      "color": "#5b2c6f",
+      "label": "בגוש ובחלקה או בכתובת",
+      "kind": "circle"
+    },
+    {
+      "color": "#9b59b6",
+      "label": "ברחוב",
+      "kind": "circle"
+    },
+    {
+      "color": "#d2b4de",
+      "label": "במרכז היישוב",
+      "kind": "circle"
+    }
+  ],
+  "card": {
+    "title": "title",
+    "fallback": "פסק דין בערעור פלילי",
+    "fields": [
+      {
+        "field": "date",
+        "label": "תאריך",
+        "format": "date"
+      },
+      {
+        "field": "court",
+        "label": "בית המשפט"
+      },
+      {
+        "field": "judge",
+        "label": "שופט/ת"
+      },
+      {
+        "field": "place",
+        "label": "המקום"
+      },
+      {
+        "field": "prec",
+        "label": "דיוק המיקום",
+        "values": {
+          "p": "החלקה עצמה",
+          "a": "הכתובת",
+          "s": "הרחוב",
+          "t": "היישוב בלבד"
+        }
+      },
+      {
+        "field": "quote",
+        "label": "מתוך המסמך"
+      },
+      {
+        "field": "summary",
+        "label": "תקציר"
+      }
+    ],
+    "link": {
+      "template": "https://omap.org.il/api/tagit/file/{id}",
+      "label": "המסמך המלא ↗"
+    }
+  }
+}
