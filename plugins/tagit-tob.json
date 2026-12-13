@@ -10,6 +10,7 @@
   "credit": "פסקי דין: בתי המשפט לעניינים מקומיים, דרך TAG-IT",
   "embed": false,
   "updated": "2026-12-13",
+  "group": "law",
   "profiles": ["law", "plan"],
   "data": {"type": "geojson", "url": "https://omap.org.il/api/tagit/tob.geojson"},
   "layers": [

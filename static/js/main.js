@@ -665,8 +665,8 @@ const ACTS = {
   },
   export() { showPane("export"); },
   // the two data layers: turn on, and show their settings in the layers pane
-  re() { layerMod("realestate", true); showPane("layers"); $("ly-re").closest("label").scrollIntoView({ block: "start" }); },
-  bld() { layerMod("buildings", true); showPane("layers"); $("ly-bld").closest("label").scrollIntoView({ block: "start" }); },
+  re() { layerMod("realestate", true); showPane("layers"); layerpanel.openGroupOf("ly-re"); $("ly-re").closest("label").scrollIntoView({ block: "start" }); },
+  bld() { layerMod("buildings", true); showPane("layers"); layerpanel.openGroupOf("ly-bld"); $("ly-bld").closest("label").scrollIntoView({ block: "start" }); },
   cam() { $("btn-cam").click(); showPane("mode"); },
 };
 function wireTools(root) {

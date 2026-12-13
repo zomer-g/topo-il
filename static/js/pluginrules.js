@@ -25,7 +25,8 @@ const SYMBOL_OK = new Set(["symbol-placement", "symbol-spacing", "symbol-sort-ke
 const SYMBOL_BAD = /^(icon-|text-font$)/;
 const LAYER_KEYS = new Set(["type", "paint", "layout", "filter", "minzoom", "maxzoom"]);
 const TOP_KEYS = new Set(["id", "name", "description", "tags", "author", "source", "license", "license_url", "credit", "embed",
-  "data", "layers", "legend", "card", "profiles", "updated"]);
+  "data", "layers", "legend", "card", "profiles", "group", "updated"]);
+const GROUPS = new Set(["terrain", "hike", "live", "city", "agri", "water", "sat", "law", "sci"]);   // the layers pane subject a plugin sits under
 const PROFILES = new Set(["ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco", "avi", "law"]);
 const FORMATS = new Set(["date", "datetime", "round0", "round1", "round2"]);
 const SECRET = /[?&](key|apikey|api_key|token|access_token|secret|sig|signature)=/i;
@@ -115,6 +116,10 @@ export function check(m, { personal = false } = {}) {
   const prof = m.profiles ?? [];
   if (!Array.isArray(prof) || prof.some((p) => !PROFILES.has(p))) bad(`profiles: some of ${[...PROFILES].sort().join(", ")}`);
   out.profiles = prof;
+  if (m.group != null) {
+    if (!GROUPS.has(m.group)) bad(`group: one of ${[...GROUPS].sort().join(", ")}`);
+    out.group = m.group;
+  }
 
   const d = m.data;
   if (!isObj(d) || !TYPES.has(d.type)) bad(`data.type: one of ${[...TYPES].sort().join(", ")}`);

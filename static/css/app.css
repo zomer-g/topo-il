@@ -969,3 +969,19 @@ html.sdk-nocard body[data-mode="explore"] #sheet{display:none}
 }
 /* the layers pane folds its credits into one closed section at the end */
 #layers .ly-src{margin-top:10px}
+/* subject groups in the layers pane (docs/layers-panel-ux.md, step 1): closed, each with its
+   layers' names and how many are shown */
+#layers .ly-grp{border-top:1px solid var(--line);padding:0}
+#layers .ly-grp>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:1fr auto;column-gap:8px;align-items:center;padding:9px 2px 8px;border-radius:8px}
+#layers .ly-grp>summary::-webkit-details-marker{display:none}
+#layers .ly-grp>summary::before{content:"";grid-row:1/3;width:7px;height:7px;border:solid var(--muted);border-width:0 0 2px 2px;transform:rotate(45deg);margin-inline-end:4px;transition:transform .15s}
+#layers .ly-grp>summary{grid-template-columns:auto 1fr auto}
+#layers .ly-grp[open]>summary::before{transform:rotate(-45deg)}
+#layers .ly-grp>summary:hover{background:var(--surface-2,#f5f7f8)}
+#layers .ly-grp .lg-t{font-weight:700;font-size:14px;color:var(--ink,#044E66)}
+#layers .ly-grp .lg-on{grid-column:3;font-size:11px;font-weight:600;color:#fff;background:var(--accent,#065B76);border-radius:999px;padding:1px 8px;white-space:nowrap}
+#layers .ly-grp .lg-names{grid-column:2/4;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#layers .ly-grp[open]>summary .lg-names{display:none}
+#layers .ly-grp[open]{padding-bottom:8px}
+#layers .ly-grp.prof-g>summary .lg-t::after{content:" ★";color:#E0A100;font-size:12px}
+#layers .ly-grp>label.chk{padding-inline-start:4px}

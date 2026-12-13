@@ -13,13 +13,12 @@ export function items() {
     if (b.hidden) continue;
     out.push({ id: "b:" + b.dataset.base, kind: "base", name: clean(b), sub: "מפת רקע", extra: b.title || "", run: () => b.click(), on: () => b.classList.contains("on") });
   }
-  for (const lab of document.querySelectorAll("#layers > label.chk, #basemap > label.chk, #basemap > label.switch-row")) {
+  for (const lab of document.querySelectorAll("#layers .ly-grp > label.chk:not(.prof-ov), #basemap > label.chk, #basemap > label.switch-row")) {
     const inp = lab.querySelector("input");
-    let h = lab.previousElementSibling;
-    while (h && !(h.tagName === "H3" && !h.classList.contains("sub"))) h = h.previousElementSibling;
+    const h = lab.closest(".ly-grp")?.querySelector(".lg-t");   // the layer's subject group
     out.push({
-      id: inp.id, kind: "layer", panel: lab.parentElement.id,
-      name: clean(lab.querySelector("b") || lab), sub: "שכבה" + (h ? ", " + clean(h).replace(/\s*שמירת התצוגה$/, "") : ""),
+      id: inp.id, kind: "layer", panel: lab.closest("#layers, #basemap").id,
+      name: clean(lab.querySelector("b") || lab), sub: "שכבה" + (h ? ", " + clean(h) : ""),
       extra: (lab.title || "") + " " + (inp.dataset.name || ""),
       on: () => inp.checked,
       run: () => { inp.checked = !inp.checked; inp.dispatchEvent(new Event("change", { bubbles: true })); },

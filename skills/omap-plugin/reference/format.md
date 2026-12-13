@@ -17,6 +17,7 @@ One JSON object. Unknown keys at any level are rejected. Texts are plain (no `<`
 | `credit` | required | optional (defaults to `name`) | text, up to 120; shown on the map |
 | `embed` | optional | ignored (always off) | boolean; honoured only for licences marked "embed" |
 | `updated` | optional | optional | `YYYY-MM` or `YYYY-MM-DD` |
+| `group` | optional | optional | the layers pane subject: one of terrain, hike, live, city, agri, water, sat, law, sci (default sci; personal plugins always sit in "השכבות שלי") |
 | `profiles` | optional | optional | subset of ride, tree, agri, hydro, hike, plan, edu, geo, eco, avi, law |
 | `data` | required | required | see below |
 | `layers` | required (raster: optional) | same | 1 to 6 MapLibre layers |

@@ -301,14 +301,39 @@ const labelOf = (inp) => {
   return t.replace(/\s*\([^)]*\)\s*$/, "").replace(/:.*/, "").trim();
 };
 function layersSync() {
-  const box = $("ly-prof");
-  if (!box) return;
-  for (const inp of box.querySelectorAll("input[data-for]")) {
-    const o = $(inp.dataset.for);
-    inp.checked = !!(o && o.checked);
+  // an OVER row unticked in the panel stays listed (hidden): the profile's row follows its tick
+  for (const inp of document.querySelectorAll("#layers .prof-ov input[data-ov]")) { const o = ovRow(inp.dataset.ov); inp.checked = !!(o && o.checked); }
+}
+// the subject group (static/index.html, .ly-grp) a profile's OVER layers join
+const OV_GROUP = { ride: "hike", hike: "hike", tree: "agri", agri: "agri", hydro: "water", plan: "city", edu: "city",
+  geo: "sci", eco: "sci", avi: "live", law: "law" };
+// a toggle moves with what follows it up to the next toggle (its option block, notes)
+const unit = (lab) => {
+  const u = [lab];
+  for (let n = lab.nextElementSibling; n && !n.matches("label.chk"); n = n.nextElementSibling) u.push(n);
+  return u;
+};
+// the panel's own order, so a profile change (or none) puts everything back first
+function panelReset() {
+  const groups = [...document.querySelectorAll("#layers .ly-grp")];
+  groups.forEach((g, i) => { if (g.dataset.ord == null) g.dataset.ord = i; });
+  for (const g of groups) {
+    const labs = [...g.querySelectorAll(":scope > label.chk")];
+    labs.forEach((l, i) => { if (l.dataset.ord == null) l.dataset.ord = i; });
+    const first = g.querySelector(":scope > summary");
+    let at = first;
+    for (const l of labs.filter((x) => !x.classList.contains("prof-ov")).sort((x, y) => x.dataset.ord - y.dataset.ord)) {
+      const u = unit(l);
+      at.after(...u);
+      at = u[u.length - 1];
+    }
+    if (g.classList.contains("prof-g")) { g.open = false; g.classList.remove("prof-g", "all-star"); }
   }
-  // an OVER row unticked in the panel stays listed (hidden): the mirror follows its tick
-  for (const inp of box.querySelectorAll("input[data-ov]")) { const o = ovRow(inp.dataset.ov); inp.checked = !!(o && o.checked); }
+  const sorted = groups.slice().sort((x, y) => x.dataset.ord - y.dataset.ord);
+  const before = document.getElementById("ly-src");
+  for (const g of sorted) before.before(g);
+  for (const el of document.querySelectorAll("#layers .prof-ov")) el.remove();
+  for (const el of document.querySelectorAll("#layers label.prof-star")) el.classList.remove("prof-star");
 }
 function layersDraw() {
   let box = $("ly-prof");
@@ -318,48 +343,41 @@ function layersDraw() {
     $("ly-sets-box").after(box);
   }
   box.innerHTML = "";
-  for (const el of document.querySelectorAll("#layers label.prof-star")) el.classList.remove("prof-star");
+  panelReset();
   const p = PROFILES[cur];
   box.hidden = !p;
   if (!p) return;
-  box.appendChild(head(`השכבות שלכם: ${p.name}`));
-  // the panel's own toggles are not copied here (they were shown twice): they get a ★ where they are
-  let starred = 0;
+  // the profile's layers: starred and first in their own subject group; its groups open and on top,
+  // in the order of its list; its OVER layers as rows in the group that fits the field.
+  // Nothing is copied, so every layer is in one place (docs/layers-panel-ux.md)
+  const order = [];
+  const firstOf = new Map();
   for (const l of p.layers) {
-    const k = [].concat(l)[0];
-    if (k.startsWith("ov:")) continue;
-    const lab = $(k) && $(k).closest("label");
-    if (lab) { lab.classList.add("prof-star"); starred++; }
-  }
-  if (starred) {
-    const n = document.createElement("p");
-    n.className = "fine prof-star-note";
-    n.textContent = `השכבות של ${p.name} מסומנות ב-★ ברשימה למטה.`;
-    box.appendChild(n);
-  }
-  for (const l of p.layers) {
-    const lab = document.createElement("label");
-    lab.className = "chk";
-    const inp = document.createElement("input");
-    inp.type = "checkbox";
-    const span = document.createElement("span");
     const [key, short] = [].concat(l);
+    let lab = null, g = null;
     if (key.startsWith("ov:")) {
-      const t = key.slice(3);
-      inp.dataset.ov = t;
-      inp.dataset.title = short;
-      span.textContent = short;
-      lab.title = "שכבה מ-OVER. נטענת רק כשמסמנים אותה";
-      inp.onchange = async () => {
-        const o = ovRow(t);
-        if (o) { if (o.checked !== inp.checked) { o.checked = inp.checked; o.dispatchEvent(new Event("change", { bubbles: true })); } }
-        else if (inp.checked) { try { await overlayers.add(t, { fit: false }); } catch { /* overlayers says why */ } }
-        layersSync();
-      };
-      lab.append(inp, " ", span, Object.assign(document.createElement("small"), { className: "prof-src", textContent: "OVER" }));
-    } else continue;   // the panel's own toggle: starred there instead
-    box.appendChild(lab);
+      g = $("lg-" + (OV_GROUP[cur] || "sci"));
+      lab = ovLabel(key.slice(3), short);
+    } else {
+      const inp = $(key);
+      lab = inp && inp.closest(".ly-grp > label.chk");
+      g = lab && lab.closest(".ly-grp");
+    }
+    if (!lab || !g) continue;
+    lab.classList.add("prof-star");
+    if (!order.includes(g)) order.push(g);
+    const u = lab.isConnected ? unit(lab) : [lab];
+    const at = firstOf.get(g) || g.querySelector(":scope > summary");
+    at.after(...u);
+    firstOf.set(g, u[u.length - 1]);
   }
+  const top = document.querySelector("#layers .ly-grp");
+  for (const g of order) {
+    top.before(g); g.open = true; g.classList.add("prof-g");
+    // a group that is all the profile's: the ★ on its title says so, not on every row
+    g.classList.toggle("all-star", [...g.querySelectorAll(":scope > label.chk")].every((l) => l.classList.contains("prof-star")));
+  }
+  box.appendChild(head(`תצוגות מוכנות: ${p.name}`));
   setsDraw(box, p);
   const start = (window.TOPO_PROFILE_START || {})[cur];
   if (start && start.q) {
@@ -371,7 +389,34 @@ function layersDraw() {
     b.onclick = () => applyStart(start.q);
     box.appendChild(b);
   }
+  const note = document.createElement("p");
+  note.className = "fine prof-star-note";
+  note.textContent = `השכבות של ${p.name} מסומנות ב-★, בראש הנושאים שלהן.`;
+  box.appendChild(note);
   layersSync();
+  $("layers").dispatchEvent(new Event("change", { bubbles: true }));   // group counts (layerpanel.js)
+}
+// an OVER table of the profile, as a row of its subject group (loaded only when ticked)
+function ovLabel(t, short) {
+  const lab = document.createElement("label");
+  lab.className = "chk prof-ov";
+  lab.title = "שכבה ממשלתית או עירונית (דרך גרסאות לעם). נטענת רק כשמסמנים אותה";
+  const inp = document.createElement("input");
+  inp.type = "checkbox";
+  inp.id = "pov-" + t;
+  inp.dataset.ov = t;
+  inp.dataset.name = short;
+  const span = document.createElement("span");
+  span.textContent = short;
+  inp.onchange = async (e) => {
+    e.stopPropagation();   // not a panel toggle: the OVER row it opens is
+    const o = ovRow(t);
+    if (o) { if (o.checked !== inp.checked) { o.checked = inp.checked; o.dispatchEvent(new Event("change", { bubbles: true })); } }
+    else if (inp.checked) { try { await overlayers.add(t, { fit: false }); } catch { /* overlayers says why */ } }
+    layersSync();
+  };
+  lab.append(inp, " ", span, Object.assign(document.createElement("small"), { className: "prof-src", textContent: "OVER" }));
+  return lab;
 }
 // a profile's quick groups: one press shows the group's layers in place of the view's own
 // (the same rewrite as the start button below; the map reloads, the place stays)
@@ -379,7 +424,7 @@ function setsDraw(box, p) {
   if (!p.sets || !p.sets.length) return;
   const wrap = document.createElement("div");
   wrap.className = "prof-sets";
-  wrap.innerHTML = `<p class="fine">תצוגות מוכנות (כל אחת מחליפה את השכבות שבתצוגה):</p>`;
+  wrap.innerHTML = `<p class="fine">כל אחת מחליפה את השכבות שבתצוגה:</p>`;
   const row = document.createElement("div");
   row.className = "chips";
   for (const s of p.sets) {
@@ -416,7 +461,7 @@ export function init(c) {
   if (!PROFILES[cur]) cur = "";
   draw();
   // follow the panel's own toggles and OVER rows (modules restore them without events too)
-  $("layers").addEventListener("change", (e) => { if (!e.target.closest("#ly-prof")) layersSync(); });
+  $("layers").addEventListener("change", (e) => { if (!e.target.closest(".prof-ov")) layersSync(); });
   new MutationObserver(layersSync).observe($("ov-on"), { childList: true, subtree: true });
   new MutationObserver(() => { if (!$("layers").hidden) layersSync(); }).observe($("layers"), { attributes: true, attributeFilter: ["hidden"] });
   // a link with ?p= picked the profile (the head of index.html stored it): say so once

@@ -160,22 +160,23 @@ function rowFor(p, after) {
   ].filter(Boolean);
   opts.innerHTML = legendHtml(p) + (p.description ? `<p class="fine">${esc(p.description)}</p>` : "")
     + (meta.length ? `<p class="fine">${meta.join(" · ")}</p>` : "");
-  after.after(lab, opts);
+  if (after) after.after(lab, opts);
+  else groupOf(p).append(lab, opts);
   lab.querySelector("input").onchange = (e) => { set(p, e.target.checked); touch(); };
   return opts;
 }
 
+// the subject group (a <details> in #layers) a plugin sits under: its own `group`, the viewer's
+// own and test plugins in "השכבות שלי", anything else under science
+function groupOf(p) {
+  const g = p.personal || p.dev ? "mine" : p.group || "sci";
+  return $("lg-" + g) || $("lg-sci");
+}
 function panelInit() {
-  const head = document.createElement("h3");
-  head.id = "pl-head";
-  head.textContent = "תוספים";
-  $("ov-head").before(head);
-  let last = head;
-  for (const p of list) last = rowFor(p, last);
+  for (const p of list) rowFor(p);
   const foot = document.createElement("div");
   foot.id = "pl-foot";
-  foot.innerHTML = (list.length ? "" : `<p class="fine">עוד אין תוספים.</p>`)
-    + (EMBED ? "" : `<button type="button" class="link" id="pl-ext-open" title="אריחי XYZ, WMS או GeoJSON">הוספת שכבה מכתובת אינטרנט</button>
+  foot.innerHTML = (EMBED ? "" : `<button type="button" class="link" id="pl-ext-open" title="אריחי XYZ, WMS או GeoJSON">הוספת שכבה מכתובת אינטרנט</button>
     <form id="pl-ext-form" class="pl-ext" hidden>
       <input id="pl-ext-url" class="ov-q" type="url" dir="ltr" placeholder="https://.../{z}/{x}/{y}.png" aria-label="כתובת השכבה" required>
       <button class="btn">המשך</button>
@@ -184,7 +185,7 @@ function panelInit() {
     + (list.some((p) => p.personal) ? `<p class="fine pl-mine-note">תוספים שמסומנים "פרטי" הם התוספים שלכם: שמורים רק בדפדפן הזה, ולא נשלחים אלינו. <a href="/plugins#mine">ניהול התוספים שלי</a></p>` : "")
     + (list.some((p) => p.dev) ? `<p class="fine pl-dev-note">התוסף שמסומן "בבדיקה" הגיע ממעבדת התוספים ומוצג רק בדפדפן הזה. <a href="/plugins#lab">עריכה</a> · <button type="button" class="link" id="pl-dev-x">הסרה</button></p>` : "")
     ;   // what a plugin is: in the panel's "מקורות ותנאי שימוש" (#ly-src) and on /plugins
-  last.after(foot);
+  $("lg-mine").appendChild(foot);
   if (EMBED) return;
   const devX = $("pl-dev-x");
   if (devX) devX.onclick = () => {
