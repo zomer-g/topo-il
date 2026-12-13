@@ -494,6 +494,14 @@ def tagit_status():
     return tagit.status()
 
 
+@app.get("/api/tagit/tob.geojson")
+async def tagit_tob():
+    # planning and building decisions placed on the map (plugin tagit-tob; server/tagit.py)
+    d = await run_in_threadpool(tagit.tob_geojson)
+    return Response(json.dumps(d, ensure_ascii=False, separators=(",", ":")), media_type="application/geo+json",
+                    headers={"Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*"})
+
+
 @app.get("/api/tagit/file/{doc_id}")
 def tagit_file(doc_id: int):
     # the original file of one TAG-IT document: a redirect to a signed link that opens it
