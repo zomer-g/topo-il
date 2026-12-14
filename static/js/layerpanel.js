@@ -201,10 +201,20 @@ function foldAbout() {
 
 // ---------- subject groups: closed <details>, each with its layers' names and how many are on ----------
 const EMBED = document.documentElement.classList.contains("embed");
+const seenOn = new WeakSet();
 function groups() {
   for (const g of panel.querySelectorAll(".ly-grp")) {
     const labs = [...g.querySelectorAll(":scope > label.chk")].filter((l) => !l.hidden);
-    let on = labs.filter((l) => l.querySelector("input").checked).length;
+    let on = 0;
+    for (const l of labs) {
+      const i = l.querySelector("input");
+      // a layer seen on for the first time opens its group, however it was turned on (a link,
+      // a module restoring its toggle without events, a plugin whose row came later); a group
+      // the viewer closed stays closed until another layer in it turns on. Layers on by default
+      // (contours, hillshade) open nothing.
+      if (i.checked) { on++; if (!seenOn.has(i)) { seenOn.add(i); if (!i.defaultChecked) g.open = true; } }
+      else seenOn.delete(i);
+    }
     if (g.dataset.g === "over") on = [...document.querySelectorAll("#ov-on .ov-row input")].filter((i) => i.checked).length;
     const badge = g.querySelector(".lg-on");
     badge.hidden = !on;
