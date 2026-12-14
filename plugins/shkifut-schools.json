@@ -1,0 +1,68 @@
+{
+  "id": "shkifut-schools",
+  "name": "בתי ספר: שקיפות בחינוך",
+  "description": "כ-5,750 בתי הספר של שנת הלימודים תשפ\"ה (2025) מאתר שקיפות בחינוך של משרד החינוך. הצבע לפי הזרם (ממלכתי, ממלכתי דתי, חרדי) ובחינוך הערבי, הבדואי והדרוזי לפי המגזר, והגודל לפי מספר התלמידים. לחיצה מראה שלבי חינוך ושכבות, מעמד משפטי, תלמידים, כיתות, תלמידים בכיתה, עלות לתלמיד, חמישון טיפוח, מוסדות קולטים ומפונים במלחמה, וכמה תלמידים היו במוסד בשנה הראשונה בנתונים (מ-2014). בלי גני ילדים.",
+  "tags": ["בית ספר", "בתי ספר", "שקיפות בחינוך", "משרד החינוך", "חינוך", "תלמידים", "מוסד חינוך", "מוסדות חינוך", "ממלכתי דתי", "חרדי", "חינוך מיוחד", "טיפוח"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "משרד החינוך, שקיפות בחינוך, דרך גרסאות לעם", "url": "https://www.over.org.il/versions/7966f353-41f7-4d27-9a09-239482d6515f"},
+  "license": "gov.il",
+  "license_url": "https://www.gov.il/he/pages/terms_of_use",
+  "credit": "בתי ספר: משרד החינוך, שקיפות בחינוך, דרך גרסאות לעם",
+  "embed": false,
+  "updated": "2026-12-14",
+  "group": "city",
+  "profiles": ["edu"],
+  "data": {"type": "geojson", "url": "data/shkifut-schools.geojson"},
+  "layers": [
+    {"type": "circle",
+     "paint": {
+       "circle-radius": ["interpolate", ["linear"], ["zoom"],
+         8, ["interpolate", ["linear"], ["get", "n"], 0, 2, 300, 3, 1500, 6],
+         13, ["interpolate", ["linear"], ["get", "n"], 0, 3.5, 300, 6, 1500, 12],
+         17, ["interpolate", ["linear"], ["get", "n"], 0, 6, 300, 10, 1500, 20]],
+       "circle-color": ["match", ["get", "s"],
+         "m", "#2e86c1", "d", "#27ae60", "h", "#34495e",
+         "a", "#d35400", "b", "#b7950b", "z", "#8e44ad", "#95a5a6"],
+       "circle-opacity": 0.85,
+       "circle-stroke-color": "#ffffff",
+       "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 14, 1.4]
+     }},
+    {"type": "symbol", "minzoom": 14,
+     "layout": {
+       "text-field": ["coalesce", ["get", "name"], ""],
+       "text-size": 11, "text-offset": [0, 1.2], "text-anchor": "top", "text-optional": true
+     },
+     "paint": {"text-color": "#1b2631", "text-halo-color": "#ffffff", "text-halo-width": 1.4}}
+  ],
+  "legend": [
+    {"color": "#2e86c1", "label": "ממלכתי", "kind": "circle"},
+    {"color": "#27ae60", "label": "ממלכתי דתי", "kind": "circle"},
+    {"color": "#34495e", "label": "חרדי", "kind": "circle"},
+    {"color": "#d35400", "label": "ערבי", "kind": "circle"},
+    {"color": "#b7950b", "label": "בדואי", "kind": "circle"},
+    {"color": "#8e44ad", "label": "דרוזי וצרקסי", "kind": "circle"}
+  ],
+  "card": {
+    "title": "name",
+    "fallback": "בית ספר",
+    "fields": [
+      {"field": "id", "label": "סמל מוסד"},
+      {"field": "s", "label": "זרם / מגזר", "values": {"m": "ממלכתי", "d": "ממלכתי דתי", "h": "חרדי", "a": "ערבי", "b": "בדואי", "z": "דרוזי או צרקסי"}},
+      {"field": "addr", "label": "כתובת"},
+      {"field": "auth", "label": "רשות"},
+      {"field": "stage", "label": "שלבי חינוך"},
+      {"field": "gr", "label": "שכבות"},
+      {"field": "legal", "label": "מעמד משפטי"},
+      {"field": "sp", "label": "סוג חינוך", "values": {"1": "חינוך מיוחד"}},
+      {"field": "nt", "label": "תלמידים"},
+      {"field": "was", "label": "לפני כן"},
+      {"field": "cls", "label": "כיתות"},
+      {"field": "avg", "label": "תלמידים בכיתה (ממוצע)"},
+      {"field": "cost", "label": "עלות לתלמיד בשנה", "unit": "₪"},
+      {"field": "tip", "label": "חמישון טיפוח"},
+      {"field": "war", "label": "חרבות ברזל"},
+      {"field": "closed", "label": "סטטוס", "values": {"1": "נסגר"}}
+    ],
+    "link": {"template": "https://shkifut.education.gov.il/school/{id}", "label": "בשקיפות בחינוך ↗"}
+  }
+}
