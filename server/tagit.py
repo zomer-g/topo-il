@@ -31,6 +31,9 @@ def _get_q(path, timeout=60, tries=3):
     Limits for our key: 300 requests a minute, 6 at once; heavy queries (ai.* / sql.* filters
     without updated_since) run at most 2 at once site-wide, 30 s each, so ours go one at a time."""
     for i in range(tries):
+        wait = _pause["until"] - time.time()
+        if wait > 0:
+            time.sleep(min(wait, 120))
         try:
             return _get(path, timeout)
         except urllib.error.HTTPError as e:
@@ -38,11 +41,20 @@ def _get_q(path, timeout=60, tries=3):
                 raise TooHeavy() from e
             if e.code not in (429, 503) or i == tries - 1:
                 raise
-            try:
-                wait = float(e.headers.get("Retry-After") or 30)
-            except ValueError:
-                wait = 30
-            time.sleep(min(max(wait, 5), 120))
+            _pause_from(e)
+
+
+# On 429 / 503 TAG-IT asks that nothing more be sent until Retry-After has passed: the builds
+# sleep and file links answer "busy" until then.
+_pause = {"until": 0.0}
+
+
+def _pause_from(e):
+    try:
+        wait = float(e.headers.get("Retry-After") or 30)
+    except ValueError:
+        wait = 30
+    _pause["until"] = max(_pause["until"], time.time() + min(max(wait, 5), 120))
 
 
 def status():
@@ -84,6 +96,47 @@ class FileError(Exception):
         self.status = status
 
 
+# The route is open to anyone, so (TAG-IT's advice, 2026-12-14) it opens only documents our
+# layers show, at most IP_PER_MIN files a minute per address and DAY_MAX a UTC day in all
+# (TAG-IT allows our key 3,000 files a day, signed links included). Otherwise it would hand out
+# the whole archive without a key.
+IP_PER_MIN = 20
+DAY_MAX = 2500
+_ips = {}  # ip -> [epoch s of recent opens]
+_day = {"d": "", "n": 0}
+
+
+def _shown(doc_id):
+    """True / False once every layer is built; None before that (a restart), when any id passes."""
+    if _tob.get("v") is None or any(_sc.get(s, {}).get("v") is None for s in SCOPES):
+        return None
+    if any(f.get("properties", {}).get("id") == doc_id for f in _tob["v"].get("features", [])):
+        return True
+    return any(doc_id in c.get("docs", {}) for c in _sc.values())
+
+
+def file_guard(doc_id, ip):
+    """Raise FileError when this open is not allowed."""
+    if _shown(doc_id) is False:
+        raise FileError(404)
+    now = time.time()
+    with _lock:
+        if len(_ips) > 5000:
+            for k in [k for k, v in _ips.items() if not v or now - v[-1] > 60]:
+                _ips.pop(k, None)
+        t = [x for x in _ips.get(ip, []) if now - x < 60]
+        if len(t) >= IP_PER_MIN:
+            _ips[ip] = t
+            raise FileError(429)
+        day = time.strftime("%Y-%m-%d", time.gmtime(now))
+        if _day["d"] != day:
+            _day.update(d=day, n=0)
+        if _day["n"] >= DAY_MAX:
+            raise FileError(429)
+        _ips[ip] = t + [now]
+        _day["n"] += 1
+
+
 def file_link(doc_id):
     if not os.environ.get("TAGIT_API_KEY", "").strip():
         raise FileError(503)
@@ -95,9 +148,14 @@ def file_link(doc_id):
     # TAG-IT did not answer a moment ago: fail at once rather than make every reader wait
     if now < _down["until"]:
         raise FileError(504)
+    if now < _pause["until"]:
+        raise FileError(429)
     try:
         d = _get(f"/documents/{doc_id}/file-link?ttl={FILE_TTL}", timeout=FILE_WAIT)
     except urllib.error.HTTPError as e:
+        if e.code in (429, 503):
+            _pause_from(e)
+            raise FileError(429)
         raise FileError(e.code if e.code in (403, 404, 410) else 502)
     except Exception as e:
         timed_out = isinstance(e, TimeoutError) or "timed out" in str(e)
@@ -447,14 +505,16 @@ def _halves(w):
 
 
 def _pages(q):
-    rows_all, d = [], {}
+    """(every row, the first page's answer)."""
+    rows_all, first = [], None
     for page in range(1, 31):
         d = _get_q("/documents?" + urllib.parse.urlencode({**q, "page": page}))
+        first = first or d
         rows = d.get("items") or []
         rows_all += rows
         if len(rows) < 100:
             break
-    return rows_all, d
+    return rows_all, first or {}
 
 
 def _sc_items(scope, by_year):
@@ -503,8 +563,10 @@ def _sc_changes(scope, since):
     2026-12-13): not a heavy query up to 2,000 documents. No ai.* filter, so a document that lost
     its mentions comes back too and leaves the layer. Windows overlap, so ids repeat."""
     q = {"scope": scope, "fields": ",".join(SC_FIELDS), "size": 100, "updated_since": since}
-    rows, d = _pages(q)
-    return rows, d.get("next_updated_since") or since
+    rows, first = _pages(q)
+    # the cursor of the run's first page, as TAG-IT asks: later pages may carry a later one,
+    # which would skip what changed while we paged
+    return rows, first.get("next_updated_since") or since
 
 
 def scope_build(items):
