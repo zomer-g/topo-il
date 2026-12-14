@@ -519,6 +519,7 @@ _TAGIT_ERR = {
     403: ("TAG-IT לא מאפשר לפתוח את המסמך הזה", "ייתכן שהמסמך הוסר מהפרסום. אפשר לנסות שוב מאוחר יותר."),
     404: ("המסמך לא נמצא", "ייתכן שהקישור ישן או שהמסמך הוסר מ-TAG-IT."),
     410: ("הקובץ כבר לא נשמר ב-TAG-IT", "פרטי ההחלטה עדיין מופיעים בכרטיס שעל המפה."),
+    429: ("נפתחו הרבה מסמכים בזמן קצר", "כדי לא להעמיס על TAG-IT יש מגבלה על מספר המסמכים שנפתחים. נסו שוב בעוד דקה."),
     503: ("פתיחת מסמכים לא מוגדרת כרגע", "נסו שוב מאוחר יותר."),
 }
 _TAGIT_DOWN = ("פסק הדין לא זמין כרגע", "המסמכים נשמרים אצל TAG-IT, והשרת שלהם לא עונה כרגע. זו בדרך כלל תקלה זמנית: נסו שוב בעוד כמה דקות.")
@@ -545,12 +546,15 @@ button{{background:#065B76;color:#fff;border:0}} a{{background:#E8F5F9;color:#06
 
 
 @app.get("/api/tagit/file/{doc_id}")
-def tagit_file(doc_id: int):
+def tagit_file(doc_id: int, request: Request):
     # the original file of one TAG-IT document: a redirect to a signed link that opens it
-    # with no key or sign-in for 15 minutes (server/tagit.py file_link); never cached
+    # with no key or sign-in for 15 minutes (server/tagit.py file_link); never cached.
+    # Only documents our layers show, with a per-address and a daily limit (file_guard).
     if doc_id <= 0:
         return Response("bad id", status_code=400)
+    ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else "")
     try:
+        tagit.file_guard(doc_id, ip)
         url = tagit.file_link(doc_id)
     except tagit.FileError as e:
         return HTMLResponse(_tagit_error_page(e.status), status_code=e.status,
