@@ -573,6 +573,8 @@ function notes() {
 
 // ---------- feature card ----------
 const HIDE = /^(objectid|fid|oid|globalid|shape_.*|_.*)$/i;
+// geometry written out as text (a WKT column such as "גאומטריה (רשת ישראל החדשה)" in the RMI tenders)
+const WKT = /^\s*(MULTI)?(POINT|LINESTRING|POLYGON)\s*Z?\s*\(/i;
 
 /** A click on a feature of an OVER layer opens its card; true when it took the click. */
 export function onMapClick(e) {
@@ -601,7 +603,7 @@ export function onMapClick(e) {
       const k = classOf(o, f.properties);
       const head = k ? `<p class="ov-cls"><i class="ov-sw" style="background:${k.c}"></i>${esc(o.legend.cap || labels[o.legend.f] || o.legend.f)}: <b>${esc(k.l)}</b></p>` : "";
       const rows = Object.entries(f.properties)
-        .filter(([k, v]) => !HIDE.test(k) && v != null && String(v).trim() !== "" && String(v) !== "null")
+        .filter(([k, v]) => !HIDE.test(k) && v != null && String(v).trim() !== "" && String(v) !== "null" && !WKT.test(String(v)))
         .slice(0, 30)
         .map(([k, v]) => {
           const code = String(v);
