@@ -261,6 +261,7 @@ const map = new maplibregl.Map({
   cancelPendingTileRequestsWhileZooming: true,
 });
 window.__map = map; performance.mark("map-ctor");
+map.once("idle", () => performance.mark("first-idle"));   // the first full draw (perfbox.js, C3)
 const scale = new maplibregl.ScaleControl({ unit: "metric" });
 map.addControl(scale, "bottom-left");
 // The scale bar measures two screen points with map.unproject on every "move".
@@ -620,6 +621,7 @@ let pane = "mode";
 let lastShown = "";   // the pane and mode last shown, so a new one starts at its top
 let thSrc = null, thQueued = false;   // the tool's hint strip (thSync, below)
 let profArrived = null;   // a field picked by a ?p= link (profShow, below)
+const PERF = !EMBED && new URLSearchParams(location.search).get("perf") === "1";   // perfbox.js
 let restoring = true;   // true while state.restore applies a link (see the end of this file)
 const popOpen = (id) => $(id) && !$(id).hidden;
 function popHide(id) {
@@ -991,6 +993,7 @@ function sheetSpace() {
   if (dock && !dockWas && phone.matches && !sideSheet.matches && !document.body.classList.contains("sheet-closed") &&
       !["min", "peek"].includes(sheetState())) sheetSet("min");
   dockWas = dock;
+  document.body.classList.toggle("dock-on", dock > 0);   // the dock and the panel join (C1, CSS)
   rootVar("--sheet-h", h + "px");
   rootVar("--dock-h", (dock ? dock + 8 : 0) + "px");
   // the room between the tool column's top (66 px) and the panel's top, less a 10 px gap
@@ -1120,6 +1123,11 @@ function layersPeek() {
 }
 $("layers").addEventListener("change", (e) => {
   if (e.isTrusted && e.target.checked && !e.target.closest("#ly-op")) setTimeout(layersPeek, 60);
+});
+// a common-layer tile (C2) that turns its layer on does the same
+$("basemap").addEventListener("click", (e) => {
+  const t = e.isTrusted && e.target.closest(".lq");
+  if (t && ($(t.dataset.for) || {}).checked) setTimeout(layersPeek, 60);
 });
 new MutationObserver(() => {
   document.body.classList.toggle("op-on", !$("ly-op").hidden);   // the map controls rise above the slider
@@ -1281,6 +1289,8 @@ if (EMBED) { embedmenu.init(); state.register("ui", embedmenu.uiState, { mode: f
 state.restore({ map, camera: startHash }).finally(() => { restoring = false; }).then(() => {
   performance.mark("ready");
   profShow();
+  // ?perf=1: a load-time readout for tests on real phones, nothing sent (perfbox.js)
+  if (PERF) import("./perfbox.js").then((m) => m.show());
   // the host page's SDK (static/sdk/omap-embed.js) may talk to the embedded map from here on
   if (EMBED) embedapi.init(map);
 });
