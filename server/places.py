@@ -104,7 +104,10 @@ def search_db(db, q, lng=34.9, lat=31.9, limit=8):
             # another spelling costs less for a settlement or neighbourhood than for a street
             pen = penalty * (0.5 if k in ("setl", "area") else 1)
             dist = math.hypot((x - lng) * 95, (y - lat) * 111)
-            score = (match + pen) * 10 + kr * 2 - min(imp or 0, 0.6) * 10 + dist / 100
+            # importance weighs as much as about two match classes, so a well-known place that only
+            # contains the words ("הר תבור", the fortress "מצדה") comes before streets named the same
+            # (docs/mobile-ux-plan.md B5)
+            score = (match + pen) * 10 + kr * 2 - min(imp or 0, 0.6) * 40 + dist / 100
             if i not in scored or score < scored[i][0]:
                 scored[i] = (score, {"name": name, "kind": k, "city": city or "", "lng": x, "lat": y,
                                      "bbox": [w, s, e, n_] if w is not None else None})
