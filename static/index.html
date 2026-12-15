@@ -63,7 +63,10 @@
   try { var s = localStorage.getItem("topo-start-view"); if (s !== null) last = +s; } catch (e) {}
   do { i = Math.floor(Math.random() * V.length); } while (V.length > 1 && i === last);
   try { localStorage.setItem("topo-start-view", i); } catch (e) {}
-  history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + "#map=" + V[i]);
+  // phones tilt at most 45 degrees: less sky, lighter on the GPU, easier to tap (docs/mobile-ux-plan.md A10)
+  var v = V[i], f = v.split("/");
+  if (matchMedia("(max-width: 760px)").matches && +f[4] > 45) { f[4] = "45"; v = f.join("/"); }
+  history.replaceState(null, "", location.pathname + (q ? "?" + q : "") + "#map=" + v);
 })();
 </script>
 <link rel="stylesheet" href="/static/vendor/maplibre-gl.css">
@@ -431,6 +434,7 @@
     <h2>חקירה</h2>
     <p class="hint" id="pt-hint">רחפו מעל המפה כדי לראות גובה, ולחצו על נקודה לפרטים. גרירה עם הכפתור הימני או שתי אצבעות מטה את המפה.</p>
     <div id="pt-card" hidden>
+      <p id="pt-name" hidden></p>
       <div class="big"><span id="pt-ele">-</span><small> מ' מעל פני הים</small></div>
       <!-- the place under the click (placefacts.js, OVER): settlement, address, gush and helka -->
       <div id="pt-place" hidden>

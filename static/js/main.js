@@ -273,8 +273,21 @@ map.off("move", scale._onMove);
 map.on("moveend", () => { if (!flight.isPlaying() && !sim.isPlaying()) scale._onMove(); });
 // credits always start open; on narrow screens MapLibre folds them to an (i)
 // once the map is dragged, which the OSM attribution guidelines allow
-const attrib = new maplibregl.AttributionControl(EMBED ? { compact: false } : {});
+// phones in landscape are wider than MapLibre's 640 px fold limit, so phones ask for compact
+const attrib = new maplibregl.AttributionControl(
+  EMBED ? { compact: false } : matchMedia("(max-width: 760px)").matches ? { compact: true } : {});
 map.addControl(attrib, "bottom-right");
+// phones: open, the credits grow to four lines over the middle of the map, so they fold to the
+// (i) 6 s after the map is first drawn, on the first tap on the map and when a panel opens
+// (docs/mobile-ux-plan.md A2); the (i) opens them again
+function foldCredits() {
+  const c = attrib._container;
+  if (!EMBED && c && c.classList.contains("maplibregl-compact-show")) attrib._toggleAttribution();
+}
+if (!EMBED && matchMedia("(max-width: 760px)").matches) {
+  map.once("idle", () => setTimeout(foldCredits, 6000));
+  map.once("click", foldCredits);
+}
 esriSourceP.then((t) => {
   performance.mark("esri");
   const src = t && map.getSource("sat");
@@ -515,8 +528,11 @@ document.documentElement.classList.toggle("touch", touchUI);
 if (touchUI)
   $("pt-hint").textContent = "הקישו על נקודה לגובה, שיפוע ונ\"צ. שתי אצבעות: גרירה למטה מטה את המפה, סיבוב מסובב אותה.";
 let ptMarker = null, ptLL = null;
-async function explorePoint(ll) {
+async function explorePoint(ll, { fly = false } = {}) {
   ptLL = ll;
+  // a new point: the searched name (card heading and search box) belonged to the old one
+  if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
+  $("pt-name").hidden = true;
   if (!ptMarker) ptMarker = new maplibregl.Marker({ color: "#1d2420" });
   ptMarker.setLngLat(ll).addTo(map);
   $("pt-card").hidden = false;
@@ -524,6 +540,8 @@ async function explorePoint(ll) {
   const low = phone.matches && (document.body.classList.contains("sheet-closed") || sheetState() === "min");
   showPane("mode");
   if (low) sheetSet("peek");
+  // phones: a point under the panel moves up into view (a search pick flies there itself)
+  if (!fly && !restoring) keepVisible(ll);
   $("pt-ele").textContent = "...";
   // the place under the point (OVER: settlement, address, gush and helka); not in an embed
   if (!EMBED) placefacts.at(ll);
@@ -538,6 +556,8 @@ $("pt-coord").onclick = () => {
 };
 $("pt-clear").onclick = () => {
   ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
+  if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
+  $("pt-name").hidden = true;
   placefacts.clear();
   for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   air.select(null);
@@ -597,6 +617,7 @@ export function setMode(m) {
 const PANE_POPS = { layers: ["basemap", "layers"], files: ["trk-pop"], export: ["exp-pop"], tools: [], mode: [] };
 const POP_CLOSE = { "trk-pop": "trk-close", "exp-pop": "exp-close" };
 let pane = "mode";
+let lastShown = "";   // the pane and mode last shown, so a new one starts at its top
 let restoring = true;   // true while state.restore applies a link (see the end of this file)
 const popOpen = (id) => $(id) && !$(id).hidden;
 function popHide(id) {
@@ -614,13 +635,18 @@ function showPane(p) {
   pane = p;
   document.body.dataset.pane = p;
   if (p !== "mode" || mode !== "explore" || exploreHas()) sheetOpen(); else sheetClose();
-  // phones: the layers list is long, so it opens tall (the map still shows above it)
-  if (p === "layers" && phone.matches && !restoring) sheetSet("full");
+  // phones: the layers pane opens at half height, so a layer turned on shows on the map above
+  // it (docs/mobile-ux-plan.md A6); a drag on the handle makes it tall
   // phones: a panel a link opens (its tool, its point) starts folded, so the shared map is seen first
   // (an embed is the exception: its page chose the tool, so its panel with the instructions
   // shows, unless the frame is too short to leave room for the map)
   if (restoring && phone.matches && !document.body.classList.contains("sheet-closed") && !(EMBED && innerHeight >= 420)) sheetSet("min");
-  if (p !== "mode") sheet.scrollTop = 0;
+  // another pane, or another tool's panel, starts at its top (its title and instructions),
+  // not at the scroll the tools list was left at (docs/mobile-ux-plan.md A4)
+  const shown = p + ":" + mode;
+  if (p !== "mode" || shown !== lastShown) sheet.scrollTop = 0;
+  lastShown = shown;
+  if (phone.matches) foldCredits();
   navSync();
 }
 // a module may open its panel itself (tracks.js on a dropped file, export on a link),
@@ -657,6 +683,9 @@ const ACTS = {
     setMode("explore");
     if (!$("sec-start").hidden) $("sec-start").click();
     showPane("mode");
+    // the drawing instructions sit under an earlier point's card: bring them to the top
+    const d = $("sec-draw");
+    if (d && !d.hidden) sheet.scrollTop += d.getBoundingClientRect().top - sheet.getBoundingClientRect().top - 34;
   },
   timelapse() {
     const b = document.querySelector('#base button[data-base="s2"]');
@@ -687,8 +716,11 @@ function navSync() {
   const tool = mode !== "explore";
   const open = !document.body.classList.contains("sheet-closed");
   // an item is lit only while its panel is open; with the panel closed the bar is at rest (explore lit when no tool runs)
-  const on = !open ? { explore: !tool } : { explore: pane === "mode" && !tool, layers: pane === "layers", files: pane === "files",
-    tools: pane === "tools" || pane === "export" };
+  // phones: while a tool runs, the tools item is lit with its panel (or with the bar at rest),
+  // never explore, so the bar says that a tool is on (docs/mobile-ux-plan.md A9)
+  const toolLit = tool && phone.matches;
+  const on = !open ? { explore: !tool, tools: toolLit } : { explore: pane === "mode" && !tool, layers: pane === "layers", files: pane === "files",
+    tools: pane === "tools" || pane === "export" || (toolLit && pane === "mode") };
   document.querySelectorAll("#modes [data-nav]").forEach((b) => {
     b.classList.toggle("on", !!on[b.dataset.nav]);
     b.setAttribute("aria-pressed", String(!!on[b.dataset.nav]));
@@ -899,10 +931,18 @@ map.on("zoomstart", (e) => { if (phone.matches && e.originalEvent) sheetMin(true
 // The observer fires on every frame of the panel's open/close animation: write a variable
 // on :root (a style pass over the whole page) only when its value changed (docs/perf-audit.md #20)
 const rootVar = (k, v) => { if (rootVar[k] !== v) { rootVar[k] = v; document.documentElement.style.setProperty(k, v); } };
+// phones on their side: the panel is at the start side, beside the map, not under it
+const sideSheet = matchMedia("(max-width: 760px) and (max-height: 500px)");
+let dockWas = 0;
 function sheetSpace() {
   const h = sheet.offsetHeight;
   // an open dock (profile, section, panorama, flight player) on top of the panel
   const dock = Math.max(0, ...[...document.querySelectorAll(".dock")].map((d) => d.offsetHeight));
+  // phones: a dock that opens folds the panel, so the map keeps room between them, whichever
+  // way the dock was opened (docs/mobile-ux-plan.md A5)
+  if (dock && !dockWas && phone.matches && !sideSheet.matches && !document.body.classList.contains("sheet-closed") &&
+      !["min", "peek"].includes(sheetState())) sheetSet("min");
+  dockWas = dock;
   rootVar("--sheet-h", h + "px");
   rootVar("--dock-h", (dock ? dock + 8 : 0) + "px");
   // the room between the tool column's top (66 px) and the panel's top, less a 10 px gap
@@ -913,6 +953,49 @@ const spaceObs = new ResizeObserver(sheetSpace);
 spaceObs.observe(sheet);
 document.querySelectorAll(".dock").forEach((d) => spaceObs.observe(d));
 addEventListener("resize", sheetSpace);
+// Phones: the part of the map that the top row, the panel, a dock and the nav bar leave
+// visible, in screen pixels, so a picked place or point lands where it can be seen
+// (docs/mobile-ux-plan.md A1). The panel is measured at the height it is heading to, not
+// the one its transition has reached.
+function freeArea() {
+  const c = map.getContainer(), W = c.clientWidth, H = c.clientHeight;
+  const a = { l: 0, t: Math.round($("top").getBoundingClientRect().bottom) + 8, r: W, b: H };
+  const nav = modesEl.getBoundingClientRect();
+  if (nav.height) a.b = Math.min(a.b, nav.top);
+  if (!document.body.classList.contains("sheet-closed")) {
+    sheet.classList.add("drag");
+    const s = sheet.getBoundingClientRect();
+    sheet.classList.remove("drag");
+    if (sideSheet.matches) a.r = Math.min(a.r, s.left); else a.b = Math.min(a.b, s.top);
+  }
+  for (const d of document.querySelectorAll(".dock")) {
+    if (!d.offsetHeight) continue;
+    const r = d.getBoundingClientRect();
+    if (r.width > W / 2) a.b = Math.min(a.b, r.top);
+  }
+  if (a.b - a.t < 80) a.b = a.t + 80;   // never aim at a sliver
+  return a;
+}
+// the offset for flyTo that puts its target in the middle of that area (computers: none)
+function freeOffset() {
+  if (!phone.matches) return [0, 0];
+  const a = freeArea(), c = map.getContainer();
+  return [Math.round((a.l + a.r - c.clientWidth) / 2), Math.round((a.t + a.b - c.clientHeight) / 2)];
+}
+// fitBounds padding that keeps the bounds inside that area (computers: the same on every side)
+function freePadding(px) {
+  if (!phone.matches) return px;
+  const a = freeArea(), c = map.getContainer();
+  return { top: a.t + 12, bottom: c.clientHeight - a.b + 12, left: a.l + 12, right: c.clientWidth - a.r + 12 };
+}
+// a point outside that area (a tap low on the map, now under the panel) moves into its middle
+// (easeTo with an offset, not panBy: in a tilted view a pixel pan overshoots)
+function keepVisible(ll) {
+  if (!phone.matches) return;
+  const a = freeArea(), p = map.project(ll), m = 24;
+  if (p.x >= a.l + m && p.x <= a.r - m && p.y >= a.t + m && p.y <= a.b - m) return;
+  map.easeTo({ center: ll, offset: freeOffset(), duration: 350 });
+}
 if (phone.matches) sheetMin(true);
 
 // ---------- camera panel: where the view is from ----------
@@ -1061,6 +1144,8 @@ state.register("pl", plugins.pl, { mode: false });
 state.register("ext", plugins.extState, { mode: false });
 state.register("tl", timelapse, { mode: false });
 panesInit();
+// docks that modules built after the panel observer started (the section) are watched too
+document.querySelectorAll(".dock").forEach((d) => spaceObs.observe(d));
 // the reader's tools-and-layers menu in an embed (embedmenu.js; the host page limits it with "ui")
 if (EMBED) { embedmenu.init(); state.register("ui", embedmenu.uiState, { mode: false }); }
 state.restore({ map, camera: startHash }).finally(() => { restoring = false; }).then(() => {
@@ -1073,10 +1158,15 @@ state.restore({ map, camera: startHash }).finally(() => { restoring = false; }).
 function goTo({ lng, lat, name, bbox, zoom }) {
   if (bbox) {
     const [s, n, w, e] = bbox.map(Number);
-    if (n - s > 0.02) { map.fitBounds([[w, s], [e, n]], { padding: 60, pitch: map.getPitch(), maxZoom: 15 }); return; }
+    if (n - s > 0.02) { map.fitBounds([[w, s], [e, n]], { padding: freePadding(60), pitch: map.getPitch(), maxZoom: 15 }); return; }
   }
-  map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom || 14), essential: true });
-  if (mode === "explore") explorePoint({ lng, lat });
+  // explore first, so the panel has its new height before the camera aims above it
+  if (mode === "explore") {
+    explorePoint({ lng, lat }, { fly: true });
+    // a place's name (not typed coordinates) heads its card and stays in the search box
+    if (name && !/^-?\d/.test(name)) { $("pt-name").textContent = name; $("pt-name").hidden = false; $("q").value = name; }
+  }
+  map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), zoom || 14), essential: true, offset: freeOffset() });
 }
 search.init(map, {
   goTo,
@@ -1090,7 +1180,7 @@ search.init(map, {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
     for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info"]) $(id).hidden = true;
-    explorePoint({ lng: p.lng, lat: p.lat });
+    explorePoint({ lng: p.lng, lat: p.lat }, { fly: true });
     parcelcard.openParcel(p.id);
   },
 });

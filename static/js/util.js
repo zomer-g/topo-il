@@ -16,11 +16,21 @@ export const aspectName = (deg) => DIRS[Math.round(deg / 45) % 8];
 // type: "info" | "success" | "error" | "loading". loading stays until replaced
 // or until the returned function is called. action: { label, fn } adds a button.
 let toastTimer, toastSeq = 0;
-export function notify(msg, { type = "info", ms, action } = {}) {
+export function notify(msg, { type = "info", ms, action, field } = {}) {
   const t = $("toast");
   const my = ++toastSeq;
   t.className = "t-" + type;
   t.textContent = msg;
+  // a text to copy by hand (the link, when neither sharing nor the clipboard works)
+  if (field != null) {
+    const f = document.createElement("input");
+    f.className = "t-field";
+    f.readOnly = true;
+    f.value = field;
+    f.dir = "ltr";
+    f.onclick = (e) => { e.stopPropagation(); f.select(); };
+    t.append(f);
+  }
   if (action) {
     const b = document.createElement("button");
     b.type = "button";

@@ -1,4 +1,4 @@
-import { toast } from "./util.js";
+import { toast, notify } from "./util.js";
 
 // View state in the URL, so a link (or a reload) shows what was on screen.
 //
@@ -146,5 +146,13 @@ export async function share() {
   // the notice also offers the iframe code for this view (embedcode.js)
   const action = { label: "קוד להטמעה באתר", id: "toast-embed", fn: () => document.dispatchEvent(new CustomEvent("topo:embed-open")) };
   try { await navigator.clipboard.writeText(u); toast("הקישור הועתק" + (extra ? ". " + extra : ""), { type: "success", ms: extra ? 8000 : 6000, action }); }
-  catch { prompt("הקישור:", u); }
+  catch {
+    // no clipboard (in-app browsers, an insecure page): the link in the notice, selected, to copy by hand
+    notify("הקישור לתצוגה הזאת:", { ms: 20000, field: u });
+    const f = document.querySelector("#toast .t-field");
+    if (f) { f.focus(); f.select(); }
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    if (ok) toast("הקישור הועתק" + (extra ? ". " + extra : ""), { type: "success", ms: extra ? 8000 : 6000, action });
+  }
 }
