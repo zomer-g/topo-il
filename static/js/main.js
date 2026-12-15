@@ -618,6 +618,8 @@ const PANE_POPS = { layers: ["basemap", "layers"], files: ["trk-pop"], export: [
 const POP_CLOSE = { "trk-pop": "trk-close", "exp-pop": "exp-close" };
 let pane = "mode";
 let lastShown = "";   // the pane and mode last shown, so a new one starts at its top
+let thSrc = null, thQueued = false;   // the tool's hint strip (thSync, below)
+let profArrived = null;   // a field picked by a ?p= link (profShow, below)
 let restoring = true;   // true while state.restore applies a link (see the end of this file)
 const popOpen = (id) => $(id) && !$(id).hidden;
 function popHide(id) {
@@ -740,6 +742,7 @@ function navSync() {
   $("tl-running").hidden = !src;
   if (src) $("tl-run-name").innerHTML = `<b>${src.textContent.trim()}</b>`;
   document.querySelectorAll('#sheet [data-pane="tools"] .tl-item[data-mode]').forEach((b) => b.classList.toggle("running", tool && b.dataset.mode === mode));
+  thQueue();
 }
 document.querySelectorAll("#modes [data-nav]").forEach((b) => (b.onclick = () => {
   const n = b.dataset.nav, closed = document.body.classList.contains("sheet-closed");
@@ -778,7 +781,7 @@ function panesInit() {
   new MutationObserver(navSync).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   wireTools($("sheet").querySelector('[data-pane="tools"]'));
   // a profile's tools and layers first (profiles.js); after the wiring above, since it copies the buttons
-  profiles.init({ wireTools, openMenu: () => menuShow(true), closeMenu: () => menuShow(false) });
+  profiles.init({ wireTools, openMenu: () => menuShow(true), closeMenu: () => menuShow(false), arrived: (p) => { profArrived = p; } });
   recentDraw();
   navSync();
 }
@@ -807,6 +810,9 @@ map.on("click", (e) => {
 // settles on the nearest one, a quick swipe moves one step, and a tap folds or unfolds.
 const sheet = $("sheet");
 const phone = matchMedia("(max-width: 760px)");
+// phones on their side: the panel is at the start side, beside the map, not under it, and
+// the nav bar is a rail on the start edge (docs/mobile-ux-plan.md B6)
+const sideSheet = matchMedia("(max-width: 760px) and (max-height: 500px)");
 function sheetSet(st) {
   sheet.classList.toggle("min", st === "min");
   sheet.classList.toggle("peek", st === "peek");   // phones: a click's card, its first lines
@@ -814,6 +820,7 @@ function sheetSet(st) {
   document.body.classList.toggle("sheet-min", st === "min");
   document.body.classList.toggle("sheet-full", st === "full");
   if (st === "min") sheet.scrollTop = 0;   // folded, it shows its title
+  if (st !== "peek") sheet.style.removeProperty("--peek-h");   // the layers pane's low height (B1)
 }
 const sheetState = () => (sheet.classList.contains("min") ? "min" : sheet.classList.contains("peek") ? "peek" : sheet.classList.contains("full") ? "full" : "half");
 function sheetMin(on = sheetState() !== "min") { sheetSet(on ? "min" : "half"); }
@@ -829,6 +836,8 @@ export { sheetMin };
 const modesEl = $("modes");
 function measureModes() {
   if (!phone.matches || !modesEl.offsetParent) return;
+  // on its side the nav bar is a rail on the start edge: the panel goes down to the bottom
+  if (sideSheet.matches) { document.documentElement.style.setProperty("--sheet-bot", "max(8px, env(safe-area-inset-bottom))"); return; }
   const r = modesEl.getBoundingClientRect();
   const vh = window.visualViewport ? visualViewport.height : innerHeight;
   if (r.height) document.documentElement.style.setProperty("--sheet-bot", Math.round(Math.max(innerHeight, vh) - r.top + 8) + "px");
@@ -873,33 +882,26 @@ sheet.addEventListener("click", (e) => {
   if (sheetState() === "peek" && !e.target.closest("button, a, input, select, label, #sheet-grip, [tabindex]")) sheetSet("half");
 });
 sheet.addEventListener("wheel", (e) => { if (sheetState() === "peek" && e.deltaY > 0) sheetSet("half"); }, { passive: true });
-let grip = null;
-const gripEl = $("sheet-grip");
-gripEl.addEventListener("pointerdown", (e) => {
-  grip = { y: e.clientY, t: Date.now(), h: sheet.offsetHeight, st: sheetState(), moved: false };
-  gripEl.setPointerCapture(e.pointerId);
-});
-gripEl.addEventListener("pointermove", (e) => {
-  if (!grip) return;
-  const dy = e.clientY - grip.y;
-  if (!grip.moved && Math.abs(dy) < 8) return;
-  grip.moved = true;
+// dragging the panel: from the handle (pointer events) and, on touch, from its title rows or
+// its content (below); dragStart/dragMove/dragEnd are shared
+function dragStart(y) { return { y, t: Date.now(), h: sheet.offsetHeight, st: sheetState(), moved: false }; }
+function dragMove(g, y) {
+  const dy = y - g.y;
+  if (!g.moved && Math.abs(dy) < 8) return;
+  g.moved = true;
   // follow the finger, from the folded height up to the full one
   const top = sheet.getBoundingClientRect().bottom;
-  const h = Math.max(52, Math.min(top - 62, grip.h - dy));
+  const h = Math.max(52, Math.min(top - 62, g.h - dy));
   sheet.classList.add("drag");
   sheet.classList.remove("min", "full", "peek");
   sheet.style.maxHeight = h + "px";
-});
-function gripEnd(e) {
-  if (!grip) return;
-  const g = grip;
-  grip = null;
+}
+function dragEnd(g, y) {
   if (!g.moved) { sheetSet(g.st === "min" || g.st === "peek" ? "half" : "min"); return; }
   const h = sheet.offsetHeight;
   sheet.style.maxHeight = "";
   sheet.classList.add("drag");
-  const dy = e.clientY - g.y, order = ["min", "half", "full"], i = Math.max(0, order.indexOf(g.st));
+  const dy = y - g.y, order = ["min", "half", "full"], i = Math.max(0, order.indexOf(g.st));
   // measure the height the CSS gives each state (transitions are off while .drag is on)
   const heights = {};
   for (const st of order) { sheetSet(st); heights[st] = sheet.offsetHeight; }
@@ -921,8 +923,56 @@ function gripEnd(e) {
   if (best === "full" && heights.full - heights.half < 4) best = "half";
   sheetSet(best);
 }
+let grip = null;
+const gripEl = $("sheet-grip");
+gripEl.addEventListener("pointerdown", (e) => {
+  grip = dragStart(e.clientY);
+  gripEl.setPointerCapture(e.pointerId);
+});
+gripEl.addEventListener("pointermove", (e) => { if (grip) dragMove(grip, e.clientY); });
+function gripEnd(e) {
+  if (!grip) return;
+  const g = grip;
+  grip = null;
+  dragEnd(g, e.clientY);
+}
 gripEl.addEventListener("pointerup", gripEnd);
 gripEl.addEventListener("pointercancel", (e) => { if (grip) { grip.moved = true; gripEnd(e); } });
+// phones: the panel also drags like the platforms' sheets (docs/mobile-ux-plan.md B2): from its
+// title rows (the pane title, the tool's strip) up or down, and down from anywhere in its
+// content while that is scrolled to its top. Sliders, chip rows and other sideways scrollers
+// keep the finger, and so does a sideways move.
+let tdrag = null;
+sheet.addEventListener("touchstart", (e) => {
+  tdrag = null;
+  if (!phone.matches || sideSheet.matches || e.touches.length !== 1) return;
+  const el = e.target;
+  if (el.closest("#sheet-grip, input[type=range], .chips, .seg, #base, textarea, select, .dock")) return;
+  const t = e.touches[0];
+  const head = !!el.closest(".ph, h2, #tool-hint, #ly-top > h3") && !el.closest("button, a, input, label");
+  tdrag = { x: t.clientX, y: t.clientY, head, top: sheet.scrollTop <= 0, g: null };
+}, { passive: true });
+sheet.addEventListener("touchmove", (e) => {
+  if (!tdrag) return;
+  const t = e.touches[0], dx = t.clientX - tdrag.x, dy = t.clientY - tdrag.y;
+  if (!tdrag.g) {
+    if (Math.abs(dy) < 8 || Math.abs(dy) < Math.abs(dx)) { if (Math.abs(dx) > 8) tdrag = null; return; }
+    const st = sheetState();
+    const down = dy > 0 && st !== "min" && (tdrag.head || (tdrag.top && sheet.scrollTop <= 0));
+    // up: from a title row, or anywhere on the folded panel (the low card has its own rule above)
+    const up = dy < 0 && st !== "peek" && st !== "full" && (tdrag.head || st === "min");
+    if (!down && !up) { tdrag = null; return; }
+    tdrag.g = dragStart(tdrag.y);
+  }
+  e.preventDefault();
+  dragMove(tdrag.g, t.clientY);
+}, { passive: false });
+function touchDragEnd(e) {
+  if (tdrag && tdrag.g) { const g = tdrag.g; g.moved = true; dragEnd(g, e.changedTouches[0].clientY); }
+  tdrag = null;
+}
+sheet.addEventListener("touchend", touchDragEnd);
+sheet.addEventListener("touchcancel", touchDragEnd);
 // moving the map is a sign the user wants to see it: fold the panel out of the way
 map.on("dragstart", () => { if (phone.matches) sheetMin(true); });
 map.on("zoomstart", (e) => { if (phone.matches && e.originalEvent) sheetMin(true); });
@@ -931,8 +981,6 @@ map.on("zoomstart", (e) => { if (phone.matches && e.originalEvent) sheetMin(true
 // The observer fires on every frame of the panel's open/close animation: write a variable
 // on :root (a style pass over the whole page) only when its value changed (docs/perf-audit.md #20)
 const rootVar = (k, v) => { if (rootVar[k] !== v) { rootVar[k] = v; document.documentElement.style.setProperty(k, v); } };
-// phones on their side: the panel is at the start side, beside the map, not under it
-const sideSheet = matchMedia("(max-width: 760px) and (max-height: 500px)");
 let dockWas = 0;
 function sheetSpace() {
   const h = sheet.offsetHeight;
@@ -947,8 +995,29 @@ function sheetSpace() {
   rootVar("--dock-h", (dock ? dock + 8 : 0) + "px");
   // the room between the tool column's top (66 px) and the panel's top, less a 10 px gap
   const r = sheet.getBoundingClientRect();
-  document.body.classList.toggle("tools-hide", phone.matches && h > 0 && r.left < 60 && r.top - dock - 76 < 88);
+  document.body.classList.toggle("tools-hide", phone.matches && h > 0 && r.left < 60 && r.top - dock - 106 < 88);
 }
+// phones: the on-screen keyboard (docs/mobile-ux-plan.md B7). Chrome on Android and Safari keep
+// the page height when it opens, so dvh does not shrink: --kb is the height it covers. The
+// search list stops above it, and while a field of the panel has the focus the panel rides
+// above it, with the field scrolled into view.
+const vv = window.visualViewport;
+function kbSpace() {
+  const kb = vv && phone.matches ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
+  rootVar("--kb", kb + "px");
+  const open = kb > 80;
+  document.body.classList.toggle("kb", open);
+  const f = document.activeElement;
+  const inSheet = open && f && sheet.contains(f) && f.matches("input, textarea, select");
+  document.body.classList.toggle("kb-in", !!inSheet);
+  if (inSheet) setTimeout(() => {
+    const r = f.getBoundingClientRect(), s = sheet.getBoundingClientRect();
+    if (r.bottom > s.bottom - 4 || r.top < s.top + 30) f.scrollIntoView({ block: "center" });
+  }, 260);
+}
+if (vv) { vv.addEventListener("resize", kbSpace); vv.addEventListener("scroll", kbSpace); }
+document.addEventListener("focusin", () => setTimeout(kbSpace, 50));
+document.addEventListener("focusout", () => setTimeout(kbSpace, 50));
 const spaceObs = new ResizeObserver(sheetSpace);
 spaceObs.observe(sheet);
 document.querySelectorAll(".dock").forEach((d) => spaceObs.observe(d));
@@ -961,7 +1030,7 @@ function freeArea() {
   const c = map.getContainer(), W = c.clientWidth, H = c.clientHeight;
   const a = { l: 0, t: Math.round($("top").getBoundingClientRect().bottom) + 8, r: W, b: H };
   const nav = modesEl.getBoundingClientRect();
-  if (nav.height) a.b = Math.min(a.b, nav.top);
+  if (nav.height) { if (sideSheet.matches) a.r = Math.min(a.r, nav.left); else a.b = Math.min(a.b, nav.top); }
   if (!document.body.classList.contains("sheet-closed")) {
     sheet.classList.add("drag");
     const s = sheet.getBoundingClientRect();
@@ -996,6 +1065,67 @@ function keepVisible(ll) {
   if (p.x >= a.l + m && p.x <= a.r - m && p.y >= a.t + m && p.y <= a.b - m) return;
   map.easeTo({ center: ll, offset: freeOffset(), duration: 350 });
 }
+// ---------- phones: a running tool's instruction stays in view (docs/mobile-ux-plan.md B4) ----------
+// A tool that waits for taps on the map has a hint in its panel; on phones it moves into a
+// strip at the top of the panel (#tool-hint, under the handle), which stays in view when the
+// panel is folded or scrolled, with the tool's name and its finish button. The panel's own
+// hint is mirrored, so the modules keep writing to it as before.
+const TH_SRC = { ride: ["#ride-hint"], sight: ["section[data-panel=sight] .hint"], drainage: ["#dr-draw-hint"],
+  measure: ["#ms-hint"], flight: ["#fly-hint"], explore: ["#sec-hint"] };
+const TH_DONE = { measure: "ms-done", explore: "sec-done" };
+const thShown = (el) => !!el && !!el.textContent.trim() && !el.closest("[hidden]");
+function thSync() {
+  thQueued = false;
+  const box = $("tool-hint");
+  let src = null;
+  if (phone.matches && pane === "mode") for (const sel of TH_SRC[mode] || []) {
+    src = [...document.querySelectorAll(sel)].find(thShown);
+    if (src) break;
+  }
+  if (thSrc && thSrc !== src) thSrc.classList.remove("th-src");
+  thSrc = src;
+  document.body.classList.toggle("th-on", !!src);
+  if (!src) { if (!box.hidden) box.hidden = true; return; }
+  src.classList.add("th-src");
+  const item = document.querySelector(`#sheet [data-pane="tools"] [data-mode="${mode}"]`);
+  const name = mode === "explore" ? "חתך שטח" : item ? item.textContent.trim() : "";
+  if ($("th-name").textContent !== name) $("th-name").textContent = name;
+  const text = src.textContent.trim();
+  if ($("th-text").textContent !== text) $("th-text").textContent = text;
+  const done = TH_DONE[mode] && $(TH_DONE[mode]), d = $("th-done");
+  const showDone = !!done && !done.closest("[hidden]");
+  d.hidden = !showDone;
+  if (showDone) { if (d.textContent !== done.textContent) d.textContent = done.textContent; d.disabled = done.disabled; }
+  if (box.hidden) box.hidden = false;
+  rootVar("--th-h", box.offsetHeight + "px");
+}
+function thQueue() { if (!thQueued) { thQueued = true; requestAnimationFrame(thSync); } }
+$("th-done").onclick = () => { const d = TH_DONE[mode] && $(TH_DONE[mode]); if (d) d.click(); };
+new MutationObserver((recs) => { if (recs.some((r) => !$("tool-hint").contains(r.target))) thQueue(); })
+  .observe(sheet, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled"] });
+// ---------- phones: the layers pane keeps the map in view (docs/mobile-ux-plan.md B1) ----------
+// A layer turned on by hand lowers the pane to the "shown now" chips, so the layer is seen at
+// once; the chip's ◐ opens the opacity slider in a strip floating over the map (CSS), and the
+// pane lowers the same way, so the layer is in view while the slider moves.
+function layersPeek() {
+  if (!phone.matches || sideSheet.matches || pane !== "layers" || document.body.classList.contains("sheet-closed")) return;
+  const top = $("ly-top");
+  if (!top || !top.offsetHeight) return;
+  // scroll so the chips stick under the handle, then fold to them
+  const lt = $("layers");
+  if (sheet.scrollTop < lt.offsetTop) sheet.scrollTop = lt.offsetTop;
+  sheet.style.setProperty("--peek-h", Math.round(24 + top.offsetHeight + 2) + "px");
+  sheet.classList.add("peek"); sheet.classList.remove("min", "full");
+  document.body.classList.remove("sheet-min", "sheet-full");
+}
+$("layers").addEventListener("change", (e) => {
+  if (e.isTrusted && e.target.checked && !e.target.closest("#ly-op")) setTimeout(layersPeek, 60);
+});
+new MutationObserver(() => {
+  document.body.classList.toggle("op-on", !$("ly-op").hidden);   // the map controls rise above the slider
+  if (!$("ly-op").hidden) setTimeout(layersPeek, 30);
+})
+  .observe($("ly-op"), { attributes: true, attributeFilter: ["hidden"] });
 if (phone.matches) sheetMin(true);
 
 // ---------- camera panel: where the view is from ----------
@@ -1150,9 +1280,26 @@ document.querySelectorAll(".dock").forEach((d) => spaceObs.observe(d));
 if (EMBED) { embedmenu.init(); state.register("ui", embedmenu.uiState, { mode: false }); }
 state.restore({ map, camera: startHash }).finally(() => { restoring = false; }).then(() => {
   performance.mark("ready");
+  profShow();
   // the host page's SDK (static/sdk/omap-embed.js) may talk to the embedded map from here on
   if (EMBED) embedapi.init(map);
 });
+
+// phones: a link with ?p= (the landing pages' "open" links) opens the tools list low, at the
+// field's tools ("בשבילכם"), in place of a notice, so the fitting is seen (docs/mobile-ux-plan.md
+// B8); only on a plain map (no tool or point from the link)
+function profShow() {
+  const p = profArrived;
+  profArrived = null;
+  if (!p || !phone.matches || EMBED || mode !== "explore" || ptLL) return;
+  const box = $("tl-prof-box");
+  if (!box || box.hidden) return;
+  showPane("tools");
+  sheet.scrollTop = Math.max(0, box.offsetTop - 30);
+  sheet.style.setProperty("--peek-h", Math.round(24 + box.offsetHeight + 6) + "px");
+  sheet.classList.add("peek"); sheet.classList.remove("min", "full");
+  document.body.classList.remove("sheet-min", "sheet-full");
+}
 
 // ---------- search: one box for places, tools and layers (search.js) ----------
 function goTo({ lng, lat, name, bbox, zoom }) {

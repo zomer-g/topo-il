@@ -279,7 +279,8 @@ function coordsOf(q) {
 // POST, so the typed text is not in any address or log. The answer is kept for the query
 // it belongs to; a newer query aborts the older request. Not ready yet or failed: the
 // group shows the local names only, and Enter still asks Nominatim.
-const IDX_KIND = { setl: "יישוב", area: "שכונה", rail: "תחנת רכבת", street: "רחוב", addr: "כתובת", stop: "תחנה" };
+// poi and nat say what they are, or the fortress "מצדה" reads as its regional council (B5)
+const IDX_KIND = { setl: "יישוב", area: "שכונה", rail: "תחנת רכבת", street: "רחוב", addr: "כתובת", stop: "תחנה", poi: "מקום", nat: "טבע" };
 function askIndex(q) {
   const k = norm(q);
   if (idxDown || k.length < 2 || idx.q === k || (idxCtl && idxCtl.k === k)) return;
