@@ -114,6 +114,20 @@ function show(card) {
     `<div class="pc-refs" hidden></div>` + about(card);
   bindClose();
   refs.load(box.querySelector(".pc-refs"), card.parcel);
+  // a row of section names under the title, each scrolling to its section: the card is long,
+  // and people had not seen that deals, the building and the area are further down
+  const subs = [...box.querySelectorAll("h3.sub")];
+  if (subs.length > 1) {
+    const nav = document.createElement("div");
+    nav.className = "pc-nav";
+    for (const h of subs) {
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = h.textContent;
+      b.onclick = () => h.scrollIntoView({ behavior: "smooth", block: "start" });
+      nav.appendChild(b);
+    }
+    box.querySelector(".ph") ? box.querySelector(".ph").after(nav) : box.prepend(nav);
+  }
   const more = box.querySelector(".pc-more");
   if (more) more.onclick = () => { box.querySelectorAll(".pc-deals tr.x").forEach((t) => t.classList.remove("x")); more.remove(); };
   outline(card.parcel.geometry);

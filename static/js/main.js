@@ -546,6 +546,9 @@ async function explorePoint(ll, { fly = false } = {}) {
   $("pt-ele").textContent = "...";
   // the place under the point (OVER: settlement, address, gush and helka); not in an embed
   if (!EMBED) placefacts.at(ll);
+  // an open parcel card follows the new point (with the buildings layer on, its click already did);
+  // left as it was, it showed the old parcel under the new point
+  if (!EMBED && !restoring && !layerOn.buildings && !$("pc-card").hidden) parcelcard.openAt(ll);
   const p = await call("point", { lng: ll.lng, lat: ll.lat });
   $("pt-ele").textContent = Number.isNaN(p.ele) || p.ele == null ? "אין נתונים" : Math.round(p.ele).toLocaleString("he-IL");
   $("pt-slope").textContent = Number.isNaN(p.slope) ? "-" : fmt.pct(p.slope, 1) + " (" + Math.round(Math.atan(p.slope / 100) * 180 / Math.PI) + "°)";
@@ -1336,7 +1339,7 @@ search.init(map, {
   parcel(p) {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
-    for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     explorePoint({ lng: p.lng, lat: p.lat }, { fly: true });
     parcelcard.openParcel(p.id);
   },
