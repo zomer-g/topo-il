@@ -1089,3 +1089,24 @@ html.touch #ly-save{padding:10px 2px}
 @media (max-width:760px){
   #sheet>[data-pane]>.ph>.x,#sheet>.pop>.ph>.x{position:absolute;top:2px;left:8px;z-index:2}
 }
+
+/* ---------- phones, phase C (docs/mobile-ux-plan.md) ---------- */
+/* C2: common layers as big tiles under the base maps (phones only; the full list stays below) */
+#ly-quick{display:none}
+@media (max-width:760px){
+  #ly-quick:not([hidden]){display:block;margin:10px 0 4px}
+  #ly-quick h3{margin:0 0 6px;font-size:13.5px;color:var(--muted);font-weight:600}
+  #ly-quick-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .lq{min-height:52px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface-2);font:inherit;font-size:12.5px;line-height:1.2;
+    padding:6px 4px;color:var(--fg);display:flex;align-items:center;justify-content:center;text-align:center;overflow-wrap:anywhere}
+  .lq.on{background:var(--accent);border-color:var(--accent);color:#fff}
+}
+/* C1: one bottom area: an open dock (section, profile, panorama, flight player) sits right on
+   the panel, which folds under it (A5), as one block with one shadow, not two floating boxes */
+@media (max-width:760px) and (min-height:501px){
+  body.dock-on:not(.sheet-closed):not(.sheet-full) .dock{bottom:calc(var(--sb) + var(--sheet-h,42vh));border-bottom-left-radius:0;border-bottom-right-radius:0}
+  body.dock-on:not(.sheet-closed):not(.sheet-full) #sheet{border-top-left-radius:0;border-top-right-radius:0;box-shadow:0 6px 16px rgba(0,0,0,.14)}
+}
+/* C3: the ?perf=1 load-time readout (perfbox.js) */
+#perf-box{position:fixed;z-index:20;top:62px;left:8px;right:8px;max-width:420px;margin-inline:auto;background:var(--bg);border-radius:14px;box-shadow:var(--shadow);padding:10px 12px;font-size:13px}
+#perf-box pre{margin:6px 0;font-size:11.5px;line-height:1.45;white-space:pre-wrap;text-align:left;user-select:text}

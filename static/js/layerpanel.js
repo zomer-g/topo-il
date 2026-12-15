@@ -153,9 +153,44 @@ function chips() {
     add("ov:" + row.dataset.slot, row.querySelector("label span").textContent, () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); }, col, "ov:" + row.dataset.table);
   }
   if (opKey && !keys.includes(opKey)) { opKey = null; $("ly-op").hidden = true; }
+  quickSync();
   if (setKey && !keys.includes(setKey)) setClose();
   $("ly-on").hidden = !box.children.length;
   groups();
+}
+
+// ---------- phones: common layers as big tiles at the top of the pane (docs/mobile-ux-plan.md C2) ----------
+// Under the base maps, up to 8 layers as tiles a thumb can hit, so the common ones need no
+// group opened; the full list stays below, unchanged. A field's starred layers come first,
+// then a fixed set. A tile clicks the real toggle, so modules, the link and analytics see the
+// same change. Hidden on computers (CSS).
+const QUICK = ["ly-mt", "l-weather", "ly-rr", "ly-air", "sat-s2", "ly-re", "ly-bld", "l-contours"];
+// (hidden only within the panel counts: the whole pane is hidden while another one shows)
+const usable = (inp) => {
+  const lab = inp && inp.closest("label.chk"), h = lab && lab.closest("[hidden]");
+  return !!lab && !!lab.closest(".ly-grp") && !(h && panel.contains(h));
+};
+export function quickDraw() {
+  const box = $("ly-quick-grid");
+  if (!box || !panel) return;
+  const starred = [...panel.querySelectorAll(".ly-grp > label.chk.prof-star:not(.prof-ov) input")].map((i) => i.id);
+  const ids = [...new Set([...starred, ...QUICK])].filter((id) => usable($(id))).slice(0, 8);
+  box.innerHTML = "";
+  for (const id of ids) {
+    const inp = $(id), b = document.createElement("button");
+    b.type = "button"; b.className = "lq"; b.dataset.for = id; b.setAttribute("aria-pressed", "false");
+    b.textContent = nameOf(inp.closest("label.chk"));
+    b.onclick = () => { inp.click(); quickSync(); };
+    box.appendChild(b);
+  }
+  $("ly-quick").hidden = !ids.length;
+  quickSync();
+}
+function quickSync() {
+  for (const b of document.querySelectorAll("#ly-quick-grid .lq")) {
+    const on = !!($(b.dataset.for) || {}).checked;
+    if (b.classList.contains("on") !== on) { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+  }
 }
 
 // ---------- a layer's settings, opened from ⚙ on its chip (docs/layers-panel-ux.md 2.1) ----------
@@ -304,6 +339,10 @@ export function init(m) {
   new MutationObserver(() => groups()).observe(panel, { childList: true, subtree: true });
   panel.addEventListener("change", (e) => { if (e.target.checked) openFor(e.target); setTimeout(chips); });
   new MutationObserver(() => chips()).observe($("ov-on"), { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
-  new MutationObserver(() => { if (!panel.hidden) chips(); }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(() => { if (!panel.hidden) { chips(); quickDraw(); } }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+  // the common-layers tiles: now, when a field reorders the panel, and when plugins add rows
+  quickDraw();
+  document.addEventListener("topo:profile", () => setTimeout(quickDraw));
+  setTimeout(quickDraw, 3000);
   chips();
 }
