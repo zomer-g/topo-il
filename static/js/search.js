@@ -30,6 +30,8 @@ import { toast, toastErr, notify } from "./util.js";
 
 const $ = (id) => document.getElementById(id);
 const phone = matchMedia("(max-width: 760px)");
+// touch screens have no Enter key in sight: the keyboard's own search key does it
+const ENTER = () => (document.documentElement.classList.contains("touch") ? "<b>חיפוש</b> במקלדת" : "<b>Enter</b>");
 const RECENT = "topo-recent-search";
 
 // group: [title, cap on computers, cap on phones]
@@ -432,12 +434,12 @@ function update(keep = false) {
   }
   const n = Object.values(counts).reduce((a, b) => a + b, 0);
   if (vs && !n) {
-    line(null, scope === "all" || scope === "place" ? "אין כלים או שכבות בשם הזה. <b>Enter</b>: חיפוש מקום." : "לא נמצא דבר בסינון הזה. <b>הכול</b> מחפש בכל המקורות.");
+    line(null, scope === "all" || scope === "place" ? `אין כלים או שכבות בשם הזה. ${ENTER()}: חיפוש מקום.` : "לא נמצא דבר בסינון הזה. <b>הכול</b> מחפש בכל המקורות.");
     if (q.length >= 3 && emptySent !== q && catalogue && places) { emptySent = q; document.dispatchEvent(new CustomEvent("topo:search-empty")); }
   }
   if (counts.parcel) line(null, `גושים: ${parcels.credit()}. חלקות: דרך <a href="https://www.over.org.il/projects/nadlan" target="_blank" rel="noopener">גרסאות לעם</a>`, "credit");
   if (vs && !ll && !pc && (scope === "all" || scope === "place" || scope === "over" || org)) {
-    line(null, `<b>Enter</b>: חיפוש מקום גם ב-OpenStreetMap${featDown ? "" : " ובתוך שכבות OVER"}`, "hint");
+    line(null, `${ENTER()}: חיפוש מקום גם ב-OpenStreetMap${featDown ? "" : " ובתוך שכבות OVER"}`, "hint");
   }
   if (!vs && org && !catalogue) line(group("over", `שכבות מ${org.name}`), overlayers.catalogueFailed() ? "שכבות OVER אינן זמינות כרגע." : '<span class="loading">טוען את רשימת השכבות...</span>');
   if (!vs && scope === "layer") line(null, "הקלידו כדי לחפש גם בכ-1,500 שכבות של OVER.", "hint");
@@ -586,14 +588,15 @@ function drawRecent() {
     $("sr-clear").onmousedown = (e) => e.preventDefault();
     $("sr-clear").onclick = () => { try { localStorage.removeItem(RECENT); } catch {} update(); };
   } else {
-    line(null, 'הקלידו שם של מקום, נ"צ, גוש וחלקה, כלי (למשל "ניקוז") או שכבה (למשל "מקלטים"). <kbd>Ctrl</kbd>+<kbd>K</kbd> מגיע לכאן מכל מקום.', "hint");
+    line(null, 'הקלידו שם של מקום, נ"צ, גוש וחלקה, כלי (למשל "ניקוז") או שכבה (למשל "מקלטים").<span class="kbd-only"> <kbd>Ctrl</kbd>+<kbd>K</kbd> מגיע לכאן מכל מקום.</span>', "hint");
   }
 }
 
 // ---------- picking ----------
 function close(clear) {
   show(false);
-  if (clear) { $("q").value = ""; scope = "all"; }
+  // a pick ends the filter too, and the box says so (docs/mobile-ux-plan.md A7)
+  if (clear) { $("q").value = ""; scope = "all"; $("q").placeholder = PLACEHOLDER; }
 }
 function pick(o) {
   close(o.kind !== "more");
@@ -748,6 +751,8 @@ export function open(sc = "all", q = "") {
 
 export function init(m, h) {
   map = m; hooks = h;
+  // phones: a shorter hint that fits the box
+  if (phone.matches) $("q").placeholder = "חיפוש מקום, כלי או שכבה";
   PLACEHOLDER = $("q").placeholder;
   parcels.init(m);
   const q = $("q");

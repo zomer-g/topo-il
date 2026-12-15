@@ -326,8 +326,8 @@ body.recording #fly-rec{pointer-events:auto}
     max-height:calc(100vh - 102px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px));max-height:calc(100dvh - 102px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px))}
   /* below two rows of room (a tall panel on a short screen) the panel covers the column */
   body.tools-hide #tools{display:none}
-  .tool{width:38px;height:38px;border-radius:11px}
-  .tgroup .tool{width:40px;height:38px;border-radius:0}
+  .tool{width:44px;height:44px;border-radius:12px}
+  .tgroup .tool{width:44px;height:44px;border-radius:0}
   /* a floating panel ends above the mode panel (which folds when one opens) */
   .pop{top:66px;left:60px;width:auto;right:12px;max-height:calc(100% - 74px - var(--sb) - var(--sheet-h,0px))}
   #cam{width:auto}
@@ -1007,3 +1007,26 @@ html.sdk-nocard body[data-mode="explore"] #sheet{display:none}
 #ov-orgs{margin:6px 0 2px}
 #ov-orgs .chip{font:inherit;font-size:12.5px;cursor:pointer}
 #ov-orgs .chip:first-child{font-weight:700;border-color:var(--accent);color:var(--accent)}
+
+/* ---------- touch screens: tap targets near 44 px (docs/mobile-ux-plan.md A3) ----------
+   Layer rows were 17 px tall, the chip's opacity and settings buttons 10 to 15 px wide,
+   sliders 16 px tall. Apple asks for 44 pt, Material for 48 dp. */
+html.touch .chk{min-height:40px;margin:2px 0}
+html.touch .chk input{width:22px;height:22px}
+html.touch #layers .ly-grp>summary{min-height:44px}
+html.touch #sheet summary{min-height:36px}
+html.touch #ly-chips .ly-chip-w{min-height:38px;margin:2px 0}
+html.touch #ly-chips .ly-chip-op{min-height:38px;padding:4px 6px 4px 12px;font-size:13px}
+html.touch #ly-chips .ly-chip-op small{font-size:17px}
+html.touch #ly-chips .ly-chip-set{min-width:38px;min-height:38px;border:0;background:none;padding:0;font-size:17px}
+html.touch #ly-chips .ly-chip-w .x{width:38px;height:38px}
+html.touch .x{min-width:40px;min-height:40px}
+html.touch .chips button{min-height:36px;padding:6px 12px;font-size:13px}
+html.touch .seg button{min-height:38px}
+html.touch input[type=range]{height:32px}
+html.touch #ly-save{padding:10px 2px}
+
+/* a searched place's name heads its point card (main.js goTo) */
+#pt-name{margin:0 0 2px;font-size:17px;font-weight:700;overflow-wrap:anywhere}
+/* the link to copy by hand when the clipboard is blocked (state.js share) */
+#toast .t-field{display:block;width:100%;box-sizing:border-box;margin-top:7px;border:0;border-radius:8px;padding:7px 9px;font:inherit;font-size:13px;color:#111827;background:#fff;cursor:text}
