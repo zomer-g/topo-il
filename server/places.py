@@ -35,6 +35,8 @@ MAIN = ("setl", "area", "nat", "trail", "rail")
 SYN = [["בית חולים", "ביח", "ביהח"], ["בית ספר", "ביס", "ביהס"], ["מרכז רפואי", "המרכז הרפואי"],
        ["אוניברסיטת", "אוניברסיטה"]]
 # words that say "a railway station": dropped from the query, which then looks at stations
+# a house number, maybe with a letter (12, 9א)
+HOUSE = re.compile(r"\d{1,4}[א-ת]?")
 RAIL = ["תחנת הרכבת", "תחנת רכבת", "תחנה רכבת", "רכבת"]
 
 
@@ -89,7 +91,7 @@ def search_db(db, q, lng=34.9, lat=31.9, limit=8):
     has_num = any(w.isdigit() for w in words)
     scored = {}
 
-    def run(ws, penalty, kinds=None, boost=None):
+    def run(ws, penalty, kinds=None, boost=None, tag=None):
         if not ws:
             return
         nq = " ".join(ws)
@@ -99,6 +101,10 @@ def search_db(db, q, lng=34.9, lat=31.9, limit=8):
             # the name, the name without the article ("קריית יובל" is "קריית היובל"), the other names
             forms = [nn, " ".join(w[1:] if w.startswith("ה") and len(w) >= 4 else w for w in nn.split())]
             forms += [a for a in (alt or "").split("  ") if a]
+            # a street for a house number must carry one of the words in its own name, not only
+            # in its town ("רמת גן 5" is not every street of Ramat Gan)
+            if tag and not any((" " + f).find(" " + x) >= 0 for f in forms for x in ws):
+                continue
             match = min(match_class(f, (f + " " + c).strip(), nq, ws) for f in forms)
             kr = KIND_RANK.get(k, 5) - (3 if k == "addr" and has_num else 0) - (3 if boost and k == boost else 0)
             # another spelling costs less for a settlement or neighbourhood than for a street
@@ -110,7 +116,7 @@ def search_db(db, q, lng=34.9, lat=31.9, limit=8):
             score = (match + pen) * 10 + kr * 2 - min(imp or 0, 0.6) * 40 + dist / 100
             if i not in scored or score < scored[i][0]:
                 scored[i] = (score, {"name": name, "kind": k, "city": city or "", "lng": x, "lat": y,
-                                     "bbox": [w, s, e, n_] if w is not None else None})
+                                     "bbox": [w, s, e, n_] if w is not None else None, **(tag or {})})
 
     q1 = " ".join(words)
     rail = next((r for r in RAIL if (" " + q1 + " ").find(" " + r + " ") >= 0), None)
@@ -118,6 +124,16 @@ def search_db(db, q, lng=34.9, lat=31.9, limit=8):
         rest = (" " + q1 + " ").replace(" " + rail + " ", " ").split()
         run(rest, 0, ("rail",), "rail")
     run(words, 0)
+    # a house number OSM does not know ("מודיעין 9, אשקלון"): the streets named by the other
+    # words, carrying the number, so the browser can ask OVER's address register for the house
+    # (search.js houseLookup); without that answer the street itself is still a fair hit
+    nums = [w for w in words if HOUSE.fullmatch(w)]
+    if len(nums) == 1 and len(words) > 1:
+        rest = [w for w in words if w != nums[0]]
+        # unless OSM already has that very number (not just one starting with it: 91 for 9)
+        if not any(v[1]["kind"] == "addr" and v[0] < 25 and norm(v[1]["name"]).split()[-1:] == nums[:1]
+                   for v in scored.values()):
+            run(rest, 0, ("street",), "street", {"num": nums[0]})
     vs = variants(words)[:40]
     strong = sum(1 for v in scored.values() if v[0] < 25)
     for v in vs:

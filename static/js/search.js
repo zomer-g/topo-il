@@ -297,11 +297,56 @@ function askIndex(q) {
     if (!d.ready) return;
     idx = { q: k, items: d.r.map((x) => ({ p: { ...x, idx: true, key: norm(x.name) } })) };
     if (!$("sr").hidden && norm($("q").value.trim()) === k) update(true);
+    houseLookup(k);
   }).catch((e) => {
     if (idxCtl === ctl) idxCtl = null;
     if (e && e.name === "AbortError") return;
     if (e === 404) idxDown = true;   // an older server without the endpoint
   });
+}
+// A house number OSM does not have ("מודיעין 9, אשקלון"): the index answers the street with
+// `num`, and OVER's address register (GovMap, the address register and municipal layers, about
+// 770k points) gives the house: /api/nadlan/lookup?city=&street=&number= (CORS *, about 0.3 to
+// 1.5 s). The house goes first; without it the street row says the number was not found.
+// Only the street, town and number go to OVER, as the parcel lookups do.
+const OVER = localStorage.getItem("bld-api") || "https://www.over.org.il";
+const houses = new Map();   // "town|street|number" -> {lng, lat} or null
+let houseCtl = null;
+function houseLookup(k) {
+  const st = idx.items.find((x) => x.p.num && x.p.kind === "street");
+  if (!st) return;
+  const p = st.p, town = (p.city || "").split(",")[0].replace(/[-–—־]/g, " ").replace(/\s+/g, " ").trim();
+  if (!town) return;
+  const key = `${town}|${p.name}|${p.num}`;
+  const put = (a) => {
+    if (idx.q !== k) return;
+    if (a) {
+      const name = `${p.name} ${p.num}`;
+      idx.items.unshift({ p: { name, kind: "addr", city: p.city, lng: a.lng, lat: a.lat, bbox: null, idx: true, over: true, key: norm(name) } });
+    } else p.miss = true;
+    if (!$("sr").hidden && norm($("q").value.trim()) === k) update(true);
+  };
+  if (houses.has(key)) return put(houses.get(key));
+  if (houseCtl) houseCtl.abort();
+  const ctl = (houseCtl = new AbortController());
+  const m = /^(\d+)(\D?)$/.exec(p.num), n = +m[1], suf = m[2] || null;
+  fetch(`${OVER}/api/nadlan/lookup?` + new URLSearchParams({ city: town, street: p.name, number: p.num, fields: "addresses", limit: "10" }), { signal: ctl.signal })
+    .then((r) => (r.ok ? r.json() : Promise.reject(r.status))).then((j) => {
+      if (houseCtl === ctl) houseCtl = null;
+      // that house on that street, near the street the index found (OVER's town match is loose)
+      const near = (a) => Math.abs(a.lat - p.lat) < 0.03 && Math.abs(a.lon - p.lng) < 0.035;
+      const all = (j.data || []).flatMap((d) => (d.identity && d.identity.addresses) || d.addresses || [])
+        .filter((a) => a.house === n && a.lat != null && norm(a.street || "") === norm(p.name) && near(a));
+      const a = all.find((x) => (x.suffix || null) === suf && !x.entrance) || all.find((x) => (x.suffix || null) === suf) || (suf ? null : all[0]);
+      const v = a ? { lng: +a.lon, lat: +a.lat } : null;
+      houses.set(key, v);
+      if (houses.size > 200) houses.delete(houses.keys().next().value);
+      put(v);
+    }).catch((e) => {
+      if (houseCtl === ctl) houseCtl = null;
+      if (e && e.name === "AbortError") return;
+      put(null);
+    });
 }
 // the local names (MAPI, CBS) and the index's in one list: local names that start with the whole query first
 // (the name itself or its start), then the index in its own order, then the other local
@@ -431,7 +476,7 @@ function update(keep = false) {
   if (counts.place) {
     const shownP = res.place.items.map((x) => x.p);
     const local = shownP.filter((p) => !p.idx);
-    line(null, [local.length ? placenames.credit(local) : "", shownP.some((p) => p.idx) ? '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' : ""].filter(Boolean).join(" · "), "credit");
+    line(null, [local.length ? placenames.credit(local) : "", shownP.some((p) => p.idx && !p.over) ? '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' : "", shownP.some((p) => p.over) ? 'כתובות: <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>' : ""].filter(Boolean).join(" · "), "credit");
   }
   const n = Object.values(counts).reduce((a, b) => a + b, 0);
   if (vs && !n) {
@@ -476,7 +521,8 @@ function drawItem(g, k, it) {
   if (k === "place") {
     const p = it.p;
     if (p.idx) {
-      const what = IDX_KIND[p.kind], sub = [what, p.city].filter(Boolean).join(", ");
+      const what = IDX_KIND[p.kind];
+      const sub = [what, p.city].filter(Boolean).join(", ") + (p.miss ? ` · מספר ${p.num} לא נמצא` : "");
       const bbox = p.bbox ? [p.bbox[1], p.bbox[3], p.bbox[0], p.bbox[2]] : null;   // [s, n, w, e] as Nominatim
       return placeRow(g, { name: p.name, sub, lng: p.lng, lat: p.lat, bbox, kind: "place_idx" });
     }
