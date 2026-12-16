@@ -1,11 +1,14 @@
-// Route files from the user's device (KML, KMZ, GPX, GeoJSON), shown on the map.
+// Route files from the user's device (KML, KMZ, GPX, GeoJSON), shown on the map. Files that
+// look like GIS layers (a Shapefile, a CSV, areas, attributes) go to filelayers.js instead
+// (opts.takeLayers), and the files pane lists those layers too (#fl-list).
 // A tool, not a mode: the files stay on the map in every mode, listed in their
 // own floating panel (#trk-pop) with a colour, a name and a remove button.
 // Each track offers the existing tools: terrain section (section.js), climb and
 // descent from our DEM (section.measure), a flight along it (flight.loadPath)
 // and a GPX download. Files are read in the browser only (trackfiles.js).
 import { $, fmt, notify, toastOk, toastErr, call, emptyFC } from "./util.js";
-import { parseFile, simplifyTo, ACCEPT } from "./trackfiles.js";
+import { parseFile, simplifyTo } from "./trackfiles.js";
+import { LAYER_ACCEPT } from "./gisfiles.js";
 import * as section from "./section.js";
 import * as flight from "./flight.js";
 import * as state from "./state.js";
@@ -23,16 +26,19 @@ const touchUI = matchMedia("(hover: none)").matches;
 const phone = matchMedia("(max-width: 760px)");
 
 const HTML = `
-  <div class="ph"><b>קבצי מסלול</b><button id="trk-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
+  <div class="ph"><b>קבצים במפה</b><button id="trk-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
   <p class="hint" id="trk-hint"></p>
   <ul class="trk-list" id="trk-list"></ul>
+  <h4 class="fl-h" id="fl-list-h" hidden>שכבות מקבצים</h4>
+  <ul class="trk-list" id="fl-list"></ul>
   <div class="actions">
     <button class="btn" id="trk-open">פתיחת קובץ</button>
     <button class="btn quiet end" id="trk-clear" hidden>ניקוי</button>
   </div>
-  <input type="file" id="trk-input" accept="${ACCEPT}" multiple hidden>
+  <input type="file" id="trk-input" accept="${LAYER_ACCEPT}" multiple hidden>
   <details class="about"><summary>על הקבצים</summary>
-    <p class="fine">KML, KMZ, GPX ו-GeoJSON: מסלולים, קווים, מצולעים (כקו המתאר שלהם) ונקודות ציון עם השמות שלהן. הקובץ נקרא בדפדפן ולא נשלח לשרת.</p>
+    <p class="fine">מסלול (GPX, KML, KMZ, GeoJSON) מוצג כקו עם הכלים של המסלול: חתך שטח, עלייה וירידה, טיסה לאורכו. שכבת GIS (Shapefile בקובץ zip או shp עם dbf ו-prj, GeoJSON, KML או CSV עם קואורדינטות) מוצגת כשכבה: שטחים צבועים, צבע לפי שדה, וכל השדות בלחיצה במצב חקירה. קואורדינטות ברשת ישראל (ITM) מומרות מעצמן.</p>
+    <p class="fine">הקובץ נקרא בדפדפן ולא נשלח לשרת. שכבה נשמרת רק בדפדפן הזה, עד שמסירים אותה.</p>
     <p class="fine">האורך, העלייה והירידה מחושבים ממודל הגבהים של האתר ולא מהגבהים שבקובץ, כמו בחתך השטח. מחוץ לתחום המודל אין גבהים, אבל המסלול מוצג.</p>
     <p class="fine">מסלול ארוך מאוד מפושט להצגה. קישור השיתוף כולל רק עותק מפושט של כמה מסלולים ראשונים.</p>
   </details>`;
@@ -49,8 +55,8 @@ export function init(m, o = {}) {
   document.body.appendChild(drop);
 
   $("trk-hint").textContent = touchUI
-    ? "פתחו קובץ KML, KMZ, GPX או GeoJSON מהטלפון. הקובץ נשאר במכשיר."
-    : "פתחו קובץ KML, KMZ, GPX או GeoJSON, או גררו אותו אל המפה. הקובץ נשאר במחשב.";
+    ? "פתחו מסלול (GPX, KML) או שכבת GIS (Shapefile, GeoJSON, KML, CSV) מהטלפון. הקובץ נשאר במכשיר."
+    : "פתחו מסלול (GPX, KML) או שכבת GIS (Shapefile, GeoJSON, KML, CSV), או גררו אותו אל המפה. הקובץ נשאר במחשב.";
   $("btn-files").onclick = () => (pop.hidden ? open() : close());
   $("trk-close").onclick = close;
   $("trk-open").onclick = () => $("trk-input").click();
@@ -101,7 +107,10 @@ function close() {
 }
 
 // ---------- loading ----------
-async function load(list) {
+export async function load(list) {
+  if (!list.length) return;
+  // GIS layers first (filelayers.js); what is left are routes
+  if (opts.takeLayers) list = await opts.takeLayers(list);
   if (!list.length) return;
   let added = null;
   for (const f of list) {
@@ -116,7 +125,7 @@ async function load(list) {
       continue;
     }
     done();
-    added = add({ name: f.name.replace(/\.(kml|kmz|gpx|geojson|json)$/i, ""), ...r });
+    added = add({ name: f.name.replace(/\.(kml|kmz|gpx|geojson|json)$/i, ""), ...r, src: f });
   }
   if (!added) return;
   // on a phone the panel covers the map: close it so the file can be seen (the tool button reopens the list)
@@ -128,9 +137,9 @@ async function load(list) {
   else toastOk(list.length > 1 ? "הקבצים נפתחו" : "הקובץ נפתח");
 }
 
-function add({ name, lines, points, simplified, shared }) {
+function add({ name, lines, points, simplified, shared, src }) {
   const file = {
-    id: nextId++, name: name || "קובץ", color: COLORS[nextColor++ % COLORS.length], shared: !!shared, simplified,
+    id: nextId++, name: name || "קובץ", color: COLORS[nextColor++ % COLORS.length], shared: !!shared, simplified, src,
     lines: lines.map((l, i) => ({
       name: l.name || (lines.length > 1 ? "מסלול " + (i + 1) : ""),
       parts: l.parts,
@@ -243,9 +252,12 @@ function render() {
     }
     const act = document.createElement("div");
     act.className = "row trk-act";
-    act.innerHTML = `<button class="btn ghost" data-a="fit">התמקדות</button>${nl ? '<button class="btn ghost" data-a="gpx">הורדת GPX</button>' : ""}`;
+    act.innerHTML = `<button class="btn ghost" data-a="fit">התמקדות</button>${nl ? '<button class="btn ghost" data-a="gpx">הורדת GPX</button>' : ""}`
+      + (f.src && opts.toLayer ? '<button class="btn ghost" data-a="layer" title="פתיחה כשכבת GIS: שטחים צבועים, צבע לפי שדה וכל השדות בלחיצה">כשכבה</button>' : "");
     act.querySelector('[data-a="fit"]').onclick = () => { fit(f); if (phone.matches) close(); };
     if (nl) act.querySelector('[data-a="gpx"]').onclick = () => gpx(f);
+    const asLayer = act.querySelector('[data-a="layer"]');
+    if (asLayer) asLayer.onclick = async () => { if (await opts.toLayer(f.src)) remove(f); };
     li.appendChild(act);
     ul.appendChild(li);
   }
