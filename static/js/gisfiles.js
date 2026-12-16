@@ -13,6 +13,17 @@ const SHP_PARTS = new Set(["shp", "dbf", "shx", "prj", "cpg", "qpj", "sbn", "sbx
 export class GisError extends Error {}
 const fail = (m) => { throw new GisError(m); };
 
+// Limits, so that a hostile or broken file can only fail with a message, never hang or exhaust
+// the tab: counts and lengths in the file are checked against the bytes actually there, zips
+// unpack within a budget (trackfiles.js), XML may carry no DTD, nesting is bounded, and what
+// reaches the map, the card and the browser's storage is capped and plain text.
+const MAX_FEATURES = 300000;
+const MAX_VERTICES = 6000000;
+const MAX_PROPS = 200;          // fields per item
+const MAX_KEY = 100, MAX_VALUE = 5000;
+const MAX_ZIP_LAYERS = 12;
+const ZIP_BUDGET = 400e6;       // bytes unpacked from one zip in all
+
 const extOf = (name) => (/\.([^./\\]+)$/.exec(name || "") || [, ""])[1].toLowerCase();
 const baseOf = (name) => String(name || "").replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "").replace(/\.shp$/i, "");
 
@@ -72,10 +83,37 @@ export async function readLayers(g) {
 }
 
 function finish(name, fc, declared) {
-  fc.features = fc.features.filter((f) => f.geometry);
+  fc.features = fc.features.filter((f) => f && f.geometry && typeof f.geometry === "object");
   if (!fc.features.length) fail(`לא נמצאו ב-${name} פריטים עם מיקום`);
+  if (fc.features.length > MAX_FEATURES) fail(`ב-${name} יש ${fc.features.length.toLocaleString("he-IL")} פריטים, יותר ממה שהדפדפן יכול להציג (עד ${MAX_FEATURES.toLocaleString("he-IL")}). אפשר לחתוך את השכבה לאזור קטן יותר`);
+  let v = 0;
+  const count = (c, d) => { if (d > 4 || !Array.isArray(c)) return; if (typeof c[0] === "number") { v++; return; } for (const x of c) { count(x, d + 1); if (v > MAX_VERTICES) return; } };
+  for (const f of fc.features) {
+    count(f.geometry.coordinates, 0);
+    if (f.geometry.type === "GeometryCollection") for (const g of f.geometry.geometries || []) count(g && g.coordinates, 0);
+    if (v > MAX_VERTICES) fail(`${name} מפורט מדי לדפדפן (יותר מ-${(MAX_VERTICES / 1e6).toLocaleString("he-IL")} מיליון נקודות). אפשר לפשט את השכבה או לחתוך אותה`);
+  }
+  for (const f of fc.features) f.properties = clean(f.properties);
   const crs = toWgs84(fc, declared);
   return { name, fc: { type: "FeatureCollection", features: fc.features }, crs };
+}
+
+// properties as the map and the card get them: plain values, bounded, no "__proto__"
+function clean(p) {
+  const out = {};
+  if (!p || typeof p !== "object") return out;
+  let n = 0;
+  for (const k of Object.keys(p)) {
+    if (k === "__proto__" || n >= MAX_PROPS) continue;
+    let v = p[k];
+    if (v == null || v === "") continue;
+    if (typeof v === "object") v = JSON.stringify(v);
+    if (typeof v === "string" && v.length > MAX_VALUE) v = v.slice(0, MAX_VALUE) + "…";
+    if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") v = String(v);
+    out[String(k).slice(0, MAX_KEY)] = v;
+    n++;
+  }
+  return out;
 }
 
 // ---------- text ----------
@@ -102,8 +140,14 @@ async function readZip(file, zipName) {
   const buf = new Uint8Array(await file.arrayBuffer());
   const entries = unzipList(buf).filter((e) => !/(^|\/)(__MACOSX|\.)/.test(e.name) && e.size > 0);
   const byExt = (x) => entries.filter((e) => extOf(e.name) === x);
-  const get = async (e) => new Uint8Array(await unzipEntry(buf, e));
-  const shps = byExt("shp");
+  let budget = ZIP_BUDGET;
+  const get = async (e) => {
+    const b = new Uint8Array(await unzipEntry(buf, e, Math.min(budget, 300e6)));
+    budget -= b.length;
+    if (budget <= 0) fail(`${zipName} גדול מדי כשהוא פתוח (מעל ${Math.round(ZIP_BUDGET / 1e6)} מגה-בייט)`);
+    return b;
+  };
+  const shps = byExt("shp").slice(0, MAX_ZIP_LAYERS);
   if (shps.length) {
     const out = [];
     for (const s of shps) {
@@ -124,7 +168,10 @@ async function readZip(file, zipName) {
   }
   const x = extOf(other.name), text = decode(await get(other)), name = baseOf(other.name);
   if (x === "csv") return [finish(name, parseCsv(text), null)];
-  if (x === "kml") return [finish(name, kmlFeatures(new DOMParser().parseFromString(text, "application/xml")), "wgs84")];
+  if (x === "kml") {
+    if (/<!(DOCTYPE|ENTITY)/i.test(text.slice(0, 65536))) fail("הקובץ מכיל הגדרות DTD, שלא נתמכות בקובץ מפה");
+    return [finish(name, kmlFeatures(new DOMParser().parseFromString(text, "application/xml")), "wgs84")];
+  }
   return [readGeoJSON(name, text)];
 }
 
@@ -153,18 +200,21 @@ function parseShp(buf, name) {
   for (let p = 100; p + 12 <= end;) {
     const len = dv.getInt32(p + 4, false) * 2, c = p + 8;
     if (len < 4 || c + len > buf.length) break;
+    if (out.length >= MAX_FEATURES) fail(`ב-${name} יש יותר מ-${MAX_FEATURES.toLocaleString("he-IL")} פריטים, יותר ממה שהדפדפן יכול להציג`);
     const t = dv.getInt32(c, true);
     let g = null;
-    if (t === 1 || t === 11 || t === 21) g = { type: "Point", coordinates: xy(c + 4) };
-    else if (t === 8 || t === 18 || t === 28) {
+    // every count is checked against the record's own length before it is read
+    if ((t === 1 || t === 11 || t === 21) && len >= 20) g = { type: "Point", coordinates: xy(c + 4) };
+    else if ((t === 8 || t === 18 || t === 28) && len >= 40 && dv.getInt32(c + 36, true) >= 0 && 40 + 16 * dv.getInt32(c + 36, true) <= len) {
       const n = dv.getInt32(c + 36, true), pts = [];
       for (let i = 0; i < n; i++) pts.push(xy(c + 40 + 16 * i));
       g = n === 1 ? { type: "Point", coordinates: pts[0] } : n ? { type: "MultiPoint", coordinates: pts } : null;
-    } else if ([3, 13, 23, 5, 15, 25].includes(t)) {
+    } else if ([3, 13, 23, 5, 15, 25].includes(t) && len >= 44 && dv.getInt32(c + 36, true) >= 0 && dv.getInt32(c + 40, true) >= 0
+      && 44 + 4 * dv.getInt32(c + 36, true) + 16 * dv.getInt32(c + 40, true) <= len) {
       const np = dv.getInt32(c + 36, true), n = dv.getInt32(c + 40, true), o = c + 44 + 4 * np;
       const rings = [];
       for (let i = 0; i < np; i++) {
-        const a = dv.getInt32(c + 44 + 4 * i, true), b = i + 1 < np ? dv.getInt32(c + 48 + 4 * i, true) : n;
+        const a = Math.max(0, Math.min(n, dv.getInt32(c + 44 + 4 * i, true))), b = i + 1 < np ? Math.max(a, Math.min(n, dv.getInt32(c + 48 + 4 * i, true))) : n;
         const r = [];
         for (let k = a; k < b; k++) r.push(xy(o + 16 * k));
         if (r.length >= 2) rings.push(r);
@@ -191,8 +241,10 @@ function polygon(rings) {
   const polys = [], holes = [];
   for (const r of rings) (area(r) >= 0 ? polys.push([r]) : holes.push(r));   // >= 0: clockwise
   if (!polys.length) return rings.length === 1 ? { type: "Polygon", coordinates: rings } : { type: "MultiPolygon", coordinates: rings.map((r) => [r]) };
+  // a hostile file with a million rings must not take minutes: past this, holes go with the first ring
+  const cheap = polys.length * holes.length > 2e6;
   for (const h of holes) {
-    const home = polys.find((p) => inside(h[0], p[0]));
+    const home = cheap ? polys[0] : polys.find((p) => inside(h[0], p[0]));
     if (home) home.push(h); else polys.push([h]);
   }
   return polys.length === 1 ? { type: "Polygon", coordinates: polys[0] } : { type: "MultiPolygon", coordinates: polys };
@@ -201,7 +253,9 @@ function polygon(rings) {
 function parseDbf(buf, label) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   if (buf.length < 32) return [];
-  const n = dv.getUint32(4, true), hl = dv.getUint16(8, true), rl = dv.getUint16(10, true);
+  const hl = dv.getUint16(8, true), rl = dv.getUint16(10, true);
+  if (hl < 33 || hl > buf.length || rl < 1) return [];   // a broken header: places without attributes
+  const n = Math.min(dv.getUint32(4, true), Math.floor((buf.length - hl) / rl));
   // the encoding: the .cpg, else language driver 0x7D (Hebrew Windows), else UTF-8 if all of it decodes, else windows-1255
   let enc = label || (buf[29] === 0x7d ? "windows-1255" : null);
   if (!enc) {
@@ -215,6 +269,7 @@ function parseDbf(buf, label) {
   for (let o = 32; o + 32 <= hl && buf[o] !== 0x0d; o += 32) {
     let e = o; while (e < o + 11 && buf[e]) e++;
     fields.push({ name: dec.decode(buf.subarray(o, e)).trim() || "שדה " + (fields.length + 1), type: String.fromCharCode(buf[o + 11]).toUpperCase(), len: buf[o + 16] });
+    if (fields.length >= MAX_PROPS) break;
   }
   // names twice (ArcGIS cuts at 10 characters): keep both
   const seen = new Map();
@@ -229,7 +284,7 @@ function parseDbf(buf, label) {
     const props = {};
     let o = base + 1;
     for (const f of fields) {
-      const a = o, b = o + f.len; o = b;
+      const a = o, b = Math.min(o + f.len, base + rl); o = b;
       let v;
       if (f.type === "N" || f.type === "F") {
         const t = ascii(a, b).trim();
@@ -417,6 +472,7 @@ export function parseWkt(s) {
   const read = () => {
     const out = [];
     pos++; depth++;
+    if (depth > 4) throw new Error("too deep");
     let cur = "";
     const flush = () => { const t = cur.trim(); if (t) { const v = t.split(/\s+/).map(Number); if (v.length >= 2 && Number.isFinite(v[0]) && Number.isFinite(v[1])) out.push([v[0], v[1]]); } cur = ""; };
     while (pos < body.length) {
