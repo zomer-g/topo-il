@@ -42,7 +42,7 @@
     eco: { q: "b=sat", v: ["12/33.07/35.61/0/45", "12/32.67/34.98/0/50"] },
     avi: { q: "air=on:1", v: ["11.2/32.0/34.86/0/50", "11.5/32.8/35.03/0/50"] },
     law: { q: "b=streets&pl=on:tabu-verdicts", v: ["12/31.78/35.2/0/30", "12/32.07/34.8/0/30"] },
-    welfare: { q: "b=streets&pl=on:welfare-coverage", v: ["9.5/32.0/34.95/0/0", "10/32.75/35.15/0/0", "10/31.3/34.85/0/0"] }
+    welfare: { q: "b=streets&wf=on:1", v: ["11/32.07/34.8/0/0", "11/32.8/35.02/0/0", "11.5/31.78/35.2/0/0"] }
   };
   var prof = "", u = new URLSearchParams(location.search), p = u.get("p");
   try { prof = localStorage.getItem("topo-profile") || ""; } catch (e) {}
@@ -330,6 +330,22 @@
       <div class="legend re-legend" id="re-legend"></div>
       <p class="fine">מקור: מאגר עסקאות הנדל"ן של רשות המסים, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>. המחיר מנורמל לפי החלק הנמכר. "שינוי" משווה לתקופה באותו אורך שלפניה, רק כשבשתיהן יש 5 עסקאות לפחות. שכונות ואזורים סטטיסטיים כוללים את החלקות שמרכזן בתוכם. זה שווי מדווח ולא הערכת שמאי.</p>
     </div>
+    <label class="chk" title="כל המסגרות שבפיקוח משרד הרווחה: מעונות יום, מועדוניות, מרכזים טיפוליים, פנימיות, מועדונים לאזרחים ותיקים, תעסוקה מוגנת, הוסטלים, מרכזים למניעת אלימות, עם סינון לפי קהל יעד, סוג, בעלות וארגון"><input type="checkbox" id="ly-wf" data-name="מסגרות רווחה"> מסגרות רווחה</label>
+    <div id="ly-wf-opts" class="sat-opts wf-opts" hidden>
+      <p class="fine" id="wf-status"></p>
+      <div class="wf-aud" id="wf-aud" role="group" aria-label="קהל יעד"></div>
+      <select id="wf-type" aria-label="סוג המסגרת"></select>
+      <select id="wf-own" aria-label="בעלות"></select>
+      <select id="wf-org" aria-label="ארגון מפעיל"></select>
+      <div class="seg small" id="wf-gen" role="group" aria-label="מיועדת ל">
+        <button type="button" data-g="0" class="on">כולם</button>
+        <button type="button" data-g="1" title="רק מסגרות שמסומנות לבנים וגברים (מעטות מסומנות)">בנים וגברים</button>
+        <button type="button" data-g="2" title="רק מסגרות שמסומנות לבנות ונשים (מעטות מסומנות)">בנות ונשים</button>
+      </div>
+      <input type="search" id="wf-q" placeholder="חיפוש בשם, סוג, ארגון או יישוב" aria-label="חיפוש מסגרת">
+      <button type="button" class="btn ghost" id="wf-clear" hidden>ניקוי הסינון</button>
+      <p class="fine">בזום רחוק המסגרות מתקבצות, והמספר הוא כמה מסגרות בקבוצה. הצבע לפי קהל היעד והגודל לפי הקיבולת. נקודה חיוורת: מיקום משוער. לחיצה על קבוצה מתקרבת אליה, ולחיצה על מסגרת במצב חקירה פותחת את הכרטיס שלה. מקור: <a href="https://data.gov.il/he/datasets/ministry_of_social_affairs/welfare-frames" target="_blank" rel="noopener">משרד הרווחה והביטחון החברתי</a>, דרך <a href="https://www.over.org.il/versions/7820e576-fdba-4c73-85e6-2258c125cc5b" target="_blank" rel="noopener">גרסאות לעם</a>. שמות המנהלים וטלפונים ניידים לא מוצגים.</p>
+    </div>
   </details>
   <details class="ly-grp" id="lg-agri" data-g="agri">
     <summary><span class="lg-t">חקלאות, יער וקרקע</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
@@ -461,6 +477,7 @@
     <!-- one card for a click: the point above, then what lies under it (docs/ux-research.md) -->
     <div id="wx-card" class="feat-card" hidden></div>
     <div id="rr-card" class="feat-card" hidden></div>
+    <div id="wf-card" class="feat-card" hidden></div>
     <div id="air-card" class="air-card feat-card" hidden></div>
     <div id="ov-card" class="ov-pop feat-card" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
     <div id="mt-card" class="ov-pop feat-card" hidden><button class="x" id="mt-card-x" aria-label="סגירה"></button><div id="mt-card-body"></div></div>
