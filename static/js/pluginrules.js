@@ -27,7 +27,7 @@ const LAYER_KEYS = new Set(["type", "paint", "layout", "filter", "minzoom", "max
 const TOP_KEYS = new Set(["id", "name", "description", "tags", "author", "source", "license", "license_url", "credit", "embed",
   "data", "layers", "legend", "card", "profiles", "group", "updated"]);
 const GROUPS = new Set(["terrain", "hike", "live", "city", "agri", "water", "sat", "law", "sci"]);   // the layers pane subject a plugin sits under
-const PROFILES = new Set(["ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco", "avi", "law", "welfare"]);
+const PROFILES = new Set(["ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco", "avi", "law", "welfare", "env"]);
 const FORMATS = new Set(["date", "datetime", "round0", "round1", "round2"]);
 const SECRET = /[?&](key|apikey|api_key|token|access_token|secret|sig|signature)=/i;
 const ID = /^[a-z0-9][a-z0-9-]{2,39}$/;

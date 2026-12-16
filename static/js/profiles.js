@@ -226,6 +226,36 @@ export const PROFILES = {
       { name: "מדד חברתי-כלכלי", q: "b=streets&wf=on:1&ov=i:append_cbs_pub_file_afb48290_5fa5cab4", title: "כל מסגרות הרווחה על רקע המדד החברתי-כלכלי של הלמ\"ס לאזורים סטטיסטיים" },
     ],
   },
+  env: {
+    page: "/environment",
+    name: "איכות סביבה",
+    // time-lapse shows quarries, landfills and building over the years; measure for distances to a source
+    tools: ["measure", "timelapse", "section"],
+    layers: [["ly-aq", "איכות אוויר עכשיו"],
+      ["ov:govmap_239769_6d4ecf1a_48a7c786", "מפל\"ס: פליטות מפעלים לסביבה (2025)"],
+      ["ov:append_digumi_arubut_d99c8003", "זיהום אוויר מארובות (דיגומים)"],
+      ["ov:govmap_282_0a6de12a_86357bef", "פליטות תחמוצות חנקן מכבישים"],
+      ["sat-ai", "אירוסולים מהלוויין"],
+      ["ov:govmap_251076_581d30c1_0e8a612a", "קרקעות מזוהמות"],
+      ["ov:govmap_210792_54304519_4055a6d4", "מערומים ואתרי פסולת"],
+      ["ov:govmap_230865_f405490b_ce2a9ee8", "אתרי טיפול וסילוק פסולת"],
+      ["ov:govmap_220946_6e973cc6_e097df4b", "חציבה וכרייה פעילה"],
+      ["ov:govmap_288_429214b3_ef68e16e", "אסבסט בקרקעות הגליל המערבי"],
+      ["ov:govmap_227909_6c9d91fc_8cc57da1", "איכות המים בנחלים"],
+      ["ov:govmap_274_861d6a66_214ba8b4", "מקורות זיהום נחלים"],
+      ["ov:govmap_218356_9da45fad_c6a042cb", "מדד חוף נקי"],
+      ["ov:govmap_233969_c7f06af6_dbd91d3f", "אנטנות סלולריות פעילות"],
+      ["ov:govmap_287_1225646d_8034ebb9", "סקר ראדון"],
+      ["ov:govmap_301_6b519171_91b518f8", "חשיפה לרעש משדות תעופה"],
+      ["ov:append_climate_risks_layer_16eb4d35_8a368bc4", "עומס חום באזור סטטיסטי"]],
+    sets: [
+      { name: "אוויר", q: "b=streets&aq=on:1&ov=i:govmap_239769_6d4ecf1a_48a7c786.append_digumi_arubut_d99c8003.govmap_282_0a6de12a_86357bef", title: "איכות האוויר עכשיו בתחנות הניטור, המפעלים במרשם הפליטות לסביבה, דיגומי ארובות ופליטות תחמוצות חנקן מכבישים" },
+      { name: "קרקע ופסולת", q: "b=sat&ov=i:govmap_251076_581d30c1_0e8a612a.govmap_210792_54304519_4055a6d4.govmap_230865_f405490b_ce2a9ee8.govmap_220946_6e973cc6_e097df4b.govmap_288_429214b3_ef68e16e", title: "קרקעות מזוהמות, מערומים ואתרי פסולת, אתרי טיפול וסילוק פסולת, חציבה וכרייה פעילה, ואסבסט בקרקעות הגליל המערבי" },
+      { name: "נחלים וחופים", q: "b=streets&ov=i:govmap_227909_6c9d91fc_8cc57da1.govmap_274_861d6a66_214ba8b4.govmap_218356_9da45fad_c6a042cb", title: "איכות המים בנחלים, מקורות הזיהום שלהם, ומדד חוף נקי" },
+      { name: "קרינה ורעש", q: "b=streets&ov=i:govmap_233969_c7f06af6_dbd91d3f.govmap_287_1225646d_8034ebb9.govmap_301_6b519171_91b518f8", title: "אנטנות סלולריות פעילות, סקר הראדון, והחשיפה לרעש משדות התעופה" },
+      { name: "עומס חום", q: "b=streets&ov=i:append_climate_risks_layer_16eb4d35_8a368bc4.append_climate_risks_layer_084db05d_2ed35d0b.append_climate_risks_layer_a6a7f307_d27917bc", title: "עומס החום הממוצע בכל אזור סטטיסטי, ופגיעות המבוגרים והילדים הקטנים לעומס חום" },
+    ],
+  },
 };
 
 let cur = "";
@@ -350,7 +380,7 @@ function layersSync() {
 }
 // the subject group (static/index.html, .ly-grp) a profile's OVER layers join
 const OV_GROUP = { ride: "hike", hike: "hike", tree: "agri", agri: "agri", hydro: "water", plan: "city", edu: "city",
-  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city" };
+  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci" };
 // a toggle moves with what follows it up to the next toggle (its option block, notes)
 const unit = (lab) => {
   const u = [lab];
@@ -458,7 +488,7 @@ function setChip(name, title, q, cls) {
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "pl", "realestate", "buildings", "wf"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq"];
 function applyStart(q) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);
