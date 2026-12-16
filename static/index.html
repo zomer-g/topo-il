@@ -255,6 +255,14 @@
       <button type="button" class="btn ghost" id="rr-open" hidden>הצגת הנגן</button>
       <p class="fine">התמונות של מכ"ם הגשם של <a href="https://ims.gov.il/he/RadarSatellite" target="_blank" rel="noopener">השירות המטאורולוגי</a>, כפי שהן מתפרסמות באתר שלו. לחיצה על המפה במצב חקירה מראה את עוצמת הגשם בנקודה, בקירוב. השירות המטאורולוגי אינו אחראי לפרסום כאן.</p>
     </div>
+    <label class="chk" title="מדד איכות האוויר וריכוזי המזהמים בתחנות הניטור של המשרד להגנת הסביבה, המדידה האחרונה, מתעדכן כל שעה"><input type="checkbox" id="ly-aq" data-name="איכות אוויר עכשיו"> איכות אוויר עכשיו</label>
+    <div id="ly-aq-opts" class="sat-opts" hidden>
+      <div class="seg small" id="aq-metric" role="group" aria-label="מה כתוב על התחנות">
+        <button data-m="i" class="on">מדד</button><button data-m="PM2.5">PM2.5</button><button data-m="PM10">PM10</button><button data-m="NO2">NO₂</button><button data-m="O3">O₃</button>
+      </div>
+      <p class="fine" id="aq-info" hidden></p>
+      <p class="fine">המדידה האחרונה בתחנות הניטור של <a href="https://air.sviva.gov.il" target="_blank" rel="noopener">המשרד להגנת הסביבה</a> ושל הגופים שמפעילים אותן, כפי שהיא מתפרסמת באתר הניטור, דרך <a href="https://www.over.org.il/sources/air_sviva" target="_blank" rel="noopener">גרסאות לעם</a>. לחיצה על תחנה במצב חקירה מראה את כל המדידות שלה.</p>
+    </div>
     <label class="chk" title="מטוסים, מסוקים וטיסות בשמי ישראל וסביבתה, לפי מה שהם משדרים (adsb.lol)"><input type="checkbox" id="ly-air" data-name="מטוסים עכשיו"> מטוסים עכשיו</label>
     <div id="ly-air-opts" class="sat-opts" hidden>
       <div class="seg small" id="air-mode">
@@ -477,6 +485,7 @@
     <!-- one card for a click: the point above, then what lies under it (docs/ux-research.md) -->
     <div id="wx-card" class="feat-card" hidden></div>
     <div id="rr-card" class="feat-card" hidden></div>
+    <div id="aq-card" class="feat-card" hidden></div>
     <div id="wf-card" class="feat-card" hidden></div>
     <div id="air-card" class="air-card feat-card" hidden></div>
     <div id="ov-card" class="ov-pop feat-card" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
