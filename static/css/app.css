@@ -404,6 +404,14 @@ body.recording #fly-rec{pointer-events:auto}
 /* imported route files (static/js/tracks.js); the panel itself is a shared .pop */
 #trk-pop{width:310px}
 .trk-list{list-style:none;margin:4px 0 0;padding:0}
+/* layers from the viewer's files (filelayers.js): in the files pane and in "השכבות שלי" */
+.fl-h{margin:12px 0 0;font-size:13px;color:var(--muted)}
+#fl-foot{margin:2px 0 8px}
+#fl-foot .fine{margin:2px 0 0}
+.fl-opts label.plain{display:block;font-size:13px;margin:4px 0}
+.fl-opts .fl-color input{width:44px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;vertical-align:middle;background:none}
+.fl-opts .fl-acts{flex-wrap:wrap;gap:4px;margin:6px 0 2px}
+.fl-opts .sat-classes small{color:var(--muted)}
 .trk-file{border:1.5px solid var(--line);border-inline-start:5px solid var(--c);border-radius:12px;padding:6px 10px 4px;margin:8px 0}
 .trk-h{display:flex;align-items:center;gap:7px;min-height:30px}
 .trk-h .sw{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}

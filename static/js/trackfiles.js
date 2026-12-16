@@ -5,6 +5,8 @@
 // (GPX trkseg, KML MultiGeometry, GeoJSON MultiLineString).
 // Errors are thrown with a Hebrew message for the user.
 
+import { toWgs84, crsFromGeoJSON, CrsError } from "./gisproj.js";
+
 export const ACCEPT = ".kml,.kmz,.gpx,.geojson,.json";
 const MAX_POINTS = 20000;     // per file, after simplification for display
 const MAX_WPT = 2000;
@@ -132,12 +134,12 @@ async function kmlFromZip(buf) {
   if (!kml) fail("בקובץ ה-KMZ אין קובץ KML");
   return parseXml(decodeText(await unzipEntry(buf, kml)));
 }
-function unzipList(buf) {
+export function unzipList(buf) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   // end of central directory: signature 0x06054b50, in the last 64 KB
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-  if (eocd < 0) fail("קובץ ה-KMZ פגום (לא קובץ zip תקין)");
+  if (eocd < 0) fail("הקובץ הדחוס פגום (לא קובץ zip תקין)");
   const count = dv.getUint16(eocd + 10, true);
   let p = dv.getUint32(eocd + 16, true);
   const out = [];
@@ -152,15 +154,15 @@ function unzipList(buf) {
   }
   return out;
 }
-async function unzipEntry(buf, f) {
+export async function unzipEntry(buf, f) {
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const o = f.offset;
-  if (dv.getUint32(o, true) !== 0x04034b50) fail("קובץ ה-KMZ פגום");
+  if (dv.getUint32(o, true) !== 0x04034b50) fail("הקובץ הדחוס פגום");
   const start = o + 30 + dv.getUint16(o + 26, true) + dv.getUint16(o + 28, true);
   const data = buf.subarray(start, start + f.size);
   if (f.method === 0) return data;
-  if (f.method !== 8) fail("קובץ ה-KMZ דחוס בשיטה שלא נתמכת");
-  if (typeof DecompressionStream === "undefined") fail("הדפדפן הזה לא יודע לפתוח KMZ. אפשר לחלץ ממנו את ה-KML ולפתוח אותו");
+  if (f.method !== 8) fail("הקובץ דחוס בשיטה שלא נתמכת");
+  if (typeof DecompressionStream === "undefined") fail("הדפדפן הזה לא יודע לפתוח קובץ דחוס. אפשר לחלץ את הקבצים שבו ולפתוח אותם");
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
@@ -169,6 +171,11 @@ async function unzipEntry(buf, f) {
 function parseGeoJSON(text) {
   let j;
   try { j = JSON.parse(text); } catch { fail("הקובץ פגום: ה-JSON בו לא תקין"); }
+  // rings of Israeli TM Grid (ITM) or another known grid: to WGS84 first (gisproj.js)
+  const fc = j && j.type === "FeatureCollection" ? j : j && j.type === "Feature" ? { features: [j] } : { features: [{ geometry: j }] };
+  fc.features = (fc.features || []).filter((f) => f && typeof f === "object");
+  try { toWgs84(fc, crsFromGeoJSON(j)); } catch (e) { if (e instanceof CrsError) fail(e.message); throw e; }
+  j = { type: "FeatureCollection", features: fc.features };
   const lines = [], points = [];
   const seq = (cs) => (Array.isArray(cs) ? cs.map((c) => Array.isArray(c) && pt(+c[0], +c[1], +c[2])).filter(Boolean) : []);
   const nameOf = (p) => (p && (p.name || p.Name || p.NAME || p.title || p.shem || p["שם"])) || "";

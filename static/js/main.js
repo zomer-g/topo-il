@@ -9,6 +9,7 @@ import * as exp3d from "./export3d.js";
 import * as drainage from "./drainage.js";
 import * as section from "./section.js";
 import * as tracks from "./tracks.js";
+import * as filelayers from "./filelayers.js";
 import * as flightfiles from "./flightfiles.js";
 import * as realestate from "./realestate.js";
 import * as sun from "./sun.js";
@@ -585,7 +586,7 @@ $("pt-clear").onclick = () => {
   if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
   $("pt-name").hidden = true;
   placefacts.clear();
-  for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   air.select(null);
   parcelsearch.clear();
   sheetClose(); state.touch();
@@ -727,6 +728,8 @@ const ACTS = {
   re() { layerMod("realestate", true); showPane("layers"); layerpanel.openGroupOf("ly-re"); $("ly-re").closest("label").scrollIntoView({ block: "start" }); },
   bld() { layerMod("buildings", true); showPane("layers"); layerpanel.openGroupOf("ly-bld"); $("ly-bld").closest("label").scrollIntoView({ block: "start" }); },
   cam() { $("btn-cam").click(); showPane("mode"); },
+  // a GIS layer from a file on this device (filelayers.js): the layers pane at "השכבות שלי", and the file picker
+  filelayer() { showPane("layers"); const g = $("lg-mine"); if (g) { g.open = true; $("fl-foot")?.scrollIntoView({ block: "center" }); } filelayers.pick(); },
 };
 function wireTools(root) {
   root.querySelectorAll(".tl-item").forEach((b) => (b.onclick = () => {
@@ -825,6 +828,7 @@ map.on("click", (e) => {
     overlayers.onMapClick(e);
     trails.onMapClick(e);
     plugins.onMapClick(e);
+    filelayers.onMapClick(e);
     moag.onMapClick(e);
     if (layerOn.realestate) realestate.onClick(e);
     if (layerOn.buildings) buildings.onClick(e);
@@ -1228,7 +1232,7 @@ air.init(map, {
     if (mode !== "explore") setMode("explore");
     ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
     placefacts.clear();
-    for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     showPane("mode");
     requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
   },
@@ -1295,9 +1299,17 @@ section.init(map, { sheetMin, maxzoom: meta.maxzoom });
 flightfiles.init();
 // in flight mode a dropped file becomes the flight path instead of a route file on the map
 tracks.init(map, { setMode, bounds: meta.bounds,
+  takeLayers: (files) => filelayers.take(files),
+  toLayer: async (f) => { const n = filelayers.count(); await filelayers.take([f], { force: true }); return filelayers.count() > n; },
   takeDrop: (files) => mode === "flight" && (flightfiles.open(files), true),
   dropText: () => mode === "flight" && "שחררו כדי לטוס לאורך הקובץ" });
+filelayers.init(map, {
+  showLayers: () => showPane("layers"),
+  closeFiles: () => { if (!$("trk-pop").hidden) $("trk-close").click(); },
+  toTrack: (f) => tracks.load([f]),
+});
 state.register("trk", tracks, { mode: false });
+if (!EMBED) state.register("fl", filelayers.flState, { mode: false });
 state.register("ov", overlayers, { mode: false });
 state.register("sat", satlayers, { mode: false });
 state.register("moag", moag, { mode: false });
@@ -1361,7 +1373,7 @@ search.init(map, {
   parcel(p) {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
-    for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     explorePoint({ lng: p.lng, lat: p.lat }, { fly: true });
     parcelcard.openParcel(p.id);
   },

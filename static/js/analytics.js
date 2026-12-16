@@ -22,7 +22,7 @@
 //                                          pos its place in the list (no text, no place)
 //   search_scope   scope                    a filter chip (all | place | tool | layer | over | org:<tag>)
 //   search_empty   (none)                   typing found nothing local (counted, nothing else sent)
-//   file_open      tool, ext                a route or flight file opened (type only)
+//   file_open      tool, ext                a route, layer or flight file opened (type only; tool layer: the layers pane's "פתיחת שכבה מקובץ")
 //   file_export    tool, ext                a file saved from a tool (GPX, KML, STL, PNG, video...)
 //   file_download  file_name                the DEM GeoTIFF, or the plugin skill ZIP
 //   nav_open       item                     a nav bar item; share: method (link | embed: iframe code copied)
@@ -156,7 +156,7 @@
     if (!el || !el.matches) return;
     if (el.matches("input[type=file]")) {
       var exts = [].slice.call(el.files || []).map(function (f) { return ext(f.name); }).filter(Boolean);
-      if (exts.length) gtag("event", "file_open", { tool: el.id === "fly-input" ? "flight" : "files", ext: exts.join(",") });
+      if (exts.length) gtag("event", "file_open", { tool: el.id === "fly-input" ? "flight" : el.id === "fl-input" ? "layer" : "files", ext: exts.join(",") });
       return;
     }
     // a profile's OVER rows in the layers pane (profiles.js): they open an OVER layer
