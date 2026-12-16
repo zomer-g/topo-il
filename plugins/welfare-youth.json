@@ -1,0 +1,308 @@
+{
+  "id": "welfare-youth",
+  "name": "מסגרות לנוער וצעירים בסיכון",
+  "description": "כ-840 מסגרות לנוער ולצעירים: אגף נוער וצעירים (בתים חמים, מועדונים, שילוב בתעסוקה), שיקום הנוער (מפתנים), חסות הנוער (מעונות והוסטלים), שירות המבחן לנוער, ופנימיות ישיבתיות בפיקוח המשרד. הגודל לפי הקיבולת בפועל.",
+  "tags": [
+    "רווחה",
+    "משרד הרווחה",
+    "מסגרת רווחה",
+    "מסגרות רווחה",
+    "עובדת סוציאלית",
+    "שירותים חברתיים",
+    "נוער בסיכון",
+    "צעירים",
+    "בית חם",
+    "מפתן",
+    "חסות הנוער",
+    "קידום נוער"
+  ],
+  "author": {
+    "name": "מפה לעם",
+    "url": "https://github.com/zomer-g/topo-il"
+  },
+  "source": {
+    "name": "משרד הרווחה והביטחון החברתי, data.gov.il, דרך גרסאות לעם",
+    "url": "https://www.over.org.il/versions/7820e576-fdba-4c73-85e6-2258c125cc5b"
+  },
+  "license": "gov.il",
+  "license_url": "https://www.gov.il/he/pages/terms_of_use",
+  "embed": false,
+  "updated": "2026-11-05",
+  "group": "city",
+  "profiles": [
+    "welfare"
+  ],
+  "credit": "מסגרות רווחה: משרד הרווחה והביטחון החברתי, דרך גרסאות לעם",
+  "data": {
+    "type": "geojson",
+    "url": "data/welfare-youth.geojson"
+  },
+  "layers": [
+    {
+      "type": "circle",
+      "paint": {
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          [
+            "interpolate",
+            [
+              "linear"
+            ],
+            [
+              "get",
+              "cap"
+            ],
+            0,
+            2.5,
+            50,
+            3.5,
+            300,
+            6
+          ],
+          13,
+          [
+            "interpolate",
+            [
+              "linear"
+            ],
+            [
+              "get",
+              "cap"
+            ],
+            0,
+            4,
+            20,
+            5,
+            100,
+            8,
+            500,
+            13
+          ],
+          17,
+          [
+            "interpolate",
+            [
+              "linear"
+            ],
+            [
+              "get",
+              "cap"
+            ],
+            0,
+            6,
+            20,
+            8,
+            100,
+            12,
+            500,
+            20
+          ]
+        ],
+        "circle-color": [
+          "match",
+          [
+            "get",
+            "k"
+          ],
+          "y",
+          "#16a085",
+          "r",
+          "#2e86c1",
+          "h",
+          "#c0392b",
+          "p",
+          "#8e44ad",
+          "i",
+          "#7f8c8d",
+          "#95a5a6"
+        ],
+        "circle-opacity": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "ap"
+            ],
+            1
+          ],
+          0.55,
+          0.88
+        ],
+        "circle-stroke-color": [
+          "case",
+          [
+            "==",
+            [
+              "get",
+              "ap"
+            ],
+            1
+          ],
+          "#4d4d4d",
+          "#ffffff"
+        ],
+        "circle-stroke-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          0.5,
+          14,
+          1.4
+        ]
+      }
+    },
+    {
+      "type": "symbol",
+      "minzoom": 15,
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          ""
+        ],
+        "text-size": 11,
+        "text-offset": [
+          0,
+          1.2
+        ],
+        "text-anchor": "top",
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#1b2631",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.4
+      }
+    }
+  ],
+  "legend": [
+    {
+      "color": "#16a085",
+      "label": "נוער וצעירים",
+      "kind": "circle"
+    },
+    {
+      "color": "#2e86c1",
+      "label": "שיקום הנוער",
+      "kind": "circle"
+    },
+    {
+      "color": "#c0392b",
+      "label": "חסות הנוער",
+      "kind": "circle"
+    },
+    {
+      "color": "#8e44ad",
+      "label": "שירות המבחן לנוער",
+      "kind": "circle"
+    },
+    {
+      "color": "#7f8c8d",
+      "label": "פנימיות ישיבתיות (מוסדות ציבור)",
+      "kind": "circle"
+    },
+    {
+      "color": "#bdbdbd",
+      "label": "מיקום משוער (מסגרות רבות בנקודה אחת)",
+      "kind": "circle"
+    }
+  ],
+  "card": {
+    "title": "name",
+    "fallback": "מסגרת רווחה",
+    "fields": [
+      {
+        "field": "t",
+        "label": "סוג המסגרת"
+      },
+      {
+        "field": "sc",
+        "label": "סיווג משנה"
+      },
+      {
+        "field": "dep",
+        "label": "האגף במשרד"
+      },
+      {
+        "field": "addr",
+        "label": "כתובת"
+      },
+      {
+        "field": "city",
+        "label": "יישוב"
+      },
+      {
+        "field": "auth",
+        "label": "רשות מקומית"
+      },
+      {
+        "field": "capt",
+        "label": "קיבולת בפועל",
+        "unit": "מקומות"
+      },
+      {
+        "field": "gen",
+        "label": "מיועדת ל"
+      },
+      {
+        "field": "age",
+        "label": "גילים"
+      },
+      {
+        "field": "rel",
+        "label": "דת"
+      },
+      {
+        "field": "edu",
+        "label": "זרם"
+      },
+      {
+        "field": "own",
+        "label": "בעלות"
+      },
+      {
+        "field": "org",
+        "label": "ארגון מפעיל"
+      },
+      {
+        "field": "from",
+        "label": "פועלת מאז"
+      },
+      {
+        "field": "tel",
+        "label": "טלפון"
+      },
+      {
+        "field": "id",
+        "label": "מספר מסגרת"
+      },
+      {
+        "field": "ap",
+        "label": "מיקום",
+        "values": {
+          "1": "משוער: נקודה משותפת לכמה מסגרות ביישוב"
+        }
+      }
+    ],
+    "link": {
+      "template": "https://data.gov.il/he/datasets/ministry_of_social_affairs/welfare-frames",
+      "label": "המאגר ב-data.gov.il ↗"
+    }
+  }
+}
