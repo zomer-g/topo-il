@@ -60,7 +60,13 @@ function decodeText(buf) {
   }
   return text.replace(/^﻿/, "");
 }
+// A file is the viewer's own, but may come from anywhere: no DTD (entity expansion, "billion
+// laughs"), and a zip entry may not unpack past MAX_UNZIP (a zip bomb), so a hostile file
+// cannot hang or exhaust the tab. Nothing in a file is ever sent anywhere.
+const MAX_UNZIP = 300e6;
+const MAX_ZIP_ENTRIES = 5000;
 function parseXml(text) {
+  if (/<!(DOCTYPE|ENTITY)/i.test(text.slice(0, 65536))) fail("הקובץ מכיל הגדרות DTD, שלא נתמכות בקובץ מפה");
   const doc = new DOMParser().parseFromString(text, "application/xml");
   if (doc.getElementsByTagName("parsererror").length) fail("הקובץ פגום: ה-XML בו לא תקין");
   return doc;
@@ -140,31 +146,47 @@ export function unzipList(buf) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) fail("הקובץ הדחוס פגום (לא קובץ zip תקין)");
-  const count = dv.getUint16(eocd + 10, true);
+  const count = Math.min(dv.getUint16(eocd + 10, true), MAX_ZIP_ENTRIES);
   let p = dv.getUint32(eocd + 16, true);
   const out = [];
   for (let k = 0; k < count && p + 46 <= buf.length; k++) {
     if (dv.getUint32(p, true) !== 0x02014b50) break;
-    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true);
+    const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
     const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
     const offset = dv.getUint32(p + 42, true);
     const name = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nl));
-    out.push({ name, method, size, offset });
+    out.push({ name, method, size, usize, offset });
     p += 46 + nl + xl + cl;
   }
   return out;
 }
-export async function unzipEntry(buf, f) {
+export async function unzipEntry(buf, f, max = MAX_UNZIP) {
+  const big = () => fail(`קובץ בתוך ה-zip גדול מדי כשהוא פתוח (מעל ${Math.round(max / 1e6)} מגה-בייט)`);
+  if (f.usize > max) big();
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const o = f.offset;
   if (dv.getUint32(o, true) !== 0x04034b50) fail("הקובץ הדחוס פגום");
   const start = o + 30 + dv.getUint16(o + 26, true) + dv.getUint16(o + 28, true);
   const data = buf.subarray(start, start + f.size);
-  if (f.method === 0) return data;
+  if (f.method === 0) { if (data.length > max) big(); return data; }
   if (f.method !== 8) fail("הקובץ דחוס בשיטה שלא נתמכת");
   if (typeof DecompressionStream === "undefined") fail("הדפדפן הזה לא יודע לפתוח קובץ דחוס. אפשר לחלץ את הקבצים שבו ולפתוח אותם");
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  // count while unpacking: the sizes in the zip's directory may lie
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts = [];
+  let total = 0;
+  for (;;) {
+    let r;
+    try { r = await reader.read(); } catch { fail("הקובץ הדחוס פגום"); }
+    if (r.done) break;
+    total += r.value.length;
+    if (total > max) { reader.cancel().catch(() => {}); big(); }
+    parts.push(r.value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
 }
 
 // ---------- GeoJSON ----------

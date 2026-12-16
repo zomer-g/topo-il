@@ -74,15 +74,28 @@ async function loadSaved() {
   let metas = [];
   try { metas = await tx(["meta"], "readonly", (t) => t.objectStore("meta").getAll()); } catch (e) { console.warn("file layers", e); return; }
   metas = (metas || []).sort((a, b) => a.ts - b.ts);
-  for (const m of metas) {
+  for (const raw of metas) {
+    // the stored copy is trusted no more than a file: ids, colours and field names are checked again
+    const m = checkMeta(raw);
+    if (!m) { if (raw && raw.id != null) unsave(raw.id); continue; }
     let d = null;
     try { d = await tx(["data"], "readonly", (t) => t.objectStore("data").get(m.id)); } catch {}
-    if (!d || !d.fc) { unsave(m.id); continue; }
-    const L = make({ ...m, fc: d.fc, on: false, saved: true });
+    if (!d || !d.fc || !Array.isArray(d.fc.features)) { unsave(m.id); continue; }
+    const L = make({ ...m, fc: { type: "FeatureCollection", features: d.fc.features }, on: false, saved: true });
+    if (L.by && !L.fields.includes(L.by)) L.by = null;
+    if (L.label && !L.fields.includes(L.label)) L.label = null;
     layers.push(L);
     row(L);
   }
   render();
+}
+
+const ID_RE = /^[a-z0-9]{4,12}$/, COLOR_RE = /^#[0-9a-f]{6}$/i;
+function checkMeta(m) {
+  if (!m || !ID_RE.test(String(m.id)) || layers.some((L) => L.id === m.id) || layers.length >= MAX_LAYERS) return null;
+  const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : null);
+  return { id: m.id, name: str(m.name, 200) || "שכבה", file: str(m.file, 300), color: COLOR_RE.test(m.color) ? m.color : COLORS[0],
+    by: str(m.by, 100), label: str(m.label, 100), crs: m.crs in CRS_HE ? m.crs : "wgs84", ts: Number(m.ts) || 0 };
 }
 
 // ---------- reading files ----------
@@ -113,6 +126,7 @@ export async function take(list, { force = false, from = "files" } = {}) {
   if (EMBED || !map) return list;
   const rest = [];
   let added = null, more = 0;
+  if (list.length > 60) { toastErr("יותר מדי קבצים בבת אחת (עד 60)"); return []; }
   for (const g of groupFiles(list)) {
     const k = kindOf(g);
     if (k.err) { notify(k.err, { type: "error", ms: 10000 }); continue; }
@@ -147,7 +161,7 @@ function make(o) {
   return L;
 }
 function add(l, g) {
-  const id = Math.random().toString(36).slice(2, 8);
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => (b % 36).toString(36)).join("");
   const used = new Set(layers.map((x) => x.color));
   const L = make({ id, name: l.name, file: g.file ? g.file.name : g.name + ".shp", fc: l.fc, crs: l.crs, ts: Date.now(),
     color: COLORS.find((c) => !used.has(c)) || COLORS[layers.length % COLORS.length] });
@@ -327,7 +341,7 @@ function row(L) {
   if (foot) foot.before(lab, o); else grp.append(lab, o);
   o.querySelector(`#fl-${L.id}-by`).onchange = (e) => { L.by = e.target.value || null; L.cls = null; o.querySelector(`#fl-${L.id}-cl`).hidden = !!L.by; restyle(L); legend(L); saveMeta(L); };
   o.querySelector(`#fl-${L.id}-lb`).onchange = (e) => { L.label = e.target.value || null; restyle(L); saveMeta(L); };
-  o.querySelector(`#fl-${L.id}-c`).oninput = (e) => { L.color = e.target.value; restyle(L); render(); };
+  o.querySelector(`#fl-${L.id}-c`).oninput = (e) => { if (!COLOR_RE.test(e.target.value)) return; L.color = e.target.value; restyle(L); render(); };
   o.querySelector(`#fl-${L.id}-c`).onchange = () => saveMeta(L);
   o.querySelector(".fl-acts").onclick = (e) => {
     const a = e.target.closest("button")?.dataset.a;
