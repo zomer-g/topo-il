@@ -251,7 +251,28 @@ function earlyView(s) {
 performance.mark("pre-style");
 const _st = await buildStyle(); performance.mark("style");
 const startHash = location.hash.length > 3;
-const map = new maplibregl.Map({
+// a browser without WebGL (hardware acceleration off, a blocked graphics driver, remote
+// desktop, a work policy) cannot draw the map: MapLibre throws and nothing else runs, which
+// left a blank page with only the header. Say so, in place of the map.
+function noMap(gl) {
+  const el = document.createElement("div");
+  el.className = "nomap"; el.setAttribute("role", "alert");
+  el.innerHTML = gl
+    ? `<h2>המפה לא נטענה</h2><p>הדפדפן הזה לא מצליח לצייר את המפה, כי WebGL (ציור בעזרת כרטיס המסך) כבוי או חסום בו.</p>
+<p>מה אפשר לעשות:</p><ul>
+<li>להפעיל האצת חומרה: בכרום ובאדג' בהגדרות, תחת "מערכת", להדליק את "האצת גרפיקה" (Hardware acceleration) ולהפעיל מחדש את הדפדפן. בפיירפוקס: הגדרות, "ביצועים".</li>
+<li>לעדכן את הדפדפן ואת מנהל ההתקן (driver) של כרטיס המסך.</li>
+<li>בחיבור מרחוק, במחשב וירטואלי או במחשב עבודה שחוסם זאת: לפתוח את האתר במחשב אחר או בטלפון.</li></ul>
+<p>בדיקה מהירה: <a href="https://get.webgl.org/" target="_blank" rel="noopener">get.webgl.org</a></p>`
+    : `<h2>המפה לא נטענה</h2><p>משהו השתבש בטעינת המפה. נסו לרענן את הדף או לפתוח אותו בדפדפן אחר.</p>`;
+  $("map").appendChild(el);
+  document.body.classList.add("nomap-on");   // the map controls have nothing to work on
+}
+const hasGL = (() => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; } })();
+if (!hasGL) { noMap(true); throw new Error("no WebGL"); }
+let map;
+try {
+map = new maplibregl.Map({
   container: "map", style: _st, hash: "map",
   center: [35.05, 31.6], zoom: 7.6, pitch: 45, bearing: -10,
   minZoom: 6.5, maxZoom: 18, maxPitch: 80, maxBounds: [[31.5, 27.8], [38.5, 35]],
@@ -260,6 +281,7 @@ const map = new maplibregl.Map({
   centerClampedToGround: false,
   cancelPendingTileRequestsWhileZooming: true,
 });
+} catch (e) { noMap(/webgl/i.test(e && e.message)); throw e; }
 window.__map = map; performance.mark("map-ctor");
 map.once("idle", () => performance.mark("first-idle"));   // the first full draw (perfbox.js, C3)
 const scale = new maplibregl.ScaleControl({ unit: "metric" });
