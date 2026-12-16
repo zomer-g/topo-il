@@ -203,12 +203,8 @@ export const PROFILES = {
     name: "רווחה",
     // the parcel card has the socio-economic cluster and crime of the stat area; measure for walking distances
     tools: ["bld", "measure", "re"],
-    layers: [["pl-welfare-kids", "מסגרות רווחה לילדים ונוער"],
-      ["pl-welfare-youth", "מסגרות לנוער וצעירים בסיכון"],
-      ["pl-welfare-elderly", "מסגרות לאזרחים ותיקים"],
-      ["pl-welfare-disability", "מסגרות לאנשים עם מוגבלות"],
-      ["pl-welfare-family", "מסגרות למשפחה, נשים והתמכרויות"],
-      ["pl-welfare-coverage", "מסגרות רווחה לפי יישוב"],
+    // one layer with every frame and its own filters (welfare.js); the sets below pick audiences
+    layers: [["ly-wf", "מסגרות רווחה"],
       ["ov:append_cbs_pub_file_afb48290_5fa5cab4", "מדד חברתי-כלכלי לאזור סטטיסטי (2021)"],
       ["ov:govmap_199_4ad762a8_07768fbe", "שכונות בפריפריה החברתית"],
       ["ov:govmap_439_44493e6c_fd5f7490", "מחוזות הרווחה"],
@@ -222,12 +218,12 @@ export const PROFILES = {
       ["ov:append_bus_stops_61bf506b", "תחנות תחבורה ציבורית"],
       "ly-re"],
     sets: [
-      { name: "כל מסגרות הרווחה", q: "b=streets&pl=on:welfare-kids.welfare-youth.welfare-elderly.welfare-disability.welfare-family", title: "כל המסגרות שבפיקוח משרד הרווחה, בחמש שכבות לפי קהל היעד: ילדים ונוער, נוער וצעירים בסיכון, אזרחים ותיקים, מוגבלויות, ומשפחה, נשים והתמכרויות" },
-      { name: "כיסוי לפי יישוב", q: "b=streets&pl=on:welfare-coverage&ov=i:append_cbs_pub_file_afb48290_5fa5cab4", title: "מסגרות ומקומות לכל אלף תושבים בכל יישוב, על רקע המדד החברתי-כלכלי של הלמ\"ס לאזורים סטטיסטיים" },
-      { name: "ילדים ומשפחות", q: "b=streets&pl=on:welfare-kids.welfare-family.shkifut-schools&ov=i:govmap_18_5e512807_af3fceaf", title: "מסגרות הרווחה לילדים ולמשפחות, בתי הספר וגני הילדים" },
-      { name: "אזרחים ותיקים", q: "b=streets&pl=on:welfare-elderly&ov=i:govmap_111_4dae74fc_79d566ad.append_climate_risks_layer_084db05d_2ed35d0b.append_bus_stops_61bf506b", title: "מסגרות לאזרחים ותיקים, ועדות הסיעוד, פגיעות האוכלוסייה המבוגרת לעומס חום, ותחנות התחבורה הציבורית" },
-      { name: "מוגבלויות ותעסוקה", q: "b=streets&pl=on:welfare-disability&ov=i:govmap_218626_b6dfa1ae_389d4e98.govmap_110_0bffab37_514c6d38.govmap_101_adf4d128_44073750", title: "מסגרות לאנשים עם מוגבלות, לשכות שירות התעסוקה, סניפי ביטוח לאומי ומרפאות בריאות הנפש" },
-      { name: "פריפריה חברתית", q: "b=streets&pl=on:welfare-kids.welfare-youth&ov=i:govmap_199_4ad762a8_07768fbe.append_cbs_pub_file_afb48290_5fa5cab4", title: "השכונות בפריפריה החברתית והמדד החברתי-כלכלי, עם מסגרות הרווחה לילדים ולנוער" },
+      { name: "כל מסגרות הרווחה", q: "b=streets&wf=on:1", title: "כל המסגרות שבפיקוח משרד הרווחה בשכבה אחת, עם סינון לפי קהל יעד, סוג, בעלות וארגון" },
+      { name: "ילדים ומשפחות", q: "b=streets&wf=a:k.f&pl=on:shkifut-schools&ov=i:govmap_18_5e512807_af3fceaf", title: "מסגרות הרווחה לילדים ולמשפחות, בתי הספר וגני הילדים" },
+      { name: "נוער בסיכון", q: "b=streets&wf=a:y&ov=i:govmap_199_4ad762a8_07768fbe.append_cbs_pub_file_afb48290_5fa5cab4", title: "מסגרות לנוער ולצעירים בסיכון, השכונות בפריפריה החברתית והמדד החברתי-כלכלי" },
+      { name: "אזרחים ותיקים", q: "b=streets&wf=a:e&ov=i:govmap_111_4dae74fc_79d566ad.append_climate_risks_layer_084db05d_2ed35d0b.append_bus_stops_61bf506b", title: "מסגרות לאזרחים ותיקים, ועדות הסיעוד, פגיעות האוכלוסייה המבוגרת לעומס חום, ותחנות התחבורה הציבורית" },
+      { name: "מוגבלויות ותעסוקה", q: "b=streets&wf=a:d&ov=i:govmap_218626_b6dfa1ae_389d4e98.govmap_110_0bffab37_514c6d38.govmap_101_adf4d128_44073750", title: "מסגרות לאנשים עם מוגבלות, לשכות שירות התעסוקה, סניפי ביטוח לאומי ומרפאות בריאות הנפש" },
+      { name: "מדד חברתי-כלכלי", q: "b=streets&wf=on:1&ov=i:append_cbs_pub_file_afb48290_5fa5cab4", title: "כל מסגרות הרווחה על רקע המדד החברתי-כלכלי של הלמ\"ס לאזורים סטטיסטיים" },
     ],
   },
 };
@@ -462,7 +458,7 @@ function setChip(name, title, q, cls) {
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "pl", "realestate", "buildings"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "pl", "realestate", "buildings", "wf"];
 function applyStart(q) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);

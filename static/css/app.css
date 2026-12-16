@@ -1134,3 +1134,27 @@ html.touch #ly-save{padding:10px 2px}
 .nomap ul{margin:4px 0 8px;padding-inline-start:20px}
 .nomap li{margin:4px 0}
 body.nomap-on #tools{display:none}
+/* welfare frames (welfare.js): audience chips that are also the legend, filters, the frame card */
+.wf-aud{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 6px}
+.wf-aud button{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:3px 9px;font-size:12px;opacity:.55}
+.wf-aud button.on{opacity:1;border-color:#9aa5ab;font-weight:600}
+.wf-aud button i,.wf-c h4 i{display:inline-block;width:10px;height:10px;border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25);flex:none}
+.wf-aud button small{color:var(--muted, #667);font-weight:400}
+.wf-opts #wf-q{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:5px 6px;margin:4px 0;border:1px solid var(--line);border-radius:6px}
+.wf-opts #wf-gen{margin:2px 0 4px}
+#wf-card{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0}
+.wf-c h4{display:flex;align-items:center;gap:7px;margin:0 0 6px;font-size:15px}
+.wf-rows>div{display:flex;gap:8px;font-size:13px;padding:1px 0}
+.wf-rows span{flex:0 0 96px;color:var(--muted, #667)}
+.wf-rows b{font-weight:500}
+.wf-c .wf-town{margin:8px 0 2px;padding:6px 8px;background:rgba(6,91,118,.07);border-radius:6px;font-size:13px}
+.wf-c .fine{margin:4px 0 0;font-size:11px}
+html.touch .wf-aud button{min-height:36px;padding:6px 11px;font-size:13px}
+#wf-card .wf-more{border-top:1px solid var(--line);margin-top:8px;padding-top:6px;max-height:220px;overflow:auto}
+#wf-card .wf-more p{margin:0 0 4px;font-size:12px;color:var(--muted,#666)}
+#wf-card .wf-more button{display:flex;align-items:center;gap:6px;width:100%;text-align:start;background:none;border:0;border-radius:6px;padding:4px 6px;font:inherit;font-size:13px;cursor:pointer;color:inherit}
+#wf-card .wf-more button:hover{background:var(--hover,#eef4f6)}
+#wf-card .wf-more button[aria-current]{background:#e3eff3;font-weight:600}
+#wf-card .wf-more i{width:9px;height:9px;border-radius:50%;flex:none}
+#wf-card .wf-more small{margin-inline-start:auto;color:var(--muted,#666);font-weight:400}
+@media (pointer:coarse){#wf-card .wf-more button{min-height:44px}}
