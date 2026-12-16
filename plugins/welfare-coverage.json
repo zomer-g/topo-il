@@ -1,0 +1,290 @@
+{
+  "id": "welfare-coverage",
+  "name": "מסגרות רווחה לפי יישוב",
+  "description": "כמה מסגרות רווחה יש בכל יישוב וכמה מקומות בהן, לפי קהל היעד, ומקומות לכל 1,000 תושבים (אוכלוסייה לפי הלמ\"ס). הצבע לפי מקומות לאלף תושבים, הגודל לפי מספר המסגרות. כולל מסגרות שפורסמו בלי כתובת. במועצות אזוריות המשרד רושם מסגרות רבות ביישוב של המועצה. הקיבולת כפי שהמשרד דיווח, ובחלק מהמסגרות היא חסרה.",
+  "tags": [
+    "רווחה",
+    "משרד הרווחה",
+    "מסגרת רווחה",
+    "מסגרות רווחה",
+    "עובדת סוציאלית",
+    "שירותים חברתיים",
+    "כיסוי",
+    "לפי יישוב",
+    "השוואה בין יישובים"
+  ],
+  "author": {
+    "name": "מפה לעם",
+    "url": "https://github.com/zomer-g/topo-il"
+  },
+  "source": {
+    "name": "משרד הרווחה והביטחון החברתי, data.gov.il, דרך גרסאות לעם",
+    "url": "https://www.over.org.il/versions/7820e576-fdba-4c73-85e6-2258c125cc5b"
+  },
+  "license": "gov.il",
+  "license_url": "https://www.gov.il/he/pages/terms_of_use",
+  "embed": false,
+  "updated": "2026-11-05",
+  "group": "city",
+  "profiles": [
+    "welfare"
+  ],
+  "credit": "מסגרות רווחה: משרד הרווחה והביטחון החברתי, דרך גרסאות לעם. אוכלוסייה: הלמ\"ס",
+  "data": {
+    "type": "geojson",
+    "url": "data/welfare-coverage.geojson"
+  },
+  "layers": [
+    {
+      "type": "heatmap",
+      "maxzoom": 8,
+      "paint": {
+        "heatmap-weight": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "get",
+            "cap"
+          ],
+          0,
+          0,
+          3000,
+          1
+        ],
+        "heatmap-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          5,
+          12,
+          8,
+          30
+        ],
+        "heatmap-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          6.5,
+          0.7,
+          8,
+          0
+        ],
+        "heatmap-color": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "heatmap-density"
+          ],
+          0,
+          "rgba(253,174,107,0)",
+          0.3,
+          "#fdae6b",
+          0.7,
+          "#e6550d",
+          1,
+          "#7f2704"
+        ]
+      }
+    },
+    {
+      "type": "circle",
+      "minzoom": 6.5,
+      "paint": {
+        "circle-radius": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          7,
+          [
+            "interpolate",
+            [
+              "linear"
+            ],
+            [
+              "get",
+              "n"
+            ],
+            1,
+            3,
+            20,
+            6,
+            100,
+            11,
+            700,
+            20
+          ],
+          12,
+          [
+            "interpolate",
+            [
+              "linear"
+            ],
+            [
+              "get",
+              "n"
+            ],
+            1,
+            6,
+            20,
+            12,
+            100,
+            22,
+            700,
+            40
+          ]
+        ],
+        "circle-color": [
+          "case",
+          [
+            "!",
+            [
+              "has",
+              "per"
+            ]
+          ],
+          "#9e9e9e",
+          [
+            "interpolate",
+            [
+              "linear"
+            ],
+            [
+              "get",
+              "per"
+            ],
+            0,
+            "#fff5eb",
+            10,
+            "#fdae6b",
+            25,
+            "#e6550d",
+            60,
+            "#7f2704"
+          ]
+        ],
+        "circle-opacity": 0.8,
+        "circle-stroke-color": "#5d4037",
+        "circle-stroke-width": 0.8
+      }
+    },
+    {
+      "type": "symbol",
+      "minzoom": 10,
+      "layout": {
+        "text-field": [
+          "to-string",
+          [
+            "get",
+            "n"
+          ]
+        ],
+        "text-size": 11,
+        "text-allow-overlap": false
+      },
+      "paint": {
+        "text-color": "#1b1b1b",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.2
+      }
+    }
+  ],
+  "legend": [
+    {
+      "color": "#fff5eb",
+      "label": "עד 5 מקומות לאלף תושבים",
+      "kind": "circle"
+    },
+    {
+      "color": "#fdae6b",
+      "label": "כ-10",
+      "kind": "circle"
+    },
+    {
+      "color": "#e6550d",
+      "label": "כ-25",
+      "kind": "circle"
+    },
+    {
+      "color": "#7f2704",
+      "label": "60 ומעלה",
+      "kind": "circle"
+    },
+    {
+      "color": "#9e9e9e",
+      "label": "אין נתון אוכלוסייה",
+      "kind": "circle"
+    }
+  ],
+  "card": {
+    "title": "name",
+    "fallback": "יישוב",
+    "fields": [
+      {
+        "field": "n",
+        "label": "מסגרות רווחה"
+      },
+      {
+        "field": "capt",
+        "label": "קיבולת בפועל",
+        "unit": "מקומות"
+      },
+      {
+        "field": "pop",
+        "label": "תושבים (למ\"ס 2024)"
+      },
+      {
+        "field": "per",
+        "label": "מקומות לאלף תושבים",
+        "format": "round1"
+      },
+      {
+        "field": "kids",
+        "label": "ילדים ונוער"
+      },
+      {
+        "field": "youth",
+        "label": "נוער וצעירים בסיכון"
+      },
+      {
+        "field": "elderly",
+        "label": "אזרחים ותיקים"
+      },
+      {
+        "field": "disability",
+        "label": "מוגבלויות"
+      },
+      {
+        "field": "family",
+        "label": "משפחה, נשים והתמכרויות"
+      },
+      {
+        "field": "top",
+        "label": "הסוגים הנפוצים"
+      },
+      {
+        "field": "hid",
+        "label": "מסגרות בלי כתובת מפורסמת"
+      }
+    ],
+    "link": {
+      "template": "https://data.gov.il/he/datasets/ministry_of_social_affairs/welfare-frames",
+      "label": "המאגר ב-data.gov.il ↗"
+    }
+  }
+}

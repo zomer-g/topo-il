@@ -6,6 +6,7 @@ tiles (Terrarium WebP in the PMTiles archive), with the brand panel on the right
     python pipeline/12_og_image.py C:/Users/zomer/Downloads/israel-dem-v3.pmtiles
     python pipeline/12_og_image.py <pmtiles> --pages     # static/og/<path>.jpg for the
                                                          # profile landing pages (server/landing.py)
+    python pipeline/12_og_image.py <pmtiles> --pages welfare   # only the pages named
 
 Needs Pillow, numpy, pmtiles and the Rubik TTF (Windows fonts folder by default,
 or RUBIK_DIR). Pillow here has no raqm, so Hebrew lines are written reversed.
@@ -42,6 +43,7 @@ PAGES = {
     "nature": ((35.85, 32.98), "לטבע וסביבה", ["שמורות, שטחים פתוחים", "ושינויים בנוף מהלוויין"]),
     "fly":    ((35.15, 32.00), "לתעופה", ["מטוסים עכשיו, המראה ונחיתה,", "רעש מטוסים ושדות תעופה"]),
     "law":    ((35.25, 31.78), "למשפטנים", ["פסקי דין ושומות לפי גוש וחלקה,", "בתי משפט ותחומי שיפוט"]),
+    "welfare": ((35.05, 32.05), "לרווחה", ["מסגרות הרווחה בכל יישוב,", "לפי קהל יעד וקיבולת"]),
 }
 
 
@@ -155,7 +157,10 @@ def main():
         return build(sys.argv[1], OUT)
     folder = os.path.join(os.path.dirname(OUT), "og")
     os.makedirs(folder, exist_ok=True)
+    only = [a for a in sys.argv[2:] if a != "--pages"]
     for path, (CENTER, FIELD, LINES) in PAGES.items():
+        if only and path not in only:
+            continue
         URL = "omap.org.il/" + path
         build(sys.argv[1], os.path.join(folder, path + ".jpg"))
 

@@ -198,6 +198,38 @@ export const PROFILES = {
       { name: "רשויות, תכנון ומשטרה", q: "b=streets&ov=i:govmap_125_eddf0e6e_53d1b1e3.govmap_202_4df04ad3_e9dbbf16.govmap_24_62c3f626_b10742b8.govmap_168_0c0bc394_a838cf10.govmap_236003_6df16b55_7fbfc2bf", title: "שטחי השיפוט של הרשויות המקומיות, מרחבי התכנון, אזורי תחנות המשטרה ושטחי A ו-B" },
     ],
   },
+  welfare: {
+    page: "/welfare",
+    name: "רווחה",
+    // the parcel card has the socio-economic cluster and crime of the stat area; measure for walking distances
+    tools: ["bld", "measure", "re"],
+    layers: [["pl-welfare-kids", "מסגרות רווחה לילדים ונוער"],
+      ["pl-welfare-youth", "מסגרות לנוער וצעירים בסיכון"],
+      ["pl-welfare-elderly", "מסגרות לאזרחים ותיקים"],
+      ["pl-welfare-disability", "מסגרות לאנשים עם מוגבלות"],
+      ["pl-welfare-family", "מסגרות למשפחה, נשים והתמכרויות"],
+      ["pl-welfare-coverage", "מסגרות רווחה לפי יישוב"],
+      ["ov:append_cbs_pub_file_afb48290_5fa5cab4", "מדד חברתי-כלכלי לאזור סטטיסטי (2021)"],
+      ["ov:govmap_199_4ad762a8_07768fbe", "שכונות בפריפריה החברתית"],
+      ["ov:govmap_439_44493e6c_fd5f7490", "מחוזות הרווחה"],
+      ["ov:govmap_110_0bffab37_514c6d38", "סניפי ביטוח לאומי"],
+      ["ov:govmap_111_4dae74fc_79d566ad", "ועדות סיעוד"],
+      ["ov:govmap_101_adf4d128_44073750", "מרפאות בריאות הנפש"],
+      ["ov:govmap_218626_b6dfa1ae_389d4e98", "לשכות שירות התעסוקה"],
+      ["ov:append_climate_risks_layer_084db05d_2ed35d0b", "פגיעות לעומס חום: אוכלוסייה מבוגרת"],
+      ["ov:govmap_18_5e512807_af3fceaf", "גני ילדים"],
+      ["pl-shkifut-schools", "בתי ספר: שקיפות בחינוך"],
+      ["ov:append_bus_stops_61bf506b", "תחנות תחבורה ציבורית"],
+      "ly-re"],
+    sets: [
+      { name: "כל מסגרות הרווחה", q: "b=streets&pl=on:welfare-kids.welfare-youth.welfare-elderly.welfare-disability.welfare-family", title: "כל המסגרות שבפיקוח משרד הרווחה, בחמש שכבות לפי קהל היעד: ילדים ונוער, נוער וצעירים בסיכון, אזרחים ותיקים, מוגבלויות, ומשפחה, נשים והתמכרויות" },
+      { name: "כיסוי לפי יישוב", q: "b=streets&pl=on:welfare-coverage&ov=i:append_cbs_pub_file_afb48290_5fa5cab4", title: "מסגרות ומקומות לכל אלף תושבים בכל יישוב, על רקע המדד החברתי-כלכלי של הלמ\"ס לאזורים סטטיסטיים" },
+      { name: "ילדים ומשפחות", q: "b=streets&pl=on:welfare-kids.welfare-family.shkifut-schools&ov=i:govmap_18_5e512807_af3fceaf", title: "מסגרות הרווחה לילדים ולמשפחות, בתי הספר וגני הילדים" },
+      { name: "אזרחים ותיקים", q: "b=streets&pl=on:welfare-elderly&ov=i:govmap_111_4dae74fc_79d566ad.append_climate_risks_layer_084db05d_2ed35d0b.append_bus_stops_61bf506b", title: "מסגרות לאזרחים ותיקים, ועדות הסיעוד, פגיעות האוכלוסייה המבוגרת לעומס חום, ותחנות התחבורה הציבורית" },
+      { name: "מוגבלויות ותעסוקה", q: "b=streets&pl=on:welfare-disability&ov=i:govmap_218626_b6dfa1ae_389d4e98.govmap_110_0bffab37_514c6d38.govmap_101_adf4d128_44073750", title: "מסגרות לאנשים עם מוגבלות, לשכות שירות התעסוקה, סניפי ביטוח לאומי ומרפאות בריאות הנפש" },
+      { name: "פריפריה חברתית", q: "b=streets&pl=on:welfare-kids.welfare-youth&ov=i:govmap_199_4ad762a8_07768fbe.append_cbs_pub_file_afb48290_5fa5cab4", title: "השכונות בפריפריה החברתית והמדד החברתי-כלכלי, עם מסגרות הרווחה לילדים ולנוער" },
+    ],
+  },
 };
 
 let cur = "";
@@ -322,7 +354,7 @@ function layersSync() {
 }
 // the subject group (static/index.html, .ly-grp) a profile's OVER layers join
 const OV_GROUP = { ride: "hike", hike: "hike", tree: "agri", agri: "agri", hydro: "water", plan: "city", edu: "city",
-  geo: "sci", eco: "sci", avi: "live", law: "law" };
+  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city" };
 // a toggle moves with what follows it up to the next toggle (its option block, notes)
 const unit = (lab) => {
   const u = [lab];
