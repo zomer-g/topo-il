@@ -49,7 +49,7 @@ function show(i) {
     const before = map.getLayer(beforeId) ? beforeId : undefined;
     map.addSource(SRC, { type: "image", url: url(f[idx][0]), coordinates: coords() });
     map.addLayer({ id: SRC, type: "raster", source: SRC,
-      paint: { "raster-opacity": 0.75, "raster-fade-duration": 0, "raster-resampling": "nearest" } }, before);
+      paint: { "raster-opacity": 0.75, "raster-fade-duration": 0, "raster-resampling": "linear" } }, before);
     // an image source takes no attribution: the credit rides on an empty GeoJSON source
     map.addSource(SRC + "-c", { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: CREDIT });
     map.addLayer({ id: SRC + "-c", type: "circle", source: SRC + "-c" }, before);
