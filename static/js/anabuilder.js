@@ -1,0 +1,303 @@
+// The free recipe builder of the analysis page (stage 3, docs/analysis-workspace-research.md 9.8):
+// a source, then steps added one by one (filter, group with counts and sums, join a source by a
+// field, ratio, sort, limit), each step's controls listing only the fields the steps before it
+// leave. The result is the same recipe JSON the server's engine and the MCP take
+// (server/analysis.py); no code and no SQL. Kept in the link as ?r=custom&q=<base64url JSON>.
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const FN = { count: "מספר", sum: "סכום", avg: "ממוצע", median: "חציון", min: "מינימום", max: "מקסימום", distinct: "ערכים שונים" };
+const OPS = { "=": "שווה ל", "!=": "שונה מ", ">": "גדול מ", ">=": "לפחות", "<": "קטן מ", "<=": "לכל היותר", contains: "מכיל", empty: "ריק", not_empty: "לא ריק" };
+const STEPS = { filter: "סינון", group: "קיבוץ וספירה", join: "חיבור למקור אחר", ratio: "יחס", sort: "מיון", limit: "הגבלת שורות" };
+const ABOUT = {
+  filter: "משאירים רק שורות שעונות על תנאי. כמה תנאים: כמה שלבי סינון.",
+  group: "שורה אחת לכל ערך של השדה (או צירוף של שני שדות), עם ספירה, סכום, ממוצע ועוד.",
+  join: "מוסיפים לכל שורה שדות ממקור אחר לפי שדה משותף, למשל אוכלוסייה לפי שם יישוב.",
+  ratio: "חלוקה של שדה מספרי בשדה אחר, למשל מקומות לכל 1,000 תושבים.",
+  sort: "סדר השורות לפי שדה.",
+  limit: "רק השורות הראשונות.",
+};
+const MAX_STEPS = 18;
+
+export function encode(rec) {
+  const bytes = new TextEncoder().encode(JSON.stringify({ steps: rec.steps }));
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+export function decode(q) {
+  try {
+    const s = String(q || "").replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(s + "===".slice((s.length + 3) % 4));
+    const rec = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+    return rec && Array.isArray(rec.steps) && rec.steps[0]?.op === "source" ? rec : null;
+  } catch { return null; }
+}
+
+/**
+ * The builder inside `root`. opts: { sources (catalog sources), api (path -> json), onChange (the
+ * recipe changed: run it), status (text, bad) }.
+ */
+export function create(root, opts) {
+  const builtIn = Object.fromEntries(opts.sources.map((s) => [s.id, s]));
+  let src = null;          // { id, label, fields: [{id, type, label}] }
+  let steps = [];          // the steps after the source
+  let ovTimer = null;
+
+  const fieldsOf = (sid) => (builtIn[sid] ? builtIn[sid].fields : src && src.id === sid ? src.fields : []);
+  const fmap = (list) => new Map(list.map((f) => [f.id, { type: f.type, label: f.label }]));
+
+  // the fields each step sees: what the source has, changed by the steps before it
+  function fieldsAt(i) {
+    let m = fmap(src ? src.fields : []);
+    for (const st of steps.slice(0, i)) {
+      if (st.op === "group") {
+        const n = new Map();
+        for (const b of st.by || []) if (m.has(b)) n.set(b, m.get(b));
+        for (const a of st.agg || []) n.set(a.as, { type: "number", label: a.label || a.as });
+        m = n;
+      } else if (st.op === "join") {
+        const other = fmap(fieldsOf(st.from));
+        const take = st.fields && st.fields.length ? st.fields : [...other.keys()].filter((f) => f !== st.on?.[1]);
+        const pre = take.some((f) => m.has(f)) ? "j_" : "";
+        for (const f of take) if (other.has(f)) m.set(pre + f, other.get(f));
+      } else if (st.op === "ratio") {
+        m.set(st.as, { type: "number", label: st.label || st.as });
+      } else if (st.op === "select") {
+        m = new Map([...m].filter(([k]) => (st.fields || []).includes(k)));
+      }
+    }
+    return m;
+  }
+  const opts_ = (m, cur, pred = () => true, empty = "") =>
+    (empty ? `<option value="">${esc(empty)}</option>` : "") +
+    [...m].filter(([, f]) => pred(f)).map(([k, f]) => `<option value="${esc(k)}"${k === cur ? " selected" : ""}>${esc(f.label)}${f.type === "number" ? " (מספר)" : ""}</option>`).join("");
+  const isNum = (f) => f.type === "number";
+  const firstOf = (m, pred) => { for (const [k, f] of m) if (pred(f)) return k; return ""; };
+  const uniq = (base, m) => { let n = base, k = 2; while (m.has(n)) n = `${base}_${k++}`; return n.slice(0, 40); };
+
+  function aggLabel(a, m) {
+    if (a.fn === "count") return "מספר";
+    return `${FN[a.fn]} ${m.get(a.field)?.label || a.field}`.slice(0, 60);
+  }
+  function ratioLabel(st, m) {
+    const n = m.get(st.num)?.label || st.num, d = m.get(st.den)?.label || st.den;
+    return (st.per > 1 ? `${n} לכל ${Number(st.per).toLocaleString("he-IL")} ${d}` : `${n} ביחס ל${d}`).slice(0, 60);
+  }
+
+  function newStep(op) {
+    const m = fieldsAt(steps.length);
+    const text = firstOf(m, (f) => f.type !== "number") || firstOf(m, () => true);
+    const number = firstOf(m, isNum);
+    if (op === "filter") return { op, where: [[text, "=", ""]] };
+    if (op === "group") return { op, by: [text], agg: [{ fn: "count", as: uniq("count", new Map()), label: "מספר" }] };
+    if (op === "join") {
+      const town = [...m].find(([, f]) => /יישוב|ישוב|עיר|רשות/.test(f.label))?.[0] || text;
+      return { op, from: "settlements", on: [town, "town"], fields: ["population"] };
+    }
+    if (op === "ratio") {
+      const nums = [...m].filter(([, f]) => isNum(f)).map(([k]) => k);
+      const st = { op, num: nums[0] || "", den: nums[1] || nums[0] || "", per: 1000, as: uniq("ratio", m) };
+      st.label = ratioLabel(st, m);
+      return st;
+    }
+    if (op === "sort") {
+      const nums = [...m].filter(([, f]) => isNum(f)).map(([k]) => k);
+      return { op, by: nums[nums.length - 1] || text, dir: "desc" };
+    }
+    return { op: "limit", n: 50 };
+  }
+
+  // ---------- drawing ----------
+  function draw() {
+    const srcOpts = opts.sources.map((s) => `<option value="${esc(s.id)}"${src && src.id === s.id ? " selected" : ""}>${esc(s.label)}</option>`).join("");
+    const isOver = src && src.id.startsWith("over:");
+    root.innerHTML = `
+      <div class="b-src">
+        <label>מקור<select id="b-src"><option value="">בחרו מקור</option>${srcOpts}<option value="over"${isOver ? " selected" : ""}>שכבה מגרסאות לעם...</option></select></label>
+        <span id="b-ov" ${isOver || root.dataset.ov ? "" : "hidden"}>
+          <label>חיפוש שכבה<input type="search" id="b-ov-q" placeholder="למשל: מקלטים, גני ילדים" autocomplete="off"></label>
+          <label class="wide">שכבה<select id="b-ov-pick">${isOver ? `<option value="${esc(src.id.slice(5))}" selected>${esc(src.label)}</option>` : '<option value="">הקלידו מילה לחיפוש</option>'}</select></label>
+        </span>
+      </div>
+      <ol class="b-steps">${steps.map((st, i) => stepHtml(st, i)).join("")}</ol>
+      <div class="b-add" ${src ? "" : "hidden"}>
+        <span class="fine">הוספת שלב:</span>
+        ${Object.entries(STEPS).map(([op, l]) => `<button type="button" data-add="${op}" title="${esc(ABOUT[op])}">${esc(l)}</button>`).join("")}
+      </div>`;
+    if (!src) return;
+  }
+  function stepHtml(st, i) {
+    const m = fieldsAt(i);
+    let body = "";
+    if (st.op === "filter") {
+      const [f, op, v] = st.where?.[0] || ["", "=", ""];
+      body = `<select data-p="f">${opts_(m, f)}</select>
+        <select data-p="o">${Object.entries(OPS).map(([k, l]) => `<option value="${k}"${k === op ? " selected" : ""}>${l}</option>`).join("")}</select>
+        ${op === "empty" || op === "not_empty" ? "" : `<input data-p="v" value="${esc(v ?? "")}" placeholder="ערך" size="14">`}`;
+    } else if (st.op === "group") {
+      const by = st.by || [];
+      body = `<span>לפי</span><select data-p="b0">${opts_(m, by[0] || "")}</select>
+        <select data-p="b1">${opts_(m, by[1] || "", () => true, "(ועוד שדה: לא)")}</select>
+        <span class="b-aggs">${(st.agg || []).map((a, j) => `<span class="b-agg">
+          <select data-p="fn" data-j="${j}">${Object.entries(FN).map(([k, l]) => `<option value="${k}"${k === a.fn ? " selected" : ""}>${l}</option>`).join("")}</select>
+          ${a.fn === "count" ? "" : `<select data-p="af" data-j="${j}">${opts_(m, a.field || "", a.fn === "distinct" ? () => true : isNum)}</select>`}
+          ${st.agg.length > 1 ? `<button type="button" class="x" data-p="adel" data-j="${j}" aria-label="הסרת החישוב">×</button>` : ""}</span>`).join("")}
+          <button type="button" data-p="aadd">+ חישוב</button></span>`;
+    } else if (st.op === "join") {
+      const other = fmap(fieldsOf(st.from));
+      body = `<span>מ</span><select data-p="from">${opts.sources.map((s) => `<option value="${esc(s.id)}"${s.id === st.from ? " selected" : ""}>${esc(s.label)}</option>`).join("")}</select>
+        <span>לפי</span><select data-p="l">${opts_(m, st.on?.[0] || "")}</select><span>=</span><select data-p="r">${opts_(other, st.on?.[1] || "")}</select>
+        <span>מוסיפים</span><select data-p="take">${opts_(other, (st.fields || [])[0] || "", (f) => true, "את כל השדות")}</select>`;
+    } else if (st.op === "ratio") {
+      body = `<select data-p="num">${opts_(m, st.num, isNum)}</select><span>חלקי</span><select data-p="den">${opts_(m, st.den, isNum)}</select>
+        <span>כפול</span><select data-p="per">${[1, 100, 1000, 10000, 100000].map((p) => `<option value="${p}"${p === Number(st.per) ? " selected" : ""}>${p.toLocaleString("he-IL")}</option>`).join("")}</select>`;
+    } else if (st.op === "sort") {
+      body = `<select data-p="by">${opts_(m, st.by)}</select><select data-p="dir"><option value="desc"${st.dir !== "asc" ? " selected" : ""}>מהגדול לקטן</option><option value="asc"${st.dir === "asc" ? " selected" : ""}>מהקטן לגדול</option></select>`;
+    } else if (st.op === "limit") {
+      body = `<input type="number" data-p="n" min="1" max="2000" value="${esc(st.n)}">`;
+    } else {
+      body = `<code dir="ltr">${esc(JSON.stringify(st))}</code>`;
+    }
+    return `<li class="b-step" data-i="${i}"><b>${esc(STEPS[st.op] || st.op)}</b> ${body}
+      <button type="button" class="x" data-p="del" aria-label="הסרת השלב">×</button></li>`;
+  }
+
+  // ---------- editing ----------
+  function edit(i, p, el) {
+    const st = steps[i], m = fieldsAt(i), v = el.value;
+    const j = Number(el.dataset.j);
+    if (st.op === "filter") {
+      const w = st.where[0];
+      if (p === "f") w[0] = v;
+      if (p === "o") { w[1] = v; if (v === "empty" || v === "not_empty") w.length = 2; else if (w.length < 3) w[2] = ""; }
+      if (p === "v") w[2] = m.get(w[0])?.type === "number" && v.trim() !== "" && !Number.isNaN(Number(v)) ? Number(v) : v;
+    } else if (st.op === "group") {
+      if (p === "b0") st.by[0] = v;
+      if (p === "b1") st.by = v ? [st.by[0], v] : [st.by[0]];
+      if (p === "fn" || p === "af") {
+        const a = st.agg[j];
+        if (p === "fn") { a.fn = v; if (v !== "count" && !a.field) a.field = firstOf(m, v === "distinct" ? () => true : isNum); if (v === "count") delete a.field; }
+        else a.field = v;
+        const others = new Map(st.agg.filter((_, k) => k !== j).map((x) => [x.as, 1]));
+        a.as = uniq(a.fn === "count" ? "count" : `${a.fn}_${a.field}`.toLowerCase().replace(/[^a-z0-9_]/g, "_"), others);
+        a.label = aggLabel(a, m);
+      }
+      if (p === "aadd") {
+        const f = firstOf(m, isNum);
+        const a = f ? { fn: "sum", field: f } : { fn: "distinct", field: firstOf(m, () => true) };
+        a.as = uniq(`${a.fn}_${a.field}`.toLowerCase().replace(/[^a-z0-9_]/g, "_"), new Map(st.agg.map((x) => [x.as, 1])));
+        a.label = aggLabel(a, m);
+        st.agg.push(a);
+      }
+      if (p === "adel") st.agg.splice(j, 1);
+    } else if (st.op === "join") {
+      if (p === "from") { st.from = v; const o = fieldsOf(v); st.on = [st.on[0], (o.find((f) => /יישוב|ישוב/.test(f.label)) || o[0] || {}).id]; st.fields = []; }
+      if (p === "l") st.on[0] = v;
+      if (p === "r") st.on[1] = v;
+      if (p === "take") st.fields = v ? [v] : [];
+      if (!st.fields.length) delete st.fields;
+    } else if (st.op === "ratio") {
+      if (p === "num") st.num = v;
+      if (p === "den") st.den = v;
+      if (p === "per") st.per = Number(v);
+      st.label = ratioLabel(st, m);
+    } else if (st.op === "sort") {
+      if (p === "by") st.by = v;
+      if (p === "dir") st.dir = v;
+    } else if (st.op === "limit") {
+      st.n = Math.max(1, Math.min(2000, Math.round(Number(v)) || 50));
+    }
+  }
+
+  async function pickSource(id) {
+    steps = [];
+    if (!id) { src = null; draw(); return; }
+    if (id.startsWith("over:")) {
+      const t = id.slice(5);
+      opts.status("קורא את השכבה...");
+      for (let k = 0; k < 80; k++) {
+        const d = await opts.api("/api/analysis/over/fields?t=" + encodeURIComponent(t));
+        if (!d.loading) { src = { id, label: d.label, fields: d.fields, credit: d.credit }; opts.status(""); break; }
+        opts.status(d.detail);
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+      if (!src || src.id !== id) throw new Error("השכבה עדיין נטענת. נסו שוב בעוד כמה דקות.");
+    } else {
+      src = builtIn[id] ? { id, label: builtIn[id].label, fields: builtIn[id].fields } : null;
+    }
+    draw();
+  }
+
+  function ovSearch() {
+    clearTimeout(ovTimer);
+    const q = root.querySelector("#b-ov-q").value.trim();
+    if (q.length < 2) return;
+    ovTimer = setTimeout(async () => {
+      try {
+        const r = await opts.api("/api/analysis/over/search?q=" + encodeURIComponent(q));
+        root.querySelector("#b-ov-pick").innerHTML = r.layers.length
+          ? `<option value="">בחרו שכבה (${r.layers.length})</option>` + r.layers.map((l) =>
+            `<option value="${esc(l.id)}"${l.too_big ? " disabled" : ""}>${esc(l.title)} (${esc(l.credit || "")}, ${(l.n || 0).toLocaleString("he-IL")} שורות${l.too_big ? ", גדולה מדי" : ""})</option>`).join("")
+          : '<option value="">לא נמצאו שכבות</option>';
+      } catch (e) { opts.status(e.message, true); }
+    }, 300);
+  }
+
+  root.addEventListener("input", (e) => { if (e.target.id === "b-ov-q") ovSearch(); });
+  root.addEventListener("change", async (e) => {
+    const el = e.target;
+    try {
+      if (el.id === "b-ov-q") return;
+      if (el.id === "b-src") {
+        if (el.value === "over") { root.dataset.ov = "1"; src = null; steps = []; draw(); root.querySelector("#b-src").value = "over"; root.querySelector("#b-ov-q").focus(); return; }
+        delete root.dataset.ov;
+        await pickSource(el.value);
+      } else if (el.id === "b-ov-pick") {
+        if (!el.value) return;
+        await pickSource("over:" + el.value);
+      } else {
+        const li = el.closest(".b-step");
+        if (!li || !el.dataset.p) return;
+        edit(Number(li.dataset.i), el.dataset.p, el);
+        draw();
+      }
+      if (src) opts.onChange();
+    } catch (err) { opts.status(err.message, true); }
+  });
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.add) {
+      if (steps.length >= MAX_STEPS) { opts.status(`עד ${MAX_STEPS} שלבים`, true); return; }
+      steps.push(newStep(b.dataset.add));
+    } else if (b.dataset.p === "del") {
+      steps.splice(Number(b.closest(".b-step").dataset.i), 1);
+    } else if (b.dataset.p === "aadd" || b.dataset.p === "adel") {
+      edit(Number(b.closest(".b-step").dataset.i), b.dataset.p, b);
+    } else return;
+    draw();
+    opts.onChange();
+  });
+
+  return {
+    ready: () => !!src,
+    recipe: () => ({ steps: [{ op: "source", from: src.id }, ...steps] }),
+    // what the result should show: the last number a step added, sized by a count
+    show() {
+      let value = null, size = null;
+      for (const st of steps) {
+        if (st.op === "group") for (const a of st.agg || []) { value = a.as; if (a.fn === "count") size = a.as; }
+        if (st.op === "ratio") value = st.as;
+      }
+      return { value, size: size || value, chart: "bar" };
+    },
+    title: () => (src ? `ניתוח משלכם: ${src.label}` : "ניתוח משלכם"),
+    async set(rec) {
+      const s0 = rec.steps[0];
+      await pickSource(s0.from);
+      steps = rec.steps.slice(1).filter((s) => s && s.op !== "within" && s.op !== "source").map((s) => JSON.parse(JSON.stringify(s)));
+      draw();
+    },
+    draw,
+  };
+}

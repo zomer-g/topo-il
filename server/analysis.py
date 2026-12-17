@@ -282,6 +282,23 @@ def _source(step):
     return Table([dict(r) for r in rows], fields, [s["credit"]])
 
 
+STEP_OPS = {"source", "filter", "within", "group", "join", "ratio", "sort", "limit", "select"}
+
+
+def validate(recipe):
+    """A quick check of a recipe's shape, without reading any source (for links)."""
+    if not isinstance(recipe, dict) or not isinstance(recipe.get("steps"), list):
+        raise RecipeError("מתכון הוא {\"steps\": [...]}")
+    steps = recipe["steps"]
+    if not steps or len(steps) > MAX_STEPS:
+        raise RecipeError(f"בין 1 ל-{MAX_STEPS} שלבים")
+    for i, st in enumerate(steps, 1):
+        if not isinstance(st, dict) or st.get("op") not in STEP_OPS:
+            raise RecipeError(f"שלב {i}: סוג לא מוכר")
+    if steps[0].get("op") != "source":
+        raise RecipeError("השלב הראשון הוא source")
+
+
 def run(recipe):
     """Run a recipe. Returns {columns, rows, geo, credits, n, truncated, ms}."""
     t0 = time.time()

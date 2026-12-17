@@ -283,9 +283,16 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}},
     {"name": "describe_over_layer", "description": "Read an OVER layer (first time: it is loaded in the background, may answer loading; call again after retry_after_seconds) and list its fields c1, c2, ... with types and Hebrew labels, its row count, credit and licence. Then use source over:<id> in run_analysis, or run_recipe over_table with params {table, by, sum}.",
      "inputSchema": {"type": "object", "properties": {"table": {"type": "string"}}, "required": ["table"]}},
-    {"name": "map_link", "description": "A link to the analysis page with this ready analysis, for the person to open with its half-screen map.",
-     "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "params": {"type": "object"}}, "required": ["id"]}},
+    {"name": "map_link", "description": "A link to the analysis page for the person to open with its half-screen map: a ready analysis (id and params) or your own recipe (recipe, as in run_analysis), optionally with an area.",
+     "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "params": {"type": "object"}, "recipe": RECIPE_SCHEMA,
+                                                      "polygon": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "one ring [[lng, lat], ...], up to 60 points"}}}},
 ]
+
+
+def encode_recipe(rec):
+    """The page's link form of a free recipe: base64url of compact JSON (static/js/analysis.js reads it)."""
+    raw = json.dumps({"steps": rec.get("steps")}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
 def _rate(gid):
@@ -333,6 +340,17 @@ def _call_tool(name, args, base):
         return _trim(analysis.run_recipe(str(args.get("id")), args.get("params") or {}, area), args.get("rows"))
     if name == "run_analysis":
         return _trim(analysis.run(args.get("recipe") or {}), args.get("rows"))
+    if name == "map_link" and isinstance(args.get("recipe"), dict):
+        rec = args["recipe"]
+        analysis.validate(rec)
+        q = {"r": "custom", "q": encode_recipe(rec)}
+        poly = args.get("polygon")
+        if isinstance(poly, list) and 3 <= len(poly) <= 60:
+            q["a"] = ";".join(f"{float(x):.4f},{float(y):.4f}" for x, y in poly)
+        url = base + "/analysis?" + urllib.parse.urlencode(q)
+        if len(url) > 6000:
+            raise analysis.RecipeError("המתכון ארוך מדי לקישור")
+        return {"url": url}
     if name == "map_link":
         rid = str(args.get("id"))
         if not any(r["id"] == rid for r in analysis.RECIPES):
