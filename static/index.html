@@ -32,7 +32,7 @@
 (function () {
   var P = window.TOPO_PROFILE_START = {
     ride: { q: "b=osm&l=chk&mt=on:1", v: ["12.5/31.95/34.93/0/50", "12.3/31.77/35.12/-20/55"] },
-    tree: { q: "b=sat&moag=on:ht.fr", v: ["12.2/32.73/35.03/0/50", "12/31.38/35.05/0/45"] },
+    tree: { q: "b=sat&moag=on:ht.fr&kkl=on:yr", v: ["12.2/32.73/35.03/0/50", "12/31.38/35.05/0/45"] },
     agri: { q: "b=sat&moag=on:ag&sat=on:s2;v:ndvi;o:60", v: ["13/32.62/35.27/0/40", "13/32.37/34.92/0/40"] },
     hydro: { q: "moag=on:sb", v: ["12.2/31.45/35.33/0/55", "11.5/32.12/34.95/0/40"] },
     hike: { q: "b=terrain&l=ch&mt=on:1", v: ["13/31.46/35.38/0/60", "12.5/33.0/35.41/0/55"] },
@@ -245,6 +245,11 @@
       <p class="fine">מתוך OpenStreetMap: כ-2,200 שבילים מסומנים, מתעדכן מדי פעם. לחיצה על שביל במצב חקירה מראה את שמו ואת הסימון. הסימון בשטח קובע.</p>
     </div>
     <label class="chk" title="שבילים שסומנו ב-OpenStreetMap (OSM) כשבילי אופניים או כייעודיים לאופניים, בעיקר בערים"><input type="checkbox" id="l-bike" data-name="שבילי אופניים בעיר"> שבילי אופניים בעיר</label>
+    <label class="chk" title="שבילי האופניים והדרכים הרב-תכליתיות בתכנית האב של קק&quot;ל, קיימים ומתוכננים, מזום 8"><input type="checkbox" id="kkl-bk" data-name="שבילי אופניים של קק&quot;ל"> תכנית אב לשבילי אופניים (קק&quot;ל)</label>
+    <div id="kkl-bk-opts" class="sat-opts" hidden><div id="kkl-bk-legend"></div></div>
+    <label class="chk" title="כ-60 מצפורי נוף ביערות קק&quot;ל, עם תקציר וקישור לדף שלהם"><input type="checkbox" id="kkl-lk" data-name="מצפורי נוף"> מצפורי נוף (קק&quot;ל)</label>
+    <label class="chk" title="אתרי הצפרות ביערות קק&quot;ל"><input type="checkbox" id="kkl-bw" data-name="אתרי צפרות"> אתרי צפרות ביערות (קק&quot;ל)</label>
+    <p class="fine" id="kkl-zoom-hike" hidden></p>
   </details>
   <details class="ly-grp" id="lg-live" data-g="live">
     <summary><span class="lg-t">מזג אוויר ועכשיו</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
@@ -367,6 +372,19 @@
     <label class="chk" title="מפת חבורות הקרקע 1:250,000 (דן וראז, 1970)"><input type="checkbox" id="moag-sl" data-name="חבורות קרקע"> חבורות קרקע</label>
     <div id="moag-sl-opts" class="sat-opts" hidden><div id="moag-sl-legend" class="sat-classes"></div><p class="fine">8 החבורות הנפוצות. לחיצה על המפה מראה את החבורה במקום.</p></div>
     <p class="fine" id="moag-zoom" hidden></p>
+    <label class="chk" title="כ-270 יערות שקק&quot;ל מנהלת, עם הגוש היערני, האזור והמרחב, מזום 7"><input type="checkbox" id="kkl-yr" data-name="יערות קק&quot;ל"> יערות בניהול קק&quot;ל</label>
+    <label class="chk" title="כ-15 אלף עומדי יער: תצורת הצומח, כיסוי הצמרות, שנת ההקמה והסקר האחרון, מזום 13"><input type="checkbox" id="kkl-st" data-name="עומדי יער"> עומדי יער: סוג הצומח (קק&quot;ל)</label>
+    <div id="kkl-st-opts" class="sat-opts" hidden><div id="kkl-st-legend"></div></div>
+    <label class="chk" title="כ-500 יחידות ממשק במרכז הארץ ובצפון: ייעוד, מצב היער, בריאותו ותכנית הטיפול בו, מזום 9"><input type="checkbox" id="kkl-em" data-name="יחידות ממשק אקולוגי"> יחידות ממשק אקולוגי (קק&quot;ל)</label>
+    <div id="kkl-em-opts" class="sat-opts" hidden><div id="kkl-em-legend"></div></div>
+    <label class="chk" title="כ-150 מכלולי נוף של התכנית האסטרטגית ליער: חטיבת נוף, שירותי היער, רמת ההתערבות, מבקרים היום והרצוי, מזום 7"><input type="checkbox" id="kkl-ap" data-name="מכלולי יער"> תכנית אסטרטגית ליער: מכלולים (קק&quot;ל)</label>
+    <label class="chk" title="כ-8,000 שטחים שנשרפו, צבועים לפי שנת השריפה, עם אופי השריפה והשטח, מזום 9"><input type="checkbox" id="kkl-fs" data-name="שריפות ביערות"> שטחי שריפות ביערות (קק&quot;ל)</label>
+    <div id="kkl-fs-opts" class="sat-opts" hidden><div id="kkl-fs-legend"></div></div>
+    <label class="chk" title="מגדלי תצפית האש שבאחריות קק&quot;ל, עם גובה המגדל"><input type="checkbox" id="kkl-ft" data-name="מגדלי תצפית אש"> מגדלי תצפית אש (קק&quot;ל)</label>
+    <label class="chk" title="כ-1,500 משבצות מרעה בשטחי קק&quot;ל, לפי סוג החוזה ודפוס הרעייה, מזום 9"><input type="checkbox" id="kkl-gz" data-name="משבצות מרעה"> משבצות מרעה (קק&quot;ל)</label>
+    <div id="kkl-gz-opts" class="sat-opts" hidden><div id="kkl-gz-legend"></div></div>
+    <label class="chk" title="כ-3,000 שטחים שקק&quot;ל הכשירה לחקלאות, עם היישוב, התאריך והשטח, מזום 9"><input type="checkbox" id="kkl-hk" data-name="הכשרות קרקע"> הכשרות קרקע חקלאיות (קק&quot;ל)</label>
+    <p class="fine" id="kkl-zoom-agri" hidden></p>
     <label class="chk" title="ESA WorldCover 2021, ברזולוציה של 10 מטר"><input type="checkbox" id="sat-wc" data-name="כיסוי קרקע"> כיסוי קרקע: יער, שדה, בנוי</label>
     <div id="sat-wc-opts" class="sat-opts" hidden><div id="sat-wc-legend" class="sat-classes"></div></div>
   </details>
@@ -374,6 +392,11 @@
     <summary><span class="lg-t">מים וניקוז</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
     <label class="chk" title="קווי תת-האגנים של רשויות הניקוז, עם שטח ואחוז שטח בנוי, מזום 9"><input type="checkbox" id="moag-sb" data-name="תת-אגני ניקוז"> תת-אגני ניקוז</label>
     <label class="chk" title="מפעלי ניקוז שאושרו לפי חוק הניקוז, מזום 9"><input type="checkbox" id="moag-dw" data-name="מפעלי ניקוז"> מפעלי ניקוז מאושרים</label>
+    <label class="chk" title="כ-210 מאגרים: קולחין, חקלאות, שטפונות, מים מליחים, תיירות, מזום 8"><input type="checkbox" id="kkl-wr" data-name="מאגרי מים"> מאגרי מים של קק&quot;ל</label>
+    <div id="kkl-wr-opts" class="sat-opts" hidden><div id="kkl-wr-legend"></div></div>
+    <label class="chk" title="תכנית האב של קק&quot;ל לבריכות חורף: הבריכה, אזור ההצפה ואגן ההיקוות, מזום 9"><input type="checkbox" id="kkl-wp" data-name="בריכות חורף"> בריכות חורף (קק&quot;ל)</label>
+    <div id="kkl-wp-opts" class="sat-opts" hidden><div id="kkl-wp-legend"></div></div>
+    <p class="fine" id="kkl-zoom-water" hidden></p>
   </details>
   <details class="ly-grp" id="lg-sat" data-g="sat">
     <summary><span class="lg-t">צילומי לוויין עדכניים</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
@@ -398,6 +421,8 @@
   </details>
   <details class="ly-grp" id="lg-sci" data-g="sci">
     <summary><span class="lg-t">מדע וסביבה</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
+    <label class="chk" title="כ-290 מחקרים שקק&quot;ל תמכה בהם, במקום שבו נערכו: נושא, מוסד, סטטוס וקישורים לדו&quot;ח ולמאמרים"><input type="checkbox" id="kkl-rs" data-name="מחקרים בתמיכת קק&quot;ל"> מחקרים בתמיכת קק&quot;ל</label>
+    <p class="fine" id="kkl-zoom-sci" hidden></p>
 
   </details>
   <details class="ly-grp" id="lg-mine" data-g="mine">
@@ -414,6 +439,7 @@
   <details class="about ly-src" id="ly-src"><summary>מקורות ותנאי שימוש</summary>
     <p class="fine">צילומי הלוויין: נקראים ישירות מ-Microsoft Planetary Computer (Sentinel-1, Sentinel-2, ESA WorldCover), NASA GIBS (חום הקרקע והים) ו-DLR (אבק ועשן). הרזולוציה של כל שכבה מופיעה כשמרחפים מעליה.</p>
     <p class="fine">חקלאות, יער, קרקע וניקוז: נקרא ישירות מ<a href="https://data1-moag.opendata.arcgis.com" target="_blank" rel="noopener">אתר המידע הגיאוגרפי הפתוח</a> של משרד החקלאות וביטחון המזון. השכבות אינן מהוות אסמכתא לכל עניין, והמשרד לא נותן חסות לאתר הזה.</p>
+    <p class="fine" id="ly-src-kkl">שכבות קק"ל (יערות, עומדי יער, שריפות, מרעה, מאגרים, מצפורים ועוד): נקראות ישירות מ<a href="https://open-data-kkl.hub.arcgis.com" target="_blank" rel="noopener">אתר המידע הפתוח של ממ"ג קק"ל</a>. קק"ל מעדכנת את המידע מעת לעת, והוא אינו מהווה אסמכתא לצורכי רישום, לצורך מקצועי או לכל צורך אחר. קק"ל לא נותנת חסות לאתר הזה.</p>
     <p class="fine">השכבות הממשלתיות והעירוניות (GovMap, data.gov.il, ה-GIS של עיריית ירושלים ועוד) מגיעות דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a> (OVER). שכבות גדולות נטענות רק בזום קרוב.</p>
     <p class="fine" id="ly-src-pl">תוספים: שכבות נתונים שמישהו הציע ואושרו, בלי קוד שרץ באתר. <a href="/plugins" target="_blank" rel="noopener">איך מוסיפים שכבה</a></p>
   </details>
@@ -494,6 +520,7 @@
     <div id="pl-card" class="ov-pop feat-card" hidden><button class="x" id="pl-card-x" aria-label="סגירה"></button><div id="pl-card-body"></div></div>
     <div id="fl-card" class="ov-pop feat-card" hidden><button class="x" id="fl-card-x" aria-label="סגירה"></button><div id="fl-card-body"></div></div>
     <div id="moag-card" class="ov-pop feat-card" hidden><button class="x" id="moag-card-x" aria-label="סגירה"></button><div id="moag-card-body"></div></div>
+    <div id="kkl-card" class="ov-pop feat-card" hidden><button class="x" id="kkl-card-x" aria-label="סגירה"></button><div id="kkl-card-body"></div></div>
     <p class="re-info feat-card" id="re-info" hidden></p>
     <p class="re-info feat-card" id="bld-info" hidden></p>
     <div class="pc-card" id="pc-card" hidden></div>

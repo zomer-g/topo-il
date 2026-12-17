@@ -17,7 +17,7 @@ const KEEP = ["m", "b", "y", "l", "v", "x", "t", "cam", "explore", "sight", "fli
 
 // names for the note in the embed dialog
 const TOOL = { ride: "מסלול רכיבה", dominance: "שולט ונשלט", drainage: "ניקוז", sun: "אור וצל" };
-const KEY = { ov: "שכבות מ-OVER", moag: "שכבות משרד החקלאות", realestate: "מחירי דיור",
+const KEY = { ov: "שכבות מ-OVER", moag: "שכבות משרד החקלאות", kkl: 'שכבות קק"ל', realestate: "מחירי דיור",
   buildings: "גובה בניינים וכרטיס חלקה", tl: "לוויין לאורך זמן", ext: "שכבה מכתובת חיצונית" };
 const BASE = { sat: "צילום האוויר של Esri", s2: "הלוויין השנתי (רק 2016 מותר)" };
 
