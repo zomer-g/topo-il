@@ -49,6 +49,38 @@ const SRC_NAME = { govmap: "GovMap", ckan: "data.gov.il", scraper: "אתר ממ�
 // jerusalem_gis: tables append_jerusalem_gis_layer_*, org "jerusalem-municipality", titles
 // "עיריית ירושלים", a dash, then the layer (that prefix is dropped next to the tag). New layers OVER adds
 // there are picked up by themselves.
+// The survey's periods (OVER column "תקופות", a site's periods joined by "; "; one "תקופה"
+// in the per-period table) gathered into eras by words in their names, so new spellings
+// fall in place without a list: 149 names on 2026-12-17, about 40 of them variants.
+// k: a word anywhere in a name; x: a whole name (the bare "Islamic" ones).
+const IAA_ERAS = [
+  { l: "פרהיסטוריה", c: "#5d4037", k: ["פרהיסטור", "פליאולית", "תקופת האבן", "מזולית", "כבארית", "נטופית", "אשלית", "מוסטרית"] },
+  { l: "ניאולית", c: "#a0763c", k: ["ניאולית", "נאולית", "ואדי רבה"] },
+  { l: "כלקולית", c: "#c9a227", k: ["כלקולי", "ע'סולית"] },
+  { l: "ברונזה", c: "#e07b1e", k: ["ברונזה", "כנענית"] },
+  { l: "ברזל", c: "#b23a2e", k: ["ברזל", "ישראלית", "הבית הראשון", "הממלכה המאוחדת"] },
+  { l: "בבלית ופרסית", c: "#8e24aa", k: ["בבלית", "פרסית"] },
+  { l: "הלניסטית", c: "#3949ab", k: ["הלניסט", "חשמונא", "סלווק", "נבט"] },
+  { l: "רומית", c: "#1e88e5", k: ["רומי", "הורדוס", "הרודיאנ", "הבית השני", "המאה הד"] },
+  { l: "ביזנטית", c: "#00897b", k: ["ביזנט"] },
+  { l: "אסלאמית קדומה", c: "#43a047", k: ["ערבית", "אסלאמית הקדומה", "אסלאמית קדומה", "אומאית", "עבאס", "פאטימ"], x: ["האסלאמית", "אסלאם", "אסלאמי", "אסלאמית"] },
+  { l: "צלבנית וממלוכית", c: "#9e9d24", k: ["צלבנ", "איובית", "ממלוכ", "ימי הביניים", "אסלאמית המאוחרת", "אסלאמית מאוחרת", "אסלאמי מאוחר"] },
+  { l: "עות'מאנית ומודרנית", c: "#546e7a", k: ["עות'מ", "עות׳מ", "בדווית", "מנדט", "מודרנ"] },
+];
+function iaaEras(f) {
+  const P = ["concat", "; ", ["to-string", ["coalesce", ["get", f], ""]], ";"];
+  const has = IAA_ERAS.map((e) => ["any", ...e.k.map((w) => ["in", w, P]), ...(e.x || []).map((t) => ["in", `; ${t};`, P])]);
+  const hasJs = (e, p) => { const s = `; ${p[f] ?? ""};`; return e.k.some((w) => s.includes(w)) || (e.x || []).some((t) => s.includes(`; ${t};`)); };
+  return {
+    own: true, f, cap: "התקופה המוקדמת", any: has,
+    help: "צבע לפי התקופה המוקדמת באתר. לחיצה על תקופה מציגה רק אתרים שיש בהם אותה; לחיצות נוספות מוסיפות תקופות.",
+    ex: ["case", ...has.flatMap((h, i) => [h, String(i)]), ""],
+    fn: (p) => { const i = IAA_ERAS.findIndex((e) => hasJs(e, p)); return i < 0 ? "" : String(i); },
+    c: IAA_ERAS.map((e, i) => ({ v: String(i), l: e.l, c: e.c })),
+    other: { c: "#b0b0b0", l: "ללא תקופה בסקר" },
+  };
+}
+
 export const ORGS = [
   { tag: "GIS ירושלים", name: "שרת ה-GIS של עיריית ירושלים", credit: "עיריית ירושלים",
     test: (l) => l.org === "jerusalem-municipality" || /^append_jerusalem_gis_/.test(l.id || ""),
@@ -90,11 +122,12 @@ export const ORGS = [
     prefix: /^רשות העתיקות\s*[‐-―-]\s*/,
     // OVER has no renderer: the sheets by whether the survey map is published on the site
     // (the source's own colours are a status legend it does not explain)
-    legend: (d) => (d.props || []).includes("פורסמה באתר") && { t: "uv", f: "פורסמה באתר", c: [
+    legend: (d) => ((d.props || []).includes("תקופות") ? iaaEras("תקופות") : (d.props || []).includes("תקופה") ? iaaEras("תקופה") : null) ||
+      ((d.props || []).includes("פורסמה באתר") && { t: "uv", f: "פורסמה באתר", c: [
       { v: "כן", l: "מפת סקר שפורסמה", c: "#8e24aa" },
-      { default: true, l: "ריבוע בלי מפה מפורסמת", c: "#9e9e9e", d: true }] },
+      { default: true, l: "ריבוע בלי מפה מפורסמת", c: "#9e9e9e", d: true }] }),
     // ids, coordinates and the source's colour name say nothing to a reader
-    hide: /^(מזהה .*|lat|lon|first_seen|צבע במפת האתר)$/,
+    hide: /^(מזהה .*|lat|lon|first_seen|צבע במפת האתר|קישור)$/,
     // per-site pages fall back to the map page there, so link the map or the development survey
     links: (p) => [
       p["מזהה מפה"] && { href: `https://survey.iaa.org.il/#/MapSurvey/${encodeURIComponent(p["מזהה מפה"])}`, text: "מפת הסקר באתר רשות העתיקות" },
@@ -271,6 +304,7 @@ async function legendFor(table, d) {
   // a source tag may lend a legend in OVER's shape where OVER has none (ORGS legend)
   const org = !d.legend && orgOf(d);
   const lent = org && org.legend ? org.legend(d) : null;
+  if (lent && lent.own) return lent;   // already in our shape (a computed key)
   return fromOver(lent ? { ...d, legend: lent } : d, own) || own;
 }
 // OVER's geo-info legend is the source's own renderer (OVER PR #94): t "uv" (unique values
@@ -353,8 +387,8 @@ function simpleColor(d) {
 }
 const vals = (c) => (Array.isArray(c.v) ? c.v : [c.v]).map(String);
 const one = (f) => ["to-string", ["coalesce", ["get", f], ""]];
-const KEY = (lg) => (lg.cb ? binExpr(lg) : lg.fs ?["concat", ...lg.fs.flatMap((f, i) => (i ? [lg.dl, one(f)] : [one(f)]))] : one(lg.f));
-const keyOf = (lg, p) => (lg.cb ? binOf(lg, p[lg.f]) : lg.fs ?lg.fs.map((f) => String(p[f] ?? "")).join(lg.dl) : String(p[lg.f] ?? ""));
+const KEY = (lg) => (lg.ex ? lg.ex : lg.cb ? binExpr(lg) : lg.fs ?["concat", ...lg.fs.flatMap((f, i) => (i ? [lg.dl, one(f)] : [one(f)]))] : one(lg.f));
+const keyOf = (lg, p) => (lg.fn ? lg.fn(p) : lg.cb ? binOf(lg, p[lg.f]) : lg.fs ?lg.fs.map((f) => String(p[f] ?? "")).join(lg.dl) : String(p[lg.f] ?? ""));
 const otherCol = (lg) => (lg.other && lg.other.c) || "#8a8a8a";
 // MapLibre's match wants at least one label: [] stands for "no value"
 const matchIn = (lg, list, yes, no) => (list.length ? ["match", KEY(lg), list, yes, no] : no);
@@ -375,6 +409,13 @@ function dashExpr(o) {
 function classFilter(o) {
   const lg = o.legend;
   if (!lg || !o.off.size) return true;
+  if (lg.any) {
+    // a site has several periods: show it when any of its eras is shown (or, with "other"
+    // shown, when it has none)
+    const parts = lg.any.filter((h, i) => !o.off.has(i));
+    if (!o.off.has(lg.c.length)) parts.push(["!", ["any", ...lg.any]]);
+    return parts.length ? ["any", ...parts] : false;
+  }
   const shown = lg.c.filter((c, i) => !o.off.has(i)).flatMap(vals);
   if (!o.off.has(lg.c.length)) return ["!", matchIn(lg, lg.c.filter((c, i) => o.off.has(i)).flatMap(vals), true, false)];
   return matchIn(lg, shown, true, false);
@@ -554,7 +595,7 @@ function legendHtml(o) {
   const first = lg.k === "status" && lg.c.length > 1 && !lg.c[0].d ? lg.c[0] : null;
   const acts = (first ? `<button type="button" class="ov-la" data-only="0">רק "${esc(first.l)}"</button>` : "") +
     (o.off.size ? '<button type="button" class="ov-la" data-all="1">הצגת הכול</button>' : "");
-  return `<div class="ov-lg" role="group" aria-label="מקרא: ${esc(cap)}"><p class="fine ov-lh">צבע לפי ${esc(cap)}. לחיצה על סוג מסתירה או מציגה אותו.${acts ? " " + acts : ""}</p>` +
+  return `<div class="ov-lg" role="group" aria-label="מקרא: ${esc(cap)}"><p class="fine ov-lh">${lg.help ? esc(lg.help) : `צבע לפי ${esc(cap)}. לחיצה על סוג מסתירה או מציגה אותו.`}${acts ? " " + acts : ""}</p>` +
     `<div class="ov-lcs">${items.join("")}</div></div>`;
 }
 function wireLegend(o, row) {
@@ -574,7 +615,9 @@ function wireLegend(o, row) {
     if (b.dataset.more) o.allCls = true;
     else if (b.dataset.all) o.off.clear();
     else if (b.dataset.only != null) { o.off = new Set([...Array(n).keys()].filter((i) => i !== +b.dataset.only)); }
+    else if (lg.any && !o.off.size) { const i = +b.dataset.i; o.off = new Set([...Array(n).keys()].filter((k) => k !== i)); }   // a filter: the first press picks one
     else { const i = +b.dataset.i; o.off.has(i) ? o.off.delete(i) : o.off.add(i); }
+    if (o.off.size >= n) o.off.clear();
     redraw();
   };
 }
@@ -646,7 +689,7 @@ export function onMapClick(e) {
           const code = String(v);
           const s = dom[k] && dom[k][code] != null && dom[k][code] !== code ? `${dom[k][code]} (${code})` : code;
           const val = /^https?:\/\/\S+$/.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener">קישור</a>` : esc(s);
-          return `<dt>${esc((o.legend && o.legend.cap && k === o.legend.f && o.legend.cap) || labels[k] || k)}</dt><dd>${val}</dd>`;
+          return `<dt>${esc((o.legend && o.legend.cap && !o.legend.own && k === o.legend.f && o.legend.cap) || labels[k] || k)}</dt><dd>${val}</dd>`;
         }).join("");
       const links = (org.links ? org.links(f.properties) : [])
         .filter((l) => /^https:\/\//.test(l.href))
