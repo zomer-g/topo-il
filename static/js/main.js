@@ -32,6 +32,7 @@ import * as compass from "./compass.js";
 import * as satlayers from "./satlayers.js";
 import * as timelapse from "./timelapse.js";
 import * as moag from "./moag.js";
+import * as kkl from "./kkl.js";
 import * as trails from "./trails.js";
 import * as profiles from "./profiles.js";
 import * as embedcode from "./embedcode.js";
@@ -588,7 +589,7 @@ $("pt-clear").onclick = () => {
   if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
   $("pt-name").hidden = true;
   placefacts.clear();
-  for (const id of ["wx-card", "rr-card", "aq-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  for (const id of ["wx-card", "rr-card", "aq-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   air.select(null);
   parcelsearch.clear();
   sheetClose(); state.touch();
@@ -835,6 +836,7 @@ map.on("click", (e) => {
     plugins.onMapClick(e);
     filelayers.onMapClick(e);
     moag.onMapClick(e);
+    if (!EMBED) kkl.onMapClick(e);
     if (layerOn.realestate) realestate.onClick(e);
     if (layerOn.buildings) buildings.onClick(e);
     explorePoint(e.lngLat);
@@ -1224,6 +1226,9 @@ else { radar.init(map, { beforeId: OVERLAY_BEFORE }); airq.init(map); welfare.in
 overlayers.init(map);
 satlayers.init(map, { beforeId: "hillshade" });
 moag.init(map);
+// KKL's layers: no licence beyond a disclaimer, so never in an embed (docs/kkl-layers.md)
+if (EMBED) document.querySelectorAll("input[id^='kkl-']").forEach((i) => { i.closest("label").hidden = true; });
+else kkl.init(map);
 trails.init(map, meta.trails);
 plugins.init(map);
 layerpanel.init(map);
@@ -1237,7 +1242,7 @@ air.init(map, {
     if (mode !== "explore") setMode("explore");
     ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
     placefacts.clear();
-    for (const id of ["wx-card", "rr-card", "aq-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     showPane("mode");
     requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
   },
@@ -1318,6 +1323,7 @@ if (!EMBED) state.register("fl", filelayers.flState, { mode: false });
 state.register("ov", overlayers, { mode: false });
 state.register("sat", satlayers, { mode: false });
 state.register("moag", moag, { mode: false });
+if (!EMBED) state.register("kkl", kkl, { mode: false });
 state.register("mt", trails, { mode: false });
 if (!EMBED) state.register("rr", radar, { mode: false });
 if (!EMBED) state.register("aq", airq, { mode: false });
@@ -1380,7 +1386,7 @@ search.init(map, {
   parcel(p) {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
-    for (const id of ["wx-card", "rr-card", "aq-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     explorePoint({ lng: p.lng, lat: p.lat }, { fly: true });
     parcelcard.openParcel(p.id);
   },

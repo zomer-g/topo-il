@@ -36,14 +36,13 @@ export const PROFILES = {
       ["ov:append_jerusalem_gis_layer_12c20b3d_df3c581e", "רשת שבילי אופניים מתוכננת, ירושלים"],
       ["ov:govmap_234590_a11c3e28_87e7af83", "שבילי אופניים, אשקלון"],
       ["ov:govmap_393_2ad08371_02e13321", "השכרת אופניים"],
-      ["ov:govmap_243555_d6b0b679_7b7178ca", "שטחי אש"]],
+      ["ov:govmap_243555_d6b0b679_7b7178ca", "שטחי אש"], "kkl-bk"],
   },
   tree: {
     page: "/trees",
     name: "עצים ויער",
     tools: ["timelapse", "sun", "measure", "section"],
-    layers: ["moag-ht", "moag-fr",
-      ["ov:govmap_239037_7571e130_ad4f3ef3", "יער בניהול קק\"ל"],
+    layers: ["kkl-yr", "moag-ht", "moag-fr", "kkl-st", "kkl-fs", "kkl-em", "kkl-ap", "kkl-ft",
       ["ov:govmap_239089_231e076c_d61e50a2", "ייעודי קרקע בתוכניות היער"],
       ["sat-s2", "Sentinel-2 עדכני"], ["sat-wc", "כיסוי קרקע WorldCover"],
       ["ov:append_yeela_licences_3f45bb81_0f9066a9", "רישיונות כריתה והעתקה (יעלה)"],
@@ -60,7 +59,7 @@ export const PROFILES = {
       ["ov:govmap_234055_83286f47_de4fbfe0", "השקיה בקולחין"],
       ["ov:govmap_218398_f64a0606_84c59c3d", "כרמים"],
       ["ov:govmap_227583_b020636f_58dd2d8e", "שטח הצפה (משרד החקלאות)"],
-      "sat-s1"],
+      "sat-s1", "kkl-gz", "kkl-hk"],
   },
   hydro: {
     page: "/water",
@@ -72,7 +71,7 @@ export const PROFILES = {
       ["ov:govmap_228168_adf3b7b0_02438e4e", "מעיינות"],
       ["ov:govmap_227909_6c9d91fc_8cc57da1", "איכות המים בנחלים"],
       ["ov:govmap_227366_426b62d1_334e6872", "גבולות רשויות הניקוז"],
-      ["ov:govmap_228288_301da1fd_a8f5472b", "מפלס מי תהום"]],
+      ["ov:govmap_228288_301da1fd_a8f5472b", "מפלס מי תהום"], "kkl-wr", "kkl-wp"],
   },
   hike: {
     page: "/hike",
@@ -85,7 +84,7 @@ export const PROFILES = {
       ["ov:govmap_218876_a98354d2_211eaa4f", "חניונים ואתרים של קק\"ל"],
       ["ov:govmap_233570_fbd8a635_ea151b2d", "חניוני לילה"],
       ["ov:govmap_235798_f59d9ecb_05fae5af", "שמורות טבע וגנים לאומיים"],
-      "moag-ht"],
+      "kkl-lk", "kkl-yr", "kkl-bw", "moag-ht"],
   },
   plan: {
     page: "/plan",
@@ -143,7 +142,7 @@ export const PROFILES = {
       ["ov:govmap_289_8937b17b_5a53aae1", "טבע עירוני: ממצאים"],
       ["ov:govmap_216478_298b844f_6aaa2164", "שמורות וגנים מוצעים"],
       ["sat-wc", "כיסוי קרקע WorldCover"], ["sat-s2", "Sentinel-2 עדכני"], "moag-fr",
-      ["ov:govmap_212874_eca548c3_6a939402", "ממצאים בסקרי טבע"]],
+      ["ov:govmap_212874_eca548c3_6a939402", "ממצאים בסקרי טבע"], "kkl-em", "kkl-wp", "kkl-bw", "kkl-rs"],
   },
   avi: {
     page: "/fly",
@@ -247,7 +246,7 @@ export const PROFILES = {
       ["ov:govmap_233969_c7f06af6_dbd91d3f", "אנטנות סלולריות פעילות"],
       ["ov:govmap_287_1225646d_8034ebb9", "סקר ראדון"],
       ["ov:govmap_301_6b519171_91b518f8", "חשיפה לרעש משדות תעופה"],
-      ["ov:append_climate_risks_layer_16eb4d35_8a368bc4", "עומס חום באזור סטטיסטי"]],
+      ["ov:append_climate_risks_layer_16eb4d35_8a368bc4", "עומס חום באזור סטטיסטי"], "kkl-fs"],
     sets: [
       { name: "אוויר", q: "b=streets&aq=on:1&ov=i:govmap_239769_6d4ecf1a_48a7c786.append_digumi_arubut_d99c8003.govmap_282_0a6de12a_86357bef", title: "איכות האוויר עכשיו בתחנות הניטור, המפעלים במרשם הפליטות לסביבה, דיגומי ארובות ופליטות תחמוצות חנקן מכבישים" },
       { name: "קרקע ופסולת", q: "b=sat&ov=i:govmap_251076_581d30c1_0e8a612a.govmap_210792_54304519_4055a6d4.govmap_230865_f405490b_ce2a9ee8.govmap_220946_6e973cc6_e097df4b.govmap_288_429214b3_ef68e16e", title: "קרקעות מזוהמות, מערומים ואתרי פסולת, אתרי טיפול וסילוק פסולת, חציבה וכרייה פעילה, ואסבסט בקרקעות הגליל המערבי" },
@@ -488,7 +487,7 @@ function setChip(name, title, q, cls) {
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq"];
 function applyStart(q) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);

@@ -5,6 +5,7 @@
 
 import * as state from "./state.js";
 import { LAYERS as MOAG, layerIds as moagIds } from "./moag.js";
+import { LAYERS as KKL, layerIds as kklIds } from "./kkl.js";
 import { IDS as TRAIL_IDS } from "./trails.js";
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +52,7 @@ const LAYER_IDS = {
   "l-contours": ["contour-lines", "contour-labels"], "l-hillshade": ["hillshade"], "l-bike": ["bike-osm"], "ly-mt": TRAIL_IDS,
   "l-weather": ["x-wx-dot", "x-wx-lbl"], "l-buildings": ["building-3d"], "ly-bld": ["x-bld"], "ly-re": ["x-re-fill", "x-re-line"],
   ...Object.fromEntries(MOAG.map((l) => ["moag-" + l.id, moagIds(l.id)])),
+  ...Object.fromEntries(KKL.map((l) => ["kkl-" + l.id, kklIds(l.id)])),
   ...Object.fromEntries(["s2", "s1", "wc", "lst", "sst", "ai"].map((id) => ["sat-" + id, ["x-sat-" + id]])),
 };
 // modules that add toggles later (plugins.js) name the map layers behind them
@@ -274,7 +276,7 @@ export function openGroupOf(id) { const i = $(id); if (i) { const g = i.closest(
 // ---------- saved layer sets (Gaia's "map packs"): per viewer, in this browser ----------
 // A set keeps the link keys that describe the map's look, not the place or the mode;
 // choosing one rewrites those keys in the link and reloads, since the link holds the view.
-const SET_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "mt", "ov", "realestate", "buildings", "wf", "aq"];
+const SET_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "realestate", "buildings", "wf", "aq"];
 const SETS = "topo-layer-sets";
 function setsGet() { try { return JSON.parse(localStorage.getItem(SETS)) || []; } catch { return []; } }
 function setsPut(a) { try { localStorage.setItem(SETS, JSON.stringify(a)); } catch {} drawSets(); }
