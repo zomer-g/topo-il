@@ -152,7 +152,10 @@ function chips() {
     const inp = row.querySelector("input");
     if (!inp || !inp.checked) continue;
     const sw = row.querySelector(".ov-sw"), col = sw && sw.style.background;
-    add("ov:" + row.dataset.slot, row.querySelector("label span").textContent, () => { inp.checked = false; inp.dispatchEvent(new Event("change", { bubbles: true })); }, col, "ov:" + row.dataset.table);
+    // the chip's x takes an OVER layer off the list (the row's x), not only hides it, so it
+    // frees its place among the five
+    const rm = row.querySelector(".x");
+    add("ov:" + row.dataset.slot, row.querySelector("label span").textContent, () => (rm ? rm.click() : (inp.checked = false, inp.dispatchEvent(new Event("change", { bubbles: true })))), col, "ov:" + row.dataset.table);
   }
   if (opKey && !keys.includes(opKey)) { opKey = null; $("ly-op").hidden = true; }
   quickSync();

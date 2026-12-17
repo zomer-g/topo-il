@@ -689,6 +689,7 @@ function runLocal(it) {
 }
 async function runOver(l, { fly = true } = {}) {
   if (overlayers.isOn(l.id)) { remember({ k: "over", id: l.id, name: l.title }); hooks.openLayers("ov:" + l.id); return; }
+  overlayers.makeRoom();
   if (overlayers.count() >= overlayers.MAX_ON) {
     toastErr(`אפשר להציג עד ${overlayers.MAX_ON} שכבות מ-OVER בבת אחת. הסירו אחת כדי להוסיף אחרת.`);
     hooks.openLayers("ov");
