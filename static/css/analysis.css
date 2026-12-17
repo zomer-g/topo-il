@@ -48,3 +48,14 @@ code{background:#f1f3f5;padding:2px 6px;border-radius:4px}
   #wrap{flex-direction:column}
   #map-pane{flex:0 0 45vh;border-inline-start:0;border-top:1px solid var(--line);order:-1}
 }
+.inl{display:flex;align-items:center;gap:6px;font-size:14px}
+.card > .row + .row{margin-top:10px}
+.tabs{display:flex;gap:4px;margin:0 0 8px}
+.tabs button{border-radius:8px 8px 0 0;min-height:34px;padding:5px 14px}
+.tabs button[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.chart{overflow:auto;max-height:60vh}
+.chart svg{display:block}
+.chart text{font-family:inherit;font-size:12px;fill:#1f2937}
+#draw-bar{gap:8px}
+input[type=file]{font:inherit;font-size:14px}
+[hidden]{display:none!important}

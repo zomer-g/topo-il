@@ -630,7 +630,7 @@ def analysis_me(request: Request):
 def analysis_catalog(request: Request):
     _ana_user(request)
     return JSONResponse({"sources": analysis.describe_sources(),
-                         "recipes": [{k: r[k] for k in ("id", "title", "about", "params", "show")} for r in analysis.RECIPES]}, headers=NOSTORE)
+                         "recipes": [{k: r[k] for k in ("id", "title", "about", "params", "show", "area") if k in r} for r in analysis.RECIPES]}, headers=NOSTORE)
 
 
 @app.post("/api/analysis/run")
@@ -657,6 +657,24 @@ async def analysis_run(request: Request):
         else:
             out = await run_in_threadpool(analysis.run, body.get("recipe") or {})
     except analysis.RecipeError as e:
+        raise HTTPException(400, str(e))
+    return JSONResponse(out, headers=NOSTORE)
+
+
+@app.post("/api/analysis/points")
+async def analysis_points(request: Request):
+    # a source's points within a bbox, for counting inside the viewer's own file in the browser
+    _same_origin(request)
+    u = _ana_user(request)
+    if not _ana_rate(u["email"]):
+        raise HTTPException(429, "יותר מדי הרצות. נסו שוב בעוד דקה.")
+    try:
+        body = json.loads(await request.body() or b"{}")
+        b = body.get("bbox")
+        if not (isinstance(b, list) and len(b) == 4 and all(isinstance(x, (int, float)) for x in b)):
+            raise analysis.RecipeError("bbox הוא [מערב, דרום, מזרח, צפון]")
+        out = await run_in_threadpool(analysis.points, str(body.get("source")), b, body.get("where"))
+    except (ValueError, analysis.RecipeError) as e:
         raise HTTPException(400, str(e))
     return JSONResponse(out, headers=NOSTORE)
 

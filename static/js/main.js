@@ -1099,7 +1099,8 @@ function freePadding(px) {
 // a point outside that area (a tap low on the map, now under the panel) moves into its middle
 // (easeTo with an offset, not panBy: in a tilted view a pixel pan overshoots)
 function keepVisible(ll) {
-  if (!phone.matches) return;
+  // an SDK host without our card (card: false) handles clicks itself: the map must stay put
+  if (!phone.matches || document.documentElement.classList.contains("sdk-nocard")) return;
   const a = freeArea(), p = map.project(ll), m = 24;
   if (p.x >= a.l + m && p.x <= a.r - m && p.y >= a.t + m && p.y <= a.b - m) return;
   map.easeTo({ center: ll, offset: freeOffset(), duration: 350 });

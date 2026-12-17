@@ -62,7 +62,7 @@ function addGeoJSON({ id, data, style = {} }) {
   if (map.getSource(src)) { map.getSource(src).setData(data); bytes.set(id, size); return true; }
   map.addSource(src, { type: "geojson", data });
   const ids = [src + "-fill", src + "-line", src + "-pt", src + "-lbl"];
-  map.addLayer({ id: ids[0], type: "fill", source: src, filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": color, "fill-opacity": opacity } });
+  map.addLayer({ id: ids[0], type: "fill", source: src, filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ["coalesce", ["get", "_c"], color], "fill-opacity": opacity } });
   map.addLayer({ id: ids[1], type: "line", source: src, filter: ["!=", ["geometry-type"], "Point"], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": color, "line-width": width } });
   map.addLayer({ id: ids[2], type: "circle", source: src, filter: ["==", ["geometry-type"], "Point"], paint: {
     // a feature's own _c (colour) and _r (radius) win, so a host can draw classes and sizes

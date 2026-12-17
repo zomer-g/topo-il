@@ -353,6 +353,12 @@ def run(recipe):
         elif op == "sort":
             f = tb.need(st.get("by"), f"שלב {i}")
             desc = st.get("dir", "desc") != "asc"
+            order = st.get("order")
+            if isinstance(order, list) and len(order) <= 100:
+                pos = {fold(x) if isinstance(x, str) else x: k for k, x in enumerate(order)}
+                key = lambda r: pos.get(fold(r.get(f)) if isinstance(r.get(f), str) else r.get(f), len(pos))
+                tb.rows.sort(key=key, reverse=desc)
+                continue
             has = [r for r in tb.rows if r.get(f) not in (None, "")]
             none = [r for r in tb.rows if r.get(f) in (None, "")]
             has.sort(key=lambda r: (_num(r[f]) if tb.fields[f][0] == N else str(r[f])), reverse=desc)
@@ -391,6 +397,24 @@ def _round(v):
     return v
 
 
+def points(sid, bbox, where=None):
+    """The source's points in a bbox, as [lng, lat, capacity or pupils or 0, name] rows, for
+    counting inside the viewer's own polygons in the browser (the file never comes here)."""
+    steps = [{"op": "source", "from": sid}, {"op": "within", "bbox": bbox}]
+    if where:
+        steps.append({"op": "filter", "where": where})
+    field = {"welfare": "capacity", "schools": "pupils"}.get(sid)
+    rows, _ = source_rows(sid)
+    tb = Table([r for r in rows], dict(SOURCES[sid]["fields"]), [SOURCES[sid]["credit"]])
+    inside = _area({"bbox": bbox})
+    pts = [r for r in rows if r.get("lng") is not None and inside(r)]
+    if where:
+        cs = [(tb.need(c[0], "where"), c[1], c[2] if len(c) > 2 else None) for c in where if isinstance(c, list) and len(c) >= 2 and c[1] in OPS]
+        pts = [r for r in pts if all(_test(r.get(f), o, v) for f, o, v in cs)]
+    return {"rows": [[round(r["lng"], 5), round(r["lat"], 5), _num(r.get(field)) or 0 if field else 0, r.get("name") or r.get("town") or ""] for r in pts[:MAX_IN]],
+            "amount": {"welfare": "מקומות", "schools": "תלמידים"}.get(sid, ""), "credit": SOURCES[sid]["credit"], "label": SOURCES[sid]["label"]}
+
+
 # ── ready recipes, with parameters ───────────────────────────────────────────
 
 RECIPES = [
@@ -406,6 +430,31 @@ RECIPES = [
         "about": "מספר בתי הספר, התלמידים, גודל כיתה ממוצע ועלות חציונית לתלמיד בכל רשות. אפשר לצמצם לזרם אחד.",
         "params": {"stream": {"label": "זרם או מגזר", "type": "choice", "options": [""] + list(STREAM.values()), "default": ""}},
         "show": {"value": "median_cost", "size": "pupils"},
+    },
+    {
+        "id": "area_profile", "title": "מה יש באזור",
+        "about": "בתוך האזור שבוחרים (מה שמוצג במפה, אזור מצויר או פוליגון): כמה מסגרות רווחה ומקומות, בתי ספר ותלמידים, ופסקי דין.",
+        "params": {}, "area": "required",
+        "show": {"value": "items", "size": "items", "chart": "bar"},
+    },
+    {
+        "id": "welfare_by_type", "title": "מסגרות רווחה לפי סוג",
+        "about": "כמה מסגרות ומקומות יש מכל סוג, בכל הארץ או ביישוב אחד, לכל קהל או לאחד.",
+        "params": {"town": {"label": "יישוב (ריק: כל הארץ)", "type": "text", "default": ""},
+                   "audience": {"label": "קהל", "type": "choice", "options": [""] + list(AUD.values()), "default": ""}},
+        "show": {"value": "frames", "size": "places", "chart": "bar"},
+    },
+    {
+        "id": "schools_by_tipuach", "title": "בתי ספר לפי מדד טיפוח",
+        "about": "לכל דרגת טיפוח (מחלש לחזק): כמה בתי ספר ותלמידים, גודל כיתה ממוצע ועלות חציונית לתלמיד. אפשר לצמצם לזרם אחד.",
+        "params": {"stream": {"label": "זרם או מגזר", "type": "choice", "options": [""] + list(STREAM.values()), "default": ""}},
+        "show": {"value": "median_cost", "size": "pupils", "chart": "bar", "nomap": True},
+    },
+    {
+        "id": "verdicts_by_year", "title": "פסקי דין של המפקחים לפי שנה",
+        "about": "כמה פסקי דין ניתנו בכל שנה, בכל הארץ או ביישוב אחד.",
+        "params": {"town": {"label": "יישוב (ריק: כל הארץ)", "type": "text", "default": ""}},
+        "show": {"value": "verdicts", "size": "verdicts", "chart": "time", "nomap": True},
     },
     {
         "id": "verdicts_by_town", "title": "פסקי דין של המפקחים על רישום מקרקעין, לפי יישוב",
@@ -448,6 +497,45 @@ def recipe_steps(rid, params=None):
             {"op": "sort", "by": "pupils", "dir": "desc"},
         ]
         return steps
+    if rid == "welfare_by_type":
+        steps = [{"op": "source", "from": "welfare"}]
+        where = []
+        if p.get("town"):
+            where.append(["town", "=", str(p["town"])[:60]])
+        if p.get("audience"):
+            if p["audience"] not in AUD.values():
+                raise RecipeError("קהל לא מוכר")
+            where.append(["audience", "=", p["audience"]])
+        if where:
+            steps.append({"op": "filter", "where": where})
+        return steps + [
+            {"op": "group", "by": ["type"], "agg": [{"fn": "count", "as": "frames", "label": "מסגרות"},
+                                                   {"fn": "sum", "field": "capacity", "as": "places", "label": "מקומות"},
+                                                   {"fn": "distinct", "field": "town", "as": "towns", "label": "יישובים"}]},
+            {"op": "sort", "by": "frames", "dir": "desc"},
+        ]
+    if rid == "schools_by_tipuach":
+        steps = [{"op": "source", "from": "schools"}]
+        if p.get("stream"):
+            if p["stream"] not in STREAM.values():
+                raise RecipeError("זרם לא מוכר")
+            steps.append({"op": "filter", "where": [["stream", "=", p["stream"]]]})
+        return steps + [
+            {"op": "group", "by": ["tipuach"], "agg": [{"fn": "count", "as": "schools", "label": "בתי ספר"},
+                                                      {"fn": "sum", "field": "pupils", "as": "pupils", "label": "תלמידים"},
+                                                      {"fn": "avg", "field": "class_size", "as": "avg_class", "label": "תלמידים בכיתה (ממוצע)"},
+                                                      {"fn": "median", "field": "cost", "as": "median_cost", "label": "עלות חציונית לתלמיד (ש\"ח)"}]},
+            {"op": "sort", "by": "tipuach", "dir": "asc", "order": ["חלש", "חלש - בינוני", "בינוני", "בינוני - חזק", "חזק", ""]},
+        ]
+    if rid == "verdicts_by_year":
+        steps = [{"op": "source", "from": "verdicts"}]
+        if p.get("town"):
+            steps.append({"op": "filter", "where": [["town", "=", str(p["town"])[:60]]]})
+        return steps + [
+            {"op": "filter", "where": [["year", "not_empty"]]},
+            {"op": "group", "by": ["year"], "agg": [{"fn": "count", "as": "verdicts", "label": "פסקי דין"}]},
+            {"op": "sort", "by": "year", "dir": "asc"},
+        ]
     if rid == "verdicts_by_town":
         since = _num(p.get("since", 2015)) or 0
         return [
@@ -460,11 +548,47 @@ def recipe_steps(rid, params=None):
     raise RecipeError(f"אין מתכון בשם {rid}")
 
 
+PROFILE = [  # source, Hebrew name, what to add up, its label, map colour
+    ("welfare", "מסגרות רווחה", "capacity", "מקומות", "#c2185b"),
+    ("schools", "בתי ספר", "pupils", "תלמידים", "#2e86c1"),
+    ("verdicts", "פסקי דין של המפקחים", None, None, "#8e5a00"),
+]
+
+
+def area_profile(area):
+    t0 = time.time()
+    if not area:
+        raise RecipeError("מה יש באזור: צריך אזור (מה שמוצג במפה, אזור מצויר או פוליגון)")
+    rows, feats, credits = [], [], []
+    for sid, name, field, flabel, col in PROFILE:
+        steps = [{"op": "source", "from": sid}, dict(area, op="within")]
+        sub = run({"steps": steps})
+        src = source_rows(sid)[0]
+        inside = _area(area)
+        pts = [r for r in src if r.get("lng") is not None and inside(r)]
+        total = sum(_num(r.get(field)) or 0 for r in pts) if field else None
+        rows.append({"source": name, "items": len(pts), "amount": total, "amount_of": flabel})
+        for r in pts[:600]:
+            feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(r["lng"], 5), round(r["lat"], 5)]},
+                          "properties": {"source": name, "name": r.get("name") or r.get("town") or "", "_c": col, "_r": 5}})
+        credits += [c for c in sub["credits"] if c not in credits]
+    cols = [{"id": "source", "type": T, "label": "מקור"}, {"id": "items", "type": N, "label": "פריטים באזור"},
+            {"id": "amount", "type": N, "label": "סכום"}, {"id": "amount_of", "type": T, "label": "מה נסכם"}]
+    return {"columns": cols, "rows": rows, "geo": {"type": "FeatureCollection", "features": feats}, "credits": credits,
+            "n": len(rows), "truncated": False, "ms": int((time.time() - t0) * 1000), "styled": True}
+
+
 def run_recipe(rid, params=None, area=None):
+    meta = next((r for r in RECIPES if r["id"] == rid), None)
+    if not meta:
+        raise RecipeError(f"אין מתכון בשם {rid}")
+    if rid == "area_profile":
+        out = area_profile(area)
+        out["recipe"] = {"id": rid, "title": meta["title"], "show": meta["show"], "steps": [dict(area, op="within")]}
+        return out
     steps = recipe_steps(rid, params)
     if area:
         steps.insert(1, dict(area, op="within"))
     out = run({"steps": steps})
-    meta = next(r for r in RECIPES if r["id"] == rid)
     out["recipe"] = {"id": rid, "title": meta["title"], "show": meta["show"], "steps": steps}
     return out
