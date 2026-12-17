@@ -188,6 +188,7 @@ async function show(result, fit) {
   drawChart();
   $("steps-box").hidden = !last.recipe.steps;
   $("to-builder").hidden = !last.recipe.steps || last.recipe.id === "area_profile";
+  $("dl-geo").hidden = !last.geo?.features?.length;
   await drawMap(fit);
 }
 
@@ -460,6 +461,75 @@ async function copyLink() {
   setTimeout(() => { b.textContent = "העתקת קישור"; }, 2500);
 }
 
+// ---------- downloads (made in the browser from the result shown) ----------
+function fileBase() {
+  return String(last?.recipe?.title || "ניתוח").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60) || "ניתוח";
+}
+function saveBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function downloadCsv() {
+  if (!last) return;
+  const cols = last.columns;
+  const cell = (v) => {
+    if (v == null) return "";
+    let s = String(v);
+    if (typeof v !== "number" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;   // a spreadsheet would read it as a formula
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [cols.map((c) => cell(c.label)).join(",")];
+  for (const r of last.rows) lines.push(cols.map((c) => cell(r[c.id])).join(","));
+  if (last.credits?.length) lines.push("", cell("מקורות: " + last.credits.join("; ")));
+  saveBlob(new Blob(["\ufeff" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" }), fileBase() + ".csv");
+}
+function downloadGeo() {
+  if (!last?.geo?.features?.length) return;
+  const cols = last.columns, keys = new Map(), seen = new Set();
+  for (const c of cols) { let k = c.label || c.id; if (seen.has(k)) k = `${k} (${c.id})`; seen.add(k); keys.set(c.id, k); }
+  const features = last.geo.features.map((f) => ({
+    type: "Feature", geometry: f.geometry,
+    properties: Object.fromEntries(cols.map((c) => [keys.get(c.id), f.properties[c.id] ?? null])),
+  }));
+  const fc = { type: "FeatureCollection", name: fileBase(), credits: last.credits || [], features };
+  saveBlob(new Blob([JSON.stringify(fc)], { type: "application/geo+json" }), fileBase() + ".geojson");
+}
+
+// ---------- analyses saved in this browser (localStorage topo-analyses, never sent) ----------
+const SAVED = "topo-analyses", SAVED_MAX = 30;
+function savedList() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SAVED) || "[]");
+    return Array.isArray(a) ? a.filter((x) => x && typeof x.name === "string" && typeof x.q === "string" && /^r=/.test(x.q)).slice(0, SAVED_MAX) : [];
+  } catch { return []; }
+}
+function drawSaved() {
+  const a = savedList();
+  $("saved").hidden = !a.length;
+  $("saved-list").innerHTML = a.map((s, i) =>
+    `<li><a href="/analysis?${esc(s.q)}">${esc(s.name)}</a> <button type="button" class="x" data-del="${i}" aria-label="מחיקת ${esc(s.name)}">×</button></li>`).join("");
+}
+function saveCurrent() {
+  if (!last) return;
+  if (fromFile) { status("ספירה בתוך קובץ לא נשמרת, כי הקובץ נשאר אצלכם. נשמר הניתוח שבחרתם למעלה.", false, $("file-status")); }
+  toLink();
+  const q = location.search.slice(1);
+  const name = (window.prompt("שם לניתוח:", last.recipe.title) || "").trim().slice(0, 80);
+  if (!name) return;
+  const a = savedList().filter((s) => s.q !== q);
+  a.unshift({ name, q, t: Date.now() });
+  try { localStorage.setItem(SAVED, JSON.stringify(a.slice(0, SAVED_MAX))); } catch { status("הדפדפן לא מאפשר לשמור.", true); return; }
+  drawSaved();
+  const b = $("save");
+  b.textContent = "נשמר";
+  setTimeout(() => { b.textContent = "שמירה"; }, 2000);
+}
+
 // ---------- MCP connections ----------
 function drawMe(me) {
   $("me").innerHTML = `${esc(me.email)} · <a href="${esc(me.logout)}">יציאה</a>`;
@@ -524,6 +594,18 @@ async function init() {
   $("tbl").tBodies[0].onclick = (e) => { const tr = e.target.closest("tr"); if (tr) mark(+tr.dataset.i, true); };
   $("file").onchange = openFile;
   $("copy-link").onclick = copyLink;
+  $("save").onclick = saveCurrent;
+  $("dl-csv").onclick = downloadCsv;
+  $("dl-geo").onclick = downloadGeo;
+  $("saved-list").onclick = (e) => {
+    const b = e.target.closest("button[data-del]");
+    if (!b) return;
+    const a = savedList();
+    a.splice(Number(b.dataset.del), 1);
+    localStorage.setItem(SAVED, JSON.stringify(a));
+    drawSaved();
+  };
+  drawSaved();
   $("file-run").onclick = countFile;
   $("mcp-copy").onclick = () => navigator.clipboard.writeText(me.mcp).then(() => { $("mcp-copy").textContent = "הועתק"; });
   $("grants").onclick = async (e) => {
