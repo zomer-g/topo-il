@@ -222,7 +222,8 @@ export async function findFeatures(q, { bbox, tables, limit = 8 } = {}) {
   return { results: Array.isArray(d.results) ? d.results.filter((f) => f && f.t && f.name && Number.isFinite(f.lng) && Number.isFinite(f.lat)) : [], partial: !!d.partial };
 }
 
-export const isOn = (table) => on.some((o) => o.id === table);
+// on the map and showing: a layer turned off from its chip or row stays listed, hidden
+export const isOn = (table) => on.some((o) => o.id === table && o.visible);
 export const count = () => on.length + adding.size;
 
 // ---------- layers on the map ----------
@@ -389,7 +390,12 @@ function classOf(o, props) {
 /** Add a layer; resolves to its geo-info (undefined when it was on already). A picked layer
  * shows at once as a waiting row in the panel (title: its name there) until geo-info is back. */
 export function add(table, { fit = false, quiet = false, title = "" } = {}) {
-  if (on.some((o) => o.id === table)) return Promise.resolve();
+  const had = on.find((o) => o.id === table);
+  if (had) {
+    // listed but turned off (the chip's x only hides it): picking it again shows it
+    if (!had.visible) { setVisible(had, true); renderOn(); touch(); return Promise.resolve(had.info); }
+    return Promise.resolve();
+  }
   if (adding.has(table)) return adding.get(table).p;
   if (count() >= MAX_ON) {
     if (!quiet) toastErr(`אפשר להציג עד ${MAX_ON} שכבות מ-OVER בבת אחת. הסירו שכבה כדי להוסיף אחרת.`);
