@@ -21,6 +21,8 @@
 - /download/{name}  data files offered on the about page (the DEM as GeoTIFF),
                     streamed from object storage with Range support
 - /upload/*         guarded multipart upload of data files
+- /analysis, /api/analysis/*, /mcp  the analysis workspace and its MCP server, only after
+                    xhostd's sign-in (server/xauth.py, server/analysis.py, server/mcp.py)
 
 Uploads: large files are sent in parts to /upload/*. An upload is only
 accepted for a filename whose expected SHA-256 is listed in the UPLOAD_ALLOW
@@ -30,17 +32,17 @@ listed, anyone may start an upload for it (it is discarded unless the hash
 matches, but it costs storage and bandwidth until then). Files ending in .pmtiles land in tiles/, .npz in routing/,
 .tif in downloads/, .sqlite in places/.
 """
-import base64, hashlib, json, logging, os, re, secrets, time
+import base64, hashlib, json, logging, os, re, secrets, time, urllib.parse
 from html import escape
 from urllib.parse import quote, urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import aircraft, landing, places, plugins, radar, router, tagit, weather
+from server import aircraft, analysis, landing, mcp, places, plugins, radar, router, tagit, weather, xauth
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -74,7 +76,7 @@ async def static_revalidate(request, call_next):
 
 CANONICAL = os.environ.get("CANONICAL_HOST", "omap.org.il")
 OLD_HOSTS = {h.strip() for h in os.environ.get("REDIRECT_HOSTS", "topo-il-zomerg.xhostd.app,www.omap.org.il").split(",") if h.strip()}
-PAGES = {"/", "/about", "/help", "/plugins", *landing.PATHS}
+PAGES = {"/", "/about", "/help", "/plugins", "/analysis", *landing.PATHS}
 
 
 @app.middleware("http")
@@ -400,7 +402,7 @@ def robots():
     body = ("User-agent: *\n"
             "Disallow: /api/\nDisallow: /dem/\nDisallow: /ortho/\nDisallow: /trails/\n"
             "Disallow: /radar/\nDisallow: /download/\nDisallow: /tiles/\nDisallow: /upload/\n"
-            "Disallow: /embed\n")
+            "Disallow: /embed\nDisallow: /analysis\nDisallow: /mcp\n")
     return Response(content=body, media_type="text/plain", headers={"Cache-Control": "public, max-age=86400"})
 
 
@@ -560,6 +562,223 @@ def tagit_file(doc_id: int, request: Request):
         return HTMLResponse(_tagit_error_page(e.status), status_code=e.status,
                             headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex"})
+
+
+
+# ── analysis workspace and MCP, behind xhostd's sign-in (docs/analysis-workspace-research.md, 9) ──
+
+ANA_LIMITS = {}          # email -> [times], 30 runs a minute and 2,000 a day per person
+
+
+def _ana_rate(email):
+    now = time.time()
+    xs = [t for t in ANA_LIMITS.get(email, []) if now - t < 86400]
+    if len(xs) >= 2000 or sum(1 for t in xs if now - t < 60) >= 30:
+        ANA_LIMITS[email] = xs
+        return False
+    xs.append(now)
+    ANA_LIMITS[email] = xs
+    return True
+
+
+def _ana_user(request, api=True):
+    u = xauth.user(request)
+    if not u:
+        if api:
+            raise HTTPException(401, {"error": "sign_in", "login": xauth.login_url("/analysis")})
+        return None
+    if u.get("denied"):
+        raise HTTPException(403, {"error": "not_allowed", "email": u["email"]})
+    return u
+
+
+def _same_origin(request):
+    # the cookie rides on every request to us, so a write from another site must be refused
+    o = request.headers.get("origin")
+    if o and urlsplit(o).hostname != xauth.host_of(request):
+        raise HTTPException(403, "cross-site request")
+
+
+NOSTORE = {"Cache-Control": "no-store"}
+
+
+@app.get("/analysis")
+def analysis_page(request: Request):
+    u = xauth.user(request)
+    if not u:
+        back = "/analysis" + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse(xauth.login_url(back), status_code=303, headers=NOSTORE)
+    if u.get("denied"):
+        return HTMLResponse(mcp.page("אין הרשאה", f"<h1>אין עדיין הרשאה לניתוח</h1><p>נכנסתם בתור <b>{escape(u['email'])}</b>, "
+                                     f"והכתובת הזו לא ברשימת המורשים. <a href=\"{xauth.logout_url('/analysis')}\">כניסה בחשבון אחר</a></p>"),
+                            status_code=403, headers=NOSTORE)
+    with open(os.path.join(BASE, "static", "analysis.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    v = asset_version()
+    html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)
+    return Response(html, media_type="text/html; charset=utf-8", headers=NOSTORE)
+
+
+@app.get("/api/analysis/me")
+def analysis_me(request: Request):
+    u = _ana_user(request)
+    return JSONResponse({"email": u["email"], "name": u.get("name"), "logout": xauth.logout_url("/"),
+                         "mcp": mcp.origin(request) + "/mcp", "grants": mcp.my_grants(u["email"])}, headers=NOSTORE)
+
+
+@app.get("/api/analysis/catalog")
+def analysis_catalog(request: Request):
+    _ana_user(request)
+    return JSONResponse({"sources": analysis.describe_sources(),
+                         "recipes": [{k: r[k] for k in ("id", "title", "about", "params", "show")} for r in analysis.RECIPES]}, headers=NOSTORE)
+
+
+@app.post("/api/analysis/run")
+async def analysis_run(request: Request):
+    _same_origin(request)
+    u = _ana_user(request)
+    if not _ana_rate(u["email"]):
+        raise HTTPException(429, "יותר מדי הרצות. נסו שוב בעוד דקה.")
+    raw = await request.body()
+    if len(raw) > 200_000:
+        raise HTTPException(413, "המתכון גדול מדי")
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(400, "JSON לא תקין")
+    area = None
+    if isinstance(body.get("bbox"), list):
+        area = {"bbox": body["bbox"]}
+    elif isinstance(body.get("polygon"), list):
+        area = {"polygon": body["polygon"]}
+    try:
+        if body.get("recipe_id"):
+            out = await run_in_threadpool(analysis.run_recipe, str(body["recipe_id"]), body.get("params") or {}, area)
+        else:
+            out = await run_in_threadpool(analysis.run, body.get("recipe") or {})
+    except analysis.RecipeError as e:
+        raise HTTPException(400, str(e))
+    return JSONResponse(out, headers=NOSTORE)
+
+
+@app.post("/api/analysis/grants/{gid}/delete")
+def analysis_grant_drop(gid: str, request: Request):
+    _same_origin(request)
+    u = _ana_user(request)
+    return {"ok": mcp.drop_grant(u["email"], gid)}
+
+
+# MCP: OAuth discovery, registration, consent, tokens, and the endpoint itself
+def _cors(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["Access-Control-Expose-Headers"] = "WWW-Authenticate, Mcp-Session-Id"
+    return resp
+
+
+@app.get("/.well-known/oauth-protected-resource")
+@app.get("/.well-known/oauth-protected-resource/mcp")
+def mcp_resource_meta(request: Request):
+    return _cors(JSONResponse(mcp.protected_resource(request)))
+
+
+@app.get("/.well-known/oauth-authorization-server")
+@app.get("/.well-known/oauth-authorization-server/mcp")
+def mcp_auth_meta(request: Request):
+    return _cors(JSONResponse(mcp.auth_server(request)))
+
+
+@app.options("/{path:path}")
+def mcp_preflight(path: str):
+    if path.startswith((".well-known/oauth", "mcp")):
+        return _cors(Response(status_code=204))
+    raise HTTPException(404)
+
+
+@app.post("/mcp/oauth/register")
+async def mcp_register(request: Request):
+    try:
+        body = json.loads(await request.body() or b"{}")
+    except ValueError:
+        body = {}
+    code, out = mcp.register(body if isinstance(body, dict) else {})
+    return _cors(JSONResponse(out, status_code=code, headers=NOSTORE))
+
+
+@app.get("/mcp/oauth/authorize")
+def mcp_authorize(request: Request):
+    q = dict(request.query_params)
+    err = mcp.authorize_check(q)
+    if err:
+        return HTMLResponse(mcp.page("שגיאה", f"<h1>אי אפשר לחבר</h1><p>{escape(err)}</p>"), status_code=400, headers=NOSTORE)
+    u = xauth.user(request)
+    if not u:
+        return RedirectResponse(xauth.login_url("/mcp/oauth/authorize?" + request.url.query), status_code=303, headers=NOSTORE)
+    if u.get("denied"):
+        return HTMLResponse(mcp.page("אין הרשאה", f"<h1>אין הרשאה</h1><p>{escape(u['email'])} לא ברשימת המורשים לניתוח.</p>"), status_code=403, headers=NOSTORE)
+    return HTMLResponse(mcp.consent_page(q, u), headers=NOSTORE)
+
+
+@app.post("/mcp/oauth/authorize")
+async def mcp_authorize_post(request: Request):
+    _same_origin(request)
+    form = dict(urllib.parse.parse_qsl((await request.body()).decode("utf-8", "replace")))
+    u = xauth.user(request)
+    url, err = mcp.consent_answer(form.get("nonce"), form.get("ok") == "1", u if u and not u.get("denied") else None)
+    if err:
+        return HTMLResponse(mcp.page("שגיאה", f"<h1>אי אפשר לחבר</h1><p>{escape(err)}</p>"), status_code=400, headers=NOSTORE)
+    return RedirectResponse(url, status_code=303, headers=NOSTORE)
+
+
+@app.post("/mcp/oauth/token")
+async def mcp_token(request: Request):
+    form = dict(urllib.parse.parse_qsl((await request.body()).decode("utf-8", "replace")))
+    code, out = mcp.token(form)
+    return _cors(JSONResponse(out, status_code=code, headers={"Cache-Control": "no-store", "Pragma": "no-cache"}))
+
+
+@app.post("/mcp/oauth/revoke")
+async def mcp_revoke(request: Request):
+    form = dict(urllib.parse.parse_qsl((await request.body()).decode("utf-8", "replace")))
+    mcp.revoke_token(form.get("token"))
+    return _cors(Response(status_code=200))
+
+
+def _mcp_unauth(request):
+    meta = mcp.origin(request) + "/.well-known/oauth-protected-resource/mcp"
+    return _cors(JSONResponse({"error": "invalid_token"}, status_code=401,
+                              headers={"WWW-Authenticate": f'Bearer resource_metadata="{meta}"'}))
+
+
+@app.post("/mcp")
+async def mcp_post(request: Request):
+    gid, g = mcp.bearer(request)
+    if not g:
+        return _mcp_unauth(request)
+    raw = await request.body()
+    if len(raw) > 300_000:
+        return _cors(JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "too large"}}, status_code=413))
+    try:
+        msg = json.loads(raw)
+    except ValueError:
+        return _cors(JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400))
+    base = mcp.origin(request)
+    if isinstance(msg, list):
+        out = [a for a in [await run_in_threadpool(mcp.handle, m, gid, g, base) for m in msg[:20]] if a]
+    else:
+        out = await run_in_threadpool(mcp.handle, msg, gid, g, base)
+    if not out:
+        return _cors(Response(status_code=202))
+    return _cors(JSONResponse(out, headers=NOSTORE))
+
+
+@app.get("/mcp")
+def mcp_get(request: Request):
+    gid, g = mcp.bearer(request)
+    if not g:
+        return _mcp_unauth(request)
+    return _cors(Response(status_code=405, headers={"Allow": "POST"}))
 
 
 @app.get("/api/status/mem")
