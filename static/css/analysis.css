@@ -63,3 +63,18 @@ input[type=file]{font:inherit;font-size:14px}
 .params select,.params input[type=search]{max-width:100%}
 #ov-q{min-width:260px}
 #ov-pick{width:100%}
+.builder{display:flex;flex-direction:column;gap:10px}
+.b-src{display:flex;flex-wrap:wrap;gap:10px 18px}
+.b-src label{display:flex;flex-direction:column;font-size:14px;gap:2px}
+#b-ov{display:contents}
+.b-steps{margin:0;padding-inline-start:22px;display:flex;flex-direction:column;gap:8px}
+.b-step{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#f6f8f9;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px}
+.b-step b{margin-inline-end:4px}
+.b-step select,.b-step input{font:inherit;font-size:14px;max-width:220px}
+.b-aggs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.b-agg{display:inline-flex;gap:4px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:6px;padding:2px 4px}
+.b-step{position:relative;padding-inline-end:40px}
+.b-step > .x{position:absolute;top:6px;inset-inline-end:6px;min-height:28px;padding:0 10px}
+.b-agg .x{margin:0}
+.b-add{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.b-add button{font-size:14px}

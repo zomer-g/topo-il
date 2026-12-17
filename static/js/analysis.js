@@ -5,6 +5,11 @@
 // here in the browser only: the server sends the source's points within the file's bbox.
 // Plan: docs/analysis-workspace-research.md, sections 9 and 9.6.
 import { groupFiles, readLayers } from "./gisfiles.js";
+import * as anabuilder from "./anabuilder.js";
+
+const CUSTOM = { id: "custom", title: "ניתוח משלכם: בונים שלב אחר שלב", params: {},
+  about: "בוחרים מקור (מובנה או שכבה מגרסאות לעם) ומוסיפים שלבים: סינון, קיבוץ וספירה, חיבור למקור אחר, יחס, מיון. בלי קוד. אפשר גם לפתוח כאן ניתוח מוכן ולשנות אותו." };
+let builder = null;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -20,6 +25,7 @@ const MAX_DRAW = 60;
 let catalog = null, map = null, last = null, sortBy = null, sortDesc = true;
 let drawn = null;            // [[lng, lat], ...] the finished polygon
 let drawing = null;          // vertices while drawing
+let runTimer = null;
 let fileLayer = null;        // { name, fc, polys } from the viewer's file
 let fromFile = false;        // the result shown came from the viewer's file (not in the link)
 
@@ -37,6 +43,13 @@ function status(t, bad, el = $("status")) { el.textContent = t; el.classList.tog
 // ---------- recipes and their parameters ----------
 function drawParams(rec, given = {}) {
   $("about").textContent = rec.about;
+  if (rec.id === "custom") {
+    $("params").innerHTML = '<div id="builder" class="builder wide"></div>';
+    builder = anabuilder.create($("builder"), { sources: catalog.sources, api, status, onChange: () => { clearTimeout(runTimer); runTimer = setTimeout(run, 400); } });
+    builder.draw();
+    return;
+  }
+  builder = null;
   $("params").innerHTML = Object.entries(rec.params).map(([k, p]) => {
     const v = given[k] ?? p.default;
     if (p.type === "choice") {
@@ -60,7 +73,7 @@ function params() {
   for (const el of $("params").querySelectorAll("[data-k]")) out[el.dataset.k] = el.type === "number" ? Number(el.value) : el.value.trim();
   return out;
 }
-const current = () => catalog.recipes.find((r) => r.id === $("recipe").value);
+const current = () => ($("recipe").value === "custom" ? CUSTOM : catalog.recipes.find((r) => r.id === $("recipe").value));
 
 // ---------- the link keeps the recipe, its parameters and the area ----------
 const encPoly = (p) => p.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(";");
@@ -71,6 +84,7 @@ function decPoly(s) {
 function toLink() {
   const q = new URLSearchParams({ r: $("recipe").value });
   for (const [k, v] of Object.entries(params())) if (v !== "" && v != null) q.set(k, v);
+  if (builder && builder.ready()) q.set("q", anabuilder.encode(builder.recipe()));
   if ($("area").value === "view") q.set("v", "1");
   if ($("area").value === "drawn" && drawn) q.set("a", encPoly(drawn));
   if (!$("wrap").classList.contains("map-on")) q.set("m", "0");
@@ -84,7 +98,8 @@ async function run() {
   $("run").disabled = true;
   status("מריץ...");
   try {
-    const body = { recipe_id: rec.id, params: params() };
+    if (rec.id === "custom" && !(builder && builder.ready())) { status("בחרו מקור כדי להתחיל."); return; }
+    const body = rec.id === "custom" ? { recipe: builder.recipe() } : { recipe_id: rec.id, params: params() };
     const a = $("area").value;
     if (a === "view") {
       if (!map) throw new Error("המפה עוד לא נטענה");
@@ -96,6 +111,7 @@ async function run() {
     fromFile = false;
     const res = await post("/api/analysis/run", body);
     if (res.loading) { waitAndRetry(res, run); return; }
+    if (rec.id === "custom") res.recipe = { id: "custom", title: builder.title(), show: builder.show(), steps: body.recipe.steps };
     loadTries = 0;
     show(res, a !== "view");
     status(`${num(last.n)} שורות, ${last.ms} אלפיות שנייה.`);
@@ -156,7 +172,7 @@ async function ovFields(keep = {}) {
   return true;
 }
 async function paramsChanged(e) {
-  if (e.target.id === "ov-q") return;
+  if (e.target.id === "ov-q" || e.target.closest("#builder")) return;
   if (e.target.id === "ov-pick") {
     try { if (!(await ovFields())) return; } catch (err) { status(err.message, true); return; }
   }
@@ -170,6 +186,7 @@ async function show(result, fit) {
   drawTable();
   drawChart();
   $("steps-box").hidden = !last.recipe.steps;
+  $("to-builder").hidden = !last.recipe.steps || last.recipe.id === "area_profile";
   await drawMap(fit);
 }
 
@@ -415,6 +432,16 @@ async function countFile() {
   }
 }
 
+// ---------- a ready analysis opened in the builder, to change it ----------
+async function toBuilder() {
+  const steps = last.recipe.steps;
+  $("recipe").value = "custom";
+  drawParams(CUSTOM);
+  try { await builder.set({ steps }); } catch (e) { status(e.message, true); return; }
+  $("recipe").scrollIntoView({ block: "start", behavior: "smooth" });
+  run();
+}
+
 // ---------- copying the link of the analysis shown ----------
 async function copyLink() {
   const b = $("copy-link");
@@ -456,11 +483,13 @@ async function init() {
   drawMe(me);
   const q = new URLSearchParams(location.search);
   drawn = decPoly(q.get("a"));
-  $("recipe").innerHTML = cat.recipes.map((r) => `<option value="${r.id}">${esc(r.title)}</option>`).join("");
-  if (cat.recipes.some((r) => r.id === q.get("r"))) $("recipe").value = q.get("r");
+  $("recipe").innerHTML = cat.recipes.map((r) => `<option value="${r.id}">${esc(r.title)}</option>`).join("") +
+    `<option value="custom">${esc(CUSTOM.title)}</option>`;
+  if (q.get("r") === "custom" || cat.recipes.some((r) => r.id === q.get("r"))) $("recipe").value = q.get("r");
   $("area").value = drawn ? "drawn" : q.get("v") === "1" ? "view" : "";
-  const given = Object.fromEntries([...q].filter(([k]) => !["r", "v", "m", "a"].includes(k)));
+  const given = Object.fromEntries([...q].filter(([k]) => !["r", "v", "m", "a", "q"].includes(k)));
   drawParams(current(), given);
+  $("to-builder").onclick = toBuilder;
   if (q.get("m") === "0") { $("wrap").classList.remove("map-on"); $("map-toggle").setAttribute("aria-pressed", "false"); }
 
   $("recipe").onchange = () => {
@@ -503,6 +532,12 @@ async function init() {
     drawMe(await api("/api/analysis/me"));
   };
   if ($("wrap").classList.contains("map-on")) await startMap().catch(() => status("המפה לא נטענה.", true));
+  if (builder) {
+    // a link to a built recipe: rebuild it, then run
+    const rec = anabuilder.decode(q.get("q"));
+    if (!rec) { status("בחרו מקור כדי להתחיל."); return; }
+    try { await builder.set(rec); } catch (e) { status(e.message, true); return; }
+  }
   if ($("ov-pick")) {
     // a link to an OVER layer: read its fields first, then run; without a layer, wait for a pick
     if (!$("ov-pick").value) { status("חפשו שכבה ובחרו אותה מהרשימה."); return; }
