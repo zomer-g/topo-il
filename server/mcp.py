@@ -12,7 +12,7 @@ Transport: Streamable HTTP with plain JSON answers (no SSE stream). Tools in TOO
 """
 import base64, hashlib, html, json, secrets, threading, time, urllib.parse
 
-from server import analysis, keep, xauth
+from server import analysis, keep, overtab, xauth
 
 VERSION = "2025-06-18"
 ACCESS_S = 3600
@@ -262,7 +262,7 @@ RECIPE_SCHEMA = {"type": "object", "description": "Analysis recipe: {steps: [...
                  "within {bbox:[w,s,e,n]} or {polygon:[[lng,lat],...]}; group {by:[fields], agg:[{fn: count|sum|avg|median|min|max|distinct, field, as, label}]}; "
                  "join {from:<source id>, on:[field here, field there], fields:[...]} (town names matched loosely); "
                  "ratio {num, den, per, as, label}; sort {by, dir: asc|desc}; limit {n}; select {fields:[...]}. "
-                 "Field names come from list_sources.",
+                 "Field names come from list_sources, or for an OVER layer (source id over:<table>) from describe_over_layer.",
                  "properties": {"steps": {"type": "array", "items": {"type": "object"}}}, "required": ["steps"]}
 
 TOOLS = [
@@ -279,6 +279,10 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {"recipe": RECIPE_SCHEMA,
                                                       "rows": {"type": "integer", "description": "rows to return, 1 to 2000, default 200"}},
                      "required": ["recipe"]}},
+    {"name": "search_over_layers", "description": "Search the ~1,800 map layers of OVER (גרסאות לעם, over.org.il: GovMap, ministries, municipalities) by words in their title or source. Layers up to 30,000 rows can be analysed as source over:<id>.",
+     "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}},
+    {"name": "describe_over_layer", "description": "Read an OVER layer (first time: it is loaded in the background, may answer loading; call again after retry_after_seconds) and list its fields c1, c2, ... with types and Hebrew labels, its row count, credit and licence. Then use source over:<id> in run_analysis, or run_recipe over_table with params {table, by, sum}.",
+     "inputSchema": {"type": "object", "properties": {"table": {"type": "string"}}, "required": ["table"]}},
     {"name": "map_link", "description": "A link to the analysis page with this ready analysis, for the person to open with its half-screen map.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "params": {"type": "object"}}, "required": ["id"]}},
 ]
@@ -305,6 +309,20 @@ def _trim(out, rows):
 
 
 def call_tool(name, args, base):
+    try:
+        return _call_tool(name, args, base)
+    except (analysis.Loading, overtab.Loading) as e:
+        return {"loading": True, "message": str(e), "retry_after_seconds": 15,
+                "note": "The OVER layer is being read in the background. Call the same tool again in about 15 seconds."}
+    except overtab.OverError as e:
+        raise analysis.RecipeError(str(e))
+
+
+def _call_tool(name, args, base):
+    if name == "search_over_layers":
+        return {"layers": overtab.search(str(args.get("q") or "")[:100], 25), "max_rows": overtab.MAX_ROWS}
+    if name == "describe_over_layer":
+        return overtab.describe(str(args.get("table") or "").removeprefix("over:"))
     if name == "list_sources":
         return analysis.describe_sources()
     if name == "list_recipes":
@@ -337,7 +355,8 @@ def handle(msg, gid, g, base):
                    "capabilities": {"tools": {}},
                    "serverInfo": {"name": "omap-analysis", "title": "מפה לעם: ניתוח נתונים", "version": "1"},
                    "instructions": "Analysis over Israeli open data that the map מפה לעם (omap.org.il) shows: welfare frames, "
-                                   "schools, CBS settlements, Land Registry verdicts. Call list_sources, then list_recipes or run_analysis. "
+                                   "schools, CBS settlements, Land Registry verdicts, and any layer of OVER (גרסאות לעם) up to 30,000 rows "
+                                   "(search_over_layers, describe_over_layer, then source over:<id>). Call list_sources, then list_recipes or run_analysis. "
                                    "Answer the person in their language; credit the sources each answer returns."})
     if method == "ping":
         return ok({})

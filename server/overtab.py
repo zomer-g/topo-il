@@ -1,0 +1,267 @@
+"""OVER tables as sources for the analysis engine (stage 2a, docs/analysis-workspace-research.md 9.7).
+
+Any of OVER's ~1,800 tables with a geometry (its catalogue /api/tables/geo/layers) can be read
+whole through OVER's public GeoJSON route /api/tables/<t>/features, in pages of 5,000, up to
+30,000 rows, and then run through our own engine (server/analysis.py) like a built-in source.
+Our server sends OVER_API_KEY as X-API-Key when it is set (higher per-key limits), never the
+browser. Each table is read in a background thread (the first request waits up to 8 s, then
+gets Loading with the progress and asks again), kept in memory for 6 hours, at most 6 at once,
+with at most 2 loads running, so a busy hour costs OVER a few requests per table, not one per viewer.
+
+Columns become fields c1, c2, ... (the engine's names are ASCII) labelled with OVER's captions
+or the column name; a column is a number when nearly all its values read as numbers. A row's
+place is its point, or the middle of its geometry's extent for lines and areas.
+
+Never read: the IAA's archaeological survey and KKL's layers, which carry no licence to copy
+(CLAUDE.md: live only, never copied).
+"""
+import json
+import os
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+from collections import OrderedDict
+
+API = os.environ.get("OVER_API", "https://www.over.org.il/api").rstrip("/")
+PAGE = 2500
+MAX_ROWS = 30000
+CAT_TTL = TAB_TTL = 6 * 3600
+MAX_TABLES = 6
+MAX_FIELDS = 60
+TIMEOUT = 25
+_ID = re.compile(r"^[a-z0-9_]{3,90}$")
+NEVER = re.compile(r"^append_iaa_survey_|kkl", re.I)
+NEVER_TEXT = re.compile(r"קק\"ל|קק״ל|קרן קיימת|KKL|רשות העתיקות", re.I)
+SKIP_COL = re.compile(r"^(_|geom$|geometry$|the_geom$|wkb|first_seen|last_seen|scan_|row_hash|ogc_fid$)", re.I)
+
+
+class OverError(Exception):
+    pass
+
+
+def _get(path, params=None, timeout=TIMEOUT):
+    url = f"{API}{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
+    h = {"User-Agent": "omap-analysis (omap.org.il)", "Accept": "application/json"}
+    if os.environ.get("OVER_API_KEY"):
+        h["X-API-Key"] = os.environ["OVER_API_KEY"]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 429 or e.code >= 500:
+            raise OverError("גרסאות לעם עמוס כרגע. נסו שוב בעוד כמה דקות.") from None
+        raise OverError(f"גרסאות לעם ענה {e.code}")
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        raise OverError("גרסאות לעם לא ענה. נסו שוב מאוחר יותר.")
+
+
+def _fold(s):
+    s = re.sub(r"[\"'״׳\-–_()]", " ", str(s or "").lower())
+    return re.sub(r"\s+", " ", s.replace("יי", "י").replace("וו", "ו")).strip()
+
+
+_cat = {"t": 0, "rows": [], "by": {}}
+_cat_lock = threading.Lock()
+
+
+def blocked(row):
+    return bool(NEVER.search(row["id"]) or NEVER_TEXT.search(" ".join(str(row.get(k) or "") for k in ("title", "credit", "owner", "org"))))
+
+
+def catalogue():
+    with _cat_lock:
+        if time.time() - _cat["t"] > CAT_TTL or not _cat["rows"]:
+            try:
+                d = _get("/tables/geo/layers")
+                rows = [r for r in d.get("layers", []) if isinstance(r, dict) and _ID.match(str(r.get("id", "")))]
+                _cat.update(t=time.time(), rows=rows, by={r["id"]: r for r in rows})
+            except OverError:
+                if not _cat["rows"]:
+                    raise
+        return _cat["rows"]
+
+
+def search(q, limit=20):
+    """Tables whose title, credit or owner hold every word of q, the largest first."""
+    words = [w for w in _fold(q).split() if w][:8]
+    out = []
+    for r in catalogue():
+        if blocked(r):
+            continue
+        hay = " " + _fold(" ".join(str(r.get(k) or "") for k in ("title", "credit", "owner", "org"))) + " "
+        if all(w in hay for w in words):
+            out.append(r)
+    out.sort(key=lambda r: (-(r.get("n") or 0) if (r.get("n") or 0) <= MAX_ROWS else 1e12, str(r.get("title"))))
+    return [{"id": r["id"], "title": r.get("title"), "credit": r.get("credit") or r.get("owner"), "n": r.get("n"),
+             "too_big": (r.get("n") or 0) > MAX_ROWS} for r in out[:max(1, min(int(limit), 50))]]
+
+
+def meta(t):
+    if not _ID.match(str(t or "")):
+        raise OverError("שם טבלה לא תקין")
+    catalogue()
+    r = _cat["by"].get(t)
+    if not r:
+        raise OverError(f"אין בגרסאות לעם שכבה בשם {t}")
+    if blocked(r):
+        raise OverError("את השכבה הזו אסור להעתיק לניתוח (אין לה רישיון שימוש). אפשר רק לראות אותה במפה.")
+    return r
+
+
+def _point(g):
+    """A row's place: the point, or the middle of the geometry's extent."""
+    if not isinstance(g, dict):
+        return None, None
+    c = g.get("coordinates")
+    if g.get("type") == "Point" and isinstance(c, list) and len(c) >= 2:
+        return c[0], c[1]
+    xs, ys = [], []
+
+    def walk(a, depth=0):
+        if depth > 5 or not isinstance(a, list):
+            return
+        if len(a) >= 2 and all(isinstance(v, (int, float)) for v in a[:2]):
+            xs.append(a[0]); ys.append(a[1])
+            return
+        for b in a:
+            walk(b, depth + 1)
+    walk(c)
+    if not xs:
+        return None, None
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+def _number(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    if isinstance(v, str):
+        s = v.strip().replace(",", "")
+        if re.fullmatch(r"-?\d+(\.\d+)?", s):
+            return float(s) if "." in s else int(s)
+    return None
+
+
+_tabs = OrderedDict()            # t -> {"t", "rows", "src"}
+_state = {}                      # t -> {"read", "total", "err", "at"} while reading (or after a failure)
+_tab_lock = threading.Lock()
+_loading = threading.BoundedSemaphore(2)
+
+
+class Loading(Exception):
+    """The table is being read from OVER in the background; ask again shortly."""
+    def __init__(self, read, total):
+        self.read, self.total = read, total
+        super().__init__(f"השכבה נטענת מגרסאות לעם ({read:,} מתוך כ-{total or 0:,} שורות). זה קורה פעם אחת לכמה שעות; הניתוח ימשיך מעצמו.")
+
+
+def table(t, wait=8.0):
+    """(rows, source dict) for an OVER table. The first call starts reading it in the background
+    and waits up to `wait` seconds; if it is not done by then, Loading is raised."""
+    r = meta(t)
+    deadline = time.time() + wait
+    while True:
+        with _tab_lock:
+            hit = _tabs.get(t)
+            if hit and time.time() - hit["t"] < TAB_TTL:
+                _tabs.move_to_end(t)
+                return hit["rows"], hit["src"]
+            st = _state.get(t)
+            if st and st["err"] and time.time() - st["at"] > 60:
+                st = None                                   # a failure is retried after a minute
+            if st is None:
+                if (r.get("n") or 0) > MAX_ROWS:
+                    raise OverError(f"בשכבה {r.get('n'):,} שורות, והניתוח קורא עד {MAX_ROWS:,}. בחרו שכבה קטנה יותר.")
+                st = _state[t] = {"read": 0, "total": r.get("n") or 0, "err": None, "at": time.time()}
+                threading.Thread(target=_bg, args=(t, r, st), daemon=True, name=f"over-{t[:30]}").start()
+            if st["err"]:
+                raise OverError(st["err"])
+        if time.time() >= deadline:
+            raise Loading(st["read"], st["total"])
+        time.sleep(0.4)
+
+
+def _bg(t, r, st):
+    try:
+        with _loading:
+            hit = _read(t, r, st)
+        with _tab_lock:
+            _tabs[t] = hit
+            _tabs.move_to_end(t)
+            while len(_tabs) > MAX_TABLES:
+                _tabs.popitem(last=False)
+            _state.pop(t, None)
+    except OverError as e:
+        st["err"], st["at"] = str(e), time.time()
+    except Exception as e:  # noqa: BLE001
+        print("overtab:", t, repr(e))
+        st["err"], st["at"] = "קריאת השכבה מגרסאות לעם נכשלה. נסו שוב בעוד דקה.", time.time()
+
+
+def _read(t, r, st):
+    try:
+        info = _get(f"/tables/{t}/geo-info")
+    except OverError:
+        info = {}
+    labels = info.get("labels") if isinstance(info.get("labels"), dict) else {}
+    feats, off = [], 0
+    while off < MAX_ROWS:
+        for attempt in range(3):
+            try:
+                d = _get(f"/tables/{t}/features", {"limit": PAGE, "offset": off}, timeout=120)
+                break
+            except OverError:
+                if attempt == 2:
+                    raise
+                time.sleep(5 * (attempt + 1))
+        f = d.get("features") or []
+        feats += f
+        st["read"] = len(feats)
+        if len(f) < PAGE:
+            break
+        off += PAGE
+    cols = []
+    for f in feats[:2000]:
+        for k in (f.get("properties") or {}):
+            if k not in cols and not SKIP_COL.search(k) and len(cols) < MAX_FIELDS:
+                cols.append(k)
+    ids = {k: f"c{i + 1}" for i, k in enumerate(cols)}
+    raw = []
+    for f in feats[:MAX_ROWS]:
+        p = f.get("properties") or {}
+        x, y = _point(f.get("geometry"))
+        raw.append((p, x, y))
+    fields = {}
+    for k in cols:
+        vals = [p.get(k) for p, _, _ in raw if p.get(k) not in (None, "")]
+        nums = sum(1 for v in vals if _number(v) is not None)
+        isnum = bool(vals) and nums >= 0.9 * len(vals)
+        label = str(labels.get(k) or k)[:80]
+        fields[ids[k]] = ("number" if isnum else "text", label)
+    rows = []
+    for p, x, y in raw:
+        row = {"lng": round(x, 6) if isinstance(x, (int, float)) else None,
+               "lat": round(y, 6) if isinstance(y, (int, float)) else None}
+        for k, cid in ids.items():
+            v = p.get(k)
+            if fields[cid][0] == "number":
+                v = _number(v)
+            elif v is not None:
+                v = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else str(v)
+                v = v.strip()[:300]
+            row[cid] = v
+        rows.append(row)
+    credit = (r.get("credit") or r.get("owner") or r.get("org") or "גרסאות לעם")
+    src = {"label": str(r.get("title") or t)[:120], "credit": f"{credit}, דרך גרסאות לעם",
+           "licence": r.get("lic") or "", "fields": fields, "table": t, "n": len(rows),
+           "placed": sum(1 for x in rows if x["lng"] is not None)}
+    return {"t": time.time(), "rows": rows, "src": src}
+
+
+def describe(t):
+    rows, s = table(t)
+    return {"id": "over:" + t, "label": s["label"], "credit": s["credit"], "licence": s["licence"], "rows": s["n"],
+            "placed": s["placed"], "fields": [{"id": k, "type": ty, "label": l} for k, (ty, l) in s["fields"].items()]}

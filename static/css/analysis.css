@@ -59,3 +59,7 @@ code{background:#f1f3f5;padding:2px 6px;border-radius:4px}
 #draw-bar{gap:8px}
 input[type=file]{font:inherit;font-size:14px}
 [hidden]{display:none!important}
+.params .wide{flex-basis:100%}
+.params select,.params input[type=search]{max-width:100%}
+#ov-q{min-width:260px}
+#ov-pick{width:100%}

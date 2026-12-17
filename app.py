@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import aircraft, analysis, landing, mcp, places, plugins, radar, router, tagit, weather, xauth
+from server import aircraft, analysis, landing, mcp, overtab, places, plugins, radar, router, tagit, weather, xauth
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -690,6 +690,9 @@ async def analysis_run(request: Request):
             out = await run_in_threadpool(analysis.run_recipe, str(body["recipe_id"]), body.get("params") or {}, area)
         else:
             out = await run_in_threadpool(analysis.run, body.get("recipe") or {})
+    except analysis.Loading as e:
+        # an OVER table is being read in the background (server/overtab.py): the page asks again
+        return JSONResponse({"loading": True, "detail": str(e), "read": e.read, "total": e.total}, status_code=202, headers=NOSTORE)
     except analysis.RecipeError as e:
         raise HTTPException(400, str(e))
     return JSONResponse(out, headers=NOSTORE)
@@ -709,6 +712,31 @@ async def analysis_points(request: Request):
             raise analysis.RecipeError("bbox הוא [מערב, דרום, מזרח, צפון]")
         out = await run_in_threadpool(analysis.points, str(body.get("source")), b, body.get("where"))
     except (ValueError, analysis.RecipeError) as e:
+        raise HTTPException(400, str(e))
+    return JSONResponse(out, headers=NOSTORE)
+
+
+@app.get("/api/analysis/over/search")
+async def analysis_over_search(request: Request, q: str = ""):
+    # OVER layers by words in their title or source, for the recipe "שכבה מגרסאות לעם"
+    _ana_user(request)
+    try:
+        out = await run_in_threadpool(overtab.search, q[:100], 25)
+    except overtab.OverError as e:
+        raise HTTPException(503, str(e))
+    return JSONResponse({"layers": out, "max_rows": overtab.MAX_ROWS}, headers=NOSTORE)
+
+
+@app.get("/api/analysis/over/fields")
+async def analysis_over_fields(request: Request, t: str = ""):
+    u = _ana_user(request)
+    if not _ana_rate(u["email"]):
+        raise HTTPException(429, "יותר מדי הרצות. נסו שוב בעוד דקה.")
+    try:
+        out = await run_in_threadpool(overtab.describe, t)
+    except overtab.Loading as e:
+        return JSONResponse({"loading": True, "detail": str(e), "read": e.read, "total": e.total}, status_code=202, headers=NOSTORE)
+    except overtab.OverError as e:
         raise HTTPException(400, str(e))
     return JSONResponse(out, headers=NOSTORE)
 

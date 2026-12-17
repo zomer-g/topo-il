@@ -24,6 +24,13 @@ class RecipeError(ValueError):
     """A recipe that cannot run, with a Hebrew message for the person."""
 
 
+class Loading(RecipeError):
+    """An OVER table is still being read; the caller should ask again in a few seconds."""
+    def __init__(self, msg, read=0, total=0):
+        super().__init__(msg)
+        self.read, self.total = read, total
+
+
 # ── town names: one spelling for joins ───────────────────────────────────────
 
 def fold(s):
@@ -136,7 +143,28 @@ SOURCES = {
 _cache, _lock = {}, threading.Lock()
 
 
+def _over(sid):
+    """(rows, source dict) for "over:<table>", through server/overtab.py."""
+    from . import overtab
+    try:
+        return overtab.table(sid[5:])
+    except overtab.Loading as e:
+        raise Loading(str(e), e.read, e.total)
+    except overtab.OverError as e:
+        raise RecipeError(str(e))
+
+
+def source_def(sid):
+    if isinstance(sid, str) and sid.startswith("over:"):
+        return _over(sid)[1]
+    if sid not in SOURCES:
+        raise RecipeError(f"אין מקור בשם {sid}")
+    return SOURCES[sid]
+
+
 def source_rows(sid):
+    if isinstance(sid, str) and sid.startswith("over:"):
+        return _over(sid)[0], {}
     if sid not in SOURCES:
         raise RecipeError(f"אין מקור בשם {sid}")
     with _lock:
@@ -248,7 +276,7 @@ class Table:
 def _source(step):
     sid = step.get("from")
     rows, _ = source_rows(sid)
-    s = SOURCES[sid]
+    s = source_def(sid)
     fields = dict(s["fields"])
     fields["lng"], fields["lat"] = (N, "קו אורך"), (N, "קו רוחב")
     return Table([dict(r) for r in rows], fields, [s["credit"]])
@@ -262,6 +290,13 @@ def run(recipe):
     steps = recipe["steps"]
     if not steps or len(steps) > MAX_STEPS:
         raise RecipeError(f"בין 1 ל-{MAX_STEPS} שלבים")
+    overs = {st.get("from") for st in steps if isinstance(st, dict) and st.get("op") in ("source", "join")
+             and isinstance(st.get("from"), str) and st["from"].startswith("over:")}
+    if len(overs) > 2:
+        raise RecipeError("עד שתי שכבות מגרסאות לעם בניתוח אחד")
+    for sid in overs:                     # reading OVER takes seconds; the time limit is for our own steps
+        source_rows(sid)
+    t0 = time.time()
     if not isinstance(steps[0], dict) or steps[0].get("op") != "source":
         raise RecipeError("השלב הראשון הוא source")
     tb = None
@@ -331,6 +366,12 @@ def run(recipe):
             left, right = tb.need(on[0], f"שלב {i}"), other.need(on[1], f"שלב {i}")
             take = st.get("fields") or [f for f in other.fields if f not in ("lng", "lat", right)]
             take = [other.need(f, f"שלב {i}") for f in take]
+            pre = st.get("prefix") or ""
+            if pre:
+                _name(pre + "x", f"שלב {i} (prefix)")
+            elif any(f in tb.fields for f in take):
+                pre = "j_"                       # two OVER tables both have c1, c2, ...
+            names = {f: pre + f for f in take}
             idx = {}
             for r in other.rows:
                 idx.setdefault(fold(r.get(right)) if isinstance(r.get(right), str) else r.get(right), r)
@@ -338,9 +379,9 @@ def run(recipe):
                 k = r.get(left)
                 m = idx.get(fold(k) if isinstance(k, str) else k)
                 for f in take:
-                    r[f] = m.get(f) if m else None
+                    r[names[f]] = m.get(f) if m else None
             for f in take:
-                tb.fields.setdefault(f, other.fields[f])
+                tb.fields.setdefault(names[f], other.fields[f])
             tb.credits += [c for c in other.credits if c not in tb.credits]
         elif op == "ratio":
             num_, den = tb.need(st.get("num"), f"שלב {i}"), tb.need(st.get("den"), f"שלב {i}")
@@ -405,14 +446,15 @@ def points(sid, bbox, where=None):
         steps.append({"op": "filter", "where": where})
     field = {"welfare": "capacity", "schools": "pupils"}.get(sid)
     rows, _ = source_rows(sid)
-    tb = Table([r for r in rows], dict(SOURCES[sid]["fields"]), [SOURCES[sid]["credit"]])
+    sd = source_def(sid)
+    tb = Table(rows, dict(sd["fields"]), [sd["credit"]])
     inside = _area({"bbox": bbox})
     pts = [r for r in rows if r.get("lng") is not None and inside(r)]
     if where:
         cs = [(tb.need(c[0], "where"), c[1], c[2] if len(c) > 2 else None) for c in where if isinstance(c, list) and len(c) >= 2 and c[1] in OPS]
         pts = [r for r in pts if all(_test(r.get(f), o, v) for f, o, v in cs)]
     return {"rows": [[round(r["lng"], 5), round(r["lat"], 5), _num(r.get(field)) or 0 if field else 0, r.get("name") or r.get("town") or ""] for r in pts[:MAX_IN]],
-            "amount": {"welfare": "מקומות", "schools": "תלמידים"}.get(sid, ""), "credit": SOURCES[sid]["credit"], "label": SOURCES[sid]["label"]}
+            "amount": {"welfare": "מקומות", "schools": "תלמידים"}.get(sid, ""), "credit": sd["credit"], "label": sd["label"]}
 
 
 # ── ready recipes, with parameters ───────────────────────────────────────────
@@ -455,6 +497,14 @@ RECIPES = [
         "about": "כמה פסקי דין ניתנו בכל שנה, בכל הארץ או ביישוב אחד.",
         "params": {"town": {"label": "יישוב (ריק: כל הארץ)", "type": "text", "default": ""}},
         "show": {"value": "verdicts", "size": "verdicts", "chart": "time", "nomap": True},
+    },
+    {
+        "id": "over_table", "title": "שכבה מגרסאות לעם: ספירה וסיכום",
+        "about": "כל שכבה עם מיקום מגרסאות לעם (עד 30,000 שורות): כמה שורות יש לכל ערך של שדה, ואם רוצים גם סכום של שדה מספרי. בלי שדה לקיבוץ מוצגות השורות עצמן. אפשר לצמצם לאזור.",
+        "params": {"table": {"label": "שכבה", "type": "over_table", "default": ""},
+                   "by": {"label": "קיבוץ לפי (ריק: השורות עצמן)", "type": "over_field", "default": ""},
+                   "sum": {"label": "סכום של (לא חובה)", "type": "over_field", "num": True, "default": ""}},
+        "show": {"value": "count", "size": "count", "chart": "bar"},
     },
     {
         "id": "verdicts_by_town", "title": "פסקי דין של המפקחים על רישום מקרקעין, לפי יישוב",
@@ -536,6 +586,20 @@ def recipe_steps(rid, params=None):
             {"op": "group", "by": ["year"], "agg": [{"fn": "count", "as": "verdicts", "label": "פסקי דין"}]},
             {"op": "sort", "by": "year", "dir": "asc"},
         ]
+    if rid == "over_table":
+        t = str(p.get("table") or "").strip()
+        if not t:
+            raise RecipeError("בחרו שכבה מגרסאות לעם")
+        sid = "over:" + t
+        steps = [{"op": "source", "from": sid}]
+        by, sm = str(p.get("by") or ""), str(p.get("sum") or "")
+        if by:
+            agg = [{"fn": "count", "as": "count", "label": "שורות"}]
+            if sm:
+                agg.append({"fn": "sum", "field": sm, "as": "total", "label": "סכום"})
+            return steps + [{"op": "group", "by": [by], "agg": agg}, {"op": "sort", "by": "total" if sm else "count", "dir": "desc"}]
+        fields = list(source_def(sid)["fields"])[:12]
+        return steps + [{"op": "select", "fields": fields}]
     if rid == "verdicts_by_town":
         since = _num(p.get("since", 2015)) or 0
         return [
@@ -590,5 +654,12 @@ def run_recipe(rid, params=None, area=None):
     if area:
         steps.insert(1, dict(area, op="within"))
     out = run({"steps": steps})
-    out["recipe"] = {"id": rid, "title": meta["title"], "show": meta["show"], "steps": steps}
+    show, title = meta["show"], meta["title"]
+    if rid == "over_table":
+        p = params or {}
+        src = source_def("over:" + str(p.get("table")))
+        title = src["label"]
+        show = {"value": "total" if p.get("by") and p.get("sum") else "count" if p.get("by") else None,
+                "size": "count" if p.get("by") else None, "chart": "bar"}
+    out["recipe"] = {"id": rid, "title": title, "show": show, "steps": steps}
     return out
