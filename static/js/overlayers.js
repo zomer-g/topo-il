@@ -225,6 +225,15 @@ export async function findFeatures(q, { bbox, tables, limit = 8 } = {}) {
 // on the map and showing: a layer turned off from its chip or row stays listed, hidden
 export const isOn = (table) => on.some((o) => o.id === table && o.visible);
 export const count = () => on.length + adding.size;
+/** Layers turned off (hidden, still listed) give way to a new one when the cap is reached,
+ * oldest first, so a full list is never only layers the viewer no longer sees. */
+export function makeRoom() {
+  while (count() >= MAX_ON) {
+    const h = on.find((o) => !o.visible);
+    if (!h) break;
+    remove(h.id);
+  }
+}
 
 // ---------- layers on the map ----------
 const ids = (o) => [`x-ov${o.slot}-fill`, `x-ov${o.slot}-line`, `x-ov${o.slot}-pt`];
@@ -397,6 +406,7 @@ export function add(table, { fit = false, quiet = false, title = "" } = {}) {
     return Promise.resolve();
   }
   if (adding.has(table)) return adding.get(table).p;
+  makeRoom();
   if (count() >= MAX_ON) {
     if (!quiet) toastErr(`אפשר להציג עד ${MAX_ON} שכבות מ-OVER בבת אחת. הסירו שכבה כדי להוסיף אחרת.`);
     return Promise.reject(new Error("too many"));
