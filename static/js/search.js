@@ -39,7 +39,14 @@ const GROUPS = {
   recent: ["אחרונים", 6, 5], coords: ["נקודת ציון", 1, 1], parcel: ["גוש וחלקה", 2, 2], tool: ["כלים ומפות רקע", 3, 3], layer: ["שכבות", 4, 3],
   over: ["שכבות מ-OVER", 4, 3], place: ["מקומות", 6, 4], osm: ["מקומות ב-OpenStreetMap", 7, 5], feat: ["בתוך שכבות OVER", 8, 5],
 };
-const SCOPES = [["all", "הכול"], ["place", "מקומות"], ["tool", "כלים"], ["layer", "שכבות"], ["over", "OVER"]];
+const SCOPES = [["all", "הכול"], ["place", "מקומות"], ["tool", "כלים"], ["layer", "שכבות"], ["over", "OVER"], ["kkl", 'קק"ל']];
+// our own KKL layers (kkl.js, toggles kkl-*): a chip of their own, and a row for all of them
+// when the query names KKL
+const KKL_WORDS = 'קק"ל קקל קרן קיימת קימת לישראל kkl jnf';
+// KKL's layers that OVER mirrors from GovMap (regions, forest blocks, campsites...) count too
+const KKL_RE = /קק["'״׳]{1,2}ל|קרן קיי?מת/;
+const isKklOver = (c) => KKL_RE.test(c.l.title || "");
+const isKkl = (it) => it.kind === "layer" && /^kkl-/.test(it.id) && !(document.getElementById(it.id)?.closest("label")?.hidden);
 const SCOPED_CAP = 60;
 
 // a few words people use for the same thing (whole query words or phrases, after norm)
@@ -266,7 +273,7 @@ function show(v) {
 function say(t) { $("sr-live").textContent = t; }
 const cap = (k) => (scope === "all" ? GROUPS[k][phone.matches ? 2 : 1] : SCOPED_CAP);
 const inScope = (k) => scope === "all" || scope === k || (scope === "layer" && (k === "layer" || k === "over" || k === "base"))
-  || (scope.startsWith("org:") && k === "over") || (scope === "place" && (k === "osm" || k === "feat" || k === "coords" || k === "parcel")) || (scope === "over" && k === "feat");
+  || (scope === "kkl" && (k === "layer" || k === "over")) || (scope.startsWith("org:") && k === "over") || (scope === "place" && (k === "osm" || k === "feat" || k === "coords" || k === "parcel")) || (scope === "over" && k === "feat");
 const m = (v) => `${Math.round(v).toLocaleString("he-IL")} מ'`;
 
 function coordsOf(q) {
@@ -400,14 +407,16 @@ function update(keep = false) {
   }
   const loc = localItems();
   const tools = loc.filter((it) => it.kind === "tool" || it.kind === "base");
-  const lays = loc.filter((it) => it.kind === "layer");
+  const lays = loc.filter((it) => it.kind === "layer" && (scope !== "kkl" || isKkl(it)));
+  const kklN = loc.filter(isKkl).length;
+  let kklHit = false;
   if (vs && !ll && !pc) {
     // within a group, equal matches: the viewer's profile first (profiles.js)
     const pref = (a, b) => profiles.prefers(b.id) - profiles.prefers(a.id);
     if (inScope("tool") || inScope("base")) res.tool = rank(scope === "layer" ? tools.filter((t) => t.kind === "base") : tools, vs, cap("tool"), pref);
     if (inScope("layer")) res.layer = rank(lays, vs, cap("layer"), pref);
     if (inScope("over") && catalogue) {
-      const list = org ? catalogue.filter((c) => c.org === org) : catalogue;
+      const list = org ? catalogue.filter((c) => c.org === org) : scope === "kkl" ? catalogue.filter(isKklOver) : catalogue;
       res.over = rank(list, vs, org ? Infinity : cap("over"), (a, b) => profiles.prefers(b.l.id) - profiles.prefers(a.l.id) || ((b.l.n || 0) > 0) - ((a.l.n || 0) > 0));
     }
     if (inScope("place") && places) {
@@ -433,6 +442,11 @@ function update(keep = false) {
     // groups with a strong match (the name itself, or a name starting with the query) come
     // first, in the fixed order; an exact place name beats looser tool and layer matches
     // a query that names a source ("אקלים", "ירושלים GIS"): a row for all its layers, first
+    if (scope === "all" && kklN && vs.some((v) => v.words.every((w) => has(norm(KKL_WORDS), w)))) {
+      kklHit = true;
+      res.layer = res.layer || { total: 0, best: null, items: [] };
+      res.layer.best = 0;
+    }
     if (scope === "all" && catalogue) {
       orgHits = orgsShown().filter((o) => vs.some((v) => v.words.every((w) => has(norm(o.tag + " " + o.name), w))));
       if (orgHits.length) {
@@ -448,6 +462,10 @@ function update(keep = false) {
     // a filter with an empty box: the whole short lists, or all of a source's layers
     if (scope === "tool") res.tool = { total: tools.length, items: tools };
     if (scope === "layer") { res.tool = { total: 0, items: tools.filter((t) => t.kind === "base") }; res.layer = { total: lays.length, items: lays }; }
+    if (scope === "kkl") {
+      res.layer = { total: lays.length, items: lays };
+      if (catalogue) { const list = catalogue.filter(isKklOver).sort((a, b) => a.n.localeCompare(b.n, "he")); res.over = { total: list.length, items: list }; }
+    }
     if (org && catalogue) {
       const list = catalogue.filter((c) => c.org === org).sort((a, b) => a.n.localeCompare(b.n, "he"));
       res.over = { total: list.length, items: list };
@@ -456,10 +474,14 @@ function update(keep = false) {
 
   for (const k of order) {
     const r = res[k];
-    if (!r || (!r.items.length && !(k === "over" && orgHits.length))) continue;
-    counts[k] = r.items.length + (k === "over" ? orgHits.length : 0);
-    const title = k === "tool" && scope === "layer" ? "מפות רקע" : k === "over" && org ? `שכבות מ${org.name}` : GROUPS[k][0];
+    if (!r || (!r.items.length && !(k === "over" && orgHits.length) && !(k === "layer" && kklHit))) continue;
+    counts[k] = r.items.length + (k === "over" ? orgHits.length : 0) + (k === "layer" && kklHit ? 1 : 0);
+    const title = k === "tool" && scope === "layer" ? "מפות רקע" : k === "over" && org ? `שכבות מ${org.name}` : k === "layer" && scope === "kkl" ? 'שכבות קק"ל' : k === "over" && scope === "kkl" ? 'שכבות קק"ל מ-OVER (GovMap)' : GROUPS[k][0];
     const g = group(k, title, r.total > r.items.length ? `${r.items.length} מתוך ${r.total.toLocaleString("he-IL")}` : k === "over" && org ? `${r.total.toLocaleString("he-IL")}` : "");
+    if (k === "layer" && kklHit) {
+      const li = option(g, { name: `כל ${kklN} השכבות של קק"ל`, sub: 'יערות, עומדי יער, שריפות, מרעה, מאגרים, שבילים ומחקרים', kind: "more", run: () => { $("q").value = ""; setScope("kkl", true); } });
+      li.classList.add("more");
+    }
     if (k === "over") for (const o of orgHits) {
       const n = catalogue.filter((c) => c.org === o).length;
       const li = option(g, { name: `כל ${n.toLocaleString("he-IL")} השכבות של ${o.tag}`, sub: o.name, kind: "more", run: () => { $("q").value = ""; setScope("org:" + o.tag, true); } });
