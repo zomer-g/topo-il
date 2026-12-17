@@ -39,7 +39,10 @@ function view(p = {}) {
 }
 function getView() {
   const c = map.getCenter();
-  return { lng: +c.lng.toFixed(6), lat: +c.lat.toFixed(6), zoom: +map.getZoom().toFixed(2), bearing: +map.getBearing().toFixed(1), pitch: +map.getPitch().toFixed(1) };
+  const b = map.getBounds();
+  const r = (x) => +x.toFixed(5);
+  return { lng: +c.lng.toFixed(6), lat: +c.lat.toFixed(6), zoom: +map.getZoom().toFixed(2), bearing: +map.getBearing().toFixed(1), pitch: +map.getPitch().toFixed(1),
+    bounds: [r(b.getWest()), r(b.getSouth()), r(b.getEast()), r(b.getNorth())] };
 }
 const moved = () => new Promise((r) => map.once("moveend", r));
 
@@ -61,7 +64,10 @@ function addGeoJSON({ id, data, style = {} }) {
   const ids = [src + "-fill", src + "-line", src + "-pt", src + "-lbl"];
   map.addLayer({ id: ids[0], type: "fill", source: src, filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": color, "fill-opacity": opacity } });
   map.addLayer({ id: ids[1], type: "line", source: src, filter: ["!=", ["geometry-type"], "Point"], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": color, "line-width": width } });
-  map.addLayer({ id: ids[2], type: "circle", source: src, filter: ["==", ["geometry-type"], "Point"], paint: { "circle-color": color, "circle-radius": radius, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } });
+  map.addLayer({ id: ids[2], type: "circle", source: src, filter: ["==", ["geometry-type"], "Point"], paint: {
+    // a feature's own _c (colour) and _r (radius) win, so a host can draw classes and sizes
+    "circle-color": ["coalesce", ["get", "_c"], color], "circle-radius": ["coalesce", ["get", "_r"], radius],
+    "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } });
   const label = typeof style.label === "string" && /^[\w:.-]{1,60}$/.test(style.label) ? style.label : null;
   if (label) map.addLayer({ id: ids[3], type: "symbol", source: src, layout: { "text-field": ["to-string", ["coalesce", ["get", label], ""]], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true }, paint: { "text-color": "#333", "text-halo-color": "#fff", "text-halo-width": 1.4 } });
   layers.set(id, { ids: label ? ids : ids.slice(0, 3), src });

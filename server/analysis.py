@@ -1,0 +1,470 @@
+"""The analysis engine: declarative recipes over our own data, no code and no SQL.
+
+One engine for the /analysis page and the MCP server, both behind xhostd's sign-in
+(server/xauth.py). A recipe is a list of steps from a fixed set (source, filter, within,
+group, join, ratio, sort, limit, select); every name in it is checked against the source's
+own field list, so nothing a user sends reaches anything but these Python loops.
+
+Sources are small files we already ship (welfare frames, CBS settlements, schools, the Land
+Registry inspectors' verdicts), loaded once on first use, a few MB in memory. Fields the
+map never shows (phone numbers, party names) are left out here too.
+Plan and decisions: docs/analysis-workspace-research.md, section 9.
+"""
+import json, math, re, threading, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MAX_IN = 30000       # rows a source may bring
+MAX_OUT = 2000       # rows a result may return
+MAX_STEPS = 20
+MAX_SECONDS = 5.0
+
+
+class RecipeError(ValueError):
+    """A recipe that cannot run, with a Hebrew message for the person."""
+
+
+# ── town names: one spelling for joins ───────────────────────────────────────
+
+def fold(s):
+    s = str(s or "")
+    s = re.sub(r"\(.*?\)", " ", s)
+    s = re.sub("[\"'׳״`’]", "", s)
+    s = re.sub(r"[-־‐-―_/]", " ", s)
+    s = s.replace("יי", "י").replace("וו", "ו")
+    return " ".join(s.split())
+
+
+# ── sources ──────────────────────────────────────────────────────────────────
+
+AUD = {"k": "ילדים ונוער", "y": "נוער וצעירים בסיכון", "e": "אזרחים ותיקים",
+       "d": "אנשים עם מוגבלות", "f": "משפחה, נשים והתמכרויות"}
+STREAM = {"m": "ממלכתי", "d": "ממלכתי דתי", "h": "חרדי", "a": "ערבי", "b": "בדואי", "z": "דרוזי וצרקסי"}
+GENDER = {0: "", 1: "גברים / בנים", 2: "נשים / בנות"}
+
+
+def _num(v):
+    if v is None or v == "":
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    try:
+        return float(str(v).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def _load_welfare():
+    w = json.loads((ROOT / "static/data/welfare-frames.json").read_text(encoding="utf-8"))
+    ix = {c: i for i, c in enumerate(w["cols"])}
+    types, own, orgs = w["types"], w["own"], w["orgs"]
+    pick = lambda lst, i: lst[i] if isinstance(i, int) and 0 <= i < len(lst) else ""
+    rows = []
+    for r in w["f"]:
+        rows.append({
+            "lng": r[ix["lng"]], "lat": r[ix["lat"]], "name": r[ix["name"]],
+            "audience": AUD.get(r[ix["a"]], ""), "type": pick(types, r[ix["t"]]),
+            "ownership": pick(own, r[ix["o"]]), "org": pick(orgs, r[ix["org"]]),
+            "capacity": _num(r[ix["cap"]]), "gender": GENDER.get(r[ix["g"]], ""),
+            "town": r[ix["city"]], "authority": r[ix["auth"]], "approx": bool(r[ix["ap"]]),
+        })
+    return rows, {"date": w.get("date")}
+
+
+def _load_settlements():
+    s = json.loads((ROOT / "static/data/settlements.json").read_text(encoding="utf-8"))
+    rows = [{"town": r[0], "town_en": r[1], "lng": r[2] / 1e5, "lat": r[3] / 1e5, "population": r[4]} for r in s["n"]]
+    return rows, {}
+
+
+def _load_schools():
+    g = json.loads((ROOT / "plugins/data/shkifut-schools.geojson").read_text(encoding="utf-8"))
+    rows = []
+    for f in g["features"]:
+        p, c = f["properties"], f["geometry"]["coordinates"]
+        rows.append({
+            "lng": c[0], "lat": c[1], "name": p.get("name"), "stream": STREAM.get(p.get("s"), ""),
+            "authority": p.get("auth"), "stage": p.get("stage"), "legal": p.get("legal"),
+            "pupils": _num(p.get("n")), "classes": _num(p.get("cls")), "class_size": _num(p.get("avg")),
+            "cost": _num(p.get("cost")), "tipuach": p.get("tip") or "",
+        })
+    return rows, {}
+
+
+def _load_verdicts():
+    g = json.loads((ROOT / "plugins/data/tabu-verdicts.geojson").read_text(encoding="utf-8"))
+    rows = []
+    for f in g["features"]:
+        p, c = f["properties"], f["geometry"]["coordinates"]
+        rows.append({"lng": c[0], "lat": c[1], "kind": p.get("type"), "year": _num(p.get("year")),
+                     "date": p.get("date"), "town": p.get("city"), "office": p.get("office"),
+                     "subject": p.get("subject"), "placed": {"p": "גוש וחלקה", "a": "כתובת", "g": "מרכז הגוש"}.get(p.get("how"), "")})
+    return rows, {}
+
+
+T, N, B = "text", "number", "bool"
+SOURCES = {
+    "welfare": {
+        "label": "מסגרות רווחה בפיקוח משרד הרווחה", "load": _load_welfare,
+        "credit": "משרד הרווחה, data.gov.il, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"name": (T, "שם המסגרת"), "audience": (T, "קהל"), "type": (T, "סוג מסגרת"),
+                   "ownership": (T, "בעלות"), "org": (T, "ארגון מפעיל"), "capacity": (N, "מקומות"),
+                   "gender": (T, "מגדר"), "town": (T, "יישוב"), "authority": (T, "רשות"),
+                   "approx": (B, "מיקום משוער")},
+    },
+    "settlements": {
+        "label": "יישובים ואוכלוסייה (הלמ\"ס 2024)", "load": _load_settlements,
+        "credit": "הלשכה המרכזית לסטטיסטיקה, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"town": (T, "יישוב"), "town_en": (T, "שם באנגלית"), "population": (N, "אוכלוסייה")},
+    },
+    "schools": {
+        "label": "בתי ספר (שקיפות בחינוך, שנה אחרונה)", "load": _load_schools,
+        "credit": "משרד החינוך, שקיפות בחינוך, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"name": (T, "שם בית הספר"), "stream": (T, "זרם או מגזר"), "authority": (T, "רשות"),
+                   "stage": (T, "שלב חינוך"), "legal": (T, "מעמד משפטי"), "pupils": (N, "תלמידים"),
+                   "classes": (N, "כיתות"), "class_size": (N, "תלמידים בכיתה"), "cost": (N, "עלות לתלמיד (ש\"ח)"),
+                   "tipuach": (T, "מדד טיפוח")},
+    },
+    "verdicts": {
+        "label": "פסקי דין של המפקחים על רישום מקרקעין", "load": _load_verdicts,
+        "credit": "רשות רישום והסדר זכויות מקרקעין, gov.il, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"kind": (T, "סוג"), "year": (N, "שנה"), "date": (T, "תאריך"), "town": (T, "יישוב"),
+                   "office": (T, "לשכה"), "subject": (T, "נושא"), "placed": (T, "איך מוקם")},
+    },
+}
+
+_cache, _lock = {}, threading.Lock()
+
+
+def source_rows(sid):
+    if sid not in SOURCES:
+        raise RecipeError(f"אין מקור בשם {sid}")
+    with _lock:
+        if sid not in _cache:
+            rows, meta = SOURCES[sid]["load"]()
+            _cache[sid] = (rows[:MAX_IN], meta)
+        return _cache[sid]
+
+
+def describe_sources():
+    out = []
+    for sid, s in SOURCES.items():
+        out.append({"id": sid, "label": s["label"], "credit": s["credit"], "licence": s["licence"],
+                    "fields": [{"id": k, "type": t, "label": l} for k, (t, l) in s["fields"].items()]})
+    return out
+
+
+# ── steps ────────────────────────────────────────────────────────────────────
+
+OPS = {"=", "!=", "in", "not_in", ">", ">=", "<", "<=", "contains", "empty", "not_empty"}
+AGGS = {"count", "sum", "avg", "median", "min", "max", "distinct"}
+_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
+
+def _name(x, what):
+    if not isinstance(x, str) or not _NAME.match(x):
+        raise RecipeError(f"{what}: שם לא תקין")
+    return x
+
+
+def _test(v, op, val):
+    if op == "empty":
+        return v is None or v == ""
+    if op == "not_empty":
+        return not (v is None or v == "")
+    if op in ("in", "not_in"):
+        vals = val if isinstance(val, list) else [val]
+        hit = v in vals or (isinstance(v, str) and fold(v) in {fold(x) for x in vals if isinstance(x, str)})
+        return hit if op == "in" else not hit
+    if op == "contains":
+        return isinstance(v, str) and str(val) in v
+    if op in ("=", "!="):
+        eq = v == val or (isinstance(v, str) and isinstance(val, str) and fold(v) == fold(val))
+        return eq if op == "=" else not eq
+    a, b = _num(v), _num(val)
+    if a is None or b is None:
+        return False
+    return {">": a > b, ">=": a >= b, "<": a < b, "<=": a <= b}[op]
+
+
+def _inside(x, y, ring):
+    c = False
+    j = len(ring) - 1
+    for i in range(len(ring)):
+        xi, yi = ring[i]
+        xj, yj = ring[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-12) + xi:
+            c = not c
+        j = i
+    return c
+
+
+def _area(step):
+    """within: bbox [w, s, e, n] or polygon [[lng, lat], ...] (one ring, up to 2,000 points)."""
+    if "bbox" in step:
+        b = step["bbox"]
+        if not (isinstance(b, list) and len(b) == 4 and all(isinstance(v, (int, float)) for v in b)):
+            raise RecipeError("within: bbox הוא [מערב, דרום, מזרח, צפון]")
+        return lambda r: b[0] <= r["lng"] <= b[2] and b[1] <= r["lat"] <= b[3]
+    ring = step.get("polygon")
+    if not (isinstance(ring, list) and 3 <= len(ring) <= 2000 and all(isinstance(p, list) and len(p) == 2 for p in ring)):
+        raise RecipeError("within: polygon הוא רשימה של 3 עד 2,000 נקודות [lng, lat]")
+    ring = [(float(p[0]), float(p[1])) for p in ring]
+    return lambda r: r.get("lng") is not None and _inside(r["lng"], r["lat"], ring)
+
+
+def _agg(fn, vals):
+    if fn == "count":
+        return len(vals)
+    xs = [v for v in (_num(v) for v in vals) if v is not None]
+    if fn == "distinct":
+        return len({v for v in vals if v not in (None, "")})
+    if not xs:
+        return None
+    if fn == "sum":
+        return sum(xs)
+    if fn == "avg":
+        return sum(xs) / len(xs)
+    if fn == "min":
+        return min(xs)
+    if fn == "max":
+        return max(xs)
+    xs.sort()
+    m = len(xs) // 2
+    return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
+
+
+class Table:
+    def __init__(self, rows, fields, credits):
+        self.rows, self.fields, self.credits = rows, fields, credits   # fields: id -> (type, label)
+
+    def need(self, f, what):
+        _name(f, what)
+        if f not in self.fields:
+            raise RecipeError(f"{what}: אין שדה {f}. יש: {', '.join(self.fields)}")
+        return f
+
+
+def _source(step):
+    sid = step.get("from")
+    rows, _ = source_rows(sid)
+    s = SOURCES[sid]
+    fields = dict(s["fields"])
+    fields["lng"], fields["lat"] = (N, "קו אורך"), (N, "קו רוחב")
+    return Table([dict(r) for r in rows], fields, [s["credit"]])
+
+
+def run(recipe):
+    """Run a recipe. Returns {columns, rows, geo, credits, n, truncated, ms}."""
+    t0 = time.time()
+    if not isinstance(recipe, dict) or not isinstance(recipe.get("steps"), list):
+        raise RecipeError("מתכון הוא {\"steps\": [...]}")
+    steps = recipe["steps"]
+    if not steps or len(steps) > MAX_STEPS:
+        raise RecipeError(f"בין 1 ל-{MAX_STEPS} שלבים")
+    if not isinstance(steps[0], dict) or steps[0].get("op") != "source":
+        raise RecipeError("השלב הראשון הוא source")
+    tb = None
+    for i, st in enumerate(steps, 1):
+        if time.time() - t0 > MAX_SECONDS:
+            raise RecipeError("הניתוח ארוך מדי")
+        if not isinstance(st, dict):
+            raise RecipeError(f"שלב {i}: לא תקין")
+        op = st.get("op")
+        if op == "source":
+            if tb is not None:
+                raise RecipeError(f"שלב {i}: מקור נוסף מצרפים ב-join")
+            tb = _source(st)
+        elif op == "filter":
+            conds = st.get("where")
+            if not isinstance(conds, list) or not conds:
+                raise RecipeError(f"שלב {i}: where הוא [[שדה, פעולה, ערך], ...]")
+            cs = []
+            for c in conds:
+                if not (isinstance(c, list) and 2 <= len(c) <= 3) or c[1] not in OPS:
+                    raise RecipeError(f"שלב {i}: תנאי לא תקין. פעולות: {', '.join(sorted(OPS))}")
+                cs.append((tb.need(c[0], f"שלב {i}"), c[1], c[2] if len(c) > 2 else None))
+            tb.rows = [r for r in tb.rows if all(_test(r.get(f), o, v) for f, o, v in cs)]
+        elif op == "within":
+            if "lng" not in tb.fields:
+                raise RecipeError(f"שלב {i}: לטבלה הזו אין מיקום")
+            inside = _area(st)
+            tb.rows = [r for r in tb.rows if r.get("lng") is not None and inside(r)]
+        elif op == "group":
+            by = st.get("by") or []
+            by = [by] if isinstance(by, str) else by
+            by = [tb.need(f, f"שלב {i} (by)") for f in by]
+            aggs = st.get("agg") or [{"fn": "count", "as": "count"}]
+            spec = []
+            for a in aggs:
+                fn = a.get("fn") if isinstance(a, dict) else None
+                if fn not in AGGS:
+                    raise RecipeError(f"שלב {i}: פונקציות: {', '.join(sorted(AGGS))}")
+                f = tb.need(a["field"], f"שלב {i}") if fn not in ("count",) else None
+                lab = a.get("label") if isinstance(a.get("label"), str) and len(a["label"]) <= 60 else None
+                spec.append((_name(a.get("as") or (fn if not f else f"{fn}_{f}"), f"שלב {i} (as)"), fn, f, lab))
+            groups = {}
+            for r in tb.rows:
+                groups.setdefault(tuple(fold(r.get(f)) if isinstance(r.get(f), str) else r.get(f) for f in by), []).append(r)
+            out, fields = [], {f: tb.fields[f] for f in by}
+            for name, fn, f, lab in spec:
+                fields[name] = (N, lab or {"count": "מספר", "sum": "סכום", "avg": "ממוצע", "median": "חציון", "min": "מינימום",
+                                    "max": "מקסימום", "distinct": "ערכים שונים"}[fn] + (f" {tb.fields[f][1]}" if f else ""))
+            geo = "lng" in tb.fields
+            for key, rs in groups.items():
+                o = {f: rs[0].get(f) for f in by}
+                for name, fn, f, _ in spec:
+                    o[name] = _agg(fn, [r.get(f) for r in rs] if f else rs)
+                if geo:
+                    pts = [(r["lng"], r["lat"]) for r in rs if r.get("lng") is not None]
+                    if pts:
+                        o["lng"], o["lat"] = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+                out.append(o)
+            if geo:
+                fields["lng"], fields["lat"] = (N, "קו אורך (מרכז)"), (N, "קו רוחב (מרכז)")
+            tb = Table(out, fields, tb.credits)
+        elif op == "join":
+            on = st.get("on")
+            if not (isinstance(on, list) and len(on) == 2):
+                raise RecipeError(f"שלב {i}: on הוא [שדה כאן, שדה במקור]")
+            other = _source({"from": st.get("from")})
+            left, right = tb.need(on[0], f"שלב {i}"), other.need(on[1], f"שלב {i}")
+            take = st.get("fields") or [f for f in other.fields if f not in ("lng", "lat", right)]
+            take = [other.need(f, f"שלב {i}") for f in take]
+            idx = {}
+            for r in other.rows:
+                idx.setdefault(fold(r.get(right)) if isinstance(r.get(right), str) else r.get(right), r)
+            for r in tb.rows:
+                k = r.get(left)
+                m = idx.get(fold(k) if isinstance(k, str) else k)
+                for f in take:
+                    r[f] = m.get(f) if m else None
+            for f in take:
+                tb.fields.setdefault(f, other.fields[f])
+            tb.credits += [c for c in other.credits if c not in tb.credits]
+        elif op == "ratio":
+            num_, den = tb.need(st.get("num"), f"שלב {i}"), tb.need(st.get("den"), f"שלב {i}")
+            per = _num(st.get("per", 1)) or 1
+            name = _name(st.get("as") or "ratio", f"שלב {i} (as)")
+            for r in tb.rows:
+                a, b = _num(r.get(num_)), _num(r.get(den))
+                r[name] = a * per / b if a is not None and b else None
+            tb.fields[name] = (N, st.get("label") if isinstance(st.get("label"), str) else f"{tb.fields[num_][1]} ל-{int(per):,} {tb.fields[den][1]}")
+        elif op == "sort":
+            f = tb.need(st.get("by"), f"שלב {i}")
+            desc = st.get("dir", "desc") != "asc"
+            has = [r for r in tb.rows if r.get(f) not in (None, "")]
+            none = [r for r in tb.rows if r.get(f) in (None, "")]
+            has.sort(key=lambda r: (_num(r[f]) if tb.fields[f][0] == N else str(r[f])), reverse=desc)
+            tb.rows = has + none
+        elif op == "limit":
+            n = st.get("n")
+            if not isinstance(n, int) or not 1 <= n <= MAX_OUT:
+                raise RecipeError(f"שלב {i}: n בין 1 ל-{MAX_OUT}")
+            tb.rows = tb.rows[:n]
+        elif op == "select":
+            keep = [tb.need(f, f"שלב {i}") for f in (st.get("fields") or [])]
+            if not keep:
+                raise RecipeError(f"שלב {i}: fields ריק")
+            for f in ("lng", "lat"):
+                if f in tb.fields and f not in keep:
+                    keep.append(f)
+            tb.fields = {f: tb.fields[f] for f in keep}
+        else:
+            raise RecipeError(f"שלב {i}: אין פעולה {op}. יש: source, filter, within, group, join, ratio, sort, limit, select")
+    total = len(tb.rows)
+    rows = tb.rows[:MAX_OUT]
+    cols = [{"id": f, "type": t, "label": l} for f, (t, l) in tb.fields.items() if f not in ("lng", "lat")]
+    clean = [{c["id"]: _round(r.get(c["id"])) for c in cols} for r in rows]
+    geo = None
+    if "lng" in tb.fields:
+        feats = [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(r["lng"], 5), round(r["lat"], 5)]},
+                  "properties": {**clean[k], "_i": k}} for k, r in enumerate(rows) if r.get("lng") is not None]
+        geo = {"type": "FeatureCollection", "features": feats}
+    return {"columns": cols, "rows": clean, "geo": geo, "credits": tb.credits, "n": total,
+            "truncated": total > len(rows), "ms": int((time.time() - t0) * 1000)}
+
+
+def _round(v):
+    if isinstance(v, float):
+        return round(v, 2) if abs(v) < 1000 else round(v)
+    return v
+
+
+# ── ready recipes, with parameters ───────────────────────────────────────────
+
+RECIPES = [
+    {
+        "id": "welfare_per_1000", "title": "מסגרות רווחה ביחס לאוכלוסייה, לפי יישוב",
+        "about": "כמה מסגרות וכמה מקומות יש בכל יישוב, ולכל 1,000 תושבים. אפשר לצמצם לקהל אחד.",
+        "params": {"audience": {"label": "קהל", "type": "choice", "options": [""] + list(AUD.values()), "default": ""},
+                   "min_pop": {"label": "יישובים מעל (תושבים)", "type": "number", "default": 5000}},
+        "show": {"value": "per_1000", "size": "frames"},
+    },
+    {
+        "id": "schools_by_authority", "title": "בתי ספר לפי רשות וזרם",
+        "about": "מספר בתי הספר, התלמידים, גודל כיתה ממוצע ועלות חציונית לתלמיד בכל רשות. אפשר לצמצם לזרם אחד.",
+        "params": {"stream": {"label": "זרם או מגזר", "type": "choice", "options": [""] + list(STREAM.values()), "default": ""}},
+        "show": {"value": "median_cost", "size": "pupils"},
+    },
+    {
+        "id": "verdicts_by_town", "title": "פסקי דין של המפקחים על רישום מקרקעין, לפי יישוב",
+        "about": "כמה פסקי דין מוקמו בכל יישוב, משנה מסוימת והלאה.",
+        "params": {"since": {"label": "משנה", "type": "number", "default": 2015}},
+        "show": {"value": "verdicts", "size": "verdicts"},
+    },
+]
+
+
+def recipe_steps(rid, params=None):
+    p = params or {}
+    if rid == "welfare_per_1000":
+        aud = p.get("audience") or ""
+        steps = [{"op": "source", "from": "welfare"}]
+        if aud:
+            if aud not in AUD.values():
+                raise RecipeError("קהל לא מוכר")
+            steps.append({"op": "filter", "where": [["audience", "=", aud]]})
+        steps += [
+            {"op": "group", "by": ["town"], "agg": [{"fn": "count", "as": "frames", "label": "מסגרות"}, {"fn": "sum", "field": "capacity", "as": "places", "label": "מקומות"}]},
+            {"op": "join", "from": "settlements", "on": ["town", "town"], "fields": ["population"]},
+            {"op": "filter", "where": [["population", ">=", _num(p.get("min_pop", 5000)) or 0]]},
+            {"op": "ratio", "num": "frames", "den": "population", "per": 1000, "as": "per_1000", "label": "מסגרות לכל 1,000 תושבים"},
+            {"op": "ratio", "num": "places", "den": "population", "per": 1000, "as": "places_1000", "label": "מקומות לכל 1,000 תושבים"},
+            {"op": "sort", "by": "per_1000", "dir": "desc"},
+        ]
+        return steps
+    if rid == "schools_by_authority":
+        st = p.get("stream") or ""
+        steps = [{"op": "source", "from": "schools"}]
+        if st:
+            if st not in STREAM.values():
+                raise RecipeError("זרם לא מוכר")
+            steps.append({"op": "filter", "where": [["stream", "=", st]]})
+        steps += [
+            {"op": "group", "by": ["authority"], "agg": [{"fn": "count", "as": "schools", "label": "בתי ספר"}, {"fn": "sum", "field": "pupils", "as": "pupils", "label": "תלמידים"},
+                                                        {"fn": "avg", "field": "class_size", "as": "avg_class", "label": "תלמידים בכיתה (ממוצע)"},
+                                                        {"fn": "median", "field": "cost", "as": "median_cost", "label": "עלות חציונית לתלמיד (ש\"ח)"}]},
+            {"op": "sort", "by": "pupils", "dir": "desc"},
+        ]
+        return steps
+    if rid == "verdicts_by_town":
+        since = _num(p.get("since", 2015)) or 0
+        return [
+            {"op": "source", "from": "verdicts"},
+            {"op": "filter", "where": [["year", ">=", since]]},
+            {"op": "group", "by": ["town"], "agg": [{"fn": "count", "as": "verdicts", "label": "פסקי דין"}, {"fn": "min", "field": "year", "as": "first", "label": "שנה ראשונה"},
+                                                   {"fn": "max", "field": "year", "as": "last", "label": "שנה אחרונה"}]},
+            {"op": "sort", "by": "verdicts", "dir": "desc"},
+        ]
+    raise RecipeError(f"אין מתכון בשם {rid}")
+
+
+def run_recipe(rid, params=None, area=None):
+    steps = recipe_steps(rid, params)
+    if area:
+        steps.insert(1, dict(area, op="within"))
+    out = run({"steps": steps})
+    meta = next(r for r in RECIPES if r["id"] == rid)
+    out["recipe"] = {"id": rid, "title": meta["title"], "show": meta["show"], "steps": steps}
+    return out

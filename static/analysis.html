@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ניתוח נתונים | מפה לעם</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/icons/favicon.ico" sizes="48x48">
+<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#044E66">
+<link rel="stylesheet" href="/static/css/fonts.css">
+<link rel="stylesheet" href="/static/css/analysis.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/static/icons/favicon.svg" alt="">מפה לעם</a>
+  <h1>ניתוח נתונים</h1>
+  <span id="me" class="me"></span>
+</header>
+<div id="wrap" class="map-on">
+  <main id="ana">
+    <section class="card">
+      <label for="recipe" class="lbl">ניתוח מוכן</label>
+      <select id="recipe"></select>
+      <p id="about" class="fine"></p>
+      <div id="params" class="params"></div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="in-view"> רק באזור שמוצג במפה</label>
+        <button id="run" class="primary">הרצה</button>
+        <button id="map-toggle" aria-pressed="true">מפה</button>
+      </div>
+      <p id="status" class="fine" role="status" aria-live="polite"></p>
+    </section>
+    <section class="card" id="result" hidden>
+      <div class="row between"><h2 id="res-title"></h2><span id="res-n" class="fine"></span></div>
+      <div class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+      <p id="credits" class="fine"></p>
+      <details class="steps"><summary>השלבים של הניתוח</summary><pre id="steps" dir="ltr"></pre></details>
+    </section>
+    <section class="card" id="mcp">
+      <h2>חיבור ל-Claude ולכלי AI אחרים (MCP)</h2>
+      <p class="fine">אותם ניתוחים זמינים גם כשרת MCP, מאחורי אותה כניסה. בהגדרות המחברים של Claude מוסיפים מחבר מותאם אישית עם הכתובת:</p>
+      <p><code id="mcp-url" dir="ltr"></code> <button id="mcp-copy">העתקה</button></p>
+      <p class="fine">בחיבור הראשון נפתח דף אישור כאן באתר. החיבורים שלכם:</p>
+      <ul id="grants" class="grants"></ul>
+    </section>
+  </main>
+  <aside id="map-pane" aria-label="מפה"><div id="map"></div></aside>
+</div>
+<script src="/static/sdk/omap-embed.js"></script>
+<script type="module" src="/static/js/analysis.js"></script>
+</body>
+</html>

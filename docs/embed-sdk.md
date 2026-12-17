@@ -46,14 +46,14 @@
 
 | פעולה | מחזירה |
 |---|---|
-| `getView()` | `{lng, lat, zoom, bearing, pitch}` |
+| `getView()` | `{lng, lat, zoom, bearing, pitch, bounds}`, כש-`bounds` הוא `[west, south, east, north]` של מה שמוצג |
 | `setView({lng, lat, zoom, bearing, pitch, animate})` | התצוגה החדשה |
 | `flyTo({lng, lat, zoom, ...})` | התצוגה החדשה, בסוף הטיסה |
 | `fitBounds([west, south, east, north], {padding, animate})` | התצוגה החדשה |
 | `elevation([[lng, lat], ...])` | גובה במטרים מעל פני הים לכל נקודה (עד 1,000 נקודות). `null` בים ומחוץ לתחום הנתונים |
 | `profile([[lng, lat], ...], {samples})` | `{length, ascent, descent, min, max, samples: [[מרחק במטרים, גובה], ...]}`, לקו של עד 500 נקודות. ברירת המחדל היא 300 דגימות, ואפשר עד 1,000. העלייה והירידה תלויות במספר הדגימות. |
 | `showSection(line, {title})` | פותח במפה את חתך השטח לאורך הקו |
-| `addGeoJSON(id, data, style)` | מצייר את ה-GeoJSON שלכם. אפשר עד 10 שכבות, ועד 2 מגה-בייט בסך הכול. `style`: `color`, `width`, `radius`, `opacity`, ו-`label` (שם של שדה). אותו `id` מחליף את הנתונים. |
+| `addGeoJSON(id, data, style)` | מצייר את ה-GeoJSON שלכם. אפשר עד 10 שכבות, ועד 2 מגה-בייט בסך הכול. `style`: `color`, `width`, `radius`, `opacity`, ו-`label` (שם של שדה). נקודה עם מאפיין `_c` (צבע) או `_r` (רדיוס) מקבלת אותם במקום אלה של השכבה. אותו `id` מחליף את הנתונים. |
 | `removeGeoJSON(id)` | מסיר שכבה |
 | `destroy()` | מנתק את ההאזנה, ומסיר את ה-iframe אם נוצר ב-`create` |
 
