@@ -30,7 +30,7 @@ API = ("https://www.over.org.il/api/tables/{}/features?limit=5000&offset={}"
 def rows():
     out, off = [], 0
     while True:
-        req = urllib.request.Request(API.format(TABLE, off), headers={"User-Agent": "topo-il pipeline"})
+        req = urllib.request.Request(API.format(TABLE, off), headers={"User-Agent": "topo-il pipeline", **({"X-API-Key": os.environ["OVER_API_KEY"]} if os.environ.get("OVER_API_KEY") else {})})
         fs = json.load(urllib.request.urlopen(req, timeout=180))["features"]
         out += fs
         print(f"  {len(out)} rows", flush=True)

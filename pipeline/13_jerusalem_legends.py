@@ -142,7 +142,7 @@ OTHER = "#8a8a8a"
 def get_json(url: str, tries: int = 6):
     for a in range(tries):
         try:
-            with urllib.request.urlopen(url, timeout=60) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "topo-il pipeline", **({"X-API-Key": os.environ["OVER_API_KEY"]} if os.environ.get("OVER_API_KEY") else {})}), timeout=60) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:
             if e.code != 429 or a == tries - 1:

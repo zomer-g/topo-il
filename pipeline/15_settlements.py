@@ -18,6 +18,7 @@ eng is in title case ("ELAT" -> "Elat"), pop is a whole number or 0 when unknown
 Usage: python 15_settlements.py out.json
 Refresh once a year, when CBS publishes a new point layer (update POINTS).
 """
+import os
 import json, re, sys, urllib.request
 
 POINTS = "append_cbs_pub_file_ddf6e5c7_e6182f55"
@@ -28,7 +29,7 @@ API = "https://www.over.org.il/api/tables/{}/features?limit=5000&offset={}"
 def rows(table):
     out, off = [], 0
     while True:
-        req = urllib.request.Request(API.format(table, off), headers={"User-Agent": "topo-il pipeline"})
+        req = urllib.request.Request(API.format(table, off), headers={"User-Agent": "topo-il pipeline", **({"X-API-Key": os.environ["OVER_API_KEY"]} if os.environ.get("OVER_API_KEY") else {})})
         fs = json.load(urllib.request.urlopen(req, timeout=120))["features"]
         out += fs
         if len(fs) < 5000:

@@ -255,11 +255,20 @@ def _nbhd(name, town):
     return None
 
 
+def _over_headers():
+    """OVER's API key (secret OVER_API_KEY) lifts our rate limits; sent only as a header, never logged."""
+    h = {"User-Agent": UA}
+    key = os.environ.get("OVER_API_KEY", "").strip()
+    if key:
+        h["X-API-Key"] = key
+    return h
+
+
 def _parcel(g, h):
     k = f"{g}/{h}"
     if k not in _parcels:
         try:
-            req = urllib.request.Request(f"https://www.over.org.il/api/nadlan/card?gush={int(g)}&helka={int(h)}", headers={"User-Agent": UA})
+            req = urllib.request.Request(f"https://www.over.org.il/api/nadlan/card?gush={int(g)}&helka={int(h)}", headers=_over_headers())
             with urllib.request.urlopen(req, timeout=20) as r:
                 pt = (json.loads(r.read().decode("utf-8")).get("parcel") or {}).get("point") or {}
             _parcels[k] = (float(pt["lon"]), float(pt["lat"])) if pt.get("lat") else None

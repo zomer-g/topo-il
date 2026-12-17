@@ -39,7 +39,7 @@ def pull():
         for attempt in range(5):
             try:
                 req = urllib.request.Request(f"{API}/{TABLE}/features?{q}",
-                                             headers={"User-Agent": "omap-pipeline"})
+                                             headers={"User-Agent": "omap-pipeline", **({"X-API-Key": os.environ["OVER_API_KEY"]} if os.environ.get("OVER_API_KEY") else {})})
                 d = json.load(urllib.request.urlopen(req, timeout=180))
                 break
             except Exception as e:  # noqa: BLE001

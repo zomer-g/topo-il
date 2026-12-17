@@ -70,7 +70,7 @@ def fetch_all():
     off = 0
     while True:
         url = f"{API}?limit={PAGE}&offset={off}"
-        req = urllib.request.Request(url, headers={"User-Agent": "topo-il pipeline"})
+        req = urllib.request.Request(url, headers={"User-Agent": "topo-il pipeline", **({"X-API-Key": os.environ["OVER_API_KEY"]} if os.environ.get("OVER_API_KEY") else {})})
         d = json.load(urllib.request.urlopen(req, timeout=120))
         fs = d["features"]
         for f in fs:

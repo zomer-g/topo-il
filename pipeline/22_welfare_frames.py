@@ -65,7 +65,7 @@ COLS = ["lng", "lat", "id", "name", "a", "t", "o", "org", "cap", "g", "a0", "a1"
 def get(url, binary=False):
     for attempt in range(5):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "omap-pipeline"})
+            req = urllib.request.Request(url, headers={"User-Agent": "omap-pipeline", **({"X-API-Key": os.environ["OVER_API_KEY"]} if os.environ.get("OVER_API_KEY") else {})})
             data = urllib.request.urlopen(req, timeout=180).read()
             return data if binary else json.loads(data)
         except Exception as e:  # noqa: BLE001
