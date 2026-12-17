@@ -42,6 +42,14 @@ function drawParams(rec, given = {}) {
     if (p.type === "choice") {
       return `<label>${esc(p.label)}<select data-k="${k}">${p.options.map((o) => `<option value="${esc(o)}"${o === String(v) ? " selected" : ""}>${o ? esc(o) : "הכול"}</option>`).join("")}</select></label>`;
     }
+    if (p.type === "over_table") {
+      return `<label>${esc(p.label)}<input type="search" id="ov-q" placeholder="חיפוש שכבה בגרסאות לעם, למשל: מקלטים, גני ילדים, תחנות" autocomplete="off"></label>` +
+        `<label class="wide">תוצאות<select data-k="${k}" id="ov-pick">${v ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : '<option value="">הקלידו מילה לחיפוש</option>'}</select></label>` +
+        '<p id="ov-meta" class="fine wide"></p>';
+    }
+    if (p.type === "over_field") {
+      return `<label>${esc(p.label)}<select data-k="${k}" data-num="${p.num ? 1 : ""}" class="ov-field">${v ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : '<option value="">(ללא)</option>'}</select></label>`;
+    }
     if (p.type === "text") return `<label>${esc(p.label)}<input type="text" data-k="${k}" value="${esc(v)}" maxlength="60"></label>`;
     return `<label>${esc(p.label)}<input type="number" data-k="${k}" value="${esc(v)}"></label>`;
   }).join("");
@@ -86,7 +94,10 @@ async function run() {
       body.polygon = drawn;
     }
     fromFile = false;
-    show(await post("/api/analysis/run", body), a !== "view");
+    const res = await post("/api/analysis/run", body);
+    if (res.loading) { waitAndRetry(res, run); return; }
+    loadTries = 0;
+    show(res, a !== "view");
     status(`${num(last.n)} שורות, ${last.ms} אלפיות שנייה.`);
     toLink();
   } catch (e) {
@@ -95,6 +106,63 @@ async function run() {
     $("run").disabled = false;
   }
 }
+// an OVER layer is read in the background the first time (server/overtab.py): ask again until it is in
+let loadTries = 0;
+function waitAndRetry(res, again) {
+  if (++loadTries > 80) { loadTries = 0; status("השכבה עדיין נטענת. נסו שוב בעוד כמה דקות.", true); return; }
+  status(res.detail || "השכבה נטענת...");
+  setTimeout(again, 3000);
+}
+
+// ---------- OVER layers: search, then the layer's fields ----------
+let ovTimer = null;
+function ovSearch() {
+  clearTimeout(ovTimer);
+  const q = $("ov-q").value.trim();
+  if (q.length < 2) return;
+  ovTimer = setTimeout(async () => {
+    try {
+      const r = await api("/api/analysis/over/search?q=" + encodeURIComponent(q));
+      const cur = $("ov-pick").value;
+      $("ov-pick").innerHTML = r.layers.length
+        ? '<option value="">בחרו שכבה (' + r.layers.length + ")</option>" + r.layers.map((l) =>
+          `<option value="${esc(l.id)}"${l.too_big ? " disabled" : ""}${l.id === cur ? " selected" : ""}>${esc(l.title)} (${esc(l.credit || "")}, ${num(l.n || 0)} שורות${l.too_big ? ", גדולה מדי" : ""})</option>`).join("")
+        : '<option value="">לא נמצאו שכבות</option>';
+    } catch (e) { status(e.message, true); }
+  }, 300);
+}
+async function ovFields(keep = {}) {
+  const t = $("ov-pick").value;
+  for (const el of document.querySelectorAll(".ov-field")) el.innerHTML = '<option value="">(ללא)</option>';
+  $("ov-meta").textContent = "";
+  if (!t) return false;
+  status("קורא את השכבה...");
+  const d = await api("/api/analysis/over/fields?t=" + encodeURIComponent(t));
+  if (d.loading) {
+    status(d.detail);
+    await new Promise((r) => setTimeout(r, 3000));
+    return ovFields(keep);
+  }
+  const opt = $("ov-pick").selectedOptions[0];
+  if (opt && opt.value === t && opt.textContent === t) opt.textContent = d.label;
+  for (const el of document.querySelectorAll(".ov-field")) {
+    const fs = d.fields.filter((f) => !el.dataset.num || f.type === "number");
+    el.innerHTML = '<option value="">(ללא)</option>' + fs.map((f) => `<option value="${f.id}">${esc(f.label)}${f.type === "number" ? " (מספר)" : ""}</option>`).join("");
+    const want = keep[el.dataset.k];
+    if (want && fs.some((f) => f.id === want)) el.value = want;
+  }
+  $("ov-meta").textContent = `${num(d.rows)} שורות, ${num(d.placed)} עם מיקום. מקור: ${d.credit}${d.licence ? ", רישיון: " + d.licence : ""}.`;
+  status("");
+  return true;
+}
+async function paramsChanged(e) {
+  if (e.target.id === "ov-q") return;
+  if (e.target.id === "ov-pick") {
+    try { if (!(await ovFields())) return; } catch (err) { status(err.message, true); return; }
+  }
+  run();
+}
+
 async function show(result, fit) {
   last = result;
   sortBy = null;
@@ -395,8 +463,13 @@ async function init() {
   drawParams(current(), given);
   if (q.get("m") === "0") { $("wrap").classList.remove("map-on"); $("map-toggle").setAttribute("aria-pressed", "false"); }
 
-  $("recipe").onchange = () => { drawParams(current()); run(); };
-  $("params").onchange = run;
+  $("recipe").onchange = () => {
+    drawParams(current());
+    if ($("ov-pick")) { status("חפשו שכבה ובחרו אותה מהרשימה."); $("ov-q").focus(); return; }
+    run();
+  };
+  $("params").onchange = paramsChanged;
+  $("params").oninput = (e) => { if (e.target.id === "ov-q") ovSearch(); };
   $("area").onchange = () => { if ($("area").value === "drawn" && !drawn) startDraw(); else run(); };
   $("run").onclick = run;
   $("draw").onclick = startDraw;
@@ -430,6 +503,11 @@ async function init() {
     drawMe(await api("/api/analysis/me"));
   };
   if ($("wrap").classList.contains("map-on")) await startMap().catch(() => status("המפה לא נטענה.", true));
+  if ($("ov-pick")) {
+    // a link to an OVER layer: read its fields first, then run; without a layer, wait for a pick
+    if (!$("ov-pick").value) { status("חפשו שכבה ובחרו אותה מהרשימה."); return; }
+    try { await ovFields(given); } catch (e) { status(e.message, true); return; }
+  }
   run();
 }
 
