@@ -1,13 +1,26 @@
 // The analysis workspace (/analysis): ready recipes run on our server behind xhostd's
-// sign-in (server/analysis.py), a table, and the map at half screen (an /embed iframe
-// driven through our own SDK, static/sdk/omap-embed.js). Plan: docs/analysis-workspace-research.md, 9.
+// sign-in (server/analysis.py), a table and a chart, and the map at half screen (an /embed
+// iframe driven through our own SDK, static/sdk/omap-embed.js). An area is the whole country,
+// what the map shows, or a polygon drawn on the map. Counting inside the viewer's own file runs
+// here in the browser only: the server sends the source's points within the file's bbox.
+// Plan: docs/analysis-workspace-research.md, sections 9 and 9.6.
+import { groupFiles, readLayers } from "./gisfiles.js";
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = (v) => (typeof v === "number" ? v.toLocaleString("he-IL", { maximumFractionDigits: 2 }) : v ?? "");
+const fmt = (v) => (typeof v === "number" ? v.toLocaleString("he-IL", { maximumFractionDigits: 2 }) : v == null ? "" : v === "" ? "(ללא ערך)" : v);
+const num = (v) => v.toLocaleString("he-IL");
+// years stay plain (2026, not 2,026)
+const YEARISH = new Set();
+const fmtc = (v, id) => (YEARISH.has(id) && Number.isInteger(v) ? String(v) : fmt(v));
 // eight steps from light to the brand teal, for a value's class on the map
 const RAMP = ["#fde0c5", "#facba6", "#f8b58b", "#f59e72", "#e9806b", "#c76a78", "#8f5a87", "#044E66"];
+const MAX_DRAW = 60;
 
 let catalog = null, map = null, last = null, sortBy = null, sortDesc = true;
+let drawn = null;            // [[lng, lat], ...] the finished polygon
+let drawing = null;          // vertices while drawing
+let fileLayer = null;        // { name, fc, polys } from the viewer's file
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { credentials: "same-origin", ...opts });
@@ -16,8 +29,9 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "שגיאה " + r.status);
   return j;
 }
+const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-function status(t, bad) { const el = $("status"); el.textContent = t; el.classList.toggle("err", !!bad); }
+function status(t, bad, el = $("status")) { el.textContent = t; el.classList.toggle("err", !!bad); }
 
 // ---------- recipes and their parameters ----------
 function drawParams(rec, given = {}) {
@@ -27,21 +41,29 @@ function drawParams(rec, given = {}) {
     if (p.type === "choice") {
       return `<label>${esc(p.label)}<select data-k="${k}">${p.options.map((o) => `<option value="${esc(o)}"${o === String(v) ? " selected" : ""}>${o ? esc(o) : "הכול"}</option>`).join("")}</select></label>`;
     }
+    if (p.type === "text") return `<label>${esc(p.label)}<input type="text" data-k="${k}" value="${esc(v)}" maxlength="60"></label>`;
     return `<label>${esc(p.label)}<input type="number" data-k="${k}" value="${esc(v)}"></label>`;
   }).join("");
+  if (rec.area === "required" && !$("area").value) $("area").value = drawn ? "drawn" : "view";
 }
 function params() {
   const out = {};
-  for (const el of $("params").querySelectorAll("[data-k]")) out[el.dataset.k] = el.type === "number" ? Number(el.value) : el.value;
+  for (const el of $("params").querySelectorAll("[data-k]")) out[el.dataset.k] = el.type === "number" ? Number(el.value) : el.value.trim();
   return out;
 }
 const current = () => catalog.recipes.find((r) => r.id === $("recipe").value);
 
-// ---------- the link keeps the recipe and its parameters ----------
+// ---------- the link keeps the recipe, its parameters and the area ----------
+const encPoly = (p) => p.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(";");
+function decPoly(s) {
+  const p = String(s || "").split(";").map((t) => t.split(",").map(Number)).filter((c) => c.length === 2 && c.every(Number.isFinite));
+  return p.length >= 3 && p.length <= MAX_DRAW ? p : null;
+}
 function toLink() {
   const q = new URLSearchParams({ r: $("recipe").value });
   for (const [k, v] of Object.entries(params())) if (v !== "" && v != null) q.set(k, v);
-  if ($("in-view").checked) q.set("v", "1");
+  if ($("area").value === "view") q.set("v", "1");
+  if ($("area").value === "drawn" && drawn) q.set("a", encPoly(drawn));
   if (!$("wrap").classList.contains("map-on")) q.set("m", "0");
   history.replaceState(null, "", "/analysis?" + q.toString());
 }
@@ -49,16 +71,21 @@ function toLink() {
 // ---------- run ----------
 async function run() {
   const rec = current();
+  if (rec.area === "required" && !$("area").value) $("area").value = drawn ? "drawn" : "view";
   $("run").disabled = true;
   status("מריץ...");
   try {
     const body = { recipe_id: rec.id, params: params() };
-    if ($("in-view").checked && map) body.bbox = (await map.getView()).bounds;
-    last = await api("/api/analysis/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    sortBy = null;
-    drawTable();
-    await drawMap(true);
-    status(`${last.n.toLocaleString("he-IL")} שורות, ${last.ms} אלפיות שנייה.`);
+    const a = $("area").value;
+    if (a === "view") {
+      if (!map) throw new Error("המפה עוד לא נטענה");
+      body.bbox = (await map.getView()).bounds;
+    } else if (a === "drawn") {
+      if (!drawn) throw new Error("עוד לא צוייר אזור. לחצו על \"ציור אזור\".");
+      body.polygon = drawn;
+    }
+    show(await post("/api/analysis/run", body), a !== "view");
+    status(`${num(last.n)} שורות, ${last.ms} אלפיות שנייה.`);
     toLink();
   } catch (e) {
     status(e.message, true);
@@ -66,32 +93,72 @@ async function run() {
     $("run").disabled = false;
   }
 }
+async function show(result, fit) {
+  last = result;
+  sortBy = null;
+  drawTable();
+  drawChart();
+  $("steps-box").hidden = !last.recipe.steps;
+  await drawMap(fit);
+}
 
 function drawTable() {
-  const cols = last.columns, show = last.recipe.show;
+  const cols = last.columns, sh = last.recipe.show;
+  YEARISH.clear();
+  for (const c of cols) if (/שנה/.test(c.label)) YEARISH.add(c.id);
   $("result").hidden = false;
   $("res-title").textContent = last.recipe.title;
-  $("res-n").textContent = last.truncated ? `מוצגות ${last.rows.length.toLocaleString("he-IL")} מתוך ${last.n.toLocaleString("he-IL")}` : "";
-  let rows = last.rows.map((r, i) => ({ r, i }));
+  $("res-n").textContent = last.truncated ? `מוצגות ${num(last.rows.length)} מתוך ${num(last.n)}` : "";
+  const rows = last.rows.map((r, i) => ({ r, i }));
   if (sortBy) {
-    const num = cols.find((c) => c.id === sortBy)?.type === "number";
+    const isNum = cols.find((c) => c.id === sortBy)?.type === "number";
     rows.sort((a, b) => {
       const x = a.r[sortBy], y = b.r[sortBy];
       if (x == null || x === "") return 1;
       if (y == null || y === "") return -1;
-      const d = num ? x - y : String(x).localeCompare(String(y), "he");
+      const d = isNum ? x - y : String(x).localeCompare(String(y), "he");
       return sortDesc ? -d : d;
     });
   }
-  const max = Math.max(0, ...last.rows.map((r) => (typeof r[show.value] === "number" ? r[show.value] : 0)));
+  const max = Math.max(0, ...last.rows.map((r) => (typeof r[sh.value] === "number" ? r[sh.value] : 0)));
   $("tbl").tHead.innerHTML = "<tr>" + cols.map((c) => `<th data-c="${c.id}" scope="col">${esc(c.label)}${sortBy === c.id ? (sortDesc ? " ▼" : " ▲") : ""}</th>`).join("") + "</tr>";
   $("tbl").tBodies[0].innerHTML = rows.map(({ r, i }) => `<tr data-i="${i}">` + cols.map((c) => {
     const v = r[c.id];
-    const bar = c.id === show.value && typeof v === "number" && max > 0 ? `<span class="bar" style="width:${Math.round((v / max) * 60)}px"></span>` : "";
-    return `<td class="${c.type === "number" ? "n" : ""}">${esc(fmt(v))}${bar}</td>`;
+    const bar = c.id === sh.value && typeof v === "number" && max > 0 ? `<span class="bar" style="width:${Math.round((v / max) * 60)}px"></span>` : "";
+    return `<td class="${c.type === "number" ? "n" : ""}">${esc(fmtc(v, c.id))}${bar}</td>`;
   }).join("") + "</tr>").join("");
   $("credits").textContent = "מקורות: " + last.credits.join("; ");
-  $("steps").textContent = JSON.stringify(last.recipe.steps, null, 1);
+  $("steps").textContent = last.recipe.steps ? JSON.stringify(last.recipe.steps, null, 1) : "";
+}
+
+// ---------- chart: horizontal bars of the top 20, or bars by year for a time recipe ----------
+function drawChart() {
+  const sh = last.recipe.show, cols = last.columns;
+  const key = cols[0].id, val = sh.value;
+  const vlabel = cols.find((c) => c.id === val)?.label || "";
+  let rows = last.rows.filter((r) => typeof r[val] === "number");
+  if (sh.chart !== "time") rows = [...rows].sort((a, b) => b[val] - a[val]).slice(0, 20);
+  if (!rows.length) { $("chart").innerHTML = '<p class="fine">אין ערכים לגרף.</p>'; return; }
+  const max = Math.max(...rows.map((r) => r[val])) || 1;
+  if (sh.chart === "time") {
+    const W = Math.max(320, rows.length * 44), H = 240, bw = W / rows.length;
+    const bars = rows.map((r, k) => {
+      const h = Math.round(((H - 50) * r[val]) / max), x = W - (k + 1) * bw;   // right to left: the first year at the right
+      return `<rect x="${x + 6}" y="${H - 24 - h}" width="${bw - 12}" height="${h}" fill="#065B76" rx="3"><title>${esc(fmtc(r[key], key))}: ${esc(fmt(r[val]))}</title></rect>` +
+        `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(fmtc(r[key], key))}</text>` +
+        `<text x="${x + bw / 2}" y="${H - 30 - h}" text-anchor="middle">${esc(fmt(r[val]))}</text>`;
+    }).join("");
+    $("chart").innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(vlabel)} לפי ${esc(cols[0].label)}">${bars}</svg>`;
+    return;
+  }
+  const L = 150, W = 560, rowH = 24, H = rows.length * rowH + 8;
+  const bars = rows.map((r, k) => {
+    const w = Math.max(1, Math.round(((W - L - 70) * r[val]) / max)), y = 4 + k * rowH;
+    return `<text x="${W - 6}" y="${y + 16}" text-anchor="start" direction="rtl">${esc(String(fmt(r[key])).slice(0, 24))}</text>` +
+      `<rect x="${W - L - w}" y="${y + 4}" width="${w}" height="${rowH - 8}" fill="#065B76" rx="3"><title>${esc(fmtc(r[key], key))}: ${esc(fmt(r[val]))}</title></rect>` +
+      `<text x="${W - L - w - 6}" y="${y + 16}" text-anchor="end" direction="ltr">${esc(fmt(r[val]))}</text>`;
+  }).join("");
+  $("chart").innerHTML = `<p class="fine">${esc(vlabel)}${last.rows.length > 20 ? ", 20 הגבוהים" : ""}</p><svg width="${W}" height="${H}" role="img" aria-label="${esc(vlabel)}">${bars}</svg>`;
 }
 
 // ---------- the map at half screen ----------
@@ -101,22 +168,32 @@ function classes(vals) {
   const cut = RAMP.map((_, k) => xs[Math.min(xs.length - 1, Math.floor(((k + 1) * xs.length) / RAMP.length))]);
   return (v) => (typeof v !== "number" ? "#9aa5ae" : RAMP[cut.findIndex((c) => v <= c)] || RAMP[RAMP.length - 1]);
 }
+function boundsOf(coords) {
+  const xs = coords.map((c) => c[0]), ys = coords.map((c) => c[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
 async function drawMap(fit) {
-  if (!map || !last || !last.geo) return;
-  const show = last.recipe.show;
-  const col = classes(last.rows.map((r) => r[show.value]));
-  const sizes = last.rows.map((r) => r[show.size]).filter((v) => typeof v === "number");
-  const smax = Math.max(1, ...sizes);
-  const label = last.columns[0]?.id;
-  const feats = last.geo.features.slice(0, 1500).map((f) => {
-    const p = f.properties;
-    const s = typeof p[show.size] === "number" ? p[show.size] : 0;
-    return { type: "Feature", geometry: f.geometry, properties: { [label]: p[label], _i: p._i, _c: col(p[show.value]), _r: 4 + 14 * Math.sqrt(s / smax) } };
-  });
-  await map.addGeoJSON("ana", { type: "FeatureCollection", features: feats }, { label });
-  if (fit && feats.length && !$("in-view").checked) {
-    const xs = feats.map((f) => f.geometry.coordinates);
-    const b = [Math.min(...xs.map((c) => c[0])), Math.min(...xs.map((c) => c[1])), Math.max(...xs.map((c) => c[0])), Math.max(...xs.map((c) => c[1]))];
+  if (!map || !last) return;
+  if (!last.geo || last.recipe.show.nomap) { await map.removeGeoJSON("ana").catch(() => {}); return; }
+  const sh = last.recipe.show;
+  let feats;
+  if (last.styled) feats = last.geo.features.slice(0, 1500);
+  else {
+    const col = classes(last.rows.map((r) => r[sh.value]));
+    const smax = Math.max(1, ...last.rows.map((r) => r[sh.size]).filter((v) => typeof v === "number"));
+    const label = last.columns[0]?.id;
+    feats = last.geo.features.slice(0, 1500).map((f) => {
+      const p = f.properties;
+      const s = typeof p[sh.size] === "number" ? p[sh.size] : 0;
+      const props = { [label]: p[label], _i: p._i, _c: col(p[sh.value]) };
+      if (f.geometry.type === "Point") props._r = 4 + 14 * Math.sqrt(s / smax);
+      return { type: "Feature", geometry: f.geometry, properties: props };
+    });
+  }
+  await map.addGeoJSON("ana", { type: "FeatureCollection", features: feats }, { label: last.styled ? "name" : last.columns[0]?.id, opacity: 0.55, width: 1.2, color: "#044E66" });
+  if (fit && feats.length) {
+    const pts = feats.flatMap((f) => (f.geometry.type === "Point" ? [f.geometry.coordinates] : f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates.flatMap((p) => p[0])));
+    const b = boundsOf(pts);
     if (b[0] < b[2] && b[1] < b[3]) await map.fitBounds(b, { padding: 40 });
   }
 }
@@ -124,10 +201,12 @@ async function startMap() {
   if (map || !window.OmapEmbed) return;
   map = await window.OmapEmbed.create($("map"), { view: { lng: 35.0, lat: 31.6, zoom: 6.6 }, height: "100%", card: false, title: "מפת הניתוח", origin: location.origin });
   map.on("click", (e) => {
+    if (drawing) { addVertex([+e.lng.toFixed(5), +e.lat.toFixed(5)]); return; }
     const f = (e.features || []).find((x) => x.layer === "ana");
-    if (f) mark(f.properties._i, false);
+    if (f && f.properties._i != null) mark(f.properties._i, false);
   });
-  drawMap(true);
+  if (drawn) await drawArea(drawn, true);
+  await drawMap(true);
 }
 function mark(i, fly) {
   for (const tr of $("tbl").tBodies[0].rows) tr.classList.toggle("on", tr.dataset.i === String(i));
@@ -135,7 +214,132 @@ function mark(i, fly) {
   if (tr && !fly) tr.scrollIntoView({ block: "nearest" });
   if (fly && map && last.geo) {
     const f = last.geo.features.find((x) => x.properties._i === i);
-    if (f) map.flyTo({ lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], zoom: 12 });
+    if (f && f.geometry.type === "Point") map.flyTo({ lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], zoom: 12 });
+  }
+}
+
+// ---------- drawing an area on the map ----------
+async function drawArea(pts, closed) {
+  if (!map) return;
+  const feats = pts.map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: c }, properties: { _r: 4, _c: "#d6336c" } }));
+  if (pts.length >= 2) {
+    const ring = closed && pts.length >= 3 ? [...pts, pts[0]] : pts;
+    feats.push(closed && pts.length >= 3
+      ? { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} }
+      : { type: "Feature", geometry: { type: "LineString", coordinates: ring }, properties: {} });
+  }
+  await map.addGeoJSON("area", { type: "FeatureCollection", features: feats }, { color: "#d6336c", opacity: 0.08, width: 2 });
+}
+function drawHint() {
+  const n = drawing.length;
+  $("draw-hint").textContent = n < 3 ? `לחצו על המפה כדי להוסיף נקודות (${n} עד עכשיו, צריך לפחות 3).` : `${n} נקודות. אפשר להוסיף עוד או לסיים.`;
+  $("draw-done").disabled = n < 3;
+  $("draw-undo").disabled = !n;
+}
+function startDraw() {
+  if (!$("wrap").classList.contains("map-on")) $("map-toggle").click();
+  drawing = [];
+  $("draw").hidden = true;
+  $("draw-bar").hidden = false;
+  drawHint();
+  drawArea([], false);
+}
+function addVertex(c) {
+  if (drawing.length >= MAX_DRAW) return;
+  drawing.push(c);
+  drawHint();
+  drawArea(drawing, false);
+}
+function endDraw(keep) {
+  if (keep && drawing.length >= 3) { drawn = drawing; $("area").value = "drawn"; }
+  drawing = null;
+  $("draw").hidden = false;
+  $("draw-bar").hidden = true;
+  if (drawn) drawArea(drawn, true); else map && map.removeGeoJSON("area").catch(() => {});
+  if (keep) run();
+}
+
+// ---------- counting inside the viewer's own file, in the browser ----------
+function ringsOf(g) {
+  if (!g) return [];
+  if (g.type === "Polygon") return [g.coordinates];
+  if (g.type === "MultiPolygon") return g.coordinates;
+  return [];
+}
+function inRing(x, y, ring) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi) c = !c;
+  }
+  return c;
+}
+// a polygon with holes: inside the outer ring and in none of the holes
+const inPoly = (x, y, poly) => inRing(x, y, poly[0]) && !poly.slice(1).some((h) => inRing(x, y, h));
+
+async function openFile() {
+  const files = [...$("file").files];
+  if (!files.length) return;
+  status("קורא את הקובץ...", false, $("file-status"));
+  try {
+    const groups = groupFiles(files);
+    const g = groups.find((x) => !x.err);
+    if (!g) throw new Error(groups[0]?.err || "לא נמצא קובץ שאפשר לקרוא");
+    const layers = await readLayers(g);
+    const lay = layers.find((l) => l.fc.features.some((f) => ringsOf(f.geometry).length));
+    if (!lay) throw new Error("אין בקובץ אזורים (פוליגונים). הספירה צריכה אזורים.");
+    const polys = lay.fc.features.filter((f) => ringsOf(f.geometry).length);
+    const keys = [...new Set(polys.flatMap((f) => Object.keys(f.properties || {})))].slice(0, 200);
+    const nameKey = keys.find((k) => /name|שם|shem|title/i.test(k)) || keys[0] || "";
+    $("file-name").innerHTML = `<option value="">מספר רץ</option>` + keys.map((k) => `<option value="${esc(k)}"${k === nameKey ? " selected" : ""}>${esc(k)}</option>`).join("");
+    fileLayer = { name: lay.name, polys };
+    $("file-opts").hidden = false;
+    status(`${num(polys.length)} אזורים ב-${lay.name}. בחרו מה לספור ולחצו "ספירה".`, false, $("file-status"));
+  } catch (e) {
+    fileLayer = null;
+    $("file-opts").hidden = true;
+    status(e.message, true, $("file-status"));
+  }
+}
+async function countFile() {
+  if (!fileLayer) return;
+  const src = $("file-src").value, key = $("file-name").value;
+  const all = fileLayer.polys.flatMap((f) => ringsOf(f.geometry).flatMap((p) => p[0]));
+  const bbox = boundsOf(all).map((v) => +v.toFixed(4));
+  status("מקבל את הנקודות שבתיחום הקובץ וסופר...", false, $("file-status"));
+  try {
+    const pts = await post("/api/analysis/points", { source: src, bbox });
+    const t0 = performance.now();
+    const rows = fileLayer.polys.map((f, i) => {
+      const polys = ringsOf(f.geometry);
+      const bb = boundsOf(polys.flatMap((p) => p[0]));
+      let n = 0, sum = 0;
+      for (const [x, y, v] of pts.rows) {
+        if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) continue;
+        if (polys.some((p) => inPoly(x, y, p))) { n++; sum += v || 0; }
+      }
+      const name = key ? String(f.properties?.[key] ?? "").slice(0, 80) : String(i + 1);
+      return { area: name, count: n, amount: pts.amount ? sum : null };
+    });
+    const cols = [{ id: "area", type: "text", label: `אזור (${key || "מספר"})` }, { id: "count", type: "number", label: pts.label },
+      ...(pts.amount ? [{ id: "amount", type: "number", label: pts.amount }] : [])];
+    // the file's polygons, coloured by the count, unless the file is too big for the map
+    const geo = { type: "FeatureCollection", features: fileLayer.polys.map((f, i) => ({ type: "Feature", geometry: f.geometry, properties: { area: rows[i].area, count: rows[i].count, _i: i } })) };
+    const big = JSON.stringify(geo).length > 1.6e6;
+    const result = {
+      columns: cols, rows, credits: [pts.credit], n: rows.length, truncated: false, ms: Math.round(performance.now() - t0),
+      geo: big ? { type: "FeatureCollection", features: fileLayer.polys.map((f, i) => {
+        const b = boundsOf(ringsOf(f.geometry).flatMap((p) => p[0]));
+        return { type: "Feature", geometry: { type: "Point", coordinates: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] }, properties: { area: rows[i].area, count: rows[i].count, _i: i } };
+      }) } : geo,
+      recipe: { title: `${pts.label} בכל אזור של ${fileLayer.name}`, show: { value: "count", size: "count", chart: "bar" } },
+    };
+    sortBy = null;
+    await show(result, true);
+    sortBy = "count"; sortDesc = true; drawTable();
+    status(`נספרו ${num(pts.rows.length)} נקודות ב-${num(rows.length)} אזורים${big ? " (הקובץ גדול, במפה מוצג מרכז כל אזור)" : ""}. הקובץ לא נשלח לשרת, והתוצאה לא נשמרת בקישור.`, false, $("file-status"));
+  } catch (e) {
+    status(e.message, true, $("file-status"));
   }
 }
 
@@ -149,28 +353,43 @@ function drawMe(me) {
     : "<li>אין עדיין חיבורים.</li>";
 }
 
+function tab(which) {
+  const chart = which === "chart";
+  $("tab-table").setAttribute("aria-selected", String(!chart));
+  $("tab-chart").setAttribute("aria-selected", String(chart));
+  $("pane-table").hidden = chart;
+  $("pane-chart").hidden = !chart;
+}
+
 async function init() {
   const [me, cat] = await Promise.all([api("/api/analysis/me"), api("/api/analysis/catalog")]);
   catalog = cat;
   drawMe(me);
   const q = new URLSearchParams(location.search);
+  drawn = decPoly(q.get("a"));
   $("recipe").innerHTML = cat.recipes.map((r) => `<option value="${r.id}">${esc(r.title)}</option>`).join("");
   if (cat.recipes.some((r) => r.id === q.get("r"))) $("recipe").value = q.get("r");
-  const given = Object.fromEntries([...q].filter(([k]) => !["r", "v", "m"].includes(k)));
+  $("area").value = drawn ? "drawn" : q.get("v") === "1" ? "view" : "";
+  const given = Object.fromEntries([...q].filter(([k]) => !["r", "v", "m", "a"].includes(k)));
   drawParams(current(), given);
-  $("in-view").checked = q.get("v") === "1";
   if (q.get("m") === "0") { $("wrap").classList.remove("map-on"); $("map-toggle").setAttribute("aria-pressed", "false"); }
 
   $("recipe").onchange = () => { drawParams(current()); run(); };
   $("params").onchange = run;
-  $("in-view").onchange = run;
+  $("area").onchange = () => { if ($("area").value === "drawn" && !drawn) startDraw(); else run(); };
   $("run").onclick = run;
+  $("draw").onclick = startDraw;
+  $("draw-done").onclick = () => endDraw(true);
+  $("draw-cancel").onclick = () => endDraw(false);
+  $("draw-undo").onclick = () => { drawing.pop(); drawHint(); drawArea(drawing, false); };
   $("map-toggle").onclick = () => {
     const on = $("wrap").classList.toggle("map-on");
     $("map-toggle").setAttribute("aria-pressed", String(on));
     if (on) startMap();
     toLink();
   };
+  $("tab-table").onclick = () => tab("table");
+  $("tab-chart").onclick = () => tab("chart");
   $("tbl").tHead.onclick = (e) => {
     const th = e.target.closest("th");
     if (!th) return;
@@ -179,6 +398,8 @@ async function init() {
     drawTable();
   };
   $("tbl").tBodies[0].onclick = (e) => { const tr = e.target.closest("tr"); if (tr) mark(+tr.dataset.i, true); };
+  $("file").onchange = openFile;
+  $("file-run").onclick = countFile;
   $("mcp-copy").onclick = () => navigator.clipboard.writeText(me.mcp).then(() => { $("mcp-copy").textContent = "הועתק"; });
   $("grants").onclick = async (e) => {
     const b = e.target.closest("button[data-g]");
@@ -186,7 +407,7 @@ async function init() {
     await api(`/api/analysis/grants/${encodeURIComponent(b.dataset.g)}/delete`, { method: "POST" });
     drawMe(await api("/api/analysis/me"));
   };
-  if ($("wrap").classList.contains("map-on")) startMap().catch(() => status("המפה לא נטענה.", true));
+  if ($("wrap").classList.contains("map-on")) await startMap().catch(() => status("המפה לא נטענה.", true));
   run();
 }
 

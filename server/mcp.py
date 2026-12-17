@@ -273,6 +273,7 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "id": {"type": "string"}, "params": {"type": "object"},
          "bbox": {"type": "array", "items": {"type": "number"}, "description": "[west, south, east, north]"},
+         "polygon": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "one ring [[lng, lat], ...], 3 to 2,000 points; area_profile needs bbox or polygon"},
          "rows": {"type": "integer", "description": "rows to return, 1 to 2000, default 200"}}, "required": ["id"]}},
     {"name": "run_analysis", "description": "Run your own recipe over the sources (no SQL). Same answer as run_recipe.",
      "inputSchema": {"type": "object", "properties": {"recipe": RECIPE_SCHEMA,
@@ -307,10 +308,11 @@ def call_tool(name, args, base):
     if name == "list_sources":
         return analysis.describe_sources()
     if name == "list_recipes":
-        return [{k: r[k] for k in ("id", "title", "about", "params")} for r in analysis.RECIPES]
+        return [{k: r[k] for k in ("id", "title", "about", "params") if k in r} | ({"needs": "bbox or polygon"} if r.get("area") else {}) for r in analysis.RECIPES]
     if name == "run_recipe":
-        bbox = args.get("bbox")
-        return _trim(analysis.run_recipe(str(args.get("id")), args.get("params") or {}, {"bbox": bbox} if bbox else None), args.get("rows"))
+        bbox, poly = args.get("bbox"), args.get("polygon")
+        area = {"bbox": bbox} if bbox else {"polygon": poly} if poly else None
+        return _trim(analysis.run_recipe(str(args.get("id")), args.get("params") or {}, area), args.get("rows"))
     if name == "run_analysis":
         return _trim(analysis.run(args.get("recipe") or {}), args.get("rows"))
     if name == "map_link":

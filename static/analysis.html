@@ -25,7 +25,21 @@
       <p id="about" class="fine"></p>
       <div id="params" class="params"></div>
       <div class="row">
-        <label class="chk"><input type="checkbox" id="in-view"> רק באזור שמוצג במפה</label>
+        <label class="inl" for="area">אזור</label>
+        <select id="area">
+          <option value="">כל הארץ</option>
+          <option value="view">מה שמוצג במפה</option>
+          <option value="drawn">האזור שציירתי</option>
+        </select>
+        <button id="draw" type="button">ציור אזור</button>
+        <span id="draw-bar" class="row" hidden>
+          <span id="draw-hint" class="fine"></span>
+          <button id="draw-done" type="button" class="primary">סיום</button>
+          <button id="draw-undo" type="button">ביטול נקודה</button>
+          <button id="draw-cancel" type="button">ביטול</button>
+        </span>
+      </div>
+      <div class="row">
         <button id="run" class="primary">הרצה</button>
         <button id="map-toggle" aria-pressed="true">מפה</button>
       </div>
@@ -33,9 +47,31 @@
     </section>
     <section class="card" id="result" hidden>
       <div class="row between"><h2 id="res-title"></h2><span id="res-n" class="fine"></span></div>
-      <div class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-table" aria-selected="true" aria-controls="pane-table">טבלה</button>
+        <button role="tab" id="tab-chart" aria-selected="false" aria-controls="pane-chart">גרף</button>
+      </div>
+      <div id="pane-table" role="tabpanel" class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+      <div id="pane-chart" role="tabpanel" hidden><div id="chart" class="chart"></div></div>
       <p id="credits" class="fine"></p>
-      <details class="steps"><summary>השלבים של הניתוח</summary><pre id="steps" dir="ltr"></pre></details>
+      <details class="steps" id="steps-box"><summary>השלבים של הניתוח</summary><pre id="steps" dir="ltr"></pre></details>
+    </section>
+    <section class="card" id="file-card">
+      <h2>ספירה בתוך שכבה מקובץ</h2>
+      <p class="fine">פתחו קובץ עם אזורים (Shapefile בקובץ zip, GeoJSON, KML או CSV), והדפדפן יספור כמה מסגרות רווחה, בתי ספר או פסקי דין יש בכל אזור. הקובץ לא נשלח לשרת: רק התיחום שלו (ארבעה מספרים) יוצא, כדי לקבל את הנקודות שבתוכו, והספירה נעשית כאן.</p>
+      <div class="row">
+        <input type="file" id="file" accept=".zip,.shp,.dbf,.shx,.prj,.cpg,.geojson,.json,.kml,.kmz,.csv,.tsv,.txt" multiple>
+      </div>
+      <div class="row" id="file-opts" hidden>
+        <label class="inl">מה סופרים <select id="file-src">
+          <option value="welfare">מסגרות רווחה</option>
+          <option value="schools">בתי ספר</option>
+          <option value="verdicts">פסקי דין של המפקחים</option>
+        </select></label>
+        <label class="inl">שם האזור לפי <select id="file-name"></select></label>
+        <button id="file-run" class="primary">ספירה</button>
+      </div>
+      <p id="file-status" class="fine" role="status" aria-live="polite"></p>
     </section>
     <section class="card" id="mcp">
       <h2>חיבור ל-Claude ולכלי AI אחרים (MCP)</h2>
