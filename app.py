@@ -732,6 +732,12 @@ async def analysis_over_search(request: Request, q: str = ""):
     return JSONResponse({"layers": out, "max_rows": overtab.MAX_ROWS}, headers=NOSTORE)
 
 
+@app.get("/api/analysis/status")
+async def analysis_status():
+    """Public and harmless: whether OVER's analysis engine accepts our key (no data, no key, 10 min cache)."""
+    return JSONResponse(await run_in_threadpool(overtab.status), headers=NOSTORE)
+
+
 @app.get("/api/analysis/over/fields")
 async def analysis_over_fields(request: Request, t: str = ""):
     u = _ana_user(request)

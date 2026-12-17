@@ -1,17 +1,18 @@
 // The free recipe builder of the analysis page (stage 3, docs/analysis-workspace-research.md 9.8):
 // a source, then steps added one by one (filter, group with counts and sums, join a source by a
-// field, ratio, sort, limit), each step's controls listing only the fields the steps before it
+// field, a spatial "which area is it in" on OVER layers, ratio, sort, limit), each step's controls listing only the fields the steps before it
 // leave. The result is the same recipe JSON the server's engine and the MCP take
 // (server/analysis.py); no code and no SQL. Kept in the link as ?r=custom&q=<base64url JSON>.
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const FN = { count: "מספר", sum: "סכום", avg: "ממוצע", median: "חציון", min: "מינימום", max: "מקסימום", distinct: "ערכים שונים" };
 const OPS = { "=": "שווה ל", "!=": "שונה מ", ">": "גדול מ", ">=": "לפחות", "<": "קטן מ", "<=": "לכל היותר", contains: "מכיל", empty: "ריק", not_empty: "לא ריק" };
-const STEPS = { filter: "סינון", group: "קיבוץ וספירה", join: "חיבור למקור אחר", ratio: "יחס", sort: "מיון", limit: "הגבלת שורות" };
+const STEPS = { filter: "סינון", join_within: "שיוך לשטח", group: "קיבוץ וספירה", join: "חיבור למקור אחר", ratio: "יחס", sort: "מיון", limit: "הגבלת שורות" };
 const ABOUT = {
   filter: "משאירים רק שורות שעונות על תנאי. כמה תנאים: כמה שלבי סינון.",
   group: "שורה אחת לכל ערך של השדה (או צירוף של שני שדות), עם ספירה, סכום, ממוצע ועוד.",
   join: "מוסיפים לכל שורה שדות ממקור אחר לפי שדה משותף, למשל אוכלוסייה לפי שם יישוב.",
+  join_within: "לכל שורה, השטח משכבה אחרת (שכונה, אזור סטטיסטי, רשות) שהיא נמצאת בו, עם שדות ממנו. רץ בגרסאות לעם, לשכבות משם בלבד, לפני הקיבוץ.",
   ratio: "חלוקה של שדה מספרי בשדה אחר, למשל מקומות לכל 1,000 תושבים.",
   sort: "סדר השורות לפי שדה.",
   limit: "רק השורות הראשונות.",
@@ -41,9 +42,18 @@ export function create(root, opts) {
   const builtIn = Object.fromEntries(opts.sources.map((s) => [s.id, s]));
   let src = null;          // { id, label, fields: [{id, type, label}] }
   let steps = [];          // the steps after the source
-  let ovTimer = null;
+  let ovTimer = null, jqTimer = null;
+  const other = {};        // "over:<t>" -> { label, fields } of layers a spatial step reads
 
-  const fieldsOf = (sid) => (builtIn[sid] ? builtIn[sid].fields : src && src.id === sid ? src.fields : []);
+  const fieldsOf = (sid) => (builtIn[sid] ? builtIn[sid].fields : other[sid] ? other[sid].fields : src && src.id === sid ? src.fields : []);
+  async function loadOther(sid) {
+    if (other[sid]) return other[sid];
+    const d = await opts.api("/api/analysis/over/fields?t=" + encodeURIComponent(sid.slice(5)));
+    if (d.loading) throw new Error(d.detail || "השכבה נטענת. נסו שוב בעוד רגע.");
+    return (other[sid] = { label: d.label, fields: d.fields, geometry: d.geometry || "" });
+  }
+  // a spatial step still waiting for its layer ends the recipe there, so nothing runs half set
+  const complete = (st) => st.op !== "join_within" || (st.from && st.fields && st.fields.length);
   const fmap = (list) => new Map(list.map((f) => [f.id, { type: f.type, label: f.label }]));
 
   // the fields each step sees: what the source has, changed by the steps before it
@@ -55,7 +65,7 @@ export function create(root, opts) {
         for (const b of st.by || []) if (m.has(b)) n.set(b, m.get(b));
         for (const a of st.agg || []) n.set(a.as, { type: "number", label: a.label || a.as });
         m = n;
-      } else if (st.op === "join") {
+      } else if (st.op === "join" || st.op === "join_within") {
         const other = fmap(fieldsOf(st.from));
         const take = st.fields && st.fields.length ? st.fields : [...other.keys()].filter((f) => f !== st.on?.[1]);
         const pre = take.some((f) => m.has(f)) ? "j_" : "";
@@ -89,11 +99,18 @@ export function create(root, opts) {
     const text = firstOf(m, (f) => f.type !== "number") || firstOf(m, () => true);
     const number = firstOf(m, isNum);
     if (op === "filter") return { op, where: [[text, "=", ""]] };
+    if (op === "group") {
+      // right after "which area is it in", group by that area
+      const jw = [...steps].reverse().find((st) => st.op === "join_within" && st.fields?.length);
+      const area = jw && [...m.keys()].find((k) => k === jw.fields[0] || k === "j_" + jw.fields[0]);
+      return { op, by: [area || text], agg: [{ fn: "count", as: uniq("count", new Map()), label: "מספר" }] };
+    }
     if (op === "group") return { op, by: [text], agg: [{ fn: "count", as: uniq("count", new Map()), label: "מספר" }] };
     if (op === "join") {
       const town = [...m].find(([, f]) => /יישוב|ישוב|עיר|רשות/.test(f.label))?.[0] || text;
       return { op, from: "settlements", on: [town, "town"], fields: ["population"] };
     }
+    if (op === "join_within") return { op, from: "", fields: [], inside_only: true };
     if (op === "ratio") {
       const nums = [...m].filter(([, f]) => isNum(f)).map(([k]) => k);
       const st = { op, num: nums[0] || "", den: nums[1] || nums[0] || "", per: 1000, as: uniq("ratio", m) };
@@ -122,7 +139,7 @@ export function create(root, opts) {
       <ol class="b-steps">${steps.map((st, i) => stepHtml(st, i)).join("")}</ol>
       <div class="b-add" ${src ? "" : "hidden"}>
         <span class="fine">הוספת שלב:</span>
-        ${Object.entries(STEPS).map(([op, l]) => `<button type="button" data-add="${op}" title="${esc(ABOUT[op])}">${esc(l)}</button>`).join("")}
+        ${Object.entries(STEPS).filter(([op]) => op !== "join_within" || isOver).map(([op, l]) => `<button type="button" data-add="${op}" title="${esc(ABOUT[op])}">${esc(l)}</button>`).join("")}
       </div>`;
     if (!src) return;
   }
@@ -148,6 +165,12 @@ export function create(root, opts) {
       body = `<span>מ</span><select data-p="from">${opts.sources.map((s) => `<option value="${esc(s.id)}"${s.id === st.from ? " selected" : ""}>${esc(s.label)}</option>`).join("")}</select>
         <span>לפי</span><select data-p="l">${opts_(m, st.on?.[0] || "")}</select><span>=</span><select data-p="r">${opts_(other, st.on?.[1] || "")}</select>
         <span>מוסיפים</span><select data-p="take">${opts_(other, (st.fields || [])[0] || "", (f) => true, "את כל השדות")}</select>`;
+    } else if (st.op === "join_within") {
+      const o = fmap(fieldsOf(st.from)), f = st.fields || [];
+      body = `<label class="fine">שכבת שטחים<input type="search" data-p="jq" placeholder="למשל: שכונות, אזורים סטטיסטיים" size="22" autocomplete="off"></label>
+        <select data-p="jfrom" class="wide">${st.from ? `<option value="${esc(st.from)}" selected>${esc(other[st.from]?.label || st.from)}</option>` : '<option value="">חפשו שכבת שטחים</option>'}</select>
+        ${st.from ? `<span>מוסיפים</span><select data-p="jf0">${opts_(o, f[0] || "")}</select><select data-p="jf1">${opts_(o, f[1] || "", () => true, "(ועוד שדה: לא)")}</select>
+        <label class="fine"><input type="checkbox" data-p="jin"${st.inside_only ? " checked" : ""}> רק מה שבתוך שטח</label>` : ""}`;
     } else if (st.op === "ratio") {
       body = `<select data-p="num">${opts_(m, st.num, isNum)}</select><span>חלקי</span><select data-p="den">${opts_(m, st.den, isNum)}</select>
         <span>כפול</span><select data-p="per">${[1, 100, 1000, 10000, 100000].map((p) => `<option value="${p}"${p === Number(st.per) ? " selected" : ""}>${p.toLocaleString("he-IL")}</option>`).join("")}</select>`;
@@ -196,6 +219,10 @@ export function create(root, opts) {
       if (p === "r") st.on[1] = v;
       if (p === "take") st.fields = v ? [v] : [];
       if (!st.fields.length) delete st.fields;
+    } else if (st.op === "join_within") {
+      if (p === "jf0") st.fields = [v, ...(st.fields || []).slice(1)].filter(Boolean);
+      if (p === "jf1") st.fields = [st.fields[0], v].filter(Boolean);
+      if (p === "jin") { if (el.checked) st.inside_only = true; else delete st.inside_only; }
     } else if (st.op === "ratio") {
       if (p === "num") st.num = v;
       if (p === "den") st.den = v;
@@ -243,11 +270,44 @@ export function create(root, opts) {
     }, 300);
   }
 
-  root.addEventListener("input", (e) => { if (e.target.id === "b-ov-q") ovSearch(); });
+  // the spatial step's own layer search: polygon layers only
+  function jqSearch(input) {
+    clearTimeout(jqTimer);
+    const q = input.value.trim(), sel = input.closest(".b-step").querySelector('[data-p="jfrom"]');
+    if (q.length < 2) return;
+    jqTimer = setTimeout(async () => {
+      try {
+        const r = await opts.api("/api/analysis/over/search?q=" + encodeURIComponent(q));
+        sel.innerHTML = r.layers.length
+          ? `<option value="">בחרו שכבת שטחים (${r.layers.length})</option>` + r.layers.map((l) =>
+            `<option value="over:${esc(l.id)}">${esc(l.title)} (${esc(l.credit || "")}, ${(l.n || 0).toLocaleString("he-IL")})</option>`).join("")
+          : '<option value="">לא נמצאו שכבות</option>';
+      } catch (e) { opts.status(e.message, true); }
+    }, 300);
+  }
+
+  root.addEventListener("input", (e) => {
+    if (e.target.id === "b-ov-q") ovSearch();
+    else if (e.target.dataset.p === "jq") jqSearch(e.target);
+  });
   root.addEventListener("change", async (e) => {
     const el = e.target;
     try {
-      if (el.id === "b-ov-q") return;
+      if (el.id === "b-ov-q" || el.dataset.p === "jq") return;
+      if (el.dataset.p === "jfrom") {
+        const st = steps[Number(el.closest(".b-step").dataset.i)];
+        if (!el.value) return;
+        opts.status("קורא את שדות השכבה...");
+        const o = await loadOther(el.value);
+        if (o.geometry && !/POLYGON/i.test(o.geometry)) { opts.status(`"${o.label}" היא שכבה של ${/POINT/i.test(o.geometry) ? "נקודות" : "קווים"}, לא של שטחים. בחרו שכבת שטחים (שכונות, אזורים, רשויות).`, true); return; }
+        opts.status("");
+        st.from = el.value;
+        const name = o.fields.find((f) => f.type !== "number" && /שם|שכונ|אזור|יישוב|ישוב|רשות/.test(f.label)) || o.fields.find((f) => f.type !== "number") || o.fields[0];
+        st.fields = name ? [name.id] : [];
+        draw();
+        opts.onChange();
+        return;
+      }
       if (el.id === "b-src") {
         if (el.value === "over") { root.dataset.ov = "1"; src = null; steps = []; draw(); root.querySelector("#b-src").value = "over"; root.querySelector("#b-ov-q").focus(); return; }
         delete root.dataset.ov;
@@ -281,7 +341,10 @@ export function create(root, opts) {
 
   return {
     ready: () => !!src,
-    recipe: () => ({ steps: [{ op: "source", from: src.id }, ...steps] }),
+    recipe: () => {
+      const k = steps.findIndex((st) => !complete(st));
+      return { steps: [{ op: "source", from: src.id }, ...(k < 0 ? steps : steps.slice(0, k))] };
+    },
     // what the result should show: the last number a step added, sized by a count
     show() {
       let value = null, size = null;
@@ -296,6 +359,7 @@ export function create(root, opts) {
       const s0 = rec.steps[0];
       await pickSource(s0.from);
       steps = rec.steps.slice(1).filter((s) => s && s.op !== "within" && s.op !== "source").map((s) => JSON.parse(JSON.stringify(s)));
+      for (const st of steps) if (st.op === "join_within" && st.from) await loadOther(st.from).catch(() => {});
       draw();
     },
     draw,

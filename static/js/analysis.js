@@ -109,6 +109,7 @@ async function run() {
       body.polygon = drawn;
     }
     fromFile = false;
+    if (rec.id === "custom") toLink();   // a built recipe stays in the link even when it fails to run
     const res = await post("/api/analysis/run", body);
     if (res.loading) { waitAndRetry(res, run); return; }
     if (rec.id === "custom") res.recipe = { id: "custom", title: builder.title(), show: builder.show(), steps: body.recipe.steps };
