@@ -45,9 +45,13 @@
         <button id="map-toggle" aria-pressed="true">מפה</button>
       </div>
       <p id="status" class="fine" role="status" aria-live="polite"></p>
+      <div id="saved" hidden>
+        <span class="lbl">הניתוחים ששמרתם (בדפדפן הזה בלבד)</span>
+        <ul id="saved-list" class="saved"></ul>
+      </div>
     </section>
     <section class="card" id="result" hidden>
-      <div class="row between"><h2 id="res-title"></h2><span class="row"><span id="res-n" class="fine"></span><button id="copy-link" type="button" title="קישור שפותח את הניתוח הזה, עם הפרמטרים והאזור">העתקת קישור</button></span></div>
+      <div class="row between"><h2 id="res-title"></h2><span class="row"><span id="res-n" class="fine"></span><button id="copy-link" type="button" title="קישור שפותח את הניתוח הזה, עם הפרמטרים והאזור">העתקת קישור</button><button id="save" type="button" title="שמירה ברשימה בדפדפן הזה בלבד">שמירה</button><button id="dl-csv" type="button" title="הטבלה כקובץ CSV שנפתח באקסל">CSV</button><button id="dl-geo" type="button" title="השורות שיש להן מיקום, כקובץ GeoJSON לתוכנות מפה">GeoJSON</button></span></div>
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-table" aria-selected="true" aria-controls="pane-table">טבלה</button>
         <button role="tab" id="tab-chart" aria-selected="false" aria-controls="pane-chart">גרף</button>
