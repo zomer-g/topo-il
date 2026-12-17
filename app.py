@@ -602,12 +602,45 @@ def _same_origin(request):
 NOSTORE = {"Cache-Control": "no-store"}
 
 
+def _ana_meta(request):
+    """Link preview tags for /analysis: the recipe named in ?r= gives the title and description,
+    so a shared analysis link shows what it is even though the page itself needs sign-in."""
+    q = request.url.query
+    rec = next((r for r in analysis.RECIPES if r["id"] == request.query_params.get("r")), None)
+    title = f"{rec['title']} | ניתוח נתונים, מפה לעם" if rec else "ניתוח נתונים | מפה לעם"
+    desc = rec["about"] if rec else ("ניתוחים מוכנים על מסגרות רווחה, בתי ספר ופסקי דין: לפי יישוב, באזור שמציירים על המפה "
+                                     "או בתוך שכבה מקובץ משלכם, עם טבלה, גרף ומפה. דרושה כניסה בחשבון Google.")
+    url = f"https://{CANONICAL}/analysis" + (f"?{q}" if q else "")
+    e = lambda t: escape(t, quote=True)
+    tags = (f'<meta name="description" content="{e(desc)}">\n'
+            f'<meta property="og:site_name" content="מפה לעם">\n<meta property="og:title" content="{e(title)}">\n'
+            f'<meta property="og:description" content="{e(desc)}">\n<meta property="og:locale" content="he_IL">\n'
+            f'<meta property="og:type" content="website">\n<meta property="og:url" content="{e(url)}">\n'
+            f'<meta property="og:image" content="https://{CANONICAL}/static/og/analysis.jpg">\n'
+            '<meta property="og:image:type" content="image/jpeg">\n<meta property="og:image:width" content="1200">\n'
+            '<meta property="og:image:height" content="630">\n<meta name="twitter:card" content="summary_large_image">\n')
+    return title, desc, tags
+
+
 @app.get("/analysis")
 def analysis_page(request: Request):
     u = xauth.user(request)
+    title, desc, tags = _ana_meta(request)
     if not u:
+        # a page, not a 303, so link previews (WhatsApp, X, Facebook) read the tags; people are sent
+        # on to the sign-in by script at once, and the button stays for browsers without it
         back = "/analysis" + (f"?{request.url.query}" if request.url.query else "")
-        return RedirectResponse(xauth.login_url(back), status_code=303, headers=NOSTORE)
+        login = escape(xauth.login_url(back), quote=True)
+        body = (f'<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">'
+                f'<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
+                f'<title>{escape(title)}</title>\n{tags}<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">'
+                f'<script>location.replace({json.dumps(xauth.login_url(back))});</script>'
+                '<style>body{font-family:"Noto Sans Hebrew",Arial,sans-serif;max-width:560px;margin:48px auto;padding:0 16px;'
+                'line-height:1.6;color:#1d2b36}a.b{display:inline-block;background:#044E66;color:#fff;padding:10px 22px;'
+                'border-radius:8px;text-decoration:none}</style></head><body>'
+                f'<h1>{escape(title)}</h1><p>{escape(desc)}</p><p>סביבת הניתוח פתוחה אחרי כניסה בחשבון Google.</p>'
+                f'<p><a class="b" href="{login}">כניסה</a> <a href="/">למפה</a></p></body></html>')
+        return Response(body, media_type="text/html; charset=utf-8", headers=NOSTORE)
     if u.get("denied"):
         return HTMLResponse(mcp.page("אין הרשאה", f"<h1>אין עדיין הרשאה לניתוח</h1><p>נכנסתם בתור <b>{escape(u['email'])}</b>, "
                                      f"והכתובת הזו לא ברשימת המורשים. <a href=\"{xauth.logout_url('/analysis')}\">כניסה בחשבון אחר</a></p>"),
@@ -616,6 +649,7 @@ def analysis_page(request: Request):
         html = fh.read()
     v = asset_version()
     html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)
+    html = html.replace("<!-- meta -->", tags.strip())
     return Response(html, media_type="text/html; charset=utf-8", headers=NOSTORE)
 
 
