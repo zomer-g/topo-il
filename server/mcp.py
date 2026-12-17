@@ -275,13 +275,13 @@ TOOLS = [
          "bbox": {"type": "array", "items": {"type": "number"}, "description": "[west, south, east, north]"},
          "polygon": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "one ring [[lng, lat], ...], 3 to 2,000 points; area_profile needs bbox or polygon"},
          "rows": {"type": "integer", "description": "rows to return, 1 to 2000, default 200"}}, "required": ["id"]}},
-    {"name": "run_analysis", "description": "Run your own recipe over the sources (no SQL). Same answer as run_recipe.",
+    {"name": "run_analysis", "description": "Run your own recipe over the sources (no SQL). Same answer as run_recipe. Steps: source, filter, within, group, join, ratio, sort, limit, select, and for OVER layers join_within {from: 'over:<polygon layer>', fields: [...], inside_only: true}, which gives each row the polygon it lies in (e.g. shelters per neighbourhood: source shelters, join_within neighbourhoods, group by the neighbourhood name). A recipe whose source is an OVER layer runs on OVER's database; a join to welfare/schools/settlements/verdicts there is limited to OVER layers up to 30,000 rows.",
      "inputSchema": {"type": "object", "properties": {"recipe": RECIPE_SCHEMA,
                                                       "rows": {"type": "integer", "description": "rows to return, 1 to 2000, default 200"}},
                      "required": ["recipe"]}},
-    {"name": "search_over_layers", "description": "Search the ~1,800 map layers of OVER (גרסאות לעם, over.org.il: GovMap, ministries, municipalities) by words in their title or source. Layers up to 30,000 rows can be analysed as source over:<id>.",
+    {"name": "search_over_layers", "description": "Search the ~1,800 map layers of OVER (גרסאות לעם, over.org.il: GovMap, ministries, municipalities) by words in their title or source. Any of them can be analysed as source over:<id> (the recipe runs on OVER's own database; gt tells points from polygons).",
      "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}},
-    {"name": "describe_over_layer", "description": "Read an OVER layer (first time: it is loaded in the background, may answer loading; call again after retry_after_seconds) and list its fields c1, c2, ... with types and Hebrew labels, its row count, credit and licence. Then use source over:<id> in run_analysis, or run_recipe over_table with params {table, by, sum}.",
+    {"name": "describe_over_layer", "description": "List an OVER layer's fields: the real column names to use in recipes (often Latin, sometimes Hebrew), their types (number, date, text), Hebrew labels and distinct counts, plus row count, geometry type, credit and licence. Then use source over:<id> in run_analysis, or run_recipe over_table with params {table, by, sum}.",
      "inputSchema": {"type": "object", "properties": {"table": {"type": "string"}}, "required": ["table"]}},
     {"name": "map_link", "description": "A link to the analysis page for the person to open with its half-screen map: a ready analysis (id and params) or your own recipe (recipe, as in run_analysis), optionally with an area.",
      "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "params": {"type": "object"}, "recipe": RECIPE_SCHEMA,
@@ -373,8 +373,8 @@ def handle(msg, gid, g, base):
                    "capabilities": {"tools": {}},
                    "serverInfo": {"name": "omap-analysis", "title": "מפה לעם: ניתוח נתונים", "version": "1"},
                    "instructions": "Analysis over Israeli open data that the map מפה לעם (omap.org.il) shows: welfare frames, "
-                                   "schools, CBS settlements, Land Registry verdicts, and any layer of OVER (גרסאות לעם) up to 30,000 rows "
-                                   "(search_over_layers, describe_over_layer, then source over:<id>). Call list_sources, then list_recipes or run_analysis. "
+                                   "schools, CBS settlements, Land Registry verdicts, and any map layer of OVER (גרסאות לעם), run on OVER's database, "
+                                   "with spatial joins between OVER layers (join_within) (search_over_layers, describe_over_layer, then source over:<id>). Call list_sources, then list_recipes or run_analysis. "
                                    "Answer the person in their language; credit the sources each answer returns."})
     if method == "ping":
         return ok({})

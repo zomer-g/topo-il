@@ -155,8 +155,16 @@ def _over(sid):
 
 
 def source_def(sid):
+    """A source's label, credit, licence and fields. For an OVER layer, from its geo-info only
+    (real column names and OVER's types), without reading the layer."""
     if isinstance(sid, str) and sid.startswith("over:"):
-        return _over(sid)[1]
+        from . import overtab
+        try:
+            d = overtab.describe(sid[5:])
+        except overtab.OverError as e:
+            raise RecipeError(str(e))
+        return {"label": d["label"], "credit": d["credit"], "licence": d["licence"],
+                "fields": {f["id"]: (N if f["type"] == "number" else T, f["label"]) for f in d["fields"]}}
     if sid not in SOURCES:
         raise RecipeError(f"אין מקור בשם {sid}")
     return SOURCES[sid]
@@ -267,7 +275,10 @@ class Table:
         self.rows, self.fields, self.credits = rows, fields, credits   # fields: id -> (type, label)
 
     def need(self, f, what):
-        _name(f, what)
+        # field names come from the sources (OVER's are real column names, Hebrew too); only
+        # names a recipe makes up (as, prefix) go through _name
+        if not isinstance(f, str) or not 0 < len(f) <= 100:
+            raise RecipeError(f"{what}: שם שדה לא תקין")
         if f not in self.fields:
             raise RecipeError(f"{what}: אין שדה {f}. יש: {', '.join(self.fields)}")
         return f
@@ -276,13 +287,48 @@ class Table:
 def _source(step):
     sid = step.get("from")
     rows, _ = source_rows(sid)
-    s = source_def(sid)
+    s = _over(sid)[1] if isinstance(sid, str) and sid.startswith("over:") else source_def(sid)
     fields = dict(s["fields"])
     fields["lng"], fields["lat"] = (N, "קו אורך"), (N, "קו רוחב")
     return Table([dict(r) for r in rows], fields, [s["credit"]])
 
 
-STEP_OPS = {"source", "filter", "within", "group", "join", "ratio", "sort", "limit", "select"}
+STEP_OPS = {"source", "filter", "within", "group", "join", "join_within", "ratio", "sort", "limit", "select"}
+_isover = lambda x: isinstance(x, str) and x.startswith("over:")
+
+
+def _run_over(recipe):
+    """A recipe on an OVER layer runs on OVER's PostGIS (stage 2b, server/overtab.py run_remote).
+    None when that is not possible here (no key, no scope, or our own datasets in the recipe)."""
+    from . import overtab
+    steps = recipe["steps"]
+    if not _isover(steps[0].get("from")):
+        return None
+    if any(st.get("op") == "join" and not _isover(st.get("from")) for st in steps):
+        return None                                   # our datasets are not in OVER
+    for st in steps:                                  # never send a layer we may not copy
+        if st.get("op") in ("source", "join", "join_within"):
+            try:
+                overtab.meta(str(st.get("from"))[5:] if _isover(st.get("from")) else str(st.get("from")))
+            except overtab.OverError as e:
+                raise RecipeError(str(e))
+    if not overtab.remote_ok():
+        return None
+    try:
+        out = overtab.run_remote(recipe)
+    except overtab.Unavailable:
+        return None
+    except overtab.RemoteBusy as e:
+        raise Loading(str(e))
+    except overtab.OverError as e:
+        raise RecipeError(str(e))
+    rows = out.get("rows") or []
+    out["rows"] = rows[:MAX_OUT]
+    out.setdefault("columns", [])
+    out.setdefault("credits", [])
+    out.setdefault("n", len(rows))
+    out.setdefault("truncated", len(rows) > MAX_OUT)
+    return out
 
 
 def validate(recipe):
@@ -307,6 +353,12 @@ def run(recipe):
     steps = recipe["steps"]
     if not steps or len(steps) > MAX_STEPS:
         raise RecipeError(f"בין 1 ל-{MAX_STEPS} שלבים")
+    validate(recipe)
+    remote = _run_over(recipe)
+    if remote is not None:
+        return remote
+    if any(st.get("op") == "join_within" for st in steps):
+        raise RecipeError("חיבור מרחבי (שיוך לשטח) רץ בגרסאות לעם, ורק כשהמקור והשטחים הם שכבות משם. כרגע הוא לא זמין.")
     overs = {st.get("from") for st in steps if isinstance(st, dict) and st.get("op") in ("source", "join")
              and isinstance(st.get("from"), str) and st["from"].startswith("over:")}
     if len(overs) > 2:
@@ -517,7 +569,7 @@ RECIPES = [
     },
     {
         "id": "over_table", "title": "שכבה מגרסאות לעם: ספירה וסיכום",
-        "about": "כל שכבה עם מיקום מגרסאות לעם (עד 30,000 שורות): כמה שורות יש לכל ערך של שדה, ואם רוצים גם סכום של שדה מספרי. בלי שדה לקיבוץ מוצגות השורות עצמן. אפשר לצמצם לאזור.",
+        "about": "כל שכבה עם מיקום מגרסאות לעם: כמה שורות יש לכל ערך של שדה, ואם רוצים גם סכום של שדה מספרי. בלי שדה לקיבוץ מוצגות השורות עצמן. אפשר לצמצם לאזור.",
         "params": {"table": {"label": "שכבה", "type": "over_table", "default": ""},
                    "by": {"label": "קיבוץ לפי (ריק: השורות עצמן)", "type": "over_field", "default": ""},
                    "sum": {"label": "סכום של (לא חובה)", "type": "over_field", "num": True, "default": ""}},

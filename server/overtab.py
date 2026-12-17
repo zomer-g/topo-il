@@ -1,4 +1,12 @@
-"""OVER tables as sources for the analysis engine (stage 2a, docs/analysis-workspace-research.md 9.7).
+"""OVER tables as sources for the analysis engine (stages 2a and 2b, docs/analysis-workspace-research.md
+9.7 and 9.9).
+
+Stage 2b: a recipe whose source is an OVER layer runs on OVER's own PostGIS through
+POST /api/analysis/run (OVER PR #140, scope `analysis` on OVER_API_KEY), with no row cap and with
+the spatial step join_within; `run_remote`. Fields are the layers' real column names, and their
+types come from geo-info `kinds`, so a layer is described without reading it (`describe`).
+What follows (reading a whole layer into memory) is the stage 2a fallback, used only when OVER's
+endpoint is not available to us (no key, no scope) or the recipe mixes in our own datasets.
 
 Any of OVER's ~1,800 tables with a geometry (its catalogue /api/tables/geo/layers) can be read
 whole through OVER's public GeoJSON route /api/tables/<t>/features, in pages of 5,000, up to
@@ -41,20 +49,90 @@ class OverError(Exception):
     pass
 
 
-def _get(path, params=None, timeout=TIMEOUT):
+def _get(path, params=None, timeout=TIMEOUT, key=True):
     url = f"{API}{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
     h = {"User-Agent": "omap-analysis (omap.org.il)", "Accept": "application/json"}
-    if os.environ.get("OVER_API_KEY"):
+    if key and os.environ.get("OVER_API_KEY"):
         h["X-API-Key"] = os.environ["OVER_API_KEY"]
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
+        if e.code == 401 and "X-API-Key" in h and not path.startswith("/analysis/"):
+            return _get(path, params, timeout, key=False)   # a revoked or mistyped key: public routes still answer without it
         if e.code == 429 or e.code >= 500:
             raise OverError("גרסאות לעם עמוס כרגע. נסו שוב בעוד כמה דקות.") from None
         raise OverError(f"גרסאות לעם ענה {e.code}")
     except (urllib.error.URLError, TimeoutError, ValueError):
         raise OverError("גרסאות לעם לא ענה. נסו שוב מאוחר יותר.")
+
+
+_remote = {"off_until": 0, "why": ""}
+
+
+def remote_ok():
+    """OVER's analysis endpoint is usable: a key is set and OVER did not refuse it lately."""
+    return bool(os.environ.get("OVER_API_KEY")) and time.time() >= _remote["off_until"]
+
+
+class RemoteBusy(OverError):
+    pass
+
+
+def run_remote(recipe):
+    """Run a recipe on OVER (POST /api/analysis/run). Raises OverError with a Hebrew message,
+    RemoteBusy (503, ask again), or Unavailable when we may not use the endpoint."""
+    body = json.dumps({"steps": recipe["steps"]}, ensure_ascii=False).encode("utf-8")
+    h = {"User-Agent": "omap-analysis (omap.org.il)", "Accept": "application/json",
+         "Content-Type": "application/json", "X-API-Key": os.environ.get("OVER_API_KEY", "")}
+    req = urllib.request.Request(f"{API}/analysis/run", data=body, headers=h, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=40) as r:
+            out = json.loads(r.read().decode("utf-8"))
+        out["engine"] = "over"
+        return out
+    except urllib.error.HTTPError as e:
+        try:
+            d = json.loads(e.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            d = {}
+        msg = d.get("detail") if isinstance(d.get("detail"), str) else (d.get("detail") or {}).get("detail") if isinstance(d.get("detail"), dict) else None
+        if e.code in (401, 403, 404):
+            _remote.update(off_until=time.time() + 600, why=f"{e.code}")
+            raise Unavailable(f"OVER answered {e.code}") from None
+        if e.code == 422:
+            raise OverError(msg or "גרסאות לעם דחה את המתכון.") from None
+        if e.code in (429, 503):
+            raise RemoteBusy("גרסאות לעם מריץ עכשיו ניתוחים אחרים. ממשיכים בעוד כמה שניות.") from None
+        if e.code == 504:
+            raise OverError("הניתוח ארך יותר מ-12 שניות בגרסאות לעם. צמצמו לאזור או הוסיפו סינון.") from None
+        raise OverError(f"גרסאות לעם ענה {e.code}") from None
+    except (urllib.error.URLError, TimeoutError, ValueError):
+        raise OverError("גרסאות לעם לא ענה. נסו שוב מאוחר יותר.") from None
+
+
+class Unavailable(OverError):
+    pass
+
+
+def status():
+    """For /api/analysis/engine: can we use OVER's endpoint? (GET /api/analysis/ops, cached 10 min)"""
+    if not os.environ.get("OVER_API_KEY"):
+        return {"over": "no_key"}
+    now = time.time()
+    if now - _status.get("t", 0) < 600:
+        return _status["v"]
+    try:
+        _get("/analysis/ops", timeout=15)
+        v = {"over": "ok"}
+        _remote["off_until"] = 0
+    except OverError as e:
+        v = {"over": "unavailable", "why": str(e)[:80]}
+    _status.update(t=now, v=v)
+    return v
+
+
+_status = {}
 
 
 def _fold(s):
@@ -93,9 +171,10 @@ def search(q, limit=20):
         hay = " " + _fold(" ".join(str(r.get(k) or "") for k in ("title", "credit", "owner", "org"))) + " "
         if all(w in hay for w in words):
             out.append(r)
-    out.sort(key=lambda r: (-(r.get("n") or 0) if (r.get("n") or 0) <= MAX_ROWS else 1e12, str(r.get("title"))))
+    cap = None if remote_ok() else MAX_ROWS
+    out.sort(key=lambda r: (-(r.get("n") or 0) if cap is None or (r.get("n") or 0) <= cap else 1e12, str(r.get("title"))))
     return [{"id": r["id"], "title": r.get("title"), "credit": r.get("credit") or r.get("owner"), "n": r.get("n"),
-             "too_big": (r.get("n") or 0) > MAX_ROWS} for r in out[:max(1, min(int(limit), 50))]]
+             "too_big": cap is not None and (r.get("n") or 0) > cap} for r in out[:max(1, min(int(limit), 50))]]
 
 
 def meta(t):
@@ -228,7 +307,7 @@ def _read(t, r, st):
         for k in (f.get("properties") or {}):
             if k not in cols and not SKIP_COL.search(k) and len(cols) < MAX_FIELDS:
                 cols.append(k)
-    ids = {k: f"c{i + 1}" for i, k in enumerate(cols)}
+    ids = {k: k for k in cols}
     raw = []
     for f in feats[:MAX_ROWS]:
         p = f.get("properties") or {}
@@ -241,6 +320,8 @@ def _read(t, r, st):
         isnum = bool(vals) and nums >= 0.9 * len(vals)
         label = str(labels.get(k) or k)[:80]
         fields[ids[k]] = ("number" if isnum else "text", label)
+    if not cols:
+        raise OverError("בשכבה אין שדות לניתוח.")
     rows = []
     for p, x, y in raw:
         row = {"lng": round(x, 6) if isinstance(x, (int, float)) else None,
@@ -261,7 +342,43 @@ def _read(t, r, st):
     return {"t": time.time(), "rows": rows, "src": src}
 
 
+_infos = OrderedDict()
+
+
+def info(t):
+    """geo-info of a layer (props, labels, kinds), cached 6 h."""
+    r = meta(t)
+    hit = _infos.get(t)
+    if hit and time.time() - hit[0] < TAB_TTL:
+        return r, hit[1]
+    d = _get(f"/tables/{t}/geo-info")
+    _infos[t] = (time.time(), d)
+    while len(_infos) > 300:
+        _infos.popitem(last=False)
+    return r, d
+
+
+KIND = {"number": "number", "date": "date"}
+
+
+def fields_of(t):
+    """{column: (type, label)} from geo-info: real column names, types from OVER's kinds."""
+    r, d = info(t)
+    labels = d.get("labels") if isinstance(d.get("labels"), dict) else {}
+    kinds = d.get("kinds") if isinstance(d.get("kinds"), dict) else {}
+    out = {}
+    for k in (d.get("props") or [])[:200]:
+        if not isinstance(k, str) or SKIP_COL.search(k):
+            continue
+        kd = kinds.get(k) if isinstance(kinds.get(k), dict) else {}
+        out[k] = (KIND.get(kd.get("k"), "text"), str(labels.get(k) or k)[:80], kd.get("nd"))
+    return r, out
+
+
 def describe(t):
-    rows, s = table(t)
-    return {"id": "over:" + t, "label": s["label"], "credit": s["credit"], "licence": s["licence"], "rows": s["n"],
-            "placed": s["placed"], "fields": [{"id": k, "type": ty, "label": l} for k, (ty, l) in s["fields"].items()]}
+    r, f = fields_of(t)
+    gt = str((_infos.get(t) or (0, {}))[1].get("gt") or "")
+    credit = r.get("credit") or r.get("owner") or r.get("org") or "גרסאות לעם"
+    return {"id": "over:" + t, "label": str(r.get("title") or t)[:120], "credit": f"{credit}, דרך גרסאות לעם",
+            "licence": r.get("lic") or "", "rows": r.get("n"), "geometry": gt, "engine": "over" if remote_ok() else "local",
+            "fields": [{"id": k, "type": ty, "label": l, **({"distinct": nd} if nd is not None else {})} for k, (ty, l, nd) in f.items()]}
