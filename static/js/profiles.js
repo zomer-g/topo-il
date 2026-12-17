@@ -84,6 +84,7 @@ export const PROFILES = {
       ["ov:govmap_218876_a98354d2_211eaa4f", "חניונים ואתרים של קק\"ל"],
       ["ov:govmap_233570_fbd8a635_ea151b2d", "חניוני לילה"],
       ["ov:govmap_235798_f59d9ecb_05fae5af", "שמורות טבע וגנים לאומיים"],
+      ["ov:append_iaa_survey_sites_d5ab2ea2_e152fa4f", "אתרי הסקר הארכיאולוגי"],
       "kkl-lk", "kkl-yr", "kkl-bw", "moag-ht"],
   },
   plan: {
@@ -103,7 +104,8 @@ export const PROFILES = {
       ["ov:append_gis_urban_renewal_fbc765da_c7587560", "תוכניות התחדשות עירונית"],
       ["ov:govmap_17_ff5573d4_1264a87f", "בתי ספר"],
       ["ov:govmap_18_5e512807_af3fceaf", "גני ילדים"],
-      ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"]],
+      ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"],
+      ["ov:govmap_246737_2abb23b9_ca51b60f", "אתרי עתיקות מוכרזים"]],
     sets: [
       { name: "שומות והשגות", q: "b=streets&ov=i:govmap_238500_829613d4_ccac8d05.govmap_242719_95a20aae_2abf506a.govmap_242721_e1ed53fd_256b7b0b", title: "שומות מכריעות (היטל השבחה ופיצויים), החלטות ועדת ההשגות על שומות רמ\"י והחלטות בהשגה ראשונה, כל אחת בחלקה שלה" },
       { name: "מכרזי רמ\"י", q: "b=streets&ov=i:append_michrazim_lots_254cd9a6_22ec18eb.govmap_359_3e18eb71_05381f7f", title: "המגרשים במכרזי רשות מקרקעי ישראל עם הזוכה, סכום הזכייה, מחיר השומה ומספר ההצעות, והתוכניות שרמ\"י משווקת" },
@@ -131,7 +133,9 @@ export const PROFILES = {
       ["ov:govmap_233418_ad54a03c_33cffa01", "העתקים פעילים"],
       ["ov:govmap_234663_ef6b1cc5_1e794d17", "כמות משקעים שנתית"],
       ["ov:govmap_235080_af2213a7_840fd4c4", "קווי הצחיחות"],
-      ["sat-wc", "כיסוי קרקע WorldCover"], "moag-sl", "sat-lst"],
+      ["sat-wc", "כיסוי קרקע WorldCover"], "moag-sl", "sat-lst",
+      ["ov:append_iaa_survey_sites_d5ab2ea2_e152fa4f", "אתרי הסקר הארכיאולוגי"],
+      ["ov:append_iaa_survey_maps_252cbd13_cc91eebf", "גיליונות מפת הסקר הארכיאולוגי"]],
   },
   eco: {
     page: "/nature",

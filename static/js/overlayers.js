@@ -80,6 +80,26 @@ export const ORGS = [
       { v: "פלאפון", l: "פלאפון", c: "#2b6cb0" },
       { v: "CMG", l: "CMG (סלקום וגולן)", c: "#d7301f" },
       { default: true, l: "אחר", c: "#666666" }] } },
+  // The Israel Antiquities Authority's Archaeological Survey of Israel (survey.iaa.org.il,
+  // docs/iaa-survey.md): OVER source iaa_survey, tables append_iaa_survey_* (sites, map
+  // sheets, development surveys and their remains), titles "רשות העתיקות", a dash, the layer.
+  // No licence (© IAA): shown live with credit and a link back, never in an embed.
+  { tag: "סקר ארכיאולוגי", name: "הסקר הארכיאולוגי של ישראל, רשות העתיקות",
+    credit: "רשות העתיקות, הסקר הארכיאולוגי של ישראל",
+    test: (l) => /^append_iaa_survey_/.test(l.id || ""),
+    prefix: /^רשות העתיקות\s*[‐-―-]\s*/,
+    // OVER has no renderer: the sheets by whether the survey map is published on the site
+    // (the source's own colours are a status legend it does not explain)
+    legend: (d) => (d.props || []).includes("פורסמה באתר") && { t: "uv", f: "פורסמה באתר", c: [
+      { v: "כן", l: "מפת סקר שפורסמה", c: "#8e24aa" },
+      { default: true, l: "ריבוע בלי מפה מפורסמת", c: "#9e9e9e", d: true }] },
+    // ids, coordinates and the source's colour name say nothing to a reader
+    hide: /^(מזהה .*|lat|lon|first_seen|צבע במפת האתר)$/,
+    // per-site pages fall back to the map page there, so link the map or the development survey
+    links: (p) => [
+      p["מזהה מפה"] && { href: `https://survey.iaa.org.il/#/MapSurvey/${encodeURIComponent(p["מזהה מפה"])}`, text: "מפת הסקר באתר רשות העתיקות" },
+      p["מזהה סקר"] && { href: `https://survey.iaa.org.il/#/DEV/${encodeURIComponent(p["מזהה סקר"])}/DEVintro`, text: "סקר הפיתוח באתר רשות העתיקות" },
+    ].filter(Boolean) },
   // OVER collections with a gush/helka and no geometry of their own (ownership type, decisive
   // appraisals, Jerusalem licensing files...), drawn by OVER on the parcel polygons: virtual
   // tables parcelref_<8 hex of the dataset id>, kind "parcel_join", from z14
@@ -599,11 +619,12 @@ export function onMapClick(e) {
     const feats = [...per.get(o).values()];
     const labels = o.info.labels || {};
     const dom = o.info.domains || {};   // coded values: {field: {code: text}} (OVER PR #94)
+    const org = orgOf(o.info) || {};    // a source tag may hide fields and add links back
     const cards = feats.slice(0, PER_LAYER).map((f) => {
       const k = classOf(o, f.properties);
       const head = k ? `<p class="ov-cls"><i class="ov-sw" style="background:${k.c}"></i>${esc(o.legend.cap || labels[o.legend.f] || o.legend.f)}: <b>${esc(k.l)}</b></p>` : "";
       const rows = Object.entries(f.properties)
-        .filter(([k, v]) => !HIDE.test(k) && v != null && String(v).trim() !== "" && String(v) !== "null" && !WKT.test(String(v)))
+        .filter(([k, v]) => !HIDE.test(k) && !(org.hide && org.hide.test(k)) && v != null && String(v).trim() !== "" && String(v) !== "null" && !WKT.test(String(v)))
         .slice(0, 30)
         .map(([k, v]) => {
           const code = String(v);
@@ -611,7 +632,11 @@ export function onMapClick(e) {
           const val = /^https?:\/\/\S+$/.test(s) ? `<a href="${esc(s)}" target="_blank" rel="noopener">קישור</a>` : esc(s);
           return `<dt>${esc((o.legend && o.legend.cap && k === o.legend.f && o.legend.cap) || labels[k] || k)}</dt><dd>${val}</dd>`;
         }).join("");
-      return head + (rows ? `<dl>${rows}</dl>` : '<p class="fine">אין מאפיינים לישות הזו.</p>');
+      const links = (org.links ? org.links(f.properties) : [])
+        .filter((l) => /^https:\/\//.test(l.href))
+        .map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.text)} ↗</a>`).join(" · ");
+      return head + (rows ? `<dl>${rows}</dl>` : '<p class="fine">אין מאפיינים לישות הזו.</p>') +
+        (links ? `<p class="fine">${links}</p>` : "");
     }).join('<hr class="ov-sep">');
     const more = feats.length > PER_LAYER ? `<p class="fine">ועוד ${feats.length - PER_LAYER} ישויות מהשכבה הזו בנקודה.</p>` : "";
     return `<section class="ov-sec" data-table="${esc(o.info.id)}"><b class="ov-h"><i class="ov-sw" style="background:${swatch(o)}"></i>${esc(shortTitle(o.info))}</b>${cards}${more}</section>`;
