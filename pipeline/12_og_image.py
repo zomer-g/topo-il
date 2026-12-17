@@ -45,7 +45,32 @@ PAGES = {
     "law":    ((35.25, 31.78), "למשפטנים", ["פסקי דין ושומות לפי גוש וחלקה,", "בתי משפט ותחומי שיפוט"]),
     "welfare": ((35.05, 32.05), "לרווחה", ["מסגרות הרווחה בכל יישוב,", "לפי קהל יעד וקיבולת"]),
     "environment": ((35.25, 32.80), "לאיכות הסביבה", ["איכות האוויר עכשיו, זיהום,", "פסולת, נחלים, קרינה וחום"]),
+    "analysis": ((35.18, 31.95), "ניתוח נתונים", ["מסגרות רווחה, בתי ספר ופסקי דין", "לפי יישוב, אזור שמציירים או קובץ"]),
 }
+CHART = {"analysis"}             # pages that get a small bar chart card on the open map side
+
+
+def chart(img):
+    """A white card with a bar chart and a few points, on the map side: the analysis page's look."""
+    img = img.convert("RGBA")
+    over = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(over)
+    x0, y0, x1, y1 = 70, 150, 520, 480
+    d.rounded_rectangle([x0 + 6, y0 + 8, x1 + 6, y1 + 8], radius=22, fill=(0, 0, 0, 70))
+    d.rounded_rectangle([x0, y0, x1, y1], radius=22, fill=(255, 255, 255, 240))
+    vals = [0.92, 0.74, 0.61, 0.5, 0.38, 0.27]
+    bh, gap, top = 32, 16, y0 + 40
+    for i, v in enumerate(vals):
+        y = top + i * (bh + gap)
+        w = int((x1 - x0 - 150) * v)
+        d.rounded_rectangle([x1 - 40 - w, y, x1 - 40, y + bh], radius=6, fill=BRAND + (255,))
+        d.rounded_rectangle([x0 + 34, y + 10, x0 + 34 + 60 - i * 6, y + bh - 10], radius=4, fill=(205, 214, 220, 255))
+    img = Image.alpha_composite(img, over)
+    d = ImageDraw.Draw(img)
+    for (x, y, r) in [(140, 545, 14), (215, 520, 9), (300, 560, 11), (390, 530, 7), (450, 95, 12), (330, 80, 8)]:
+        d.ellipse([x - r - 3, y - r - 3, x + r + 3, y + r + 3], fill="white")
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(199, 106, 120))
+    return img.convert("RGB")
 
 
 def tile_xy(lon, lat, z):
@@ -145,9 +170,11 @@ def panel(img):
     return img.convert("RGB")
 
 
-def build(src, out):
+def build(src, out, extra=None):
     h, water = mosaic(src)
     img = shade(h, water).filter(ImageFilter.UnsharpMask(radius=1.2, percent=60))
+    if extra:
+        img = extra(img)
     panel(img).save(out, quality=84, optimize=True, progressive=True)
     print(out, os.path.getsize(out), "bytes")
 
@@ -163,7 +190,7 @@ def main():
         if only and path not in only:
             continue
         URL = "omap.org.il/" + path
-        build(sys.argv[1], os.path.join(folder, path + ".jpg"))
+        build(sys.argv[1], os.path.join(folder, path + ".jpg"), chart if path in CHART else None)
 
 
 if __name__ == "__main__":

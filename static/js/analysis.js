@@ -21,6 +21,7 @@ let catalog = null, map = null, last = null, sortBy = null, sortDesc = true;
 let drawn = null;            // [[lng, lat], ...] the finished polygon
 let drawing = null;          // vertices while drawing
 let fileLayer = null;        // { name, fc, polys } from the viewer's file
+let fromFile = false;        // the result shown came from the viewer's file (not in the link)
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { credentials: "same-origin", ...opts });
@@ -84,6 +85,7 @@ async function run() {
       if (!drawn) throw new Error("עוד לא צוייר אזור. לחצו על \"ציור אזור\".");
       body.polygon = drawn;
     }
+    fromFile = false;
     show(await post("/api/analysis/run", body), a !== "view");
     status(`${num(last.n)} שורות, ${last.ms} אלפיות שנייה.`);
     toLink();
@@ -96,6 +98,7 @@ async function run() {
 async function show(result, fit) {
   last = result;
   sortBy = null;
+  document.title = `${last.recipe.title} | ניתוח נתונים | מפה לעם`;
   drawTable();
   drawChart();
   $("steps-box").hidden = !last.recipe.steps;
@@ -335,12 +338,30 @@ async function countFile() {
       recipe: { title: `${pts.label} בכל אזור של ${fileLayer.name}`, show: { value: "count", size: "count", chart: "bar" } },
     };
     sortBy = null;
+    fromFile = true;
     await show(result, true);
     sortBy = "count"; sortDesc = true; drawTable();
     status(`נספרו ${num(pts.rows.length)} נקודות ב-${num(rows.length)} אזורים${big ? " (הקובץ גדול, במפה מוצג מרכז כל אזור)" : ""}. הקובץ לא נשלח לשרת, והתוצאה לא נשמרת בקישור.`, false, $("file-status"));
   } catch (e) {
     status(e.message, true, $("file-status"));
   }
+}
+
+// ---------- copying the link of the analysis shown ----------
+async function copyLink() {
+  const b = $("copy-link");
+  if (fromFile) {
+    status("הספירה בתוך הקובץ לא נשמרת בקישור, כי הקובץ נשאר אצלכם. הקישור יפתח את הניתוח המוכן שבחרתם למעלה.", false, $("file-status"));
+  }
+  toLink();
+  const url = location.origin + location.pathname + location.search;
+  try {
+    await navigator.clipboard.writeText(url);
+    b.textContent = "הקישור הועתק";
+  } catch {
+    window.prompt("העתיקו את הקישור:", url);
+  }
+  setTimeout(() => { b.textContent = "העתקת קישור"; }, 2500);
 }
 
 // ---------- MCP connections ----------
@@ -399,6 +420,7 @@ async function init() {
   };
   $("tbl").tBodies[0].onclick = (e) => { const tr = e.target.closest("tr"); if (tr) mark(+tr.dataset.i, true); };
   $("file").onchange = openFile;
+  $("copy-link").onclick = copyLink;
   $("file-run").onclick = countFile;
   $("mcp-copy").onclick = () => navigator.clipboard.writeText(me.mcp).then(() => { $("mcp-copy").textContent = "הועתק"; });
   $("grants").onclick = async (e) => {

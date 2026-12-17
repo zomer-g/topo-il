@@ -442,7 +442,7 @@ RECIPES = [
         "about": "כמה מסגרות ומקומות יש מכל סוג, בכל הארץ או ביישוב אחד, לכל קהל או לאחד.",
         "params": {"town": {"label": "יישוב (ריק: כל הארץ)", "type": "text", "default": ""},
                    "audience": {"label": "קהל", "type": "choice", "options": [""] + list(AUD.values()), "default": ""}},
-        "show": {"value": "frames", "size": "places", "chart": "bar"},
+        "show": {"value": "frames", "size": "places", "chart": "bar", "nomap": True},
     },
     {
         "id": "schools_by_tipuach", "title": "בתי ספר לפי מדד טיפוח",
