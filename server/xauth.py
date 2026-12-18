@@ -132,7 +132,10 @@ def user(request):
     """The signed-in person on this request, or None. Checks the analysis permission too."""
     host = host_of(request)
     dev = os.environ.get("XAUTH_DEV_EMAIL", "").strip().lower()
-    if dev and host in LOCAL:
+    # the local stand-in only on a local run: never on xhostd, and only for a request that
+    # really comes from this machine, whatever its Host header says (security review L3)
+    peer = request.client.host if request.client else ""
+    if dev and host in LOCAL and peer in ("127.0.0.1", "::1", "localhost") and not os.environ.get("XHOSTD_HOSTNAME"):
         u = {"email": dev, "name": "בדיקה מקומית", "iat": None}
     else:
         u = verify(request.cookies.get(COOKIE), host)

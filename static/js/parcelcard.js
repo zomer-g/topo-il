@@ -164,7 +164,7 @@ function identity(p) {
   const zips = (p.zip7 && p.zip7.length ? p.zip7 : p.zip5 || []);
   let h = `<h3 class="sub">זיהוי</h3><div class="stats pc-s">` +
     row("יישוב", p.settlement && p.settlement.name ? esc(p.settlement.name) : null) +
-    row("גוש / חלקה", `<bdi>${p.gush}${p.gush_suffix ? "/" + p.gush_suffix : ""}</bdi> / <bdi>${p.helka}</bdi>`) +
+    row("גוש / חלקה", `<bdi>${esc(p.gush)}${p.gush_suffix ? "/" + esc(p.gush_suffix) : ""}</bdi> / <bdi>${esc(p.helka)}</bdi>`) +
     row("כתובת", addr) +
     row("מיקוד", zips.length ? `<bdi>${esc(zips.slice(0, 3).join(", "))}</bdi>` : null) +
     row("שטח רשום", p.legal_area ? `<bdi>${n(p.legal_area)}</bdi> מ"ר` : null) +
@@ -180,8 +180,8 @@ function building(b) {
   if (!b) return h + `<div class="stats pc-s">${row("פרטי הבניין", null)}</div>`;
   const yrs = b.building_year_min ? (b.building_year_max && b.building_year_max !== b.building_year_min ? `${b.building_year_min}-${b.building_year_max}` : `${b.building_year_min}`) : null;
   return h + `<div class="stats pc-s">` +
-    row("קומות", b.floors_max ? `<bdi>${b.floors_max}</bdi>` : null) +
-    row("שנת בנייה", yrs ? `<bdi>${yrs}</bdi>` : null) +
+    row("קומות", b.floors_max ? `<bdi>${esc(b.floors_max)}</bdi>` : null) +
+    row("שנת בנייה", yrs ? `<bdi>${esc(yrs)}</bdi>` : null) +
     row("דירות", b.n_dwellings ? `<bdi>${n(b.n_dwellings)}</bdi>` : null) +
     row("נכסים רשומים", b.n_assets ? `<bdi>${n(b.n_assets)}</bdi>` : null) + `</div>`;
 }
@@ -203,7 +203,7 @@ function deals(d) {
   const rec = d.recent || [];
   if (rec.length) {
     h += `<table class="pc-deals"><thead><tr><th>תאריך</th><th>מחיר</th><th>מ"ר</th><th>חדרים</th><th>₪ למ"ר</th></tr></thead><tbody>` +
-      rec.map((r, i) => `<tr${i >= 5 ? ' class="x"' : ""}><td><bdi>${r.date ? r.date.split("-").reverse().join("/") : ""}</bdi></td><td><bdi>${n(r.amount) ?? ""}</bdi></td><td><bdi>${r.area_sqm ? n(r.area_sqm) : ""}</bdi></td><td><bdi>${r.rooms || ""}</bdi></td><td><bdi>${n(r.price_per_sqm_normalized) ?? ""}</bdi></td></tr>`).join("") +
+      rec.map((r, i) => `<tr${i >= 5 ? ' class="x"' : ""}><td><bdi>${r.date ? esc(String(r.date).split("-").reverse().join("/")) : ""}</bdi></td><td><bdi>${n(r.amount) ?? ""}</bdi></td><td><bdi>${r.area_sqm ? n(r.area_sqm) : ""}</bdi></td><td><bdi>${r.rooms || ""}</bdi></td><td><bdi>${n(r.price_per_sqm_normalized) ?? ""}</bdi></td></tr>`).join("") +
       `</tbody></table>`;
     if (rec.length > 5) h += `<button class="btn ghost pc-more">עוד עסקאות (<bdi>${rec.length - 5}</bdi>)</button>`;
   }
@@ -239,10 +239,10 @@ function area(a, partial, parcel) {
   if (!a) return h + `<div class="stats pc-s">${row("אזור סטטיסטי", null)}</div>`;
   const so = a.socio;
   h += `<div class="stats pc-s">` +
-    row("אזור סטטיסטי (2022)", a.code ? `<bdi>${a.code}</bdi>` : null) +
-    row("תושבים", a.population ? `<bdi>${n(a.population)}</bdi>` + (a.population_year ? ` <small>(${a.population_year})</small>` : "") : null) +
+    row("אזור סטטיסטי (2022)", a.code ? `<bdi>${esc(a.code)}</bdi>` : null) +
+    row("תושבים", a.population ? `<bdi>${n(a.population)}</bdi>` + (a.population_year ? ` <small>(${esc(a.population_year)})</small>` : "") : null) +
     row("שימוש עיקרי", a.main_function ? esc(a.main_function) : null) +
-    row("אשכול חברתי-כלכלי", so && so.eshkol ? `<bdi>${so.eshkol}</bdi> מתוך 10 <small>(מדד ${so.index_year})</small>` : null) + `</div>`;
+    row("אשכול חברתי-כלכלי", so && so.eshkol ? `<bdi>${esc(so.eshkol)}</bdi> מתוך 10 <small>(מדד ${esc(so.index_year)})</small>` : null) + `</div>`;
   return h + crime(a.crime, partial, parcel);
 }
 
@@ -271,7 +271,7 @@ function crime(c, partial, parcel) {
   const mine = ar.rate_per_1000;
   const chg = ar.cases_prev_year ? Math.round((ar.cases / ar.cases_prev_year - 1) * 100) : null;
   h += `<div class="stats pc-s">` +
-    row(`תיקים ב-${c.year}`, `<bdi>${n(ar.cases)}</bdi>` + (chg != null ? ` <small>(<bdi>${chg > 0 ? "+" : ""}${chg}%</bdi> משנה קודמת)</small>` : "")) +
+    row(`תיקים ב-${esc(c.year)}`, `<bdi>${n(ar.cases)}</bdi>` + (chg != null ? ` <small>(<bdi>${chg > 0 ? "+" : ""}${esc(chg)}%</bdi> משנה קודמת)</small>` : "")) +
     row("ל-1,000 תושבים", mine != null ? `<bdi>${n(mine, 1)}</bdi>` : null) + `</div>`;
   if (mine == null) {
     h += `<p class="fine">באזור פחות מ-300 תושבים (לפי האומדן), ולכן אין לו שיעור לתושב.</p>`;
@@ -287,9 +287,9 @@ function crime(c, partial, parcel) {
   }
   // ranks
   const ranks = [];
-  if (c.rank_pct != null) ranks.push(`ב${esc(cityName)}: גבוה מ-<bdi>${c.rank_pct}%</bdi> מהאזורים`);
-  if (c.hood_rank) ranks.push(`בשכונה: מקום <bdi>${c.hood_rank.pos}</bdi> מתוך <bdi>${c.hood_rank.of}</bdi> <small>(1 = השיעור הגבוה)</small>`);
-  if (c.rank_national_pct != null) ranks.push(`בכל הארץ: גבוה מ-<bdi>${c.rank_national_pct}%</bdi> מהאזורים`);
+  if (c.rank_pct != null) ranks.push(`ב${esc(cityName)}: גבוה מ-<bdi>${esc(c.rank_pct)}%</bdi> מהאזורים`);
+  if (c.hood_rank) ranks.push(`בשכונה: מקום <bdi>${esc(c.hood_rank.pos)}</bdi> מתוך <bdi>${esc(c.hood_rank.of)}</bdi> <small>(1 = השיעור הגבוה)</small>`);
+  if (c.rank_national_pct != null) ranks.push(`בכל הארץ: גבוה מ-<bdi>${esc(c.rank_national_pct)}%</bdi> מהאזורים`);
   if (ranks.length) h += `<ul class="pc-ranks">${ranks.map((r) => `<li>${r}</li>`).join("")}</ul>`;
   if (c.trend && c.trend.length > 1) h += trendChart(c.trend, cityName);
   const g = (ar.groups || []).slice(0, 8);
@@ -317,7 +317,7 @@ function compareBars(cmp, cityName, ar) {
     hood: (x) => `השכונה${x.label ? `: ${esc(String(x.label).split(",")[0])}` : ""}`,
     near: (x) => `בטווח ק"מ <small>(<bdi>${x.areas}</bdi> אזורים)</small>`,
     city: () => esc(cityName),
-    socio: (x) => `אשכול <bdi>${x.label}</bdi> בכל הארץ`,
+    socio: (x) => `אשכול <bdi>${esc(x.label)}</bdi> בכל הארץ`,
     national: () => "כל הארץ",
   };
   const rows = cmp.filter((x) => x.rate != null);

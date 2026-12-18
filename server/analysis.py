@@ -11,6 +11,7 @@ map never shows (phone numbers, party names) are left out here too.
 Plan and decisions: docs/analysis-workspace-research.md, section 9.
 """
 from collections import OrderedDict
+from contextlib import contextmanager
 import json, math, re, threading, time
 from pathlib import Path
 
@@ -18,7 +19,37 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_IN = 30000       # rows a source may bring
 MAX_OUT = 2000       # rows a result may return
 MAX_STEPS = 20
-MAX_SECONDS = 5.0
+MAX_SECONDS = 15.0   # our own steps of one run, checked inside long loops too (security review H1)
+MAX_LIST = 500       # values in one in / not_in condition
+_clock = threading.local()
+_slots = threading.BoundedSemaphore(3)          # recipes running at once on this server
+_people, _people_lock = {}, threading.Lock()    # one at a time per person
+
+
+def _tick():
+    """Raises when this thread's run is past its time (a long filter, area or nearness step)."""
+    end = getattr(_clock, "end", None)
+    if end and time.time() > end:
+        raise RecipeError("הניתוח ארוך מדי (יותר מ-15 שניות). צמצמו אותו: אזור קטן יותר, פחות ערכים ברשימה או מרחק קטן יותר.")
+
+
+@contextmanager
+def slot(who):
+    """One running recipe per person and a few on the whole server, so a heavy or hostile recipe
+    cannot fill the worker threads that also serve the map's tiles."""
+    with _people_lock:
+        lk = _people.setdefault(str(who), threading.Lock())
+    if not lk.acquire(timeout=25):
+        raise RecipeError("ניתוח קודם שלכם עוד רץ. נסו שוב בעוד רגע.")
+    try:
+        if not _slots.acquire(timeout=25):
+            raise RecipeError("השרת עסוק בניתוחים אחרים. נסו שוב בעוד רגע.")
+        try:
+            yield
+        finally:
+            _slots.release()
+    finally:
+        lk.release()
 
 
 class RecipeError(ValueError):
@@ -205,14 +236,34 @@ def _name(x, what):
     return x
 
 
+class _Vals:
+    """The values of an in / not_in condition, folded once (not once per row)."""
+    __slots__ = ("raw", "folded")
+
+    def __init__(self, val):
+        vals = val if isinstance(val, list) else [val]
+        if len(vals) > MAX_LIST:
+            raise RecipeError(f"תנאי in: עד {MAX_LIST} ערכים")
+        self.raw = {x for x in vals if isinstance(x, (str, int, float, bool)) or x is None}
+        self.folded = {fold(x) for x in vals if isinstance(x, str)}
+
+
+def _prep(op, val):
+    return _Vals(val) if op in ("in", "not_in") else val
+
+
 def _test(v, op, val):
     if op == "empty":
         return v is None or v == ""
     if op == "not_empty":
         return not (v is None or v == "")
     if op in ("in", "not_in"):
-        vals = val if isinstance(val, list) else [val]
-        hit = v in vals or (isinstance(v, str) and fold(v) in {fold(x) for x in vals if isinstance(x, str)})
+        vs = val if isinstance(val, _Vals) else _Vals(val)
+        try:
+            hit = v in vs.raw
+        except TypeError:
+            hit = False
+        hit = hit or (isinstance(v, str) and fold(v) in vs.folded)
         return hit if op == "in" else not hit
     if op == "contains":
         return isinstance(v, str) and str(val) in v
@@ -404,8 +455,13 @@ def _near(tb, st, i, same=False):
     for c in conds:
         if not (isinstance(c, list) and 2 <= len(c) <= 3) or c[1] not in OPS:
             raise RecipeError(f"שלב {i}: תנאי לא תקין")
-        cs.append((other.need(c[0], f"שלב {i} (where)"), c[1], c[2] if len(c) > 2 else None))
-    pts = [o for o in other.rows if o.get("lng") is not None and all(_test(o.get(f), op, v) for f, op, v in cs)]
+        cs.append((other.need(c[0], f"שלב {i} (where)"), c[1], _prep(c[1], c[2] if len(c) > 2 else None)))
+    pts = []
+    for n, o in enumerate(other.rows):
+        if not n % 2000:
+            _tick()
+        if o.get("lng") is not None and all(_test(o.get(f), op, v) for f, op, v in cs):
+            pts.append(o)
     sum_f = other.need(st["sum"], f"שלב {i} (sum)") if mode == "count" and st.get("sum") else None
     take = other.need(st["take"], f"שלב {i} (take)") if mode == "nearest" and st.get("take") else None
     as_ = _name(st.get("as") or ("near_m" if mode == "nearest" else "near_n"), f"שלב {i} (as)")
@@ -416,7 +472,7 @@ def _near(tb, st, i, same=False):
     keep = []
 
     def mine(row, o):                              # the row itself, when a source meets itself
-        return same and all(row.get(k) == v for k, v in o.items())
+        return same and o.get("lng") == row.get("lng") and o.get("lat") == row.get("lat") and all(row.get(k) == v for k, v in o.items())
     def area_hits(row):
         """An area row (an OVER polygon layer keeps its outline in _g) is measured from its
         edge, not its middle: a point inside it is 0 m away."""
@@ -442,7 +498,9 @@ def _near(tb, st, i, same=False):
         out.sort(key=lambda h: h[0])
         return out if mode == "nearest" else [o for _, o in out]
 
-    for row in tb.rows:
+    for n, row in enumerate(tb.rows):
+        if not n % 20:
+            _tick()
         if row.get("lng") is None and not row.get("_g"):
             hits = []
         elif tree is None:
@@ -460,7 +518,8 @@ def _near(tb, st, i, same=False):
             hits.sort(key=lambda h: h[0])
         else:
             ix = tree.query_ball_point((row["lng"] * _KX, row["lat"] * _KY), r * pad)
-            hits = [pts[j] for j in ix if not mine(row, pts[j]) and _metres(row["lng"], row["lat"], pts[j]["lng"], pts[j]["lat"]) <= r]
+            ok = (pts[j] for j in ix if not mine(row, pts[j]) and _metres(row["lng"], row["lat"], pts[j]["lng"], pts[j]["lat"]) <= r)
+            hits = [h for h in [next(ok, None)] if h is not None] if mode in ("none", "any") else list(ok)
         if mode == "none":
             if not hits:
                 keep.append(row)
@@ -537,6 +596,14 @@ def run(recipe, local=False, cap=MAX_OUT):
     for sid in overs:                     # reading OVER takes seconds; the time limit is for our own steps
         source_rows(sid)
     t0 = time.time()
+    prev, _clock.end = getattr(_clock, "end", None), t0 + MAX_SECONDS
+    try:
+        return _steps(steps, t0, cap)
+    finally:
+        _clock.end = prev
+
+
+def _steps(steps, t0, cap):
     if not isinstance(steps[0], dict) or steps[0].get("op") != "source":
         raise RecipeError("השלב הראשון הוא source")
     tb, grouped = None, False
@@ -558,13 +625,25 @@ def run(recipe, local=False, cap=MAX_OUT):
             for c in conds:
                 if not (isinstance(c, list) and 2 <= len(c) <= 3) or c[1] not in OPS:
                     raise RecipeError(f"שלב {i}: תנאי לא תקין. פעולות: {', '.join(sorted(OPS))}")
-                cs.append((tb.need(c[0], f"שלב {i}"), c[1], c[2] if len(c) > 2 else None))
-            tb.rows = [r for r in tb.rows if all(_test(r.get(f), o, v) for f, o, v in cs)]
+                cs.append((tb.need(c[0], f"שלב {i}"), c[1], _prep(c[1], c[2] if len(c) > 2 else None)))
+            keep = []
+            for n, r in enumerate(tb.rows):
+                if not n % 2000:
+                    _tick()
+                if all(_test(r.get(f), o, v) for f, o, v in cs):
+                    keep.append(r)
+            tb.rows = keep
         elif op == "within":
             if "lng" not in tb.fields:
                 raise RecipeError(f"שלב {i}: לטבלה הזו אין מיקום")
             inside = _area(st)
-            tb.rows = [r for r in tb.rows if r.get("lng") is not None and inside(r)]
+            keep = []
+            for n, r in enumerate(tb.rows):
+                if not n % 500:
+                    _tick()
+                if r.get("lng") is not None and inside(r):
+                    keep.append(r)
+            tb.rows = keep
         elif op == "group":
             by = st.get("by") or []
             by = [by] if isinstance(by, str) else by

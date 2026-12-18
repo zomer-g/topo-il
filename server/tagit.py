@@ -101,24 +101,42 @@ class FileError(Exception):
 # (TAG-IT allows our key 3,000 files a day, signed links included). Otherwise it would hand out
 # the whole archive without a key.
 IP_PER_MIN = 20
+IP_PER_DAY = 100
 DAY_MAX = 2500
 _ips = {}  # ip -> [epoch s of recent opens]
+_ipday = {}  # ip -> opens this UTC day
 _day = {"d": "", "n": 0}
+_known = {"ids": None}  # the ids the layers showed at their last full build, kept in storage
+
+
+def _ids_now():
+    ids = {f.get("properties", {}).get("id") for f in ((_tob.get("v") or {}).get("features") or [])}
+    for c in _sc.values():
+        ids |= set(c.get("docs", {}))
+    return {i for i in ids if isinstance(i, int)}
 
 
 def _shown(doc_id):
-    """True / False once every layer is built; None before that (a restart), when any id passes."""
-    if _tob.get("v") is None or any(_sc.get(s, {}).get("v") is None for s in SCOPES):
-        return None
-    if any(f.get("properties", {}).get("id") == doc_id for f in _tob["v"].get("features", [])):
+    """True when a layer shows this document; False once every layer is built and none does; None
+    while they are still building (after a restart) and the id is not in the last build kept in
+    storage. The route fails closed: None answers 503, never a file (security review M2)."""
+    if doc_id in _ids_now():
         return True
-    return any(doc_id in c.get("docs", {}) for c in _sc.values())
+    if _tob.get("v") is not None and all(_sc.get(s, {}).get("v") is not None for s in SCOPES):
+        return False
+    if _known["ids"] is None:
+        from server import keep
+        _known["ids"] = {i for i in (keep.load("tagit-ids") or []) if isinstance(i, int)}
+    return True if doc_id in _known["ids"] else None
 
 
 def file_guard(doc_id, ip):
     """Raise FileError when this open is not allowed."""
-    if _shown(doc_id) is False:
+    shown = _shown(doc_id)
+    if shown is False:
         raise FileError(404)
+    if shown is None:
+        raise FileError(503)
     now = time.time()
     with _lock:
         if len(_ips) > 5000:
@@ -131,9 +149,11 @@ def file_guard(doc_id, ip):
         day = time.strftime("%Y-%m-%d", time.gmtime(now))
         if _day["d"] != day:
             _day.update(d=day, n=0)
-        if _day["n"] >= DAY_MAX:
+            _ipday.clear()
+        if _day["n"] >= DAY_MAX or _ipday.get(ip, 0) >= IP_PER_DAY:
             raise FileError(429)
         _ips[ip] = t + [now]
+        _ipday[ip] = _ipday.get(ip, 0) + 1
         _day["n"] += 1
 
 
@@ -667,6 +687,11 @@ def _warm_loop():
             time.sleep(2)
         print(f"tagit layers built in {time.time() - t0:.0f}s:",
               {k: (v["v"] or {}).get("meta", {}).get("points") for k, v in _sc.items()}, flush=True)
+        if ok and _tob.get("v") is not None:     # the ids the file route may open after a restart
+            ids = _ids_now()
+            _known["ids"] = ids
+            from server import keep
+            keep.save("tagit-ids", sorted(ids))
         # TAG-IT down or refusing: try again in 10 minutes instead of 6 hours
         time.sleep(600 if not ok else max(600, TOB_TTL - (time.time() - t0)))
 

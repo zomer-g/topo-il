@@ -329,13 +329,13 @@ function fromOver(d, st) {
   const out = { f: fs[0], fs: fs.length > 1 ? fs : undefined, dl: lg.dl || ", ", c: [], over: true };
   // white is a picture or hatch fill in the source viewer, which would vanish here
   let pal = 0;
-  const col = (c) => (/^#f{6}$/i.test(c) ? COLORS[pal++ % COLORS.length] : c);
+  const col = (c) => (!okColor(c) || /^#f{6}$/i.test(c) ? COLORS[pal++ % COLORS.length] : c);
   // names typed by hand differ in quotes and spaces (תמ"א 8 / תמא 8, "פארק עירוני ")
   const forms = (s) => [...new Set([s, s.trim(), s.replace(/["'״׳]/g, "").trim()])];
   const taken = new Set();
   for (const c of lg.c) {
     if (!c.c) continue;
-    if (c.default) { out.other = { c: c.c, l: c.l && !/^<.*>$/.test(c.l) ? c.l : "אחר" }; continue; }
+    if (c.default) { out.other = { c: col(c.c), l: c.l && !/^<.*>$/.test(c.l) ? c.l : "אחר" }; continue; }
     const v = byLabel ? c.l || "" : c.v == null || c.v === "<Null>" ? "" : String(c.v);
     const vs = (byLabel ? forms(v) : [v]).filter((x) => !taken.has(x));   // match wants each value once
     if (!vs.length) continue;
@@ -362,7 +362,7 @@ function fromBreaks(lg) {
   if (cb.length !== cs.length) return null;
   const lo = Number.isFinite(+cs[0].v[0]) ? Math.min(+cs[0].v[0], cb[0]) : -1e12;
   return { f: lg.f, cb, lo, dl: ", ", over: true,
-    c: cs.map((c, i) => ({ v: [String(i)], l: c.l || `${c.v[0]} - ${c.v[1]}`, c: c.c, d: !!c.d })) };
+    c: cs.map((c, i) => ({ v: [String(i)], l: c.l || `${c.v[0]} - ${c.v[1]}`, c: okColor(c.c) ? c.c : COLORS[i % COLORS.length], d: !!c.d })) };
 }
 const EPS = 1e-9;
 function binExpr(lg) {
@@ -380,6 +380,9 @@ function binOf(lg, raw) {
   return i < 0 ? "" : String(i);
 }
 // a "simple" legend: the layer's one colour in the source's own viewer
+// a colour from OVER (the source portal's renderer) reaches style="" and MapLibre: only plain
+// #hex or rgb()/rgba(), anything else is dropped (security review M1)
+const okColor = (c) => typeof c === "string" && (/^#[0-9a-f]{3,8}$/i.test(c) || /^rgba?\(\s*[\d.]+%?(\s*,\s*[\d.]+%?){2,3}\s*\)$/i.test(c));
 function simpleColor(d) {
   const lg = d.legend;
   const c = lg && lg.t === "simple" && lg.c && lg.c[0] && lg.c[0].c;
@@ -550,7 +553,7 @@ function renderOn() {
       `<i class="ov-sw" style="background:${swatch(o)}"></i><span>${esc(shortTitle(d))}</span></label>` +
       `<button class="x" type="button" aria-label="הסרת השכבה" title="הסרת השכבה"></button>` +
       `<p class="fine">${orgOf(d) ? tagHtml(d) : esc(srcName(d))}${gt ? " · " + gt : ""}${d.n ? ` · ${d.n >= 100 ? "כ-" : ""}${num(d.n)} ישויות` : ""}` +
-      (d.url ? ` · <a href="${esc(d.url)}" target="_blank" rel="noopener">מקור</a>` : "") +
+      (/^https:\/\//i.test(d.url || "") ? ` · <a href="${esc(d.url)}" target="_blank" rel="noopener">מקור</a>` : "") +
       ` · <a href="https://www.over.org.il/data?table=${encodeURIComponent(o.id)}" target="_blank" rel="noopener">ב-OVER</a></p>` +
       `<p class="fine ov-note" hidden></p>` + legendHtml(o);
     wireLegend(o, row);
