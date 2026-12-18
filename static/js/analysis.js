@@ -251,10 +251,13 @@ function drawChart() {
     $("chart").innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(vlabel)} לפי ${esc(cols[0].label)}">${bars}</svg>`;
     return;
   }
-  const L = 150, W = 560, rowH = 24, H = rows.length * rowH + 8;
+  // as wide as the card allows (a phone is narrower than 560), names cut to the room they have
+  const W = Math.max(280, Math.min(560, ($("result").clientWidth || 600) - 40)), L = Math.round(Math.min(150, W * 0.36)), rowH = 24, H = rows.length * rowH + 8;
+  const chars = Math.max(8, Math.floor(L / 6.5));
   const bars = rows.map((r, k) => {
     const w = Math.max(1, Math.round(((W - L - 70) * r[val]) / max)), y = 4 + k * rowH;
-    return `<text x="${W - 6}" y="${y + 16}" text-anchor="start" direction="rtl">${esc(String(fmt(r[key])).slice(0, 24))}</text>` +
+    const name = String(fmt(r[key]));
+    return `<text x="${W - 6}" y="${y + 16}" text-anchor="start" direction="rtl">${esc(name.length > chars ? name.slice(0, chars - 1) + "…" : name)}</text>` +
       `<rect x="${W - L - w}" y="${y + 4}" width="${w}" height="${rowH - 8}" fill="#065B76" rx="3"><title>${esc(fmtc(r[key], key))}: ${esc(fmt(r[val]))}</title></rect>` +
       `<text x="${W - L - w - 6}" y="${y + 16}" text-anchor="end" direction="ltr">${esc(fmt(r[val]))}</text>`;
   }).join("");
@@ -343,6 +346,8 @@ function startDraw() {
   $("draw-bar").hidden = false;
   drawHint();
   drawArea([], false);
+  // on a phone the controls scroll under the map: bring the hint and its buttons into sight
+  $("draw-bar").scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 function addVertex(c) {
   if (drawing.length >= MAX_DRAW) return;
@@ -693,7 +698,7 @@ function splitInit() {
 }
 
 function drawMe(me) {
-  $("me").innerHTML = `${esc(me.email)} · <a href="${esc(me.logout)}">יציאה</a>`;
+  $("me").innerHTML = `<span class="em">${esc(me.email)}</span> · <a href="${esc(me.logout)}">יציאה</a>`;
   $("mcp-url").textContent = me.mcp;
   const d = (t) => (t ? new Date(t * 1000).toLocaleDateString("he-IL") : "");
   $("grants").innerHTML = me.grants.length
@@ -809,5 +814,29 @@ async function init() {
   }
   run();
 }
+
+// ---------- phones: the keyboard leaves room for the field, not for the map ----------
+const phone = matchMedia("(max-width: 820px) and (pointer: coarse)");   // a touch keyboard, not a narrow window on a computer
+const TYPED = /^(textarea|text|search|email|number|)$/;
+let typingOff = null;
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (!phone.matches || !$("ana").contains(el) || !(el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && TYPED.test(el.getAttribute("type") || "")))) return;
+  clearTimeout(typingOff);
+  if (document.documentElement.classList.contains("typing")) return;
+  document.documentElement.classList.add("typing");
+  requestAnimationFrame(() => el.scrollIntoView({ block: "center" }));
+});
+document.addEventListener("focusout", () => {
+  // a short wait, so moving from one field to the next does not bring the map back in between
+  clearTimeout(typingOff);
+  typingOff = setTimeout(() => {
+    const a = document.activeElement;
+    if (!a || !(a.tagName === "TEXTAREA" || a.tagName === "INPUT")) document.documentElement.classList.remove("typing");
+  }, 150);
+});
+// a turned phone or a resized window: the chart fits its new width
+let fitTimer = null;
+addEventListener("resize", () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (last) drawChart(); }, 200); });
 
 init().catch((e) => status(e.message, true));

@@ -911,6 +911,8 @@ html.embed-boxed body::after{content:"האתר הזה מציג את המפה ב�
 .pl-ask .row{display:flex;gap:6px}
 /* SDK hello with card: false: the host shows its own card for a click in explore */
 html.sdk-nocard body[data-mode="explore"] #sheet{display:none}
+/* no card, no pin: the host draws its own marks (the analysis page draws areas with taps) */
+html.sdk-nocard .pt-marker{display:none}
 
 /* aircraft mode (aircraft.js) */
 .air-card{scroll-margin-top:44px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;background:var(--bg2, rgba(0,0,0,.02))}

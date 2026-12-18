@@ -560,7 +560,10 @@ async function explorePoint(ll, { fly = false } = {}) {
   // a new point: the searched name (card heading and search box) belonged to the old one
   if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
   $("pt-name").hidden = true;
-  if (!ptMarker) ptMarker = new maplibregl.Marker({ color: "#1d2420" });
+  if (!ptMarker) {
+    ptMarker = new maplibregl.Marker({ color: "#1d2420" });
+    ptMarker.getElement().classList.add("pt-marker");   // hidden under an SDK host's card: false
+  }
   ptMarker.setLngLat(ll).addTo(map);
   $("pt-card").hidden = false;
   // phones: a sheet that was closed or folded opens low, on the card's first lines
