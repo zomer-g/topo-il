@@ -20,6 +20,15 @@
 </header>
 <div id="wrap" class="map-on">
   <main id="ana">
+    <section class="card" id="ask-card" hidden>
+      <label for="ask-q" class="lbl">שאלה חופשית</label>
+      <div class="row ask-row">
+        <textarea id="ask-q" rows="2" maxlength="600" placeholder="למשל: אילו מסגרות לקשישים רחוקות יותר מק&quot;מ מבית מרקחת? או: כמה מקלטים יש בכל שכונה בירושלים?"></textarea>
+        <button id="ask-go" class="primary" type="button">לתרגם לניתוח</button>
+      </div>
+      <p class="fine">השאלה מתורגמת לשלבים בבונה שלמטה, ואפשר לבדוק ולשנות כל שלב לפני שסומכים על התוצאה. <span id="ask-left"></span></p>
+      <p id="ask-out" class="ask-out" role="status" aria-live="polite" hidden></p>
+    </section>
     <section class="card">
       <label for="recipe" class="lbl">ניתוח מוכן</label>
       <select id="recipe"></select>
@@ -78,6 +87,16 @@
         <button id="file-run" class="primary">ספירה</button>
       </div>
       <p id="file-status" class="fine" role="status" aria-live="polite"></p>
+    </section>
+    <section class="card" id="ask-admin" hidden>
+      <h2>שאלות חופשיות: תקרות שימוש</h2>
+      <p class="fine">כל משתמש יכול להוציא עד <span id="adm-def"></span> ש"ח על שאלות חופשיות, אלא אם קבעתם לו תקרה אחרת. לחזרה לברירת המחדל מוחקים את הערך.</p>
+      <div class="row">
+        <input id="adm-email" type="email" placeholder="כתובת דוא&quot;ל" size="24" dir="ltr">
+        <input id="adm-limit" type="number" min="0" max="1000" step="0.5" placeholder="תקרה בש&quot;ח" size="8">
+        <button id="adm-set" type="button">קביעה</button>
+      </div>
+      <div class="tbl-wrap"><table id="adm-tbl"><thead><tr><th>משתמש</th><th>שאלות</th><th>הוצאה (ש"ח)</th><th>תקרה (ש"ח)</th><th>שימוש אחרון</th></tr></thead><tbody></tbody></table></div>
     </section>
     <section class="card" id="mcp">
       <h2>חיבור ל-Claude ולכלי AI אחרים (MCP)</h2>
