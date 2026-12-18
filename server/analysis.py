@@ -346,6 +346,38 @@ def _metres(lng1, lat1, lng2, lat2):
     return 12742000.0 * math.asin(min(1.0, math.sqrt(a)))
 
 
+def _rings(g):
+    """The rings of a Polygon / MultiPolygon as flat (metre) numpy arrays, grouped by part."""
+    import numpy as np
+    parts = g["coordinates"] if g.get("type") == "MultiPolygon" else [g["coordinates"]]
+    return [[np.array([(x * _KX, y * _KY) for x, y in ring], dtype=float) for ring in part if len(ring) >= 3]
+            for part in parts]
+
+
+def _area_dist(parts, px, py):
+    """Metres from each point (flat x, y arrays) to an area: 0 inside it (holes count as outside),
+    else the distance to its nearest edge. The flat projection is within ~3% in Israel."""
+    import numpy as np
+    best = np.full(px.shape, np.inf)
+    inside = np.zeros(px.shape, dtype=bool)
+    for part in parts:
+        if not part:
+            continue
+        inn = np.zeros(px.shape, dtype=bool)
+        for ring in part:                                  # even-odd: an outer ring and its holes
+            a, b = ring, np.roll(ring, -1, axis=0)
+            ax, ay, bx, by = a[:, 0][:, None], a[:, 1][:, None], b[:, 0][:, None], b[:, 1][:, None]
+            cross = ((ay > py) != (by > py)) & (px < (bx - ax) * (py - ay) / np.where(by == ay, 1e-12, by - ay) + ax)
+            inn ^= (cross.sum(axis=0) % 2).astype(bool)
+            dx, dy = bx - ax, by - ay
+            ll = dx * dx + dy * dy
+            t = np.clip(((px - ax) * dx + (py - ay) * dy) / np.where(ll == 0, 1, ll), 0, 1)
+            d = np.hypot(px - (ax + t * dx), py - (ay + t * dy)).min(axis=0)
+            best = np.minimum(best, d)
+        inside |= inn
+    return np.where(inside, 0.0, best)
+
+
 def _near(tb, st, i, same=False):
     """near: for every row, the points of another source within `within` metres.
     mode count: how many (and `sum` of a field of theirs); nearest: the distance to the nearest
@@ -381,10 +413,39 @@ def _near(tb, st, i, same=False):
 
     def mine(row, o):                              # the row itself, when a source meets itself
         return same and all(row.get(k) == v for k, v in o.items())
+    def area_hits(row):
+        """An area row (an OVER polygon layer keeps its outline in _g) is measured from its
+        edge, not its middle: a point inside it is 0 m away."""
+        import numpy as np
+        parts = _rings(row["_g"])
+        allp = np.concatenate([r for part in parts for r in part]) if parts and any(parts) else None
+        if allp is None:
+            return None
+        lo, hi = allp.min(axis=0), allp.max(axis=0)
+        c, half = (lo + hi) / 2, float(np.hypot(*(hi - lo)) / 2)
+        reach = r if mode != "nearest" else min(r, 2000.0)
+        ix = set(tree.query_ball_point(tuple(c), half + reach * pad))
+        if mode == "nearest":                              # far ones: the nearest to the middle
+            k = min(16, len(pts))
+            _, near_ix = tree.query(tuple(c), k=k)
+            ix |= {int(j) for j in np.atleast_1d(near_ix) if j < len(pts)}
+        ix = [j for j in ix if not mine(row, pts[j])]
+        if not ix:
+            return []
+        px = np.array([pts[j]["lng"] * _KX for j in ix]); py = np.array([pts[j]["lat"] * _KY for j in ix])
+        ds = _area_dist(parts, px, py)
+        out = [(float(d), pts[j]) for d, j in zip(ds, ix) if d <= r]
+        out.sort(key=lambda h: h[0])
+        return out if mode == "nearest" else [o for _, o in out]
+
     for row in tb.rows:
-        if row.get("lng") is None:
+        if row.get("lng") is None and not row.get("_g"):
             hits = []
         elif tree is None:
+            hits = []
+        elif isinstance(row.get("_g"), dict) and (hs := area_hits(row)) is not None:
+            hits = hs
+        elif row.get("lng") is None:
             hits = []
         elif mode == "nearest":
             k = min(9 if same else 8, len(pts))
