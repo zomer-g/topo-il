@@ -827,9 +827,13 @@ async function init() {
   $("map-toggle").onclick = () => {
     const on = $("wrap").classList.toggle("map-on");
     $("map-toggle").setAttribute("aria-pressed", String(on));
+    mapBar();
     if (on) startMap();
     toLink();
   };
+  // phones: a bar right under the map (beside it when the phone is on its side) hides and shows it
+  $("map-bar").onclick = () => $("map-toggle").click();
+  mapBar();
   $("tab-table").onclick = () => tab("table");
   $("tab-chart").onclick = () => tab("chart");
   $("tbl").tHead.onclick = (e) => {
@@ -875,6 +879,13 @@ async function init() {
     try { await ovFields(given); } catch (e) { status(e.message, true); return; }
   }
   run();
+}
+
+function mapBar() {
+  const on = $("wrap").classList.contains("map-on");
+  $("map-bar").setAttribute("aria-expanded", String(on));
+  $("map-bar").querySelector(".mb-t").textContent = on ? "הסתרת המפה" : "הצגת המפה";
+  $("map-bar").querySelector(".mb-ic").textContent = on ? "▲" : "▼";
 }
 
 // ---------- phones: the keyboard leaves room for the field, not for the map ----------
