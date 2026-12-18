@@ -213,6 +213,7 @@ def _tool(name, args, tests):
                 return {"error": "no more tests: give your final answer"}
             tests[0] += 1
             out = analysis.run({"steps": args.get("steps") or []})
+            tests.append(json.dumps(args.get("steps") or [], sort_keys=True))     # passed
             res = {"rows": out["n"], "columns": [c["label"] for c in out["columns"]], "first": out["rows"][:3]}
             if not out["n"]:
                 res["hint"] = "0 rows: check every filter value with field_values (or describe_over_layer), then fix the recipe"
@@ -333,10 +334,27 @@ def ask(email, question):
             _busy.discard(key)
 
 
+def _try(steps, tests):
+    """None when the recipe runs (or was already tested as it is, or a layer is still loading);
+    else the error, in Hebrew."""
+    steps = [s for s in steps if isinstance(s, dict) and s.get("op") != "within"]
+    if json.dumps(steps, sort_keys=True) in tests[1:]:
+        return None
+    try:
+        analysis.run({"steps": steps})
+    except analysis.Loading:
+        return None
+    except analysis.RecipeError as e:
+        return str(e)
+    except Exception as e:  # noqa: BLE001
+        return f"{e}"[:300]
+    return None
+
+
 def _ask(email, q):
     _count(email)
     msgs = [{"role": "system", "content": _system()}, {"role": "user", "content": q}]
-    spent, tests, ans = 0.0, [0], None
+    spent, tests, ans, fixed = 0.0, [0], None, False
     for rnd in range(MAX_ROUNDS):
         last = rnd == MAX_ROUNDS - 1
         if last:
@@ -363,6 +381,22 @@ def _ask(email, q):
                 break
             continue
         ans = _final(msg.get("content"))
+        if ans and ans.get("steps") and not fixed:
+            err = _try(ans["steps"], tests)
+            if err:                                    # one round to fix a recipe that fails
+                fixed = True
+                msgs.append({"role": "assistant", "content": msg.get("content") or ""})
+                msgs.append({"role": "user", "content": f"Running your recipe failed: {err[:500]}\nFix it (field names exactly as describe_over_layer lists them; a smaller or different layer if it is too big) and answer with the JSON again, without calling tools. If it cannot work, answer with empty steps and say why in explain."})
+                r = _chat(msgs)
+                c = _cost(r.get("usage"))
+                spent += c
+                _charge(email, c)
+                ans = _final(((r.get("choices") or [{}])[0].get("message") or {}).get("content"))
+                if ans and ans.get("steps"):
+                    err = _try(ans["steps"], tests)
+                    if err:
+                        ans = {"title": ans.get("title") or "", "steps": [],
+                               "explain": "לא הצלחנו לבנות מתכון שרץ על השאלה הזו: " + err[:300]}
         break
     if not ans:
         raise AskError("לא הצלחנו לתרגם את השאלה למתכון. נסו לנסח אותה אחרת, או לבנות אותה בבונה.")
