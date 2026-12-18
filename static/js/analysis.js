@@ -534,7 +534,7 @@ function saveCurrent() {
 // ---------- a question in plain words, turned into steps in the builder (server/ask.py) ----------
 const ils = (x) => Number(x || 0).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function drawLeft(a) {
-  $("ask-left").textContent = a.left > 0 ? `נשארו לכם ${ils(a.left)} ש"ח מתוך ${ils(a.limit)} לשאלות.` : `הגעתם לתקרת השימוש (${ils(a.limit)} ש"ח).`;
+  $("ask-left").textContent = a.left > 0 ? "" : "הגעתם לתקרת השימוש בשאלות חופשיות.";
   $("ask-go").disabled = !(a.left > 0);
 }
 async function askQ() {
@@ -542,10 +542,21 @@ async function askQ() {
   if (q.length < 4) { $("ask-q").focus(); return; }
   const out = $("ask-out");
   out.hidden = false; out.classList.remove("err");
-  out.textContent = "מתרגם את השאלה לשלבים... (עד חצי דקה)";
+  out.textContent = "מתרגם את השאלה לשלבים... זה לוקח לרוב חצי דקה עד דקה וחצי.";
   $("ask-go").disabled = true;
   try {
-    const r = await post("/api/analysis/ask", { q });
+    const { job } = await post("/api/analysis/ask", { q });
+    let r = null;
+    for (let k = 0; k < 120 && !r; k++) {           // up to about four minutes
+      await new Promise((ok) => setTimeout(ok, 2000));
+      let j;
+      try { j = await api("/api/analysis/ask/job/" + encodeURIComponent(job)); }
+      catch (e) { if (k < 119 && !/לא נמצאה/.test(e.message)) continue; throw e; }   // a dropped poll is retried
+      if (j.error) throw new Error(j.error);
+      if (j.done) r = j;
+      else out.textContent = `מתרגם את השאלה לשלבים... (${j.seconds} שניות)`;
+    }
+    if (!r) throw new Error("התרגום לוקח יותר מדי זמן. נסו שוב, אולי בניסוח קצר יותר.");
     drawLeft(r.account);
     if (!$("ask-admin").hidden) drawAdmin().catch(() => {});
     out.textContent = [r.title, r.explain].filter(Boolean).join(": ");

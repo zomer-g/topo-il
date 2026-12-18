@@ -71,6 +71,7 @@
   - Limit `ASK_LIMIT_ILS` (0.5) per person, over all their use, not per month.
   - `ASK_ADMINS` see `#ask-admin` and set a person's limit (`GET`/`POST /api/analysis/ask/admin`). `/api/analysis/me` has `ask {on, admin, spent, limit, left}`.
   - One question at a time per person, 3 at once site-wide. The question text is never stored or logged.
+  - A question takes 30 to 80 s, past the proxy's ~60 s, so `POST /api/analysis/ask` answers 202 `{job}` at once and runs it in a thread. The page polls `GET /api/analysis/ask/job/<id>` every 2 s. Jobs are kept 15 min, in memory. The page shows no amounts, only a note once the cap is reached.
 - Stage 1b (plan section 9.6) done 2026-12-17. Stage 2b done 2026-12-17. Stage 3 leftovers (saving, downloads) 2026-12-18. Next: stage 4 (optional): a plain-language question turned into an editable recipe (needs an AI API key, Guy's call), charts in embeds, precomputed national views in OVER.
 
 ## Welfare frames layer (`static/js/welfare.js`, key `wf`, findings and design in `docs/welfare-frames.md`)
