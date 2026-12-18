@@ -40,6 +40,9 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #menu>a svg{color:var(--accent);flex:none}
 #menu .menu-set{border-top:1px solid var(--line);margin-top:4px;padding:2px 8px 4px}
 #menu h3{font-size:13px;margin:8px 0 4px;color:var(--muted);font-weight:600}
+#menu .menu-host{border-top:1px solid var(--line);margin:4px 0 0;padding:6px 10px 2px;font-size:12px}
+#menu .menu-host a{color:var(--muted);text-decoration:none}
+#menu .menu-host a:hover{color:var(--accent);text-decoration:underline}
 #q{width:100%;height:42px;border:0;border-radius:var(--r);box-shadow:var(--shadow);padding:11px 14px;font:inherit;outline:none;background:var(--bg)}
 #q:focus{box-shadow:0 0 0 2px var(--accent),var(--shadow)}
 /* the one search list (search.js): filter chips, then groups of options */
