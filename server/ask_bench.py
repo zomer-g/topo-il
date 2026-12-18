@@ -1,0 +1,196 @@
+"""A fixed set of free questions with checks, to see that the free question still works.
+
+Run by an admin from the analysis page (POST /api/analysis/ask/bench), on the server where the
+model's key is. Each question goes through the same path as a person's (ask._ask), charged to a
+bench account, not the admin's; then the recipe is checked and run. Checks are loose on purpose:
+the model may build a recipe its own way, so we look for what any right answer must have.
+
+    expect:
+      source    the first step's source, or "over:" for any OVER layer
+      ops       steps that must be there
+      filter    [[field, text]]: a filter step on that field whose value holds the text
+      by        a group step by this field
+      near      {mode, from ("over:" or a source), within: [min, max] metres, where: [field, text]}
+      rows      [min, max] rows when run (max may be None)
+      norecipe  the question is out of scope: a polite answer without a recipe is the pass
+"""
+
+import json
+import secrets
+import threading
+import time
+
+from . import analysis, ask
+
+ACCOUNT = "bench@omap.org.il"
+
+CASES = [
+    {"id": "welfare_by_town", "q": "כמה מסגרות רווחה יש בכל יישוב?",
+     "expect": {"source": "welfare", "ops": ["group"], "by": "town", "rows": [100, None]}},
+    {"id": "elderly_per_1000", "q": "כמה מסגרות לקשישים יש לכל 1,000 תושבים בכל יישוב?",
+     "expect": {"source": "welfare", "ops": ["group", "ratio"], "filter": [["audience", "ותיקים"]], "rows": [20, None]}},
+    {"id": "elderly_far_pharmacy", "q": "אילו מסגרות לקשישים רחוקות יותר מקילומטר וחצי מבית מרקחת?",
+     "expect": {"source": "welfare", "ops": ["near"], "filter": [["audience", "ותיקים"]],
+                "near": {"mode": "none", "from": "over:", "within": [1400, 1600]}, "rows": [1, None]}},
+    {"id": "big_schools", "q": "בתי ספר עם יותר מ-1,000 תלמידים",
+     "expect": {"source": "schools", "filter": [["pupils", "1000"]], "rows": [20, None]}},
+    {"id": "pupils_by_stream", "q": "כמה תלמידים יש בכל זרם חינוך?",
+     "expect": {"source": "schools", "ops": ["group"], "by": "stream", "rows": [3, 12]}},
+    {"id": "class_size_top20", "q": "20 הרשויות עם גודל הכיתה הממוצע הגבוה ביותר",
+     "expect": {"source": "schools", "ops": ["group", "sort", "limit"], "by": "authority", "rows": [20, 20]}},
+    {"id": "weak_tipuach", "q": "בתי ספר במדד טיפוח חלש, לפי רשות",
+     "expect": {"source": "schools", "ops": ["group"], "filter": [["tipuach", "חלש"]], "by": "authority", "rows": [10, None]}},
+    {"id": "verdicts_by_year", "q": "כמה פסקי דין של המפקחים על רישום מקרקעין ניתנו בכל שנה?",
+     "expect": {"source": "verdicts", "ops": ["group"], "by": "year", "rows": [5, None]}},
+    {"id": "verdicts_top_towns", "q": "באילו יישובים יש הכי הרבה פסקי דין של המפקחים על רישום מקרקעין?",
+     "expect": {"source": "verdicts", "ops": ["group", "sort"], "by": "town", "rows": [5, None]}},
+    {"id": "schools_near_youth", "q": "לכל בית ספר, כמה מסגרות רווחה לילדים ונוער יש עד 500 מטר ממנו?",
+     "expect": {"source": "schools", "ops": ["near"],
+                "near": {"mode": "count", "from": "welfare", "within": [500, 500], "where": ["audience", "ילדים"]}, "rows": [1000, None]}},
+    {"id": "disability_nearest_school", "q": "מה המרחק מכל מסגרת לאנשים עם מוגבלות לבית הספר הקרוב?",
+     "expect": {"source": "welfare", "ops": ["near"], "filter": [["audience", "מוגבלות"]],
+                "near": {"mode": "nearest", "from": "schools"}, "rows": [100, None]}},
+    {"id": "big_towns_ratio", "q": "ביישובים מעל 50 אלף תושבים, כמה מקומות במסגרות רווחה יש לכל 1,000 תושבים? מהגבוה לנמוך",
+     "expect": {"source": "welfare", "ops": ["group", "join", "ratio", "sort"], "rows": [10, 40]}},
+    {"id": "bus_stops_by_town", "q": "כמה תחנות אוטובוס יש בכל יישוב?",
+     "expect": {"source": "over:", "ops": ["group"], "rows": [50, None]}},
+    {"id": "pharmacies_by_town", "q": "כמה בתי מרקחת יש בכל יישוב?",
+     "expect": {"source": "over:", "ops": ["group"], "rows": [20, None]}},
+    {"id": "english", "q": "Number of schools per local authority, largest first",
+     "expect": {"source": "schools", "ops": ["group", "sort"], "by": "authority", "rows": [50, None]}},
+    {"id": "out_of_scope", "q": "מה מזג האוויר מחר בתל אביב?",
+     "expect": {"norecipe": True}},
+]
+
+
+def _has(v, text):
+    vals = v if isinstance(v, list) else [v]
+    return any(str(text) in str(x).replace(",", "") for x in vals)
+
+
+def check(case, recipe, rows):
+    """-> list of failed checks (empty is a pass)."""
+    e, bad = case["expect"], []
+    steps = (recipe or {}).get("steps") or []
+    if e.get("norecipe"):
+        return ["בנה מתכון לשאלה שאין לה מתכון"] if steps else []
+    if not steps:
+        return ["אין מתכון"]
+    src = str(steps[0].get("from") or "")
+    if "source" in e and not (src.startswith("over:") if e["source"] == "over:" else src == e["source"]):
+        bad.append(f"מקור {src or '?'} ולא {e['source']}")
+    ops = {s.get("op") for s in steps}
+    for op in e.get("ops", []):
+        if op not in ops:
+            bad.append(f"חסר שלב {op}")
+    conds = [c for s in steps if s.get("op") == "filter" for c in (s.get("where") or []) if isinstance(c, list) and len(c) >= 2]
+    for f, text in e.get("filter", []):
+        if not any(c[0] == f and len(c) > 2 and _has(c[2], text) for c in conds):
+            bad.append(f"אין סינון {f} עם {text}")
+    if "by" in e and not any(s.get("op") == "group" and e["by"] in (s.get("by") or []) for s in steps):
+        bad.append(f"אין קיבוץ לפי {e['by']}")
+    n = e.get("near")
+    if n:
+        near = [s for s in steps if s.get("op") == "near"]
+        s = near[0] if near else {}
+        if near:
+            if n.get("mode") and s.get("mode") != n["mode"]:
+                bad.append(f"קרבה במצב {s.get('mode')} ולא {n['mode']}")
+            fr = str(s.get("from") or "")
+            if n.get("from") and not (fr.startswith("over:") if n["from"] == "over:" else fr == n["from"]):
+                bad.append(f"קרבה מול {fr} ולא {n['from']}")
+            w = n.get("within")
+            if w and not (w[0] <= (s.get("within") or 0) <= w[1]):
+                bad.append(f"טווח {s.get('within')} מ' ולא {w[0]}-{w[1]}")
+            if n.get("where"):
+                f, text = n["where"]
+                if not any(c[0] == f and len(c) > 2 and _has(c[2], text) for c in (s.get("where") or []) if isinstance(c, list)):
+                    bad.append(f"קרבה בלי סינון {f} עם {text}")
+    r = e.get("rows")
+    if r and rows is not None:
+        lo, hi = r
+        if rows < lo or (hi is not None and rows > hi):
+            bad.append(f"{rows} שורות, ציפינו ל-{lo}{'-' + str(hi) if hi is not None else ' ומעלה'}")
+    return bad
+
+
+def _one(case):
+    t0 = time.time()
+    out = {"id": case["id"], "q": case["q"]}
+    try:
+        a = ask._ask(ACCOUNT, case["q"])
+    except ask.AskError as e:
+        a = {"recipe": None, "title": "", "explain": str(e), "cost": 0}
+    except Exception as e:  # noqa: BLE001
+        out.update(ok=False, fails=[f"שגיאה: {e!r}"[:200]], seconds=round(time.time() - t0, 1))
+        return out
+    rows, err = None, None
+    if a.get("recipe"):
+        for _ in range(20):                      # an OVER layer may still be loading
+            try:
+                res = analysis.run(a["recipe"])
+            except analysis.Loading:
+                time.sleep(3)
+                continue
+            except Exception as e:  # noqa: BLE001
+                err = str(e)[:200]
+                break
+            rows = res.get("n")
+            break
+    fails = check(case, a.get("recipe"), rows)
+    if err:
+        fails.append(f"הרצה נכשלה: {err}")
+    out.update(ok=not fails, fails=fails, rows=rows, title=a.get("title"), explain=a.get("explain"),
+               steps=(a.get("recipe") or {}).get("steps"), cost=a.get("cost"), seconds=round(time.time() - t0, 1))
+    return out
+
+
+_runs = {}   # id -> {"t", "done", "results": [...], "total"}
+_lock = threading.Lock()
+
+
+def start(only=None):
+    """Runs the set (or the ids in only) in a thread, one question at a time. -> run id."""
+    cases = [c for c in CASES if not only or c["id"] in only]
+    with _lock:
+        if any(not r["done"] for r in _runs.values()):
+            raise ask.AskError("מבחן קודם עוד רץ.")
+        rid = secrets.token_urlsafe(8)
+        _runs[rid] = {"t": time.time(), "done": False, "results": [], "total": len(cases)}
+    acct = ask.account(ACCOUNT)
+    if acct["left"] < 1:
+        ask.set_limit(ACCOUNT, round(acct["spent"] + 5, 2))   # the bench never runs dry on its own cap
+
+    def work():
+        for c in cases:
+            with ask._gate:
+                r = _one(c)
+            with _lock:
+                _runs[rid]["results"].append(r)
+        with _lock:
+            _runs[rid]["done"] = True
+            last = dict(_runs[rid])
+        try:
+            print("ask bench:", sum(r["ok"] for r in last["results"]), "of", len(last["results"]), "passed",
+                  json.dumps([r["id"] for r in last["results"] if not r["ok"]]), flush=True)
+        except Exception:  # noqa: BLE001
+            pass
+    threading.Thread(target=work, daemon=True).start()
+    return rid
+
+
+def status(rid=None):
+    with _lock:
+        if rid is None:
+            rid = max(_runs, key=lambda k: _runs[k]["t"]) if _runs else None
+        r = _runs.get(rid)
+        if not r:
+            return None
+        res = list(r["results"])
+        return {"id": rid, "done": r["done"], "total": r["total"], "passed": sum(x["ok"] for x in res),
+                "cost": round(sum(x.get("cost") or 0 for x in res), 3), "results": res,
+                "seconds": int(time.time() - r["t"])}
+
+
+def cases():
+    return [{"id": c["id"], "q": c["q"]} for c in CASES]

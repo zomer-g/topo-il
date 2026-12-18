@@ -609,6 +609,89 @@ async function adminSet() {
   } catch (e) { alert(e.message); }
 }
 
+// ---------- the free-question benchmark (server/ask_bench.py), admins only ----------
+let benchTimer = null;
+function benchDraw(d) {
+  const run = d.run;
+  const done = new Map((run ? run.results : []).map((r) => [r.id, r]));
+  $("bench-tbl").tBodies[0].innerHTML = d.cases.map((c) => {
+    const r = done.get(c.id);
+    const mark = !r ? (run && !run.done ? "…" : "") : r.ok ? "✓" : "✗";
+    const open = r && r.steps && r.steps.length ? `<a href="/analysis?r=custom&q=${encodeURIComponent(anabuilder.encode({ steps: r.steps }))}" target="_blank" rel="noopener">פתיחה</a>` : "";
+    return `<tr class="${r ? (r.ok ? "ok" : "bad") : ""}"><td>${mark}</td><td>${esc(c.q)}</td><td>${r && r.rows != null ? num(r.rows) : ""}</td><td>${r ? esc(r.fails.join("; ")) : ""}</td><td>${r ? r.seconds : ""}</td><td>${open}</td></tr>`;
+  }).join("");
+  if (!run) { $("bench-status").textContent = "עוד לא הורץ מאז ההפעלה האחרונה של השרת."; return; }
+  const n = run.results.length;
+  $("bench-status").textContent = run.done
+    ? `עברו ${run.passed} מתוך ${run.total}. עלות ${ils(run.cost)} ש"ח, ${Math.round(run.seconds / 60)} דקות.`
+    : `רץ: ${n} מתוך ${run.total} (עברו ${run.passed}), ${run.seconds} שניות.`;
+  $("bench-go").disabled = !run.done;
+  clearTimeout(benchTimer);
+  if (!run.done) benchTimer = setTimeout(() => benchLoad(run.id), 4000);
+}
+async function benchLoad(id) {
+  try { benchDraw(await api("/api/analysis/ask/bench" + (id ? "?run=" + encodeURIComponent(id) : ""))); }
+  catch (e) { $("bench-status").textContent = e.message; }
+}
+async function benchGo() {
+  $("bench-go").disabled = true;
+  try { const { run } = await post("/api/analysis/ask/bench", {}); benchLoad(run); }
+  catch (e) { $("bench-status").textContent = e.message; $("bench-go").disabled = false; }
+}
+
+// ---------- the border between the analysis and the map: drag it, arrows, or a double click for half ----------
+const SPLIT_KEY = "topo-ana-split";
+function splitSet(pct, keep) {
+  pct = Math.max(20, Math.min(80, Math.round(pct)));
+  $("wrap").style.setProperty("--map-w", pct + "%");
+  $("split").setAttribute("aria-valuenow", String(pct));
+  if (keep) try { localStorage.setItem(SPLIT_KEY, String(pct)); } catch (e) { /* private mode */ }
+}
+function splitInit() {
+  const bar = $("split"), wrap = $("wrap");
+  bar.setAttribute("aria-valuemin", "20");
+  bar.setAttribute("aria-valuemax", "80");
+  let saved = 50;
+  try { saved = Number(localStorage.getItem(SPLIT_KEY)) || 50; } catch (e) { /* private mode */ }
+  splitSet(saved, false);
+  // the map's share from the pointer: it sits on the left in RTL, on the right otherwise
+  const pctAt = (x) => {
+    const r = wrap.getBoundingClientRect();
+    const mapLeft = $("map-pane").getBoundingClientRect().left <= $("ana").getBoundingClientRect().left;
+    return (100 * (mapLeft ? x - r.left : r.right - x)) / r.width;
+  };
+  bar.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    document.body.classList.add("splitting");
+    const move = (ev) => splitSet(pctAt(ev.clientX), false);
+    const up = (ev) => {
+      bar.removeEventListener("pointermove", move);
+      bar.removeEventListener("pointerup", up);
+      bar.removeEventListener("pointercancel", up);
+      document.body.classList.remove("splitting");
+      splitSet(pctAt(ev.clientX), true);
+    };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", up);
+    bar.addEventListener("pointercancel", up);
+  });
+  bar.addEventListener("dblclick", () => splitSet(50, true));
+  bar.addEventListener("keydown", (e) => {
+    const now = Number(bar.getAttribute("aria-valuenow")) || 50;
+    const mapLeft = $("map-pane").getBoundingClientRect().left <= $("ana").getBoundingClientRect().left;
+    const step = e.shiftKey ? 10 : 5;
+    let to = null;
+    if (e.key === "ArrowLeft") to = now + (mapLeft ? -step : step);
+    else if (e.key === "ArrowRight") to = now + (mapLeft ? step : -step);
+    else if (e.key === "Home") to = 20;
+    else if (e.key === "End") to = 80;
+    else if (e.key === "Enter") to = 50;
+    if (to != null) { e.preventDefault(); splitSet(to, true); }
+  });
+}
+
 function drawMe(me) {
   $("me").innerHTML = `${esc(me.email)} · <a href="${esc(me.logout)}">יציאה</a>`;
   $("mcp-url").textContent = me.mcp;
@@ -644,7 +727,10 @@ async function init() {
       if (tr) { $("adm-email").value = tr.dataset.e; $("adm-limit").value = tr.dataset.l; $("adm-limit").focus(); }
     };
     drawAdmin().catch(() => {});
+    $("bench-go").onclick = benchGo;
+    benchLoad();
   }
+  splitInit();
   const q = new URLSearchParams(location.search);
   drawn = decPoly(q.get("a"));
   $("recipe").innerHTML = cat.recipes.map((r) => `<option value="${r.id}">${esc(r.title)}</option>`).join("") +
