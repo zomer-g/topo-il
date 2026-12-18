@@ -64,6 +64,13 @@
   - Computing: a scipy k-d tree on a flat projection finds the candidates and haversine decides. A source measured against itself skips the row itself.
   - Where it runs: OVER does not run `near` yet, so `_run_over` sends a recipe there only when every step is in `overtab.remote_steps()` (OVER's `/api/analysis/ops`, cached 10 min). Otherwise it runs here, and its OVER layers are read as in stage 2a (30,000 rows each, no `join_within`).
 - Results: "CSV" (`#dl-csv`, UTF-8 with BOM for Excel, column labels, text starting with = + - @ gets a ' so spreadsheets do not run it, credits on a last line) and "GeoJSON" (`#dl-geo`, the rows with a place, properties by label, `credits`), both built in the browser from the result shown; "שמירה" (`#save`) keeps `{name, q}` in localStorage `topo-analyses` (up to 30, never sent), listed under the controls (`#saved`) with ×.
+- Free question (stage 4, plan section 9.12, `server/ask.py`): `#ask-card` "שאלה חופשית" on the analysis page.
+  - `POST /api/analysis/ask` sends the question (nothing else of the person's) to DeepSeek's chat API: secret `DEEPSEEK_API_KEY`, `ASK_API_URL`, `ASK_MODEL` (default `deepseek-chat`). The page never names the model.
+  - The model gets tools `search_over_layers`, `describe_over_layer` and `test_recipe` (twice at most), up to 7 rounds, and must answer `{title, explain, steps}`. The page opens the steps in the builder and runs them.
+  - Every call is priced from `usage` (`ASK_PRICE_HIT`/`_IN`/`_OUT` in USD per million tokens, `ASK_USD_ILS`) and added to the person's total in storage `state/ask.json`.
+  - Limit `ASK_LIMIT_ILS` (0.5) per person, over all their use, not per month.
+  - `ASK_ADMINS` see `#ask-admin` and set a person's limit (`GET`/`POST /api/analysis/ask/admin`). `/api/analysis/me` has `ask {on, admin, spent, limit, left}`.
+  - One question at a time per person, 3 at once site-wide. The question text is never stored or logged.
 - Stage 1b (plan section 9.6) done 2026-12-17. Stage 2b done 2026-12-17. Stage 3 leftovers (saving, downloads) 2026-12-18. Next: stage 4 (optional): a plain-language question turned into an editable recipe (needs an AI API key, Guy's call), charts in embeds, precomputed national views in OVER.
 
 ## Welfare frames layer (`static/js/welfare.js`, key `wf`, findings and design in `docs/welfare-frames.md`)

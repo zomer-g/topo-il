@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import aircraft, analysis, landing, mcp, overtab, places, plugins, radar, router, tagit, weather, xauth
+from server import aircraft, analysis, ask, landing, mcp, overtab, places, plugins, radar, router, tagit, weather, xauth
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -659,7 +659,8 @@ def analysis_page(request: Request):
 def analysis_me(request: Request):
     u = _ana_user(request)
     return JSONResponse({"email": u["email"], "name": u.get("name"), "logout": xauth.logout_url("/"),
-                         "mcp": mcp.origin(request) + "/mcp", "grants": mcp.my_grants(u["email"])}, headers=NOSTORE)
+                         "mcp": mcp.origin(request) + "/mcp", "grants": mcp.my_grants(u["email"]),
+                         "ask": {"on": ask.enabled(), "admin": ask.is_admin(u["email"]), **ask.account(u["email"])}}, headers=NOSTORE)
 
 
 @app.get("/api/analysis/catalog")
@@ -749,6 +750,47 @@ async def analysis_over_fields(request: Request, t: str = ""):
         return JSONResponse({"loading": True, "detail": str(e), "read": e.read, "total": e.total}, status_code=202, headers=NOSTORE)
     except overtab.OverError as e:
         raise HTTPException(400, str(e))
+    return JSONResponse(out, headers=NOSTORE)
+
+
+@app.post("/api/analysis/ask")
+async def analysis_ask(request: Request):
+    """A question in plain words -> an editable recipe (server/ask.py), within the person's budget."""
+    _same_origin(request)
+    u = _ana_user(request)
+    if not _ana_rate(u["email"]):
+        raise HTTPException(429, "יותר מדי בקשות. נסו שוב בעוד דקה.")
+    try:
+        body = json.loads(await request.body() or b"{}")
+    except ValueError:
+        raise HTTPException(400, "JSON לא תקין")
+    try:
+        out = await run_in_threadpool(ask.ask, u["email"], body.get("q"))
+    except ask.AskError as e:
+        raise HTTPException(400, str(e))
+    return JSONResponse(out, headers=NOSTORE)
+
+
+@app.get("/api/analysis/ask/admin")
+def analysis_ask_admin(request: Request):
+    u = _ana_user(request)
+    if not ask.is_admin(u["email"]):
+        raise HTTPException(403, "רק למנהלים")
+    return JSONResponse({"users": ask.users(), "default": ask.default_limit(), "on": ask.enabled()}, headers=NOSTORE)
+
+
+@app.post("/api/analysis/ask/admin")
+async def analysis_ask_admin_set(request: Request):
+    _same_origin(request)
+    u = _ana_user(request)
+    if not ask.is_admin(u["email"]):
+        raise HTTPException(403, "רק למנהלים")
+    try:
+        body = json.loads(await request.body() or b"{}")
+        lim = body.get("limit")
+        out = ask.set_limit(str(body.get("email") or ""), None if lim in (None, "") else float(lim))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e) or "ערך לא תקין")
     return JSONResponse(out, headers=NOSTORE)
 
 

@@ -531,6 +531,54 @@ function saveCurrent() {
 }
 
 // ---------- MCP connections ----------
+// ---------- a question in plain words, turned into steps in the builder (server/ask.py) ----------
+const ils = (x) => Number(x || 0).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function drawLeft(a) {
+  $("ask-left").textContent = a.left > 0 ? `נשארו לכם ${ils(a.left)} ש"ח מתוך ${ils(a.limit)} לשאלות.` : `הגעתם לתקרת השימוש (${ils(a.limit)} ש"ח).`;
+  $("ask-go").disabled = !(a.left > 0);
+}
+async function askQ() {
+  const q = $("ask-q").value.trim();
+  if (q.length < 4) { $("ask-q").focus(); return; }
+  const out = $("ask-out");
+  out.hidden = false; out.classList.remove("err");
+  out.textContent = "מתרגם את השאלה לשלבים... (עד חצי דקה)";
+  $("ask-go").disabled = true;
+  try {
+    const r = await post("/api/analysis/ask", { q });
+    drawLeft(r.account);
+    if (!$("ask-admin").hidden) drawAdmin().catch(() => {});
+    out.textContent = [r.title, r.explain].filter(Boolean).join(": ");
+    if (!r.recipe) { out.classList.add("err"); return; }
+    $("recipe").value = "custom";
+    drawParams(CUSTOM);
+    await builder.set(r.recipe);
+    $("recipe").scrollIntoView({ block: "start", behavior: "smooth" });
+    run();
+  } catch (e) {
+    out.textContent = e.message; out.classList.add("err");
+    api("/api/analysis/me").then((m) => drawLeft(m.ask)).catch(() => {});
+  } finally {
+    if (!$("ask-left").textContent.startsWith("הגעתם")) $("ask-go").disabled = false;
+  }
+}
+async function drawAdmin() {
+  const d = await api("/api/analysis/ask/admin");
+  $("adm-def").textContent = ils(d.default);
+  const when = (t) => (t ? new Date(t * 1000).toLocaleDateString("he-IL") : "");
+  $("adm-tbl").tBodies[0].innerHTML = d.users.map((u) =>
+    `<tr data-e="${esc(u.email)}" data-l="${u.custom ? u.limit : ""}"><td dir="ltr">${esc(u.email)}</td><td>${u.questions}</td><td>${ils(u.spent)}</td><td>${ils(u.limit)}${u.custom ? "" : " (ברירת מחדל)"}</td><td>${when(u.last)}</td></tr>`).join("")
+    || '<tr><td colspan="5">עוד אין שימוש</td></tr>';
+}
+async function adminSet() {
+  try {
+    await post("/api/analysis/ask/admin", { email: $("adm-email").value.trim(), limit: $("adm-limit").value });
+    await drawAdmin();
+    $("adm-set").textContent = "נקבע";
+    setTimeout(() => { $("adm-set").textContent = "קביעה"; }, 1500);
+  } catch (e) { alert(e.message); }
+}
+
 function drawMe(me) {
   $("me").innerHTML = `${esc(me.email)} · <a href="${esc(me.logout)}">יציאה</a>`;
   $("mcp-url").textContent = me.mcp;
@@ -552,6 +600,21 @@ async function init() {
   const [me, cat] = await Promise.all([api("/api/analysis/me"), api("/api/analysis/catalog")]);
   catalog = cat;
   drawMe(me);
+  if (me.ask && me.ask.on) {
+    $("ask-card").hidden = false;
+    drawLeft(me.ask);
+    $("ask-go").onclick = askQ;
+    $("ask-q").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) askQ(); };
+  }
+  if (me.ask && me.ask.admin) {
+    $("ask-admin").hidden = false;
+    $("adm-set").onclick = adminSet;
+    $("adm-tbl").tBodies[0].onclick = (e) => {
+      const tr = e.target.closest("tr[data-e]");
+      if (tr) { $("adm-email").value = tr.dataset.e; $("adm-limit").value = tr.dataset.l; $("adm-limit").focus(); }
+    };
+    drawAdmin().catch(() => {});
+  }
   const q = new URLSearchParams(location.search);
   drawn = decPoly(q.get("a"));
   $("recipe").innerHTML = cat.recipes.map((r) => `<option value="${r.id}">${esc(r.title)}</option>`).join("") +
