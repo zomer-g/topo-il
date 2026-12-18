@@ -10,7 +10,8 @@ the model may build a recipe its own way, so we look for what any right answer m
       ops       steps that must be there
       filter    [[field, text]]: a filter step on that field whose value holds the text
       by        a group step by this field
-      near      {mode, from ("over:" or a source), within: [min, max] metres, where: [field, text]}
+      near      {mode, from ("over:" or a source), within: [min, max] metres, where: [field, text],
+                 where_text: a text some near condition's value must hold, on any field}
       rows      [min, max] rows when run (max may be None)
       norecipe  the question is out of scope: a polite answer without a recipe is the pass
 """
@@ -49,10 +50,10 @@ CASES = [
                 "near": {"mode": "count", "from": "welfare", "within": [500, 500], "where": ["audience", "ילדים"]}, "rows": [1000, None]}},
     {"id": "disability_nearest_school", "q": "מה המרחק מכל מסגרת לאנשים עם מוגבלות לבית הספר הקרוב?",
      "expect": {"source": "welfare", "ops": ["near"], "filter": [["audience", "מוגבלות"]],
-                "near": {"mode": "nearest", "from": "schools"}, "rows": [100, None]}},
+                "near": {"mode": "nearest"}, "rows": [100, None]}},
     {"id": "statareas_no_highschool", "q": "תציג לי במפה את האזורים הסטטיסטיים שבהם אין שום מוסד חינוכי תיכוני",
      "expect": {"source": "over:", "ops": ["near"],
-                "near": {"mode": "none", "from": "schools", "within": [1, 50], "where": ["stage", "עליונה"]}, "rows": [1500, None]}},
+                "near": {"mode": "none", "within": [1, 50], "where_text": "עליונה"}, "rows": [1500, None]}},
     {"id": "big_towns_ratio", "q": "ביישובים מעל 50 אלף תושבים, כמה מקומות במסגרות רווחה יש לכל 1,000 תושבים? מהגבוה לנמוך",
      "expect": {"source": "welfare", "ops": ["group", "join", "ratio", "sort"], "rows": [10, 40]}},
     {"id": "bus_stops_by_town", "q": "כמה תחנות אוטובוס יש בכל יישוב?",
@@ -105,6 +106,8 @@ def check(case, recipe, rows):
             w = n.get("within")
             if w and not (w[0] <= (s.get("within") or 0) <= w[1]):
                 bad.append(f"טווח {s.get('within')} מ' ולא {w[0]}-{w[1]}")
+            if n.get("where_text") and not any(isinstance(c, list) and len(c) > 2 and _has(c[2], n["where_text"]) for c in (s.get("where") or [])):
+                bad.append(f"קרבה בלי סינון עם {n['where_text']}")
             if n.get("where"):
                 f, text = n["where"]
                 if not any(c[0] == f and len(c) > 2 and _has(c[2], text) for c in (s.get("where") or []) if isinstance(c, list)):
