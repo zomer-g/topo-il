@@ -409,15 +409,15 @@ def _near(tb, st, i, same=False):
             row[as_] = round(hits[0][0]) if hits else None
             if take:
                 row[as_ + "_v"] = hits[0][1].get(take) if hits else None
-    dist = f"{int(r):,} מ'"
+    dist = f"{r / 1000:g} ק\"מ" if r >= 1000 else f"{int(r)} מ'"
     if mode in ("none", "any"):
         tb.rows = keep
     elif mode == "count":
-        tb.fields[as_] = (N, what or f"{src_label}: מספר בטווח {dist}"[:60])
+        tb.fields[as_] = (N, what or f"{src_label.split('(')[0].strip()}: מספר עד {dist}"[:60])
         if sum_f:
             tb.fields[as_ + "_sum"] = (N, f"{other.fields[sum_f][1]} בטווח {dist}"[:60])
     else:
-        tb.fields[as_] = (N, what or f"מרחק ל{src_label} הקרוב (מ')"[:60])
+        tb.fields[as_] = (N, what or f"מרחק ל{src_label.split('(')[0].strip()} הקרוב (מ')"[:60])
         if take:
             tb.fields[as_ + "_v"] = (other.fields[take][0], f"{other.fields[take][1]} (הקרוב)"[:60])
     tb.credits += [c for c in other.credits if c not in tb.credits]
