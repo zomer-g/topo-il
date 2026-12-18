@@ -129,7 +129,7 @@ def _one(case):
         return out
     rows, err = None, None
     if a.get("recipe"):
-        for _ in range(20):                      # an OVER layer may still be loading
+        for _ in range(100):                     # an OVER layer may still be copying (up to 5 min)
             try:
                 res = analysis.run(a["recipe"])
             except analysis.Loading:
@@ -140,6 +140,8 @@ def _one(case):
                 break
             rows = res.get("n")
             break
+        else:
+            err = "השכבות עוד נטענו אחרי 5 דקות, לא נבדק מספר השורות"
     fails = check(case, a.get("recipe"), rows)
     if err:
         fails.append(f"הרצה נכשלה: {err}")
