@@ -201,3 +201,6 @@ input[type=file]{font:inherit;font-size:14px}
   #map-bar { order: 0; width: 40px; min-height: 0; padding: 8px 0; writing-mode: vertical-rl; border-bottom: 0; border-inline-start: 1px solid var(--line); }
   #map-bar .mb-ic { display: none; }   /* up and down arrows mean nothing sideways */
 }
+.save-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 4px;padding:8px 10px;background:var(--accent-2, #eef4f6);border-radius:10px}
+.save-form label{font-size:13px;font-weight:600}
+.save-form input{flex:1 1 180px;min-width:0}

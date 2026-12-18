@@ -239,8 +239,17 @@ async function show(result, fit) {
   await drawMap(fit);
 }
 
+// the value the recipe is about goes right after the name column, so it is in sight on phones too
+function orderCols(cols, val) {
+  const i = cols.findIndex((c) => c.id === val);
+  if (i <= 1) return cols;
+  const out = cols.slice();
+  out.splice(1, 0, ...out.splice(i, 1));
+  return out;
+}
+
 function drawTable() {
-  const cols = last.columns, sh = last.recipe.show;
+  const sh = last.recipe.show, cols = orderCols(last.columns, sh.value);
   YEARISH.clear();
   for (const c of cols) if (/שנה/.test(c.label)) YEARISH.add(c.id);
   $("result").hidden = false;
@@ -593,10 +602,20 @@ function drawSaved() {
 function saveCurrent() {
   if (!last) return;
   if (fromFile) { status("ספירה בתוך קובץ לא נשמרת, כי הקובץ נשאר אצלכם. נשמר הניתוח שבחרתם למעלה.", false, $("file-status")); }
+  const f = $("save-form");
+  if (!f.hidden) { f.hidden = true; return; }
+  $("save-name").value = last.recipe.title || "";
+  f.hidden = false;
+  $("save-name").focus();
+  $("save-name").select();
+}
+function saveNamed(e) {
+  e.preventDefault();
+  const name = $("save-name").value.trim().slice(0, 80);
+  if (!name) { $("save-name").focus(); return; }
+  $("save-form").hidden = true;
   toLink();
   const q = location.search.slice(1);
-  const name = (window.prompt("שם לניתוח:", last.recipe.title) || "").trim().slice(0, 80);
-  if (!name) return;
   const a = savedList().filter((s) => s.q !== q);
   a.unshift({ name, q, t: Date.now() });
   try { localStorage.setItem(SAVED, JSON.stringify(a.slice(0, SAVED_MAX))); } catch { status("הדפדפן לא מאפשר לשמור.", true); return; }
@@ -847,6 +866,9 @@ async function init() {
   $("file").onchange = openFile;
   $("copy-link").onclick = copyLink;
   $("save").onclick = saveCurrent;
+  $("save-form").onsubmit = saveNamed;
+  $("save-cancel").onclick = () => { $("save-form").hidden = true; $("save").focus(); };
+  $("save-name").onkeydown = (e) => { if (e.key === "Escape") $("save-cancel").click(); };
   $("dl-csv").onclick = downloadCsv;
   $("dl-geo").onclick = downloadGeo;
   $("saved-list").onclick = (e) => {
