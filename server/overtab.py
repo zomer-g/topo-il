@@ -133,6 +133,28 @@ def status():
 
 
 _status = {}
+_ops = {"t": 0, "v": None}
+BASE_STEPS = {"source", "filter", "within", "join_within", "join", "group", "ratio", "sort", "limit", "select"}
+
+
+def remote_steps():
+    """The step names OVER's engine takes (GET /api/analysis/ops, cached 10 min), so a recipe
+    with a step it does not know yet (near) runs here instead. The PR #140 set when unknown."""
+    now = time.time()
+    if _ops["v"] is not None and now - _ops["t"] < 600:
+        return _ops["v"]
+    v = set(BASE_STEPS)
+    try:
+        d = _get("/analysis/ops", timeout=10)
+        s = d.get("steps") if isinstance(d, dict) else None
+        if isinstance(s, dict):
+            v = set(s)
+        elif isinstance(s, list):
+            v = {x if isinstance(x, str) else (x.get("op") or x.get("name")) for x in s if isinstance(x, (str, dict))}
+    except OverError:
+        pass
+    _ops.update(t=now, v={x for x in v if isinstance(x, str)})
+    return _ops["v"]
 
 
 def _fold(s):
