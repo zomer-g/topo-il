@@ -97,6 +97,10 @@
         <button id="adm-set" type="button">קביעה</button>
       </div>
       <div class="tbl-wrap"><table id="adm-tbl"><thead><tr><th>משתמש</th><th>שאלות</th><th>הוצאה (ש"ח)</th><th>תקרה (ש"ח)</th><th>שימוש אחרון</th></tr></thead><tbody></tbody></table></div>
+      <h3>מבחן קבוע לשאלות חופשיות</h3>
+      <p class="fine">אוסף שאלות קבוע עם בדיקות, כדי לראות שהתרגום עדיין עובד אחרי שינוי. השאלות רצות אחת אחרי השנייה בשרת, על חשבון נפרד ולא על התקרה שלכם, ולוקחות כמה דקות.</p>
+      <div class="row"><button id="bench-go" type="button">הרצת המבחן</button> <span id="bench-status" class="fine" role="status"></span></div>
+      <div class="tbl-wrap"><table id="bench-tbl"><thead><tr><th></th><th>שאלה</th><th>שורות</th><th>מה לא עבר</th><th>שניות</th><th></th></tr></thead><tbody></tbody></table></div>
     </section>
     <section class="card" id="mcp">
       <h2>חיבור ל-Claude ולכלי AI אחרים (MCP)</h2>
@@ -106,6 +110,8 @@
       <ul id="grants" class="grants"></ul>
     </section>
   </main>
+  <div id="split" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="map-pane"
+       aria-label="גבול בין הניתוח למפה: גוררים או לוחצים על החצים כדי לשנות את הרוחב, לחיצה כפולה מחזירה לחצי" title="גוררים כדי לשנות את רוחב המפה. לחיצה כפולה: חצי חצי"></div>
   <aside id="map-pane" aria-label="מפה"><div id="map"></div></aside>
 </div>
 <script src="/static/sdk/omap-embed.js"></script>

@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import aircraft, analysis, ask, landing, mcp, overtab, places, plugins, radar, router, tagit, weather, xauth
+from server import aircraft, analysis, ask, ask_bench, landing, mcp, overtab, places, plugins, radar, router, tagit, weather, xauth
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -802,6 +802,38 @@ async def analysis_ask_admin_set(request: Request):
     except (ValueError, TypeError) as e:
         raise HTTPException(400, str(e) or "ערך לא תקין")
     return JSONResponse(out, headers=NOSTORE)
+
+
+def _ask_admin(request):
+    u = _ana_user(request)
+    if not ask.is_admin(u["email"]):
+        raise HTTPException(403, "רק למנהלים")
+    return u
+
+
+@app.get("/api/analysis/ask/bench")
+def analysis_ask_bench(request: Request, run: str = ""):
+    """The benchmark of free questions (server/ask_bench.py): its questions and the last run, admins only."""
+    _ask_admin(request)
+    return JSONResponse({"cases": ask_bench.cases(), "run": ask_bench.status(run or None), "on": ask.enabled()}, headers=NOSTORE)
+
+
+@app.post("/api/analysis/ask/bench")
+async def analysis_ask_bench_start(request: Request):
+    _same_origin(request)
+    _ask_admin(request)
+    if not ask.enabled():
+        raise HTTPException(400, "אין מפתח למודל")
+    try:
+        body = json.loads(await request.body() or b"{}")
+    except ValueError:
+        body = {}
+    only = [str(x) for x in (body.get("only") or [])][:50] or None
+    try:
+        rid = ask_bench.start(only)
+    except ask.AskError as e:
+        raise HTTPException(409, str(e))
+    return JSONResponse({"run": rid}, status_code=202, headers=NOSTORE)
 
 
 @app.post("/api/analysis/grants/{gid}/delete")
