@@ -601,7 +601,9 @@ def run(recipe):
     clean = [{c["id"]: _round(r.get(c["id"])) for c in cols} for r in rows]
     geo = None
     if "lng" in tb.fields:
-        feats = [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(r["lng"], 5), round(r["lat"], 5)]},
+        shapes = True                     # an area layer's rows carry their outline (_g): drawn instead of points
+        feats = [{"type": "Feature",
+                  "geometry": r["_g"] if shapes and r.get("_g") else {"type": "Point", "coordinates": [round(r["lng"], 5), round(r["lat"], 5)]},
                   "properties": {**clean[k], "_i": k}} for k, r in enumerate(rows) if r.get("lng") is not None]
         geo = {"type": "FeatureCollection", "features": feats}
     return {"columns": cols, "rows": clean, "geo": geo, "credits": tb.credits, "n": total,

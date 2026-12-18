@@ -234,6 +234,56 @@ def _point(g):
     return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
 
 
+def _thin(ring, tol):
+    """Douglas-Peucker on one ring of [lng, lat], rounded to 5 decimals; None when it collapses."""
+    pts = [p for p in ring if isinstance(p, list) and len(p) >= 2 and all(isinstance(v, (int, float)) for v in p[:2])]
+    if len(pts) < 4:
+        return None
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        a, b = stack.pop()
+        ax, ay = pts[a][0], pts[a][1]
+        bx, by = pts[b][0], pts[b][1]
+        dx, dy = bx - ax, by - ay
+        L = (dx * dx + dy * dy) ** 0.5
+        far, at = 0.0, -1
+        for k in range(a + 1, b):
+            px, py = pts[k][0], pts[k][1]
+            d = abs(dy * (px - ax) - dx * (py - ay)) / L if L else ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+            if d > far:
+                far, at = d, k
+        if at > 0 and far > tol:
+            keep[at] = True
+            stack += [(a, at), (at, b)]
+    out = [[round(p[0], 5), round(p[1], 5)] for p, k in zip(pts, keep) if k]
+    if len(out) < 4:
+        return None
+    if len(out) > 300:                              # a huge outline: every n-th point
+        out = out[:-1:len(out) // 299 + 1] + [out[-1]]
+    if out[0] != out[-1]:
+        out.append(out[0])
+    return out
+
+
+def _shape(g, tol=0.0002):
+    """A polygon layer's outline, thinned (about 20 m) for drawing on the analysis map, or None."""
+    if not isinstance(g, dict) or g.get("type") not in ("Polygon", "MultiPolygon"):
+        return None
+    polys = [g.get("coordinates")] if g["type"] == "Polygon" else (g.get("coordinates") or [])
+    out = []
+    for poly in polys[:20]:
+        if not isinstance(poly, list) or not poly:
+            continue
+        outer = _thin(poly[0], tol)
+        if outer:
+            out.append([outer] + [h for h in (_thin(r, tol) for r in poly[1:5]) if h])
+    if not out:
+        return None
+    return {"type": "Polygon", "coordinates": out[0]} if len(out) == 1 else {"type": "MultiPolygon", "coordinates": out}
+
+
 def _number(v):
     if isinstance(v, bool):
         return None
@@ -386,10 +436,10 @@ def _read(t, r, st):
     for f in feats[:MAX_ROWS]:
         p = f.get("properties") or {}
         x, y = _point(f.get("geometry"))
-        raw.append((p, x, y))
+        raw.append((p, x, y, _shape(f.get("geometry"))))
     fields = {}
     for k in cols:
-        vals = [p.get(k) for p, _, _ in raw if p.get(k) not in (None, "")]
+        vals = [p.get(k) for p, _, _, _ in raw if p.get(k) not in (None, "")]
         nums = sum(1 for v in vals if _number(v) is not None)
         isnum = bool(vals) and nums >= 0.9 * len(vals)
         label = str(labels.get(k) or k)[:80]
@@ -397,9 +447,11 @@ def _read(t, r, st):
     if not cols:
         raise OverError("בשכבה אין שדות לניתוח.")
     rows = []
-    for p, x, y in raw:
+    for p, x, y, g in raw:
         row = {"lng": round(x, 6) if isinstance(x, (int, float)) else None,
                "lat": round(y, 6) if isinstance(y, (int, float)) else None}
+        if g:
+            row["_g"] = g                           # the outline, drawn instead of the point (not a field)
         for k, cid in ids.items():
             v = p.get(k)
             if fields[cid][0] == "number":
