@@ -184,3 +184,20 @@ input[type=file]{font:inherit;font-size:14px}
 .map-key .mk-ends { display: flex; justify-content: space-between; margin: 2px 0 4px; color: #4b5563; }
 .map-key .mk-w { color: #374151; }
 @media (max-width: 820px) { .map-key { max-width: 210px; padding: 6px 8px; font-size: 12px; bottom: 24px; } .map-key .mk-w { display: none; } }
+
+/* phones: a bar under the map hides and shows it (the card's "מפה" button scrolls away) */
+#map-bar { display: none; }
+@media (max-width: 820px) {
+  #map-bar { display: flex; order: -1; flex: none; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 12px;
+    border: 0; border-radius: 0; border-bottom: 1px solid var(--line); background: #eef3f5; color: var(--accent); font-size: 15px; font-weight: 600; }
+  #map-bar .mb-ic { font-size: 11px; }
+  #wrap:not(.map-on) #map-bar { background: var(--accent-2); }
+  #map-toggle { display: none; }
+  html.typing #map-bar { display: none; }
+}
+@media (max-width: 820px) and (orientation: landscape) and (max-height: 520px) {
+  /* on its side the bar stands between the controls and the map */
+  #map-pane { order: 1; }
+  #map-bar { order: 0; width: 40px; min-height: 0; padding: 8px 0; writing-mode: vertical-rl; border-bottom: 0; border-inline-start: 1px solid var(--line); }
+  #map-bar .mb-ic { display: none; }   /* up and down arrows mean nothing sideways */
+}
