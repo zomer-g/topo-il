@@ -92,11 +92,18 @@ function toLink() {
 }
 
 // ---------- run ----------
-async function run() {
+// every run gets a number; a newer run, or a free question, makes an older one's answer and
+// its "the layer is loading, ask again" loop go quiet
+let runSeq = 0, waiting = false;
+function stopRuns() { runSeq++; waiting = false; clearTimeout(retryTimer); clearTimeout(runTimer); loadTries = 0; $("run").disabled = false; }
+async function run(again) {
+  const seq = again === true ? runSeq : ++runSeq;
+  if (again !== true) { clearTimeout(retryTimer); loadTries = 0; }
   const rec = current();
   if (rec.area === "required" && !$("area").value) $("area").value = drawn ? "drawn" : "view";
   $("run").disabled = true;
-  status("מריץ...");
+  if (!waiting) status("מריץ...");
+  waiting = false;
   try {
     if (rec.id === "custom" && !(builder && builder.ready())) { status("בחרו מקור כדי להתחיל."); return; }
     const body = rec.id === "custom" ? { recipe: builder.recipe() } : { recipe_id: rec.id, params: params() };
@@ -111,24 +118,27 @@ async function run() {
     fromFile = false;
     if (rec.id === "custom") toLink();   // a built recipe stays in the link even when it fails to run
     const res = await post("/api/analysis/run", body);
-    if (res.loading) { waitAndRetry(res, run); return; }
+    if (seq !== runSeq) return;                      // a newer run or a question took over
+    if (res.loading) { waitAndRetry(res, () => { if (seq === runSeq) run(true); }); return; }
     if (rec.id === "custom") res.recipe = { id: "custom", title: builder.title(), show: builder.show(), steps: body.recipe.steps };
     loadTries = 0;
     show(res, a !== "view");
     status(`${num(last.n)} שורות, ${last.ms} אלפיות שנייה.`);
     toLink();
   } catch (e) {
-    status(e.message, true);
+    if (seq === runSeq) status(e.message, true);
   } finally {
-    $("run").disabled = false;
+    if (seq === runSeq && !waiting) $("run").disabled = false;
   }
 }
 // an OVER layer is read in the background the first time (server/overtab.py): ask again until it is in
-let loadTries = 0;
+let loadTries = 0, retryTimer = null;
 function waitAndRetry(res, again) {
-  if (++loadTries > 80) { loadTries = 0; status("השכבה עדיין נטענת. נסו שוב בעוד כמה דקות.", true); return; }
-  status(res.detail || "השכבה נטענת...");
-  setTimeout(again, 3000);
+  if (++loadTries > 80) { loadTries = 0; waiting = false; status("השכבה עדיין נטענת. נסו שוב בעוד כמה דקות.", true); return; }
+  waiting = true;                                    // the run button stays off and the line steady until it is in
+  const pct = res.total ? ` (${Math.round((100 * (res.read || 0)) / res.total)}%)` : "";
+  status((res.detail || "קורא שכבה מגרסאות לעם...") + pct);
+  retryTimer = setTimeout(again, 3000);
 }
 
 // ---------- OVER layers: search, then the layer's fields ----------
@@ -544,6 +554,10 @@ async function askQ() {
   out.hidden = false; out.classList.remove("err");
   out.textContent = "מתרגם את השאלה לשלבים... זה לוקח לרוב חצי דקה עד דקה וחצי.";
   $("ask-go").disabled = true;
+  stopRuns();
+  const card = $("recipe-card");
+  card.classList.add("pending");
+  status("השלבים של השאלה יופיעו כאן כשהתרגום יסתיים.");
   try {
     const { job } = await post("/api/analysis/ask", { q });
     let r = null;
@@ -564,9 +578,14 @@ async function askQ() {
     $("recipe").value = "custom";
     drawParams(CUSTOM);
     await builder.set(r.recipe);
+    card.classList.remove("pending");
+    $("recipe-lbl").textContent = "השלבים שנבנו מהשאלה (אפשר לשנות כל שלב)";
     $("recipe").scrollIntoView({ block: "start", behavior: "smooth" });
+    clearTimeout(runTimer);
     run();
   } catch (e) {
+    card.classList.remove("pending");
+    status("");
     out.textContent = e.message; out.classList.add("err");
     api("/api/analysis/me").then((m) => drawLeft(m.ask)).catch(() => {});
   } finally {
@@ -638,6 +657,8 @@ async function init() {
   if (q.get("m") === "0") { $("wrap").classList.remove("map-on"); $("map-toggle").setAttribute("aria-pressed", "false"); }
 
   $("recipe").onchange = () => {
+    stopRuns();
+    $("recipe-lbl").textContent = "ניתוח מוכן";
     drawParams(current());
     if ($("ov-pick")) { status("חפשו שכבה ובחרו אותה מהרשימה."); $("ov-q").focus(); return; }
     run();

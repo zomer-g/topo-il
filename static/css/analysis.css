@@ -93,3 +93,5 @@ input[type=file]{font:inherit;font-size:14px}
 .ask-out.err { background: #fdf0ee; color: #8a2a17; }
 #adm-tbl tbody tr { cursor: pointer; }
 @media (max-width: 600px) { .ask-row { flex-wrap: wrap; } .ask-row button { width: 100%; } }
+#recipe-card.pending > :not(#status) { opacity: .4; pointer-events: none; }
+#recipe-card.pending #status { font-weight: 600; }
