@@ -312,25 +312,44 @@ function boundsOf(coords) {
   const xs = coords.map((c) => c[0]), ys = coords.map((c) => c[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
+// the map's key: what a mark is, what its colour says (low to high), and how many are drawn
+function drawKey(feats, sh, col, cuts) {
+  const el = $("map-key");
+  if (!feats.length || last.styled) { el.hidden = true; return; }
+  const areas = feats.some((f) => f.geometry.type !== "Point");
+  const vcol = last.columns.find((c) => c.id === sh.value);
+  const what = `${areas ? "כל שטח" : "כל נקודה"} היא שורה בטבלה${last.rows.length > feats.length ? ` (מוצגות ${num(feats.length)} הראשונות)` : ""}. לחיצה מסמנת אותה בטבלה.`;
+  let scale = "";
+  if (vcol && cuts) {
+    scale = `<div class="mk-t">${esc(vcol.label)}</div><div class="mk-ramp">${RAMP.map((c) => `<i style="background:${c}"></i>`).join("")}</div>` +
+      `<div class="mk-ends"><span>נמוך ${esc(fmt(cuts[0]))}</span><span>גבוה ${esc(fmt(cuts[1]))}</span></div>`;
+  }
+  el.innerHTML = `${scale}<div class="mk-w">${what}</div>`;
+  el.hidden = false;
+}
 async function drawMap(fit) {
   if (!map || !last) return;
-  if (!last.geo || last.recipe.show.nomap) { await map.removeGeoJSON("ana").catch(() => {}); return; }
+  if (!last.geo || last.recipe.show.nomap) { $("map-key").hidden = true; await map.removeGeoJSON("ana").catch(() => {}); return; }
   const sh = last.recipe.show;
-  let feats;
-  if (last.styled) feats = last.geo.features.slice(0, 1500);
+  let feats, cuts = null;
+  // the label: the first text column (a name), else the first column
+  const name = (last.columns.find((c) => c.type !== "number") || last.columns[0] || {}).id;
+  if (last.styled) feats = last.geo.features.slice(0, 2000);
   else {
-    const col = classes(last.rows.map((r) => r[sh.value]));
+    const vals = last.rows.map((r) => r[sh.value]).filter((v) => typeof v === "number");
+    const col = classes(vals);
+    if (vals.length && Math.min(...vals) !== Math.max(...vals)) cuts = [Math.min(...vals), Math.max(...vals)];
     const smax = Math.max(1, ...last.rows.map((r) => r[sh.size]).filter((v) => typeof v === "number"));
-    const label = last.columns[0]?.id;
-    feats = last.geo.features.slice(0, 1500).map((f) => {
+    feats = last.geo.features.slice(0, 2000).map((f) => {
       const p = f.properties;
       const s = typeof p[sh.size] === "number" ? p[sh.size] : 0;
-      const props = { [label]: p[label], _i: p._i, _c: col(p[sh.value]) };
-      if (f.geometry.type === "Point") props._r = 4 + 14 * Math.sqrt(s / smax);
+      const props = { _l: name != null && p[name] != null ? String(p[name]).slice(0, 40) : "", _i: p._i, _c: cuts ? col(p[sh.value]) : "#e9806b" };
+      if (f.geometry.type === "Point") props._r = cuts ? 4 + 14 * Math.sqrt(s / smax) : 6;
       return { type: "Feature", geometry: f.geometry, properties: props };
     });
   }
-  await map.addGeoJSON("ana", { type: "FeatureCollection", features: feats }, { label: last.styled ? "name" : last.columns[0]?.id, opacity: 0.55, width: 1.2, color: "#044E66" });
+  drawKey(feats, sh, null, cuts);
+  await map.addGeoJSON("ana", { type: "FeatureCollection", features: feats }, { label: last.styled ? "name" : "_l", opacity: 0.6, width: 1, color: "#044E66" });
   if (fit && feats.length) {
     const pts = feats.flatMap((f) => (f.geometry.type === "Point" ? [f.geometry.coordinates] : f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates.flatMap((p) => p[0])));
     const b = boundsOf(pts);
@@ -355,6 +374,11 @@ function mark(i, fly) {
   if (fly && map && last.geo) {
     const f = last.geo.features.find((x) => x.properties._i === i);
     if (f && f.geometry.type === "Point") map.flyTo({ lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], zoom: 12 });
+    else if (f) {                                    // an area: fit its outline
+      const ring = f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates.flatMap((p) => p[0]);
+      const b = boundsOf(ring);
+      if (b[0] < b[2] && b[1] < b[3]) map.fitBounds(b, { padding: 60, maxZoom: 15 });
+    }
   }
 }
 
