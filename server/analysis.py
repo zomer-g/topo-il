@@ -317,6 +317,9 @@ def _run_over(recipe):
         return None
     if not {st.get("op") for st in steps} <= overtab.remote_steps():
         return None                                   # a step OVER does not run yet (near): here
+    if (any(st.get("op") == "near" for st in steps) and not overtab.near_area_edge()
+            and overtab.is_area(str(steps[0]["from"])[5:])):
+        return None                                   # OVER measures areas from the middle: here
     try:
         out = overtab.run_remote(recipe)
     except overtab.Unavailable:

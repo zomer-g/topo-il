@@ -76,6 +76,12 @@ export async function load(box, p) {
   let list;
   try {
     let r = await fetch(`${base}/registers`);
+    // /registers has its own one-second budget and answers 503 when busy (OVER PR #150):
+    // ask again twice before falling back to the slow /layers
+    for (let i = 0; i < 2 && r.status === 503 && alive(); i++) {
+      await new Promise((ok) => setTimeout(ok, 1200));
+      r = await fetch(`${base}/registers`);
+    }
     // gush maps (גושים shape, תת"ג...) match every parcel of the gush: a map layer with no row
     // on the parcel itself is left out (OVER drops them too once its block_layer rule covers them)
     if (r.ok) list = ((await r.json()).data || []).filter((c) => c.hits > 0 && !(c.hits_parcel === 0 && c.has_geometry));
