@@ -26,7 +26,7 @@ const short = (l) => String(l || "").replace(/\s*\(.*$/, "").slice(0, 34);
 const metres = (d) => (d >= 1000 ? `${(d / 1000).toLocaleString("he-IL")} ק"מ` : `${d} מ'`);
 
 export function encode(rec) {
-  const bytes = new TextEncoder().encode(JSON.stringify({ steps: rec.steps }));
+  const bytes = new TextEncoder().encode(JSON.stringify(rec.show ? { steps: rec.steps, show: rec.show } : { steps: rec.steps }));
   let bin = "";
   for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -49,6 +49,8 @@ export function create(root, opts) {
   let src = null;          // { id, label, fields: [{id, type, label}] }
   let steps = [];          // the steps after the source
   let ovTimer = null, jqTimer = null;
+  let hint = null;         // how to show the result, from a free question or a link ({value, size, scale}); gone once a step changes
+  const changed = () => { hint = null; opts.onChange(); };
   const other = {};        // "over:<t>" -> { label, fields } of layers a spatial step reads
 
   const fieldsOf = (sid) => (builtIn[sid] ? builtIn[sid].fields : other[sid] ? other[sid].fields : src && src.id === sid ? src.fields : []);
@@ -383,7 +385,7 @@ export function create(root, opts) {
         delete st.where; delete st.sum; delete st.take;
         nearFix(st, new Map([...fieldsAt(i)].filter(([k]) => k !== st.as)));
         draw();
-        opts.onChange();
+        changed();
         return;
       }
       if (el.dataset.p === "jfrom") {
@@ -397,7 +399,7 @@ export function create(root, opts) {
         const name = o.fields.find((f) => f.type !== "number" && /שם|שכונ|אזור|יישוב|ישוב|רשות/.test(f.label)) || o.fields.find((f) => f.type !== "number") || o.fields[0];
         st.fields = name ? [name.id] : [];
         draw();
-        opts.onChange();
+        changed();
         return;
       }
       if (el.id === "b-src") {
@@ -413,7 +415,7 @@ export function create(root, opts) {
         edit(Number(li.dataset.i), el.dataset.p, el);
         draw();
       }
-      if (src) opts.onChange();
+      if (src) changed();
     } catch (err) { opts.status(err.message, true); }
   });
   root.addEventListener("click", (e) => {
@@ -428,7 +430,7 @@ export function create(root, opts) {
       edit(Number(b.closest(".b-step").dataset.i), b.dataset.p, b);
     } else return;
     draw();
-    opts.onChange();
+    changed();
   });
 
   return {
@@ -439,7 +441,7 @@ export function create(root, opts) {
         if (st.op === "near" && st.where && (st.where[0][2] ?? "") === "") delete st.where;   // no value typed yet
         return st;
       });
-      return { steps: [{ op: "source", from: src.id }, ...out] };
+      return hint ? { steps: [{ op: "source", from: src.id }, ...out], show: hint } : { steps: [{ op: "source", from: src.id }, ...out] };
     },
     // what the result should show: the last number a step added, sized by a count
     show() {
@@ -457,6 +459,7 @@ export function create(root, opts) {
       await pickSource(s0.from);
       steps = rec.steps.slice(1).filter((s) => s && s.op !== "within" && s.op !== "source").map((s) => JSON.parse(JSON.stringify(s)));
       for (const st of steps) if ((st.op === "join_within" || st.op === "near") && st.from?.startsWith("over:")) await loadOther(st.from).catch(() => {});
+      hint = rec.show && typeof rec.show === "object" ? rec.show : null;
       draw();
     },
     draw,
