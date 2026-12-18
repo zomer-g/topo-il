@@ -698,7 +698,8 @@ async def analysis_run(request: Request):
             out = await run_in_threadpool(analysis.run, rec)
     except analysis.Loading as e:
         # an OVER table is being read in the background (server/overtab.py): the page asks again
-        return JSONResponse({"loading": True, "detail": str(e), "read": e.read, "total": e.total}, status_code=202, headers=NOSTORE)
+        return JSONResponse({"loading": True, "detail": str(e), "read": e.read, "total": e.total,
+                             "layers": e.layers, "why": e.why}, status_code=202, headers=NOSTORE)
     except analysis.RecipeError as e:
         raise HTTPException(400, str(e))
     return JSONResponse(out, headers=NOSTORE)
