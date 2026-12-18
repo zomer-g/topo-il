@@ -82,7 +82,10 @@ class RemoteBusy(OverError):
 def run_remote(recipe):
     """Run a recipe on OVER (POST /api/analysis/run). Raises OverError with a Hebrew message,
     RemoteBusy (503, ask again), or Unavailable when we may not use the endpoint."""
-    body = json.dumps({"steps": recipe["steps"]}, ensure_ascii=False).encode("utf-8")
+    req_body = {"steps": recipe["steps"]}
+    if shape_ok():                                 # outlines for area rows (OVER PR #147)
+        req_body["geometry"] = "shape"
+    body = json.dumps(req_body, ensure_ascii=False).encode("utf-8")
     h = {"User-Agent": "omap-analysis (omap.org.il)", "Accept": "application/json",
          "Content-Type": "application/json", "X-API-Key": os.environ.get("OVER_API_KEY", "")}
     req = urllib.request.Request(f"{API}/analysis/run", data=body, headers=h, method="POST")
@@ -144,8 +147,10 @@ def remote_steps():
     if _ops["v"] is not None and now - _ops["t"] < 600:
         return _ops["v"]
     v = set(BASE_STEPS)
+    _ops["d"] = {}
     try:
         d = _get("/analysis/ops", timeout=10)
+        _ops["d"] = d if isinstance(d, dict) else {}
         s = d.get("steps") if isinstance(d, dict) else None
         if isinstance(s, dict):
             v = set(s)
@@ -155,6 +160,44 @@ def remote_steps():
         pass
     _ops.update(t=now, v={x for x in v if isinstance(x, str)})
     return _ops["v"]
+
+
+def _opts():
+    remote_steps()
+    d = _ops.get("d") or {}
+    o = d.get("options")
+    return d, set(o) if isinstance(o, list) else set()
+
+
+def shape_ok():
+    """OVER returns area outlines when asked ("geometry": "shape", OVER PR #147)."""
+    return "geometry:shape" in _opts()[1]
+
+
+def near_area_edge():
+    """OVER's near measures an area row from its edge, as ours does. Until it says so (an option
+    "near:area_edge", or "area_edge": true on near in steps or at the top), near on an area
+    layer runs here."""
+    d, o = _opts()
+    if "near:area_edge" in o:
+        return True
+    s = d.get("steps")
+    n = s.get("near") if isinstance(s, dict) else next((x for x in s if isinstance(x, dict) and (x.get("op") or x.get("name")) == "near"), None) if isinstance(s, list) else None
+    return bool((isinstance(n, dict) and n.get("area_edge")) or (isinstance(d.get("near"), dict) and d["near"].get("area_edge")))
+
+
+_gtypes = {}
+
+
+def is_area(t):
+    """True when an OVER layer is polygons (geo-info, cached for the process)."""
+    if t not in _gtypes:
+        try:
+            g = str(describe(t).get("geometry") or "")
+        except OverError:
+            g = ""
+        _gtypes[t] = "POLYGON" in g.upper()
+    return _gtypes[t]
 
 
 def _fold(s):
