@@ -370,9 +370,26 @@ def sdk_v1():
                         headers={"Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})
 
 
+def _ops(request, need=True):
+    # operator-only routes (security review L5, L6): the header X-Ops-Token equal to the secret
+    # OPS_TOKEN, or a signed-in admin (ASK_ADMINS). need=False: allowed while OPS_TOKEN is unset
+    # (the uploads, which UPLOAD_ALLOW already guards), so nothing breaks before it is set.
+    tok = os.environ.get("OPS_TOKEN", "").strip()
+    got = request.headers.get("x-ops-token", "")
+    if tok and got and secrets.compare_digest(got.encode(), tok.encode()):
+        return
+    if not tok and not need:
+        return
+    u = xauth.user(request)
+    if u and not u.get("denied") and ask.is_admin(u["email"]):
+        return
+    raise HTTPException(403, "operators only")
+
+
 @app.get("/api/embed/stats")
-def embed_stats():
+def embed_stats(request: Request):
     # loads of /embed per host site and day (UTC), since the server started
+    _ops(request)
     return EMBED_HITS
 
 
@@ -548,6 +565,13 @@ button{{background:#065B76;color:#fff;border:0}} a{{background:#E8F5F9;color:#06
 <div class="row">{btn}<a href="https://omap.org.il/">חזרה למפה</a></div></main></body></html>"""
 
 
+def client_ip(request):
+    # the address the xhostd proxy saw: the right-most X-Forwarded-For entry (the proxy appends
+    # it), never the left-most, which the client may write itself (security review M2)
+    xff = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",") if p.strip()]
+    return xff[-1] if xff else (request.client.host if request.client else "")
+
+
 @app.get("/api/tagit/file/{doc_id}")
 def tagit_file(doc_id: int, request: Request):
     # the original file of one TAG-IT document: a redirect to a signed link that opens it
@@ -555,9 +579,8 @@ def tagit_file(doc_id: int, request: Request):
     # Only documents our layers show, with a per-address and a daily limit (file_guard).
     if doc_id <= 0:
         return Response("bad id", status_code=400)
-    ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip() or (request.client.host if request.client else "")
     try:
-        tagit.file_guard(doc_id, ip)
+        tagit.file_guard(doc_id, client_ip(request))
         url = tagit.file_link(doc_id)
     except tagit.FileError as e:
         return HTMLResponse(_tagit_error_page(e.status), status_code=e.status,
@@ -569,6 +592,12 @@ def tagit_file(doc_id: int, request: Request):
 # ── analysis workspace and MCP, behind xhostd's sign-in (docs/analysis-workspace-research.md, 9) ──
 
 ANA_LIMITS = {}          # email -> [times], 30 runs a minute and 2,000 a day per person
+
+
+def _slotted(who, fn, *args):
+    # one running recipe per person and a few at once on the server (analysis.slot, security review H1)
+    with analysis.slot(who):
+        return fn(*args)
 
 
 def _ana_rate(email):
@@ -691,13 +720,13 @@ async def analysis_run(request: Request):
         area = {"polygon": body["polygon"]}
     try:
         if body.get("recipe_id"):
-            out = await run_in_threadpool(analysis.run_recipe, str(body["recipe_id"]), body.get("params") or {}, area)
+            out = await run_in_threadpool(_slotted, u["email"], analysis.run_recipe, str(body["recipe_id"]), body.get("params") or {}, area)
             steps, hint = out["recipe"].get("steps"), out["recipe"].get("show")
         else:
             rec = body.get("recipe") or {}
             if area and isinstance(rec, dict) and isinstance(rec.get("steps"), list) and rec["steps"]:
                 rec = dict(rec, steps=[rec["steps"][0], dict(area, op="within"), *rec["steps"][1:]])
-            out = await run_in_threadpool(analysis.run, rec)
+            out = await run_in_threadpool(_slotted, u["email"], analysis.run, rec)
             steps, hint = rec.get("steps"), rec.get("show")
         if not out.get("styled"):
             # colour, size and scale, town areas and the grey rest (analysis.present)
@@ -732,7 +761,7 @@ async def analysis_context(request: Request):
         rec = dict(rec, steps=[rec["steps"][0], dict(area, op="within"), *rec["steps"][1:]])
     try:
         analysis.validate(rec)
-        out = await run_in_threadpool(analysis.context, rec)
+        out = await run_in_threadpool(_slotted, u["email"], analysis.context, rec)
     except analysis.Loading as e:
         return JSONResponse({"loading": True, "detail": str(e)}, status_code=202, headers=NOSTORE)
     except analysis.RecipeError as e:
@@ -913,7 +942,7 @@ async def mcp_register(request: Request):
         body = json.loads(await request.body() or b"{}")
     except ValueError:
         body = {}
-    code, out = mcp.register(body if isinstance(body, dict) else {})
+    code, out = mcp.register(body if isinstance(body, dict) else {}, client_ip(request))
     return _cors(JSONResponse(out, status_code=code, headers=NOSTORE))
 
 
@@ -928,7 +957,9 @@ def mcp_authorize(request: Request):
         return RedirectResponse(xauth.login_url("/mcp/oauth/authorize?" + request.url.query), status_code=303, headers=NOSTORE)
     if u.get("denied"):
         return HTMLResponse(mcp.page("אין הרשאה", f"<h1>אין הרשאה</h1><p>{escape(u['email'])} לא ברשימת המורשים לניתוח.</p>"), status_code=403, headers=NOSTORE)
-    return HTMLResponse(mcp.consent_page(q, u), headers=NOSTORE)
+    # no script at all on the consent page, and no framing (security review M1)
+    return HTMLResponse(mcp.consent_page(q, u), headers={**NOSTORE, "Content-Security-Policy":
+                        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'"})
 
 
 @app.post("/mcp/oauth/authorize")
@@ -976,9 +1007,9 @@ async def mcp_post(request: Request):
         return _cors(JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400))
     base = mcp.origin(request)
     if isinstance(msg, list):
-        out = [a for a in [await run_in_threadpool(mcp.handle, m, gid, g, base) for m in msg[:20]] if a]
+        out = [a for a in [await run_in_threadpool(mcp.handle, m, gid, g, base, _ana_rate) for m in msg[:20]] if a]
     else:
-        out = await run_in_threadpool(mcp.handle, msg, gid, g, base)
+        out = await run_in_threadpool(mcp.handle, msg, gid, g, base, _ana_rate)
     if not out:
         return _cors(Response(status_code=202))
     return _cors(JSONResponse(out, headers=NOSTORE))
@@ -993,9 +1024,10 @@ def mcp_get(request: Request):
 
 
 @app.get("/api/status/mem")
-def mem_status():
+def mem_status(request: Request):
     # this process's memory (Linux /proc): now and its peak, plus what /tmp holds, which may
     # be RAM in the container; a deploy overlaps two such processes for a short while
+    _ops(request)
     out = {}
     try:
         with open("/proc/self/status") as f:
@@ -1215,7 +1247,8 @@ def _incoming(name, key):
     return key
 
 @app.post("/upload/{name}/start")
-def up_start(name: str):
+def up_start(name: str, request: Request):
+    _ops(request, need=False)
     if name not in allowed() or not NAME_RE.match(name):
         raise HTTPException(403, "not allowed")
     key = f"incoming/{name}.{secrets.token_hex(16)}"
@@ -1224,6 +1257,7 @@ def up_start(name: str):
 
 @app.put("/upload/{name}/part")
 async def up_part(name: str, upload_id: str, n: int, key: str, request: Request):
+    _ops(request, need=False)
     key = _incoming(name, key)
     if not 1 <= n <= 10000:
         raise HTTPException(400, "bad part number")
@@ -1239,12 +1273,20 @@ async def up_part(name: str, upload_id: str, n: int, key: str, request: Request)
 
 @app.post("/upload/{name}/finish")
 async def up_finish(name: str, upload_id: str, key: str, request: Request):
+    _ops(request, need=False)
     key = _incoming(name, key)
     exp = allowed()[name]
-    parts = (await request.json())["parts"]
     c = s3()
-    c.complete_multipart_upload(Bucket=bucket(), Key=key, UploadId=upload_id,
-        MultipartUpload={"Parts": [{"ETag": p["etag"], "PartNumber": p["n"]} for p in parts]})
+    try:
+        parts = (await request.json())["parts"]
+        c.complete_multipart_upload(Bucket=bucket(), Key=key, UploadId=upload_id,
+            MultipartUpload={"Parts": [{"ETag": p["etag"], "PartNumber": p["n"]} for p in parts]})
+    except Exception:
+        try:      # leave no half upload behind in storage
+            c.abort_multipart_upload(Bucket=bucket(), Key=key, UploadId=upload_id)
+        except Exception:
+            pass
+        raise HTTPException(400, "upload could not be completed, discarded")
     h = hashlib.sha256()
     for chunk in c.get_object(Bucket=bucket(), Key=key)["Body"].iter_chunks(1 << 20):
         h.update(chunk)
@@ -1256,7 +1298,8 @@ async def up_finish(name: str, upload_id: str, key: str, request: Request):
     return {"ok": True, "name": name, "key": _dest(name)}
 
 @app.get("/api/files")
-def files():
+def files(request: Request):
+    _ops(request)
     out = []
     for prefix in ("tiles/", "routing/", "downloads/", "places/"):
         r = s3().list_objects_v2(Bucket=bucket(), Prefix=prefix)

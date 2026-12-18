@@ -38,6 +38,11 @@ def default_limit():
     return _f("ASK_LIMIT_ILS", 0.5)
 
 
+def daily_cap():
+    # the whole site's spending a UTC day, whatever the number of accounts (security review M3)
+    return _f("ASK_DAILY_ILS", 20.0)
+
+
 def enabled():
     return bool(os.environ.get("DEEPSEEK_API_KEY"))
 
@@ -79,8 +84,19 @@ def _charge(email, ils):
         u = _load()["u"].setdefault(email.lower(), {})
         u["s"] = u.get("s", 0.0) + ils
         u["t"] = int(time.time())
+        d, today = _book.setdefault("d", {}), time.strftime("%Y-%m-%d", time.gmtime())
+        if d.get("date") != today:
+            d.clear()
+            d["date"] = today
+        d["s"] = d.get("s", 0.0) + ils
         snap = json.loads(json.dumps(_book))
     keep.save("ask", snap)
+
+
+def day_spent():
+    with _lock:
+        d = _load().get("d") or {}
+        return d.get("s", 0.0) if d.get("date") == time.strftime("%Y-%m-%d", time.gmtime()) else 0.0
 
 
 def _count(email):
@@ -289,6 +305,8 @@ def start(email, question):
         raise AskError("שאלה חופשית עוד לא פעילה באתר.")
     if account(email)["left"] <= 0:
         raise AskError(CAP_MSG)
+    if day_spent() >= daily_cap() and not is_admin(email):
+        raise AskError(DAY_MSG)
     now = time.time()
     with _lock:
         for k in [k for k, j in _jobs.items() if now - j["t"] > 900]:
@@ -322,6 +340,7 @@ def job(email, jid):
                 **({"error": j["error"]} if "error" in j else {}), **(j.get("out") or {})}
 
 
+DAY_MSG = "השאלה החופשית הגיעה לתקרת השימוש היומית של האתר. נסו שוב מחר, או בנו את הניתוח בבונה."
 CAP_MSG = "הגעתם לתקרת השימוש בשאלות חופשיות. אפשר להמשיך לבנות ניתוחים בבונה, או לבקש הרחבה מצוות האתר."
 
 
@@ -334,6 +353,8 @@ def ask(email, question):
         raise AskError("שאלה חופשית עוד לא פעילה באתר.")
     if account(email)["left"] <= 0:
         raise AskError(CAP_MSG)
+    if day_spent() >= daily_cap() and not is_admin(email):
+        raise AskError(DAY_MSG)
     key = email.lower()
     with _lock:
         if key in _busy:

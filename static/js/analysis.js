@@ -235,7 +235,7 @@ async function ovFields(keep = {}) {
   if (opt && opt.value === t && opt.textContent === t) opt.textContent = d.label;
   for (const el of document.querySelectorAll(".ov-field")) {
     const fs = d.fields.filter((f) => !el.dataset.num || f.type === "number");
-    el.innerHTML = '<option value="">(ללא)</option>' + fs.map((f) => `<option value="${f.id}">${esc(f.label)}${f.type === "number" ? " (מספר)" : ""}</option>`).join("");
+    el.innerHTML = '<option value="">(ללא)</option>' + fs.map((f) => `<option value="${esc(f.id)}">${esc(f.label)}${f.type === "number" ? " (מספר)" : ""}</option>`).join("");
     const want = keep[el.dataset.k];
     if (want && fs.some((f) => f.id === want)) el.value = want;
   }
@@ -291,7 +291,7 @@ function drawTable() {
     });
   }
   const max = Math.max(0, ...last.rows.map((r) => (typeof r[sh.value] === "number" ? r[sh.value] : 0)));
-  $("tbl").tHead.innerHTML = "<tr>" + cols.map((c) => `<th data-c="${c.id}" scope="col">${esc(c.label)}${sortBy === c.id ? (sortDesc ? " ▼" : " ▲") : ""}</th>`).join("") + "</tr>";
+  $("tbl").tHead.innerHTML = "<tr>" + cols.map((c) => `<th data-c="${esc(c.id)}" scope="col">${esc(c.label)}${sortBy === c.id ? (sortDesc ? " ▼" : " ▲") : ""}</th>`).join("") + "</tr>";
   $("tbl").tBodies[0].innerHTML = rows.map(({ r, i }) => `<tr data-i="${i}">` + cols.map((c) => {
     const v = r[c.id];
     const bar = c.id === sh.value && typeof v === "number" && max > 0 ? `<span class="bar" style="width:${Math.round((v / max) * 60)}px"></span>` : "";

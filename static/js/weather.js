@@ -124,8 +124,8 @@ export function onMapClick(e) {
   const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
   // the station's card is part of the explore panel, under the point (one card for a click)
   popup && popup.remove();
-  card.innerHTML = (`<div dir="rtl">${p.name ? `<b>${p.name}</b>` : ""}<div class="wx-t">${(+p.t).toFixed(1)}°</div><dl>` +
-      (p.h !== "null" && p.h != null ? row("לחות", `${p.h}%`) : "") +
+  card.innerHTML = (`<div dir="rtl">${p.name ? `<b>${String(p.name).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))}</b>` : ""}<div class="wx-t">${(+p.t).toFixed(1)}°</div><dl>` +
+      (p.h !== "null" && p.h != null ? row("לחות", `${Math.round(+p.h)}%`) : "") +
       (p.alt !== "null" && p.alt != null ? row("גובה התחנה", `${Math.round(p.alt)} מ'`) : "") +
       row("נמדד", ago(+p.ts)) + `</dl><p class="fine">${+p.ims
         ? "תחנה של השירות המטאורולוגי (מדידה תקנית, 10 דקות)."

@@ -141,8 +141,9 @@ def parse(body):
             vals = res[ts]
             t = vals[types.index("temperature")] if len(vals) > types.index("temperature") else None
             h = vals[types.index("humidity")] if "humidity" in types and len(vals) > types.index("humidity") else None
-            if t is None:
+            if not isinstance(t, (int, float)) or isinstance(t, bool):
                 continue
+            h = h if isinstance(h, (int, float)) and not isinstance(h, bool) else None
             if best is None or int(ts) > best[5]:
                 best = [round(float(loc[0]), 5), round(float(loc[1]), 5), place.get("altitude"), t, h, int(ts)]
         if best:

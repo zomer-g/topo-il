@@ -76,11 +76,11 @@ function show(d, ll) {
     } else if (id.streets && id.streets.length) {
       rows.push(["רחוב", esc(id.streets.slice(0, 2).join(", ")) + (id.streets.length > 2 ? ` <small>(ועוד <bdi>${id.streets.length - 2}</bdi>)</small>` : "")]);
     }
-    rows.push(["גוש / חלקה", `<bdi>${id.gush}${id.gush_suffix ? "/" + id.gush_suffix : ""}</bdi> / <bdi>${id.helka}</bdi>`]);
+    rows.push(["גוש / חלקה", `<bdi>${esc(id.gush)}${id.gush_suffix ? "/" + esc(id.gush_suffix) : ""}</bdi> / <bdi>${esc(id.helka)}</bdi>`]);
     const sa = d.stat_area;
     // only in cities split into CBS quarters: elsewhere a village or a regional council is
     // one area numbered 1, which says nothing (open desert came out as "1, residential")
-    if (sa && sa.code && sa.rova != null) rows.push(["אזור סטטיסטי", `<bdi>${sa.code}</bdi>` + (sa.main_function ? ` <small>(${esc(sa.main_function)})</small>` : "")]);
+    if (sa && sa.code && sa.rova != null) rows.push(["אזור סטטיסטי", `<bdi>${esc(sa.code)}</bdi>` + (sa.main_function ? ` <small>(${esc(sa.main_function)})</small>` : "")]);
   }
   if (!place && !rows.length) return;
   $("pf-name").innerHTML = place;

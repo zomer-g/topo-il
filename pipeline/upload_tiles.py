@@ -16,7 +16,10 @@ CHUNK = 32 * 1024 * 1024
 
 
 def call(method, url, data=None, ctype="application/json"):
-    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": ctype})
+    h = {"Content-Type": ctype}
+    if os.environ.get("OPS_TOKEN"):      # the server asks for it once its OPS_TOKEN secret is set
+        h["X-Ops-Token"] = os.environ["OPS_TOKEN"]
+    req = urllib.request.Request(url, data=data, method=method, headers=h)
     with urllib.request.urlopen(req, timeout=600) as r:
         return json.loads(r.read())
 

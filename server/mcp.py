@@ -20,6 +20,9 @@ REFRESH_S = 30 * 86400
 CODE_S = 300
 PER_MIN = 60
 MAX_CLIENTS = 500
+MAX_GRANTS = 10          # connections per person; the oldest goes (security review L1)
+REG_PER_HOUR = 10        # client registrations per address (L2)
+_regs = {}               # address -> [times]
 KNOWN = ("claude.ai", "claude.com", "chatgpt.com")
 
 _lock = threading.Lock()
@@ -85,9 +88,18 @@ def _redirect_ok(u):
     return p.scheme not in ("javascript", "data", "file", "vbscript", "") and len(p.scheme) < 40
 
 
-def register(body):
+def register(body, ip=""):
+    now = time.time()
+    with _lock:
+        if len(_regs) > 5000:
+            _regs.clear()
+        xs = [t for t in _regs.get(ip, []) if now - t < 3600]
+        if len(xs) >= REG_PER_HOUR:
+            _regs[ip] = xs
+            return 429, {"error": "slow_down"}
+        _regs[ip] = xs + [now]
     uris = body.get("redirect_uris")
-    if not isinstance(uris, list) or not 1 <= len(uris) <= 10 or not all(isinstance(u, str) and len(u) < 500 and _redirect_ok(u) for u in uris):
+    if not isinstance(uris, list) or not 1 <= len(uris) <= 3 or not all(isinstance(u, str) and len(u) <= 300 and _redirect_ok(u) for u in uris):
         return 400, {"error": "invalid_redirect_uri"}
     name = str(body.get("client_name") or "לקוח MCP")
     name = "".join(ch for ch in name if ch.isprintable() and ch not in "‎‏‪‫‬‭‮⁦⁧⁨⁩")[:80]
@@ -133,7 +145,10 @@ def consent_page(q, user):
         _consents[nonce] = {"q": dict(q), "email": user["email"], "exp": now + 600}
     host = urllib.parse.urlsplit(q["redirect_uri"]).hostname or q["redirect_uri"].split(":")[0]
     known = host in ("localhost", "127.0.0.1", "::1") or any(host == k or host.endswith("." + k) for k in KNOWN)
+    scheme = urllib.parse.urlsplit(q["redirect_uri"]).scheme
     warn = "" if known else '<p class="warn">שימו לב: זו לא כתובת של לקוח MCP מוכר. אשרו רק אם אתם יודעים מה זה.</p>'
+    if scheme not in ("http", "https"):      # an app on a computer, which any program may claim (L7)
+        warn += f'<p class="warn">הכתובת פותחת אפליקציה במחשב (<bdi dir="ltr">{html.escape(scheme)}://</bdi>). כל תוכנה במחשב יכולה לרשום לעצמה כתובת כזו: אשרו רק אם התחלתם את החיבור עכשיו מהאפליקציה הזו.</p>'
     e = html.escape
     body = f"""<h1>חיבור לניתוח הנתונים של מפה לעם</h1>
 <p>אפליקציה שקוראת לעצמה <b>{e(c['name'])}</b> (השם נבחר על ידה) מבקשת להריץ ניתוחים בשמכם, <b>{e(user['email'])}</b>.</p>
@@ -176,9 +191,14 @@ def _issue(email, client, gid=None, request=None):
     now = time.time()
     with _lock:
         st = _load()
-        gid = gid or secrets.token_hex(8)
+        if not gid:
+            gid = secrets.token_hex(8)
+            mine = sorted((k for k, x in st["grants"].items() if x.get("email") == email), key=lambda k: st["grants"][k].get("used", 0))
+            for k in mine[: max(0, len(mine) - MAX_GRANTS + 1)]:
+                st["grants"].pop(k, None)
         g = st["grants"].get(gid) or {"email": email, "client": client, "created": int(now), "calls": 0}
-        g.update({"at": _sha(at), "aexp": int(now + ACCESS_S), "rt": _sha(rt), "rexp": int(now + REFRESH_S), "used": int(now)})
+        # the refresh token just replaced is kept as prev: presenting it again means it leaked
+        g.update({"at": _sha(at), "aexp": int(now + ACCESS_S), "prev": g.get("rt"), "rt": _sha(rt), "rexp": int(now + REFRESH_S), "used": int(now)})
         st["grants"][gid] = g
         _save()
     return {"access_token": at, "token_type": "Bearer", "expires_in": ACCESS_S, "refresh_token": rt, "scope": "analysis"}
@@ -204,7 +224,11 @@ def token(form):
             st = _load()
             gid = next((k for k, g in st["grants"].items() if g.get("rt") == h), None)
             g = st["grants"].get(gid) if gid else None
-        if not g or g["rexp"] < time.time() or (form.get("client_id") and form["client_id"] != g["client"]):
+            reused = None if g else next((k for k, x in st["grants"].items() if x.get("prev") == h), None)
+            if reused:      # an old refresh token again: someone else holds it, so end the grant (L7)
+                st["grants"].pop(reused, None)
+                _save()
+        if not g or g["rexp"] < time.time() or form.get("client_id") != g["client"]:
             return 400, {"error": "invalid_grant"}
         if not xauth.permitted(g["email"]):
             return 400, {"error": "invalid_grant"}
@@ -363,8 +387,9 @@ def _call_tool(name, args, base):
     raise KeyError(name)
 
 
-def handle(msg, gid, g, base):
-    """One JSON-RPC message -> answer dict, or None for a notification."""
+def handle(msg, gid, g, base, person_rate=None):
+    """One JSON-RPC message -> answer dict, or None for a notification. person_rate(email) is the
+    page's own budget (30 a minute, 2,000 a day per person), shared by all of a person's connections."""
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
@@ -384,17 +409,23 @@ def handle(msg, gid, g, base):
     if method == "tools/list":
         return ok({"tools": TOOLS})
     if method == "tools/call":
-        if not _rate(gid):
-            return ok({"isError": True, "content": [{"type": "text", "text": f"יותר מ-{PER_MIN} קריאות בדקה. נסו שוב בעוד רגע."}]})
+        if not _rate(gid) or (person_rate and params.get("name") in ("run_recipe", "run_analysis") and not person_rate(g.get("email"))):
+            return ok({"isError": True, "content": [{"type": "text", "text": "יותר מדי קריאות. נסו שוב בעוד דקה."}]})
         with _lock:
             g["calls"] = g.get("calls", 0) + 1
             g["used"] = int(time.time())
         try:
-            res = call_tool(params.get("name"), params.get("arguments") or {}, base)
+            if params.get("name") in ("run_recipe", "run_analysis"):
+                with analysis.slot(g.get("email")):
+                    res = call_tool(params.get("name"), params.get("arguments") or {}, base)
+            else:
+                res = call_tool(params.get("name"), params.get("arguments") or {}, base)
         except KeyError:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
         except analysis.RecipeError as e:
             return ok({"isError": True, "content": [{"type": "text", "text": str(e)}]})
+        except (ValueError, TypeError, AttributeError):    # a malformed argument (security review L7)
+            return ok({"isError": True, "content": [{"type": "text", "text": "ארגומנט לא תקין לכלי הזה."}]})
         text = json.dumps(res, ensure_ascii=False, separators=(",", ":"))
         return ok({"content": [{"type": "text", "text": text}], "structuredContent": res if isinstance(res, dict) else {"items": res}})
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "Method not found"}}
