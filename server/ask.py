@@ -170,6 +170,7 @@ Do not add an area step (within): the page applies the area the person picks on 
 
 Built-in sources: {json.dumps(src, ensure_ascii=False)}
 Any of about 1,800 OVER (גרסאות לעם) map layers is a source too, as "over:<table id>": GovMap, ministries, municipalities, and OpenStreetMap (osm_health, osm_education, osm_shelters, osm_transport_stops, osm_shops, osm_food, osm_leisure, ...). Find them with search_over_layers and read their real field names with describe_over_layer before using them. Field names must be exactly as listed.
+Coded fields: never guess what a code means. When a layer has a code and a text description of it (for example SHLAV_CHINUH and TEUR_SHLAV_HINUH), filter on the description with real values from field_values; "high school" is every value with "עליונה", kindergartens are "גן ילדים".
 Filter values must be real values of the field: for built-in sources they are listed above (e.g. the elderly are "אזרחים ותיקים", not "קשישים"); for other fields call field_values. Prefer "=" or "in" with real values over "contains".
 Size: a recipe that runs here (any near step, or a join of our own sources) copies each OVER layer, up to 30,000 rows. For a bigger OVER point layer counted by town or area, use join_within with an OVER polygon layer of towns or areas and group: that runs at OVER with no size limit. If test_recipe says a layer is too big, change the recipe that way or pick a smaller layer; never answer with a recipe that failed.
 near and areas: when the rows are areas (polygon layers such as statistical areas, neighbourhoods, plans), near measures from the area's edge and a point inside it is 0 m away. So "in the area" / "בשטח" / "בתוכו" means within 1; "near" / "ליד" / "בקרבת" means a distance (default 1000 for areas, 500 for points). Say in explain which you chose.
@@ -187,11 +188,20 @@ TOOLS = [
                                       "parameters": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}}},
     {"type": "function", "function": {"name": "describe_over_layer", "description": "An OVER layer's fields: real names, types, Hebrew labels; also its geometry type.",
                                       "parameters": {"type": "object", "properties": {"table": {"type": "string"}}, "required": ["table"]}}},
-    {"type": "function", "function": {"name": "field_values", "description": "The most common values of a text field of a built-in source (not OVER layers).",
+    {"type": "function", "function": {"name": "field_values", "description": "The most common values of a field, with counts: a built-in source, or an OVER layer as \"over:<table id>\".",
                                       "parameters": {"type": "object", "properties": {"source": {"type": "string"}, "field": {"type": "string"}}, "required": ["source", "field"]}}},
     {"type": "function", "function": {"name": "test_recipe", "description": "Run a recipe and get its row count, columns and first rows, or the error.",
                                       "parameters": {"type": "object", "properties": {"steps": {"type": "array", "items": {"type": "object"}}}, "required": ["steps"]}}},
 ]
+
+
+def _over_values(sid, f):
+    """The most common values of an OVER layer's field with their counts (a group run, on OVER
+    when it can, else on the layer read here)."""
+    out = analysis.run({"steps": [{"op": "source", "from": sid},
+                                  {"op": "group", "by": [f], "agg": [{"fn": "count", "as": "n", "label": "n"}]},
+                                  {"op": "sort", "by": "n", "dir": "desc"}, {"op": "limit", "n": 40}]})
+    return [[r.get(f), r.get("n")] for r in out["rows"]]
 
 
 def _tool(name, args, tests):
@@ -205,6 +215,8 @@ def _tool(name, args, tests):
                     "fields": [{"id": f["id"], "type": f["type"], "label": f["label"]} for f in d.get("fields", [])][:80]}
         if name == "field_values":
             sid, f = str(args.get("source") or ""), str(args.get("field") or "")
+            if sid.startswith("over:"):
+                return {"values": _over_values(sid, f)}
             if sid not in analysis.SOURCES or f not in analysis.SOURCES[sid]["fields"]:
                 return {"error": "a built-in source and one of its fields"}
             return {"values": _values(sid, f, 60) or "too many distinct values; use contains"}
