@@ -765,10 +765,20 @@ async def analysis_ask(request: Request):
     except ValueError:
         raise HTTPException(400, "JSON לא תקין")
     try:
-        out = await run_in_threadpool(ask.ask, u["email"], body.get("q"))
+        jid = ask.start(u["email"], body.get("q"))
     except ask.AskError as e:
         raise HTTPException(400, str(e))
-    return JSONResponse(out, headers=NOSTORE)
+    return JSONResponse({"job": jid}, status_code=202, headers=NOSTORE)
+
+
+@app.get("/api/analysis/ask/job/{jid}")
+def analysis_ask_job(jid: str, request: Request):
+    # the page asks every couple of seconds until the question is done
+    u = _ana_user(request)
+    j = ask.job(u["email"], jid)
+    if j is None:
+        raise HTTPException(404, "השאלה לא נמצאה. נסו שוב.")
+    return JSONResponse(j, headers=NOSTORE)
 
 
 @app.get("/api/analysis/ask/admin")

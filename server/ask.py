@@ -253,6 +253,57 @@ def _final(text):
     return d if isinstance(d, dict) and isinstance(d.get("steps"), list) else None
 
 
+# ── background jobs: a question takes up to a minute or more, longer than a request may stay open ──
+
+_jobs = {}            # id -> {"email", "t", "done", "out" | "error"}
+
+
+def start(email, question):
+    """Checks what can be checked at once, then runs the question in a thread. -> job id."""
+    import secrets
+    q = re.sub(r"\s+", " ", str(question or "")).strip()
+    if len(q) < 4:
+        raise AskError("כתבו שאלה")
+    if not enabled():
+        raise AskError("שאלה חופשית עוד לא פעילה באתר.")
+    if account(email)["left"] <= 0:
+        raise AskError(CAP_MSG)
+    now = time.time()
+    with _lock:
+        for k in [k for k, j in _jobs.items() if now - j["t"] > 900]:
+            _jobs.pop(k)
+        if any(j["email"] == email.lower() and not j["done"] for j in _jobs.values()):
+            raise AskError("שאלה קודמת שלכם עוד בעבודה.")
+        jid = secrets.token_urlsafe(12)
+        _jobs[jid] = {"email": email.lower(), "t": now, "done": False}
+
+    def work():
+        try:
+            out = {"out": ask(email, question)}
+        except AskError as e:
+            out = {"error": str(e)}
+        except Exception as e:  # noqa: BLE001
+            print("ask: failed", repr(e)[:200], flush=True)
+            out = {"error": "לא הצלחנו לתרגם את השאלה כרגע. נסו שוב מאוחר יותר."}
+        with _lock:
+            if jid in _jobs:
+                _jobs[jid].update(out, done=True)
+    threading.Thread(target=work, daemon=True).start()
+    return jid
+
+
+def job(email, jid):
+    with _lock:
+        j = _jobs.get(str(jid))
+        if not j or j["email"] != email.lower():
+            return None
+        return {"done": j["done"], "seconds": int(time.time() - j["t"]),
+                **({"error": j["error"]} if "error" in j else {}), **(j.get("out") or {})}
+
+
+CAP_MSG = "הגעתם לתקרת השימוש בשאלות חופשיות. אפשר להמשיך לבנות ניתוחים בבונה, או לבקש הרחבה מצוות האתר."
+
+
 def ask(email, question):
     """-> {title, explain, recipe {steps} or None, cost, account}. Raises AskError."""
     q = re.sub(r"\s+", " ", str(question or "")).strip()[:MAX_Q]
@@ -261,7 +312,7 @@ def ask(email, question):
     if not enabled():
         raise AskError("שאלה חופשית עוד לא פעילה באתר.")
     if account(email)["left"] <= 0:
-        raise AskError("הגעתם לתקרת השימוש בשאלות חופשיות. אפשר להמשיך לבנות ניתוחים בבונה, או לבקש הרחבה מצוות האתר.")
+        raise AskError(CAP_MSG)
     key = email.lower()
     with _lock:
         if key in _busy:
