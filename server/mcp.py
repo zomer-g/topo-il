@@ -261,6 +261,9 @@ RECIPE_SCHEMA = {"type": "object", "description": "Analysis recipe: {steps: [...
                  "Ops: filter {where:[[field, op, value]]} (ops =, !=, in, not_in, >, >=, <, <=, contains, empty, not_empty); "
                  "within {bbox:[w,s,e,n]} or {polygon:[[lng,lat],...]}; group {by:[fields], agg:[{fn: count|sum|avg|median|min|max|distinct, field, as, label}]}; "
                  "join {from:<source id>, on:[field here, field there], fields:[...]} (town names matched loosely); "
+                 "near {from:<source id>, within:<metres>, mode: count|nearest|none|any, where?:[[field, op, value]] (on the other source), sum?:<its number field> (count), take?:<its field> (nearest), as, label}: "
+                 "count adds how many points of the other source lie within the distance (up to 10,000 m), nearest the metres to the nearest one (up to 50,000 m; none farther gives null), "
+                 "none / any keep only rows with no / some point within the distance; "
                  "ratio {num, den, per, as, label}; sort {by, dir: asc|desc}; limit {n}; select {fields:[...]}. "
                  "Field names come from list_sources, or for an OVER layer (source id over:<table>) from describe_over_layer.",
                  "properties": {"steps": {"type": "array", "items": {"type": "object"}}}, "required": ["steps"]}
@@ -275,7 +278,7 @@ TOOLS = [
          "bbox": {"type": "array", "items": {"type": "number"}, "description": "[west, south, east, north]"},
          "polygon": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "one ring [[lng, lat], ...], 3 to 2,000 points; area_profile needs bbox or polygon"},
          "rows": {"type": "integer", "description": "rows to return, 1 to 2000, default 200"}}, "required": ["id"]}},
-    {"name": "run_analysis", "description": "Run your own recipe over the sources (no SQL). Same answer as run_recipe. Steps: source, filter, within, group, join, ratio, sort, limit, select, and for OVER layers join_within {from: 'over:<polygon layer>', fields: [...], inside_only: true}, which gives each row the polygon it lies in (e.g. shelters per neighbourhood: source shelters, join_within neighbourhoods, group by the neighbourhood name). A recipe whose source is an OVER layer runs on OVER's database; a join to welfare/schools/settlements/verdicts there is limited to OVER layers up to 30,000 rows.",
+    {"name": "run_analysis", "description": "Run your own recipe over the sources (no SQL). Same answer as run_recipe. Steps: source, filter, within, group, join, ratio, sort, limit, select, and for OVER layers join_within {from: 'over:<polygon layer>', fields: [...], inside_only: true}, which gives each row the polygon it lies in (e.g. shelters per neighbourhood: source shelters, join_within neighbourhoods, group by the neighbourhood name). near measures distances to another source's points (e.g. welfare frames for the elderly with no school within 500 m: source welfare, filter audience, near {from: schools, within: 500, mode: none}); a recipe with near runs on our server, so its OVER layers are read here, up to 30,000 rows each. A recipe whose source is an OVER layer runs on OVER's database; a join to welfare/schools/settlements/verdicts there is limited to OVER layers up to 30,000 rows.",
      "inputSchema": {"type": "object", "properties": {"recipe": RECIPE_SCHEMA,
                                                       "rows": {"type": "integer", "description": "rows to return, 1 to 2000, default 200"}},
                      "required": ["recipe"]}},

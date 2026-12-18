@@ -2,7 +2,7 @@
 
 One engine for the /analysis page and the MCP server, both behind xhostd's sign-in
 (server/xauth.py). A recipe is a list of steps from a fixed set (source, filter, within,
-group, join, ratio, sort, limit, select); every name in it is checked against the source's
+group, join, near, ratio, sort, limit, select); every name in it is checked against the source's
 own field list, so nothing a user sends reaches anything but these Python loops.
 
 Sources are small files we already ship (welfare frames, CBS settlements, schools, the Land
@@ -293,7 +293,7 @@ def _source(step):
     return Table([dict(r) for r in rows], fields, [s["credit"]])
 
 
-STEP_OPS = {"source", "filter", "within", "group", "join", "join_within", "ratio", "sort", "limit", "select"}
+STEP_OPS = {"source", "filter", "within", "group", "join", "join_within", "near", "ratio", "sort", "limit", "select"}
 _isover = lambda x: isinstance(x, str) and x.startswith("over:")
 
 
@@ -304,16 +304,18 @@ def _run_over(recipe):
     steps = recipe["steps"]
     if not _isover(steps[0].get("from")):
         return None
-    if any(st.get("op") == "join" and not _isover(st.get("from")) for st in steps):
+    if any(st.get("op") in ("join", "near") and not _isover(st.get("from")) for st in steps):
         return None                                   # our datasets are not in OVER
     for st in steps:                                  # never send a layer we may not copy
-        if st.get("op") in ("source", "join", "join_within"):
+        if st.get("op") in ("source", "join", "join_within", "near"):
             try:
                 overtab.meta(str(st.get("from"))[5:] if _isover(st.get("from")) else str(st.get("from")))
             except overtab.OverError as e:
                 raise RecipeError(str(e))
     if not overtab.remote_ok():
         return None
+    if not {st.get("op") for st in steps} <= overtab.remote_steps():
+        return None                                   # a step OVER does not run yet (near): here
     try:
         out = overtab.run_remote(recipe)
     except overtab.Unavailable:
@@ -329,6 +331,96 @@ def _run_over(recipe):
     out.setdefault("n", len(rows))
     out.setdefault("truncated", len(rows) > MAX_OUT)
     return out
+
+
+NEAR_MODES = {"count", "nearest", "none", "any"}
+NEAR_MAX = {"count": 10000, "none": 10000, "any": 10000, "nearest": 50000}
+_KX, _KY = 111320.0 * math.cos(math.radians(31.5)), 110574.0     # metres per degree around Israel
+
+
+def _metres(lng1, lat1, lng2, lat2):
+    """Haversine distance in metres."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lng2 - lng1) / 2) ** 2
+    return 12742000.0 * math.asin(min(1.0, math.sqrt(a)))
+
+
+def _near(tb, st, i, same=False):
+    """near: for every row, the points of another source within `within` metres.
+    mode count: how many (and `sum` of a field of theirs); nearest: the distance to the nearest
+    (up to `within`, and `take` a field of it); none / any: keep only rows with none / some.
+    A k-d tree on a flat projection finds candidates; the haversine distance decides."""
+    from scipy.spatial import cKDTree
+    if "lng" not in tb.fields:
+        raise RecipeError(f"שלב {i}: לטבלה הזו אין מיקום")
+    mode = st.get("mode", "count")
+    if mode not in NEAR_MODES:
+        raise RecipeError(f"שלב {i}: mode הוא count, nearest, none או any")
+    r = _num(st.get("within"))
+    if r is None or not 1 <= r <= NEAR_MAX[mode]:
+        raise RecipeError(f"שלב {i}: within הוא מרחק במטרים, 1 עד {NEAR_MAX[mode]:,}")
+    other = _source({"from": st.get("from")})
+    conds = st.get("where") or []
+    if not isinstance(conds, list):
+        raise RecipeError(f"שלב {i}: where הוא [[שדה, פעולה, ערך], ...]")
+    cs = []
+    for c in conds:
+        if not (isinstance(c, list) and 2 <= len(c) <= 3) or c[1] not in OPS:
+            raise RecipeError(f"שלב {i}: תנאי לא תקין")
+        cs.append((other.need(c[0], f"שלב {i} (where)"), c[1], c[2] if len(c) > 2 else None))
+    pts = [o for o in other.rows if o.get("lng") is not None and all(_test(o.get(f), op, v) for f, op, v in cs)]
+    sum_f = other.need(st["sum"], f"שלב {i} (sum)") if mode == "count" and st.get("sum") else None
+    take = other.need(st["take"], f"שלב {i} (take)") if mode == "nearest" and st.get("take") else None
+    as_ = _name(st.get("as") or ("near_m" if mode == "nearest" else "near_n"), f"שלב {i} (as)")
+    what = st.get("label") if isinstance(st.get("label"), str) and len(st["label"]) <= 60 else None
+    src_label = source_def(st.get("from"))["label"] if not _isover(st.get("from")) else _over(st["from"])[1]["label"]
+    tree = cKDTree([(o["lng"] * _KX, o["lat"] * _KY) for o in pts]) if pts else None
+    pad = 1.04                                     # the flat projection is off by up to ~3% in Israel
+    keep = []
+
+    def mine(row, o):                              # the row itself, when a source meets itself
+        return same and all(row.get(k) == v for k, v in o.items())
+    for row in tb.rows:
+        if row.get("lng") is None:
+            hits = []
+        elif tree is None:
+            hits = []
+        elif mode == "nearest":
+            k = min(9 if same else 8, len(pts))
+            ds, ix = tree.query((row["lng"] * _KX, row["lat"] * _KY), k=k, distance_upper_bound=r * pad)
+            ix = [ix] if k == 1 else ix
+            hits = [(d, pts[j]) for j in ix if j < len(pts) and not mine(row, pts[j])
+                    for d in [_metres(row["lng"], row["lat"], pts[j]["lng"], pts[j]["lat"])] if d <= r]
+            hits.sort(key=lambda h: h[0])
+        else:
+            ix = tree.query_ball_point((row["lng"] * _KX, row["lat"] * _KY), r * pad)
+            hits = [pts[j] for j in ix if not mine(row, pts[j]) and _metres(row["lng"], row["lat"], pts[j]["lng"], pts[j]["lat"]) <= r]
+        if mode == "none":
+            if not hits:
+                keep.append(row)
+        elif mode == "any":
+            if hits:
+                keep.append(row)
+        elif mode == "count":
+            row[as_] = len(hits)
+            if sum_f:
+                row[as_ + "_sum"] = sum(v for v in (_num(h.get(sum_f)) for h in hits) if v is not None)
+        else:
+            row[as_] = round(hits[0][0]) if hits else None
+            if take:
+                row[as_ + "_v"] = hits[0][1].get(take) if hits else None
+    dist = f"{int(r):,} מ'"
+    if mode in ("none", "any"):
+        tb.rows = keep
+    elif mode == "count":
+        tb.fields[as_] = (N, what or f"{src_label}: מספר בטווח {dist}"[:60])
+        if sum_f:
+            tb.fields[as_ + "_sum"] = (N, f"{other.fields[sum_f][1]} בטווח {dist}"[:60])
+    else:
+        tb.fields[as_] = (N, what or f"מרחק ל{src_label} הקרוב (מ')"[:60])
+        if take:
+            tb.fields[as_ + "_v"] = (other.fields[take][0], f"{other.fields[take][1]} (הקרוב)"[:60])
+    tb.credits += [c for c in other.credits if c not in tb.credits]
 
 
 def validate(recipe):
@@ -359,7 +451,7 @@ def run(recipe):
         return remote
     if any(st.get("op") == "join_within" for st in steps):
         raise RecipeError("חיבור מרחבי (שיוך לשטח) רץ בגרסאות לעם, ורק כשהמקור והשטחים הם שכבות משם. כרגע הוא לא זמין.")
-    overs = {st.get("from") for st in steps if isinstance(st, dict) and st.get("op") in ("source", "join")
+    overs = {st.get("from") for st in steps if isinstance(st, dict) and st.get("op") in ("source", "join", "near")
              and isinstance(st.get("from"), str) and st["from"].startswith("over:")}
     if len(overs) > 2:
         raise RecipeError("עד שתי שכבות מגרסאות לעם בניתוח אחד")
@@ -368,7 +460,7 @@ def run(recipe):
     t0 = time.time()
     if not isinstance(steps[0], dict) or steps[0].get("op") != "source":
         raise RecipeError("השלב הראשון הוא source")
-    tb = None
+    tb, grouped = None, False
     for i, st in enumerate(steps, 1):
         if time.time() - t0 > MAX_SECONDS:
             raise RecipeError("הניתוח ארוך מדי")
@@ -426,7 +518,7 @@ def run(recipe):
                 out.append(o)
             if geo:
                 fields["lng"], fields["lat"] = (N, "קו אורך (מרכז)"), (N, "קו רוחב (מרכז)")
-            tb = Table(out, fields, tb.credits)
+            tb, grouped = Table(out, fields, tb.credits), True
         elif op == "join":
             on = st.get("on")
             if not (isinstance(on, list) and len(on) == 2):
@@ -452,6 +544,8 @@ def run(recipe):
             for f in take:
                 tb.fields.setdefault(names[f], other.fields[f])
             tb.credits += [c for c in other.credits if c not in tb.credits]
+        elif op == "near":
+            _near(tb, st, i, same=st.get("from") == steps[0].get("from") and not grouped)
         elif op == "ratio":
             num_, den = tb.need(st.get("num"), f"שלב {i}"), tb.need(st.get("den"), f"שלב {i}")
             per = _num(st.get("per", 1)) or 1
@@ -487,7 +581,7 @@ def run(recipe):
                     keep.append(f)
             tb.fields = {f: tb.fields[f] for f in keep}
         else:
-            raise RecipeError(f"שלב {i}: אין פעולה {op}. יש: source, filter, within, group, join, ratio, sort, limit, select")
+            raise RecipeError(f"שלב {i}: אין פעולה {op}. יש: source, filter, within, group, join, near, ratio, sort, limit, select")
     total = len(tb.rows)
     rows = tb.rows[:MAX_OUT]
     cols = [{"id": f, "type": t, "label": l} for f, (t, l) in tb.fields.items() if f not in ("lng", "lat")]

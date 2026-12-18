@@ -1,23 +1,29 @@
 // The free recipe builder of the analysis page (stage 3, docs/analysis-workspace-research.md 9.8):
 // a source, then steps added one by one (filter, group with counts and sums, join a source by a
-// field, a spatial "which area is it in" on OVER layers, ratio, sort, limit), each step's controls listing only the fields the steps before it
+// field, a spatial "which area is it in" on OVER layers, nearness to another source's points, ratio, sort, limit), each step's controls listing only the fields the steps before it
 // leave. The result is the same recipe JSON the server's engine and the MCP take
 // (server/analysis.py); no code and no SQL. Kept in the link as ?r=custom&q=<base64url JSON>.
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const FN = { count: "מספר", sum: "סכום", avg: "ממוצע", median: "חציון", min: "מינימום", max: "מקסימום", distinct: "ערכים שונים" };
 const OPS = { "=": "שווה ל", "!=": "שונה מ", ">": "גדול מ", ">=": "לפחות", "<": "קטן מ", "<=": "לכל היותר", contains: "מכיל", empty: "ריק", not_empty: "לא ריק" };
-const STEPS = { filter: "סינון", join_within: "שיוך לשטח", group: "קיבוץ וספירה", join: "חיבור למקור אחר", ratio: "יחס", sort: "מיון", limit: "הגבלת שורות" };
+const STEPS = { filter: "סינון", join_within: "שיוך לשטח", near: "קרבה", group: "קיבוץ וספירה", join: "חיבור למקור אחר", ratio: "יחס", sort: "מיון", limit: "הגבלת שורות" };
 const ABOUT = {
   filter: "משאירים רק שורות שעונות על תנאי. כמה תנאים: כמה שלבי סינון.",
   group: "שורה אחת לכל ערך של השדה (או צירוף של שני שדות), עם ספירה, סכום, ממוצע ועוד.",
   join: "מוסיפים לכל שורה שדות ממקור אחר לפי שדה משותף, למשל אוכלוסייה לפי שם יישוב.",
   join_within: "לכל שורה, השטח משכבה אחרת (שכונה, אזור סטטיסטי, רשות) שהיא נמצאת בו, עם שדות ממנו. רץ בגרסאות לעם, לשכבות משם בלבד, לפני הקיבוץ.",
+  near: "לכל שורה, מה יש בקרבתה ממקור אחר: כמה בטווח, המרחק לקרוב ביותר, או רק שורות שאין (או יש) לידן. למשל מסגרות לקשישים בלי מרפאה עד 500 מ'.",
   ratio: "חלוקה של שדה מספרי בשדה אחר, למשל מקומות לכל 1,000 תושבים.",
   sort: "סדר השורות לפי שדה.",
   limit: "רק השורות הראשונות.",
 };
 const MAX_STEPS = 18;
+const NEAR_MODES = { count: "כמה יש בטווח", nearest: "מרחק לקרוב ביותר", none: "רק שורות שאין לידן", any: "רק שורות שיש לידן" };
+const NEAR_D = [50, 100, 250, 500, 1000, 2000, 5000, 10000];
+const NEAR_FAR = [1000, 2000, 5000, 10000, 20000, 50000];   // nearest: how far to look
+const short = (l) => String(l || "").replace(/\s*\(.*$/, "").slice(0, 34);
+const metres = (d) => (d >= 1000 ? `${(d / 1000).toLocaleString("he-IL")} ק"מ` : `${d} מ'`);
 
 export function encode(rec) {
   const bytes = new TextEncoder().encode(JSON.stringify({ steps: rec.steps }));
@@ -70,6 +76,11 @@ export function create(root, opts) {
         const take = st.fields && st.fields.length ? st.fields : [...other.keys()].filter((f) => f !== st.on?.[1]);
         const pre = take.some((f) => m.has(f)) ? "j_" : "";
         for (const f of take) if (other.has(f)) m.set(pre + f, other.get(f));
+      } else if (st.op === "near") {
+        const o = fmap(fieldsOf(st.from));
+        if (st.mode === "count" || st.mode === "nearest") m.set(st.as, { type: "number", label: st.label || st.as });
+        if (st.mode === "count" && st.sum) m.set(st.as + "_sum", { type: "number", label: `${o.get(st.sum)?.label || st.sum} בטווח` });
+        if (st.mode === "nearest" && st.take) m.set(st.as + "_v", { type: o.get(st.take)?.type || "text", label: `${o.get(st.take)?.label || st.take} (הקרוב)` });
       } else if (st.op === "ratio") {
         m.set(st.as, { type: "number", label: st.label || st.as });
       } else if (st.op === "select") {
@@ -94,6 +105,25 @@ export function create(root, opts) {
     return (st.per > 1 ? `${n} לכל ${Number(st.per).toLocaleString("he-IL")} ${d}` : `${n} ביחס ל${d}`).slice(0, 60);
   }
 
+  const srcLabel = (sid) => builtIn[sid]?.label || other[sid]?.label || (src && src.id === sid ? src.label : sid);
+  function nearLabel(st) {
+    const l = short(srcLabel(st.from));
+    return (st.mode === "nearest" ? `מרחק ל${l} הקרוב (מ')` : `${l}: מספר עד ${metres(st.within)}`).slice(0, 60);
+  }
+  function nearFix(st, m) {
+    // as and label follow the mode; filters keep none
+    if (st.mode === "count" || st.mode === "nearest") {
+      const base = st.mode === "nearest" ? "near_m" : "near_n";
+      if (!st.as || !st.as.startsWith(base)) st.as = uniq(base, m);
+      st.label = nearLabel(st);
+    } else { delete st.as; delete st.label; }
+    if (st.mode !== "count") delete st.sum;
+    if (st.mode !== "nearest") delete st.take;
+    if (st.mode === "nearest" && !NEAR_FAR.includes(st.within)) st.within = 5000;
+    if (st.mode !== "nearest" && st.within > 10000) st.within = 10000;
+    if (!st.where || !st.where.length || !st.where[0][0]) delete st.where;
+  }
+
   function newStep(op) {
     const m = fieldsAt(steps.length);
     const text = firstOf(m, (f) => f.type !== "number") || firstOf(m, () => true);
@@ -111,6 +141,12 @@ export function create(root, opts) {
       return { op, from: "settlements", on: [town, "town"], fields: ["population"] };
     }
     if (op === "join_within") return { op, from: "", fields: [], inside_only: true };
+    if (op === "near") {
+      const from = ["schools", "welfare", "settlements"].find((x) => builtIn[x] && (!src || x !== src.id)) || opts.sources[0].id;
+      const st = { op, from, mode: "count", within: 500 };
+      nearFix(st, m);
+      return st;
+    }
     if (op === "ratio") {
       const nums = [...m].filter(([, f]) => isNum(f)).map(([k]) => k);
       const st = { op, num: nums[0] || "", den: nums[1] || nums[0] || "", per: 1000, as: uniq("ratio", m) };
@@ -171,6 +207,20 @@ export function create(root, opts) {
         <select data-p="jfrom" class="wide">${st.from ? `<option value="${esc(st.from)}" selected>${esc(other[st.from]?.label || st.from)}</option>` : '<option value="">חפשו שכבת שטחים</option>'}</select>
         ${st.from ? `<span>מוסיפים</span><select data-p="jf0">${opts_(o, f[0] || "")}</select><select data-p="jf1">${opts_(o, f[1] || "", () => true, "(ועוד שדה: לא)")}</select>
         <label class="fine"><input type="checkbox" data-p="jin"${st.inside_only ? " checked" : ""}> רק מה שבתוך שטח</label>` : ""}`;
+    } else if (st.op === "near") {
+      const o = fmap(fieldsOf(st.from)), w = st.where?.[0] || ["", "=", ""];
+      const isOv = st.from.startsWith("over:");
+      const srcOpts = opts.sources.map((s) => `<option value="${esc(s.id)}"${s.id === st.from ? " selected" : ""}>${esc(s.label)}</option>`).join("")
+        + (isOv ? `<option value="${esc(st.from)}" selected>${esc(srcLabel(st.from))}</option>` : "")
+        + `<option value="over">שכבה מגרסאות לעם...</option>`;
+      body = `<select data-p="nmode">${Object.entries(NEAR_MODES).map(([k, l]) => `<option value="${k}"${k === st.mode ? " selected" : ""}>${l}</option>`).join("")}</select>
+        <span>מתוך</span><select data-p="nfrom" class="wide">${srcOpts}</select>
+        <span class="n-ov" ${isOv || st._ov ? "" : "hidden"}><input type="search" data-p="nq" placeholder="חיפוש שכבה: מרפאות, מקלטים" size="20" autocomplete="off"></span>
+        <span>${st.mode === "nearest" ? "עד" : "בטווח"}</span><select data-p="nd">${(st.mode === "nearest" ? NEAR_FAR : NEAR_D).map((d) => `<option value="${d}"${d === st.within ? " selected" : ""}>${metres(d)}</option>`).join("")}</select>
+        <span class="fine">מתוכם רק לפי</span><select data-p="nwf">${opts_(o, w[0], (f) => f.type !== "number", "(כולם)")}</select>
+        ${w[0] ? `<span>=</span><input data-p="nwv" value="${esc(w[2] ?? "")}" placeholder="ערך" size="12">` : ""}
+        ${st.mode === "count" ? `<span class="fine">וסכום של</span><select data-p="nsum">${opts_(o, st.sum || "", isNum, "(בלי)")}</select>` : ""}
+        ${st.mode === "nearest" ? `<span class="fine">ושם הקרוב</span><select data-p="ntake">${opts_(o, st.take || "", () => true, "(בלי)")}</select>` : ""}`;
     } else if (st.op === "ratio") {
       body = `<select data-p="num">${opts_(m, st.num, isNum)}</select><span>חלקי</span><select data-p="den">${opts_(m, st.den, isNum)}</select>
         <span>כפול</span><select data-p="per">${[1, 100, 1000, 10000, 100000].map((p) => `<option value="${p}"${p === Number(st.per) ? " selected" : ""}>${p.toLocaleString("he-IL")}</option>`).join("")}</select>`;
@@ -223,6 +273,14 @@ export function create(root, opts) {
       if (p === "jf0") st.fields = [v, ...(st.fields || []).slice(1)].filter(Boolean);
       if (p === "jf1") st.fields = [st.fields[0], v].filter(Boolean);
       if (p === "jin") { if (el.checked) st.inside_only = true; else delete st.inside_only; }
+    } else if (st.op === "near") {
+      if (p === "nmode") st.mode = v;
+      if (p === "nd") st.within = Number(v);
+      if (p === "nwf") st.where = v ? [[v, "=", ""]] : [];
+      if (p === "nwv" && st.where?.[0]) st.where[0][2] = v;
+      if (p === "nsum") { if (v) st.sum = v; else delete st.sum; }
+      if (p === "ntake") { if (v) st.take = v; else delete st.take; }
+      nearFix(st, new Map([...m].filter(([k]) => k !== st.as)));
     } else if (st.op === "ratio") {
       if (p === "num") st.num = v;
       if (p === "den") st.den = v;
@@ -286,14 +344,48 @@ export function create(root, opts) {
     }, 300);
   }
 
+  // the nearness step's own layer search: any OVER layer with points
+  function nqSearch(input) {
+    clearTimeout(jqTimer);
+    const q = input.value.trim(), sel = input.closest(".b-step").querySelector('[data-p="nfrom"]');
+    if (q.length < 2) return;
+    jqTimer = setTimeout(async () => {
+      try {
+        const r = await opts.api("/api/analysis/over/search?q=" + encodeURIComponent(q));
+        const keep = [...sel.options].filter((o) => !o.value.startsWith("over:") || o.selected).map((o) => o.outerHTML).join("");
+        sel.innerHTML = keep + r.layers.filter((l) => !l.too_big).map((l) =>
+          `<option value="over:${esc(l.id)}">${esc(l.title)} (${(l.n || 0).toLocaleString("he-IL")})</option>`).join("");
+        opts.status(r.layers.length ? `נמצאו ${r.layers.length} שכבות: בחרו מהרשימה "מתוך"` : "לא נמצאו שכבות");
+      } catch (e) { opts.status(e.message, true); }
+    }, 300);
+  }
+
   root.addEventListener("input", (e) => {
     if (e.target.id === "b-ov-q") ovSearch();
     else if (e.target.dataset.p === "jq") jqSearch(e.target);
+    else if (e.target.dataset.p === "nq") nqSearch(e.target);
   });
   root.addEventListener("change", async (e) => {
     const el = e.target;
     try {
-      if (el.id === "b-ov-q" || el.dataset.p === "jq") return;
+      if (el.id === "b-ov-q" || el.dataset.p === "jq" || el.dataset.p === "nq") return;
+      if (el.dataset.p === "nfrom") {
+        const i = Number(el.closest(".b-step").dataset.i), st = steps[i];
+        if (el.value === "over") { st._ov = 1; draw(); root.querySelector(`.b-step[data-i="${i}"] [data-p="nq"]`)?.focus(); return; }
+        if (el.value.startsWith("over:")) {
+          opts.status("קורא את שדות השכבה...");
+          const o = await loadOther(el.value);
+          if (o.geometry && /POLYGON|LINE/i.test(o.geometry)) opts.status(`"${o.label}" היא שכבה של ${/LINE/i.test(o.geometry) ? "קווים" : "שטחים"}: המרחק נמדד למרכז של כל אחד.`);
+          else opts.status("");
+        }
+        delete st._ov;
+        st.from = el.value;
+        delete st.where; delete st.sum; delete st.take;
+        nearFix(st, new Map([...fieldsAt(i)].filter(([k]) => k !== st.as)));
+        draw();
+        opts.onChange();
+        return;
+      }
       if (el.dataset.p === "jfrom") {
         const st = steps[Number(el.closest(".b-step").dataset.i)];
         if (!el.value) return;
@@ -343,7 +435,11 @@ export function create(root, opts) {
     ready: () => !!src,
     recipe: () => {
       const k = steps.findIndex((st) => !complete(st));
-      return { steps: [{ op: "source", from: src.id }, ...(k < 0 ? steps : steps.slice(0, k))] };
+      const out = (k < 0 ? steps : steps.slice(0, k)).map(({ _ov, ...st }) => {
+        if (st.op === "near" && st.where && (st.where[0][2] ?? "") === "") delete st.where;   // no value typed yet
+        return st;
+      });
+      return { steps: [{ op: "source", from: src.id }, ...out] };
     },
     // what the result should show: the last number a step added, sized by a count
     show() {
@@ -351,6 +447,7 @@ export function create(root, opts) {
       for (const st of steps) {
         if (st.op === "group") for (const a of st.agg || []) { value = a.as; if (a.fn === "count") size = a.as; }
         if (st.op === "ratio") value = st.as;
+        if (st.op === "near" && st.as) { value = st.as; if (st.mode === "count") size = st.as; }
       }
       return { value, size: size || value, chart: "bar" };
     },
@@ -359,7 +456,7 @@ export function create(root, opts) {
       const s0 = rec.steps[0];
       await pickSource(s0.from);
       steps = rec.steps.slice(1).filter((s) => s && s.op !== "within" && s.op !== "source").map((s) => JSON.parse(JSON.stringify(s)));
-      for (const st of steps) if (st.op === "join_within" && st.from) await loadOther(st.from).catch(() => {});
+      for (const st of steps) if ((st.op === "join_within" || st.op === "near") && st.from?.startsWith("over:")) await loadOther(st.from).catch(() => {});
       draw();
     },
     draw,
