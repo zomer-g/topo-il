@@ -10,6 +10,7 @@ Registry inspectors' verdicts), loaded once on first use, a few MB in memory. Fi
 map never shows (phone numbers, party names) are left out here too.
 Plan and decisions: docs/analysis-workspace-research.md, section 9.
 """
+from collections import OrderedDict
 import json, math, re, threading, time
 from pathlib import Path
 
@@ -502,8 +503,9 @@ def validate(recipe):
         raise RecipeError("השלב הראשון הוא source")
 
 
-def run(recipe):
-    """Run a recipe. Returns {columns, rows, geo, credits, n, truncated, ms}."""
+def run(recipe, local=False, cap=MAX_OUT):
+    """Run a recipe. Returns {columns, rows, geo, credits, n, truncated, ms}. local: never at OVER
+    (the grey context of a result); cap: rows out."""
     t0 = time.time()
     if not isinstance(recipe, dict) or not isinstance(recipe.get("steps"), list):
         raise RecipeError("מתכון הוא {\"steps\": [...]}")
@@ -511,7 +513,7 @@ def run(recipe):
     if not steps or len(steps) > MAX_STEPS:
         raise RecipeError(f"בין 1 ל-{MAX_STEPS} שלבים")
     validate(recipe)
-    remote = _run_over(recipe)
+    remote = None if local else _run_over(recipe)
     if remote is not None:
         return remote
     if any(st.get("op") == "join_within" for st in steps):
@@ -660,7 +662,7 @@ def run(recipe):
         else:
             raise RecipeError(f"שלב {i}: אין פעולה {op}. יש: source, filter, within, group, join, near, ratio, sort, limit, select")
     total = len(tb.rows)
-    rows = tb.rows[:MAX_OUT]
+    rows = tb.rows[:cap]
     cols = [{"id": f, "type": t, "label": l} for f, (t, l) in tb.fields.items() if f not in ("lng", "lat")]
     clean = [{c["id"]: _round(r.get(c["id"])) for c in cols} for r in rows]
     geo = None
@@ -672,6 +674,166 @@ def run(recipe):
         geo = {"type": "FeatureCollection", "features": feats}
     return {"columns": cols, "rows": clean, "geo": geo, "credits": tb.credits, "n": total,
             "truncated": total > len(rows), "ms": int((time.time() - t0) * 1000)}
+
+
+# ── how a result is drawn (colour, size, scale, town areas, grey context) ──────
+
+# OVER: local authority boundaries (GovMap 125, 410 rows, Israel only) and the settlements of Judea
+# and Samaria (GovMap 200541, 138 rows), each with its name field's label
+MUNI = [("govmap_125_eddf0e6e_53d1b1e3", "שם רשות"), ("govmap_200541_b19acb42_c2bd90e1", "שם היישוב")]
+_muni = {"at": 0.0, "idx": None, "credit": {}}
+_ctx_cache = OrderedDict()
+SCALES = {"seq", "dist", "div"}
+
+
+def _tkey(s):
+    """A loose key for a town name: folded, without a cut bracket, the Arabic article and the
+    vowel letters ו and י (שוהם / שהם, עספיא / עוספיא, ג'סר א-זרקא / גסר אל זרקא)."""
+    s = fold(str(s or "").split("(")[0])
+    s = " ".join(w for w in s.split() if w not in ("א", "אל"))
+    return re.sub("[וי ]", "", s)
+
+
+def _muni_index():
+    """{loose town name: (outline, credit)} from OVER's authority and Judea and Samaria settlement
+    outlines, or None while they are read (the first call starts the reads in the background)."""
+    from . import overtab
+    if _muni["idx"] is not None and time.time() - _muni["at"] < 86400:
+        return _muni["idx"]
+    idx, ready = {}, True
+    for t, label in MUNI:
+        try:
+            rows, src = overtab.table(t, wait=0)
+        except Exception:  # noqa: BLE001  (Loading starts it; an error leaves the points as they are)
+            ready = False
+            continue
+        name = next((f for f, (_, l) in src["fields"].items() if l == label), None)
+        one = {}
+        for r in rows:
+            g = overtab._shape(r.get("_g"), 0.0005) if r.get("_g") else None
+            k = _tkey(r.get(name)) if name and r.get(name) else ""
+            if g and k:
+                one.setdefault(k, []).extend([g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"])
+        cr = "גבולות: " + src["credit"]
+        for k, v in one.items():
+            idx.setdefault(k, ({"type": "Polygon", "coordinates": v[0]} if len(v) == 1 else {"type": "MultiPolygon", "coordinates": v}, cr))
+    if not ready:
+        return _muni["idx"] or (idx or None)
+    _muni.update(at=time.time(), idx=idx)
+    return idx
+
+
+def warm_towns():
+    """Reads the town outlines in a background thread at startup, so the first result has them."""
+    def go():
+        time.sleep(20)
+        for _ in range(120):
+            _muni_index()
+            if _muni["at"]:
+                return
+            time.sleep(5)
+    threading.Thread(target=go, daemon=True, name="towns").start()
+
+
+def _flip_at(steps):
+    """The index of the last none / any nearness step, or None."""
+    return max((i for i, st in enumerate(steps) if isinstance(st, dict) and st.get("op") == "near"
+                and st.get("mode") in ("none", "any")), default=None)
+
+
+def context(recipe):
+    """The rows a none / any nearness step left out, for drawing grey under the result so the answer
+    is read against the whole (the statistical areas that do have a high school). It is the same
+    recipe up to that step with the opposite mode, so it is exact however many rows the result has.
+    Asked by the page after the result is shown (POST /api/analysis/context)."""
+    from . import overtab
+    steps = recipe.get("steps") if isinstance(recipe, dict) else None
+    k = _flip_at(steps or [])
+    if k is None:
+        raise RecipeError("אין כאן שלב קרבה מסוג אין / יש")
+    flip = steps[:k] + [dict(steps[k], mode="any" if steps[k]["mode"] == "none" else "none")]
+    key = json.dumps(flip, sort_keys=True, ensure_ascii=False)
+    hit = _ctx_cache.get(key)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    sub = run({"steps": flip}, cap=6000)
+    feats = []
+    for f in (sub.get("geo") or {}).get("features") or []:
+        g = f["geometry"]
+        if g["type"] != "Point":
+            g = overtab._shape(g, 0.0006) or None
+        if g:
+            feats.append({"type": "Feature", "geometry": g, "properties": {"_c": "#b9c2c9", "_r": 3}})
+    if len(json.dumps(feats)) > 1_500_000:           # too heavy: the middles only
+        feats = [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [x, y]}, "properties": {"_c": "#b9c2c9", "_r": 2.5}}
+                 for x, y in (overtab._point(f["geometry"]) for f in feats) if x is not None]
+    out = {"type": "FeatureCollection", "features": feats, "n": sub.get("n"), "truncated": sub.get("truncated")}
+    _ctx_cache[key] = (time.time(), out)
+    while len(_ctx_cache) > 8:
+        _ctx_cache.popitem(last=False)
+    return out
+
+
+def present(out, steps, hint=None):
+    """Decides how a result is drawn and adds what the map needs: out["show"] {value, size, scale},
+    authority outlines for rows grouped by town, out["context_of"] when a grey rest can be asked for. hint (a ready
+    recipe's show or the model's) wins where its fields exist."""
+    steps = [st for st in steps or [] if isinstance(st, dict)]
+    cols = {c["id"]: c for c in out.get("columns") or []}
+    nums = [c for c in cols if cols[c]["type"] == N]
+    kind, value, ratio_num = {}, None, None
+    for st in steps:
+        op = st.get("op")
+        if op == "group":
+            for a in st.get("agg") or []:
+                kind[a.get("as")] = a.get("fn")
+                value = a.get("as")
+        elif op == "ratio":
+            kind[st.get("as")] = "ratio"
+            value, ratio_num = st.get("as"), st.get("num")
+        elif op == "near" and st.get("mode") in ("count", "nearest"):
+            kind[st.get("as")] = "near_" + st["mode"]
+            value = st.get("as")
+    if value not in nums:
+        value = None                  # a plain list (or none / any): one colour, unless the hint names one
+    amount = lambda f: f in nums and kind.get(f) in ("count", "sum", "near_count")
+    size = value if amount(value) else ratio_num if amount(ratio_num) else next((f for f in nums if amount(f)), None)
+
+    def scale(f):
+        vals = [r.get(f) for r in out.get("rows") or [] if isinstance(r.get(f), (int, float))] if f else []
+        return "dist" if kind.get(f) == "near_nearest" else "div" if vals and min(vals) < 0 < max(vals) else "seq"
+    show = {"value": value, "size": size, "scale": scale(value)}
+    h = hint if isinstance(hint, dict) else {}
+    if h.get("value") in nums:
+        show["value"], show["scale"] = h["value"], scale(h["value"])
+    if "size" in h and (h["size"] is None or h["size"] in nums):
+        show["size"] = h["size"]
+    if h.get("scale") in SCALES:
+        show["scale"] = h["scale"]
+    out["show"] = show
+    # rows grouped by a town or authority name: the authority's area instead of a middle point
+    by = [f for st in steps if st.get("op") == "group" for f in (st.get("by") or [])]
+    town = next((f for f in by if f in cols and cols[f]["type"] == T), None)
+    rows = out.get("rows") or []
+    if town and rows:
+        idx = _muni_index()
+        if idx:
+            hits = {k: idx.get(_tkey(r.get(town))) for k, r in enumerate(rows) if r.get(town)}
+            hits = {k: g for k, g in hits.items() if g}
+            if len(hits) >= max(3, 0.3 * len(rows)):
+                geo = out.get("geo") or {"type": "FeatureCollection", "features": []}
+                have = {f["properties"].get("_i"): f for f in geo["features"]}
+                for k, (g, cr) in hits.items():
+                    if cr not in out.setdefault("credits", []):
+                        out["credits"].append(cr)
+                    if k in have:
+                        have[k]["geometry"] = g
+                    else:
+                        geo["features"].append({"type": "Feature", "geometry": g, "properties": {**rows[k], "_i": k}})
+                out["geo"], out["areas"] = geo, "רשויות מקומיות"
+    if _flip_at(steps) is not None:
+        out["context_of"] = True          # the page asks /api/analysis/context for the grey rest
+    return out
 
 
 def _round(v):

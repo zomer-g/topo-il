@@ -20,6 +20,14 @@ const YEARISH = new Set();
 const fmtc = (v, id) => (YEARISH.has(id) && Number.isInteger(v) ? String(v) : fmt(v));
 // eight steps from light to the brand teal, for a value's class on the map
 const RAMP = ["#fde0c5", "#facba6", "#f8b58b", "#f59e72", "#e9806b", "#c76a78", "#8f5a87", "#044E66"];
+// a distance: near is calm, far is a warning; a change: below 0 blue, above 0 red, 0 pale
+const RAMPS = {
+  seq: RAMP,
+  dist: ["#fff5c2", "#fde59a", "#fbc96f", "#f7a656", "#ee7f45", "#de5b3b", "#bf3a34", "#8e1f2b"],
+  div: ["#2c5f8a", "#4f86b0", "#86afcf", "#c4d9e8", "#f6d2c4", "#eca084", "#d96a4f", "#a8332b"],
+};
+const ENDS = { seq: ["נמוך", "גבוה"], dist: ["קרוב", "רחוק"], div: ["ירידה", "עלייה"] };
+const ONE = "#e9806b", GREY = "#b9c2c9";
 const MAX_DRAW = 60;
 
 let catalog = null, map = null, last = null, sortBy = null, sortDesc = true;
@@ -120,16 +128,32 @@ async function run(again) {
     const res = await post("/api/analysis/run", body);
     if (seq !== runSeq) return;                      // a newer run or a question took over
     if (res.loading) { waitAndRetry(res, () => { if (seq === runSeq) run(true); }); return; }
-    if (rec.id === "custom") res.recipe = { id: "custom", title: builder.title(), show: builder.show(), steps: body.recipe.steps };
+    if (rec.id === "custom") res.recipe = { id: "custom", title: builder.title(), show: res.show || builder.show(), steps: body.recipe.steps };
+    else if (res.show && res.recipe) res.recipe.show = { ...res.recipe.show, ...res.show };
     loadTries = 0;
     waitHide();
     show(res, a !== "view");
     status(`${num(last.n)} שורות, ${last.ms} אלפיות שנייה.`);
     toLink();
+    if (res.context_of) greyRest(body, seq);
   } catch (e) {
     if (seq === runSeq) { waitHide(); status(e.message, true); }
   } finally {
     if (seq === runSeq && !waiting) $("run").disabled = false;
+  }
+}
+// a none / any answer: the rows that did not pass, drawn grey under the result once they come
+// (the same recipe with the opposite mode, a second query at OVER, so the result does not wait)
+async function greyRest(body, seq) {
+  const res = last;
+  for (let k = 0; k < 20; k++) {
+    let c;
+    try { c = await post("/api/analysis/context", body); } catch { return; }
+    if (seq !== runSeq || last !== res) return;
+    if (c.loading) { await new Promise((ok) => setTimeout(ok, 3000)); continue; }
+    last.context = c;
+    await drawMap(false);
+    return;
   }
 }
 // an OVER layer is read in the background the first time (server/overtab.py): ask again until it is in
@@ -311,54 +335,83 @@ function drawChart() {
 }
 
 // ---------- the map at half screen ----------
-function classes(vals) {
+function classes(vals, scale = "seq") {
+  const ramp = RAMPS[scale] || RAMP;
   const xs = vals.filter((v) => typeof v === "number").sort((a, b) => a - b);
-  if (!xs.length) return () => RAMP[0];
-  const cut = RAMP.map((_, k) => xs[Math.min(xs.length - 1, Math.floor(((k + 1) * xs.length) / RAMP.length))]);
-  return (v) => (typeof v !== "number" ? "#9aa5ae" : RAMP[cut.findIndex((c) => v <= c)] || RAMP[RAMP.length - 1]);
+  if (!xs.length) return () => ramp[0];
+  const q = (list, n) => Array.from({ length: n }, (_, k) => list[Math.min(list.length - 1, Math.floor(((k + 1) * list.length) / n))]);
+  if (scale === "div") {
+    // below 0 in the four blues, above 0 in the four reds, each side by its own quarters
+    const neg = xs.filter((v) => v < 0), pos = xs.filter((v) => v > 0);
+    const cn = q(neg, 4), cp = q(pos, 4);
+    const side = (cuts, v) => { const k = cuts.findIndex((c) => v <= c); return k < 0 ? cuts.length - 1 : k; };
+    return (v) => (typeof v !== "number" ? "#9aa5ae" : v === 0 ? "#f2eee9" : v < 0 ? ramp[side(cn, v)] : ramp[4 + side(cp, v)]);
+  }
+  const cut = q(xs, ramp.length);
+  return (v) => (typeof v !== "number" ? "#9aa5ae" : ramp[cut.findIndex((c) => v <= c)] || ramp[ramp.length - 1]);
 }
 function boundsOf(coords) {
   const xs = coords.map((c) => c[0]), ys = coords.map((c) => c[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 // the map's key: what a mark is, what its colour says (low to high), and how many are drawn
-function drawKey(feats, sh, col, cuts) {
+function drawKey(feats, sh, ctx, cuts) {
   const el = $("map-key");
   if (!feats.length || last.styled) { el.hidden = true; return; }
-  const areas = feats.some((f) => f.geometry.type !== "Point");
-  const vcol = last.columns.find((c) => c.id === sh.value);
-  const what = `${areas ? "כל שטח" : "כל נקודה"} היא שורה בטבלה${last.rows.length > feats.length ? ` (מוצגות ${num(feats.length)} הראשונות)` : ""}. לחיצה מסמנת אותה בטבלה.`;
+  const areas = feats.some((f) => f.geometry.type !== "Point"), pts = feats.some((f) => f.geometry.type === "Point");
+  const lab = (id) => last.columns.find((c) => c.id === id)?.label;
+  const vlab = lab(sh.value), slab = sh.size && sh.size !== sh.value ? lab(sh.size) : null;
+  const what = (last.areas ? `כל שטח הוא ${last.areas === "רשויות מקומיות" ? "רשות מקומית" : "שורה"}${pts ? ", ויישוב בלי גבול משלו הוא עיגול" : ""}` : `${areas ? "כל שטח" : "כל נקודה"} היא שורה בטבלה`) +
+    `${last.rows.length > feats.length ? ` (מוצגות ${num(feats.length)} הראשונות)` : ""}. לחיצה מסמנת אותה בטבלה.`;
   let scale = "";
-  if (vcol && cuts) {
-    scale = `<div class="mk-t">${esc(vcol.label)}</div><div class="mk-ramp">${RAMP.map((c) => `<i style="background:${c}"></i>`).join("")}</div>` +
-      `<div class="mk-ends"><span>נמוך ${esc(fmt(cuts[0]))}</span><span>גבוה ${esc(fmt(cuts[1]))}</span></div>`;
-  }
-  el.innerHTML = `${scale}<div class="mk-w">${what}</div>`;
+  if (vlab && cuts) {
+    const ramp = RAMPS[sh.scale] || RAMP, ends = ENDS[sh.scale] || ENDS.seq;
+    scale = `<div class="mk-t">${esc(vlab)}</div><div class="mk-ramp">${ramp.map((c) => `<i style="background:${c}"></i>`).join("")}</div>` +
+      `<div class="mk-ends"><span>${ends[0]} ${esc(fmt(cuts[0]))}</span><span>${ends[1]} ${esc(fmt(cuts[1]))}</span></div>`;
+  } else scale = `<div class="mk-row"><i class="mk-dot" style="background:${ONE}"></i>${esc(last.recipe.title || "התוצאה")}: ${num(last.n)}</div>`;
+  const size = slab && pts ? `<div class="mk-row"><i class="mk-sz"></i>גודל העיגול: ${esc(slab)}</div>` : "";
+  const grey = ctx ? `<div class="mk-row"><i class="mk-dot" style="background:${GREY}"></i>באפור: מה שלא עונה על התנאי (${num(ctx)})</div>` : "";
+  el.innerHTML = `${scale}${size}${grey}<div class="mk-w">${what}</div>`;
   el.hidden = false;
 }
 async function drawMap(fit) {
   if (!map || !last) return;
-  if (!last.geo || last.recipe.show.nomap) { $("map-key").hidden = true; await map.removeGeoJSON("ana").catch(() => {}); return; }
+  if (!last.geo || last.recipe.show.nomap) { $("map-key").hidden = true; await map.removeGeoJSON("ana").catch(() => {}); await map.removeGeoJSON("ctx").catch(() => {}); return; }
   const sh = last.recipe.show;
   let feats, cuts = null;
   // the label: the first text column (a name), else the first column
   const name = (last.columns.find((c) => c.type !== "number") || last.columns[0] || {}).id;
   if (last.styled) feats = last.geo.features.slice(0, 2000);
   else {
-    const vals = last.rows.map((r) => r[sh.value]).filter((v) => typeof v === "number");
-    const col = classes(vals);
+    const vals = sh.value ? last.rows.map((r) => r[sh.value]).filter((v) => typeof v === "number") : [];
+    const col = classes(vals, sh.scale);
     if (vals.length && Math.min(...vals) !== Math.max(...vals)) cuts = [Math.min(...vals), Math.max(...vals)];
-    const smax = Math.max(1, ...last.rows.map((r) => r[sh.size]).filter((v) => typeof v === "number"));
+    // the size is an amount (a count or a sum), never the colour's ratio or distance again
+    const sizes = sh.size ? last.rows.map((r) => r[sh.size]).filter((v) => typeof v === "number" && v > 0) : [];
+    const smax = Math.max(1, ...sizes);
     feats = last.geo.features.slice(0, 2000).map((f) => {
       const p = f.properties;
-      const s = typeof p[sh.size] === "number" ? p[sh.size] : 0;
-      const props = { _l: name != null && p[name] != null ? String(p[name]).slice(0, 40) : "", _i: p._i, _c: cuts ? col(p[sh.value]) : "#e9806b" };
-      if (f.geometry.type === "Point") props._r = cuts ? 4 + 14 * Math.sqrt(s / smax) : 6;
+      const s = typeof p[sh.size] === "number" && p[sh.size] > 0 ? p[sh.size] : 0;
+      const props = { _l: name != null && p[name] != null ? String(p[name]).slice(0, 40) : "", _i: p._i, _c: cuts ? col(p[sh.value]) : ONE };
+      if (f.geometry.type === "Point") props._r = sizes.length ? 4 + 14 * Math.sqrt(s / smax) : 6;
       return { type: "Feature", geometry: f.geometry, properties: props };
     });
   }
-  drawKey(feats, sh, null, cuts);
-  await map.addGeoJSON("ana", { type: "FeatureCollection", features: feats }, { label: last.styled ? "name" : "_l", opacity: 0.6, width: 1, color: "#044E66" });
+  // the grey rest (a none / any answer read against the whole), always under the result
+  // the map takes up to 2 MB of layers in all: the grey rest gives way to the result (middles only, or none)
+  let ctx = !last.styled && last.context ? last.context : { type: "FeatureCollection", features: [] };
+  const room = 1_900_000 - JSON.stringify(feats).length - (drawn ? 20_000 : 0);
+  if (JSON.stringify(ctx).length > room) {
+    ctx = { type: "FeatureCollection", features: ctx.features.map((f) => {
+      if (f.geometry.type === "Point") return f;
+      const b = boundsOf(f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates.flatMap((p) => p[0]));
+      return { type: "Feature", geometry: { type: "Point", coordinates: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] }, properties: { _c: GREY, _r: 2.5 } };
+    }) };
+    if (JSON.stringify(ctx).length > room) ctx = { type: "FeatureCollection", features: [] };
+  }
+  await map.addGeoJSON("ctx", ctx, { opacity: 0.45, width: 0.5, color: "#6e78828c" }).catch(() => {});
+  drawKey(feats, sh, ctx.features.length, cuts);
+  await map.addGeoJSON("ana", { type: "FeatureCollection", features: feats }, { label: last.styled ? "name" : "_l", opacity: 0.7, width: 0.5, color: "#1e283280" });
   if (fit && feats.length) {
     const pts = feats.flatMap((f) => (f.geometry.type === "Point" ? [f.geometry.coordinates] : f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates.flatMap((p) => p[0])));
     const b = boundsOf(pts);

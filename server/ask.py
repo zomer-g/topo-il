@@ -177,8 +177,13 @@ near and areas: when the rows are areas (polygon layers such as statistical area
 Match what the question names: when it names a kind (high schools, elementary schools, clinics, a stream or sector), pick a source that has that kind as a field and filter it in near's where. The built-in "schools" source has stage (שלב חינוך): high schools are stage contains "עליונה", elementary "יסודי", junior high "חט\"ב"; it has no kindergartens. A source without the kind (for example an OVER layer of all education institutions with only names and coordinates) is wrong for such a question. If no source has the kind, say so in explain.
 Use test_recipe to try your recipe (at most twice). If it returns 0 rows, a filter value is almost surely wrong: check it with field_values and fix it before answering.
 
+The map: every row with a place is drawn (an area as its outline, rows grouped by town as the town's area, a point as a circle), coloured by one number and sized by another. Say how in "show":
+- value: the number that answers the question (a count, a ratio per 1,000, an average, a distance); null for a list that only shows where (none / any, a filter).
+- size: an amount for the circle size (a count or a sum, e.g. the frames behind a ratio, the pupils); null when nothing fits. Never the same ratio or distance as value.
+- scale: "dist" for a distance (far is bad), "div" for a change that can go below 0, else "seq".
+
 When done, answer with ONLY a JSON object, no prose around it:
-{{"title": "<short Hebrew title>", "explain": "<one or two Hebrew sentences: what the recipe does and any assumption you made>", "steps": [...]}}
+{{"title": "<short Hebrew title>", "explain": "<one or two Hebrew sentences: what the recipe does and any assumption you made>", "steps": [...], "show": {{"value": <name or null>, "size": <name or null>, "scale": "seq|dist|div"}}}}
 If the data cannot answer the question, answer {{"title": "", "explain": "<Hebrew: why, and what is close>", "steps": []}}.
 Never use the em dash character."""
 
@@ -414,6 +419,9 @@ def _ask(email, q):
         raise AskError("לא הצלחנו לתרגם את השאלה למתכון. נסו לנסח אותה אחרת, או לבנות אותה בבונה.")
     steps = [s for s in ans["steps"] if isinstance(s, dict) and s.get("op") != "within"]
     rec = {"steps": steps} if steps else None
+    sh = ans.get("show")
+    if rec and isinstance(sh, dict):          # checked against the result's columns when it runs (analysis.present)
+        rec["show"] = {k: sh.get(k) for k in ("value", "size", "scale") if isinstance(sh.get(k), str) or sh.get(k) is None}
     note = ""
     if rec:
         try:

@@ -124,6 +124,7 @@ def startup():
     router.load_async()
     places.load_async()
     tagit.warm()   # TAG-IT map layers built in the background (server/tagit.py)
+    analysis.warm_towns()   # town outlines for results grouped by town (analysis.present)
     weather.start()
     aircraft.start()   # records a snapshot every few minutes for the history, watched or not
     try:
@@ -691,15 +692,49 @@ async def analysis_run(request: Request):
     try:
         if body.get("recipe_id"):
             out = await run_in_threadpool(analysis.run_recipe, str(body["recipe_id"]), body.get("params") or {}, area)
+            steps, hint = out["recipe"].get("steps"), out["recipe"].get("show")
         else:
             rec = body.get("recipe") or {}
             if area and isinstance(rec, dict) and isinstance(rec.get("steps"), list) and rec["steps"]:
                 rec = dict(rec, steps=[rec["steps"][0], dict(area, op="within"), *rec["steps"][1:]])
             out = await run_in_threadpool(analysis.run, rec)
+            steps, hint = rec.get("steps"), rec.get("show")
+        if not out.get("styled"):
+            # colour, size and scale, town areas and the grey rest (analysis.present)
+            out = await run_in_threadpool(analysis.present, out, steps, hint)
     except analysis.Loading as e:
         # an OVER table is being read in the background (server/overtab.py): the page asks again
         return JSONResponse({"loading": True, "detail": str(e), "read": e.read, "total": e.total,
                              "layers": e.layers, "why": e.why}, status_code=202, headers=NOSTORE)
+    except analysis.RecipeError as e:
+        raise HTTPException(400, str(e))
+    return JSONResponse(out, headers=NOSTORE)
+
+
+@app.post("/api/analysis/context")
+async def analysis_context(request: Request):
+    # the rows a none / any step left out, drawn grey under the result (analysis.context); the page
+    # asks for it after the result is shown, since at OVER it is a second query
+    _same_origin(request)
+    u = _ana_user(request)
+    if not _ana_rate(u["email"]):
+        raise HTTPException(429, "יותר מדי הרצות. נסו שוב בעוד דקה.")
+    raw = await request.body()
+    if len(raw) > 200_000:
+        raise HTTPException(413, "המתכון גדול מדי")
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(400, "JSON לא תקין")
+    rec = body.get("recipe") or {}
+    area = {"bbox": body["bbox"]} if isinstance(body.get("bbox"), list) else {"polygon": body["polygon"]} if isinstance(body.get("polygon"), list) else None
+    if area and isinstance(rec, dict) and isinstance(rec.get("steps"), list) and rec["steps"]:
+        rec = dict(rec, steps=[rec["steps"][0], dict(area, op="within"), *rec["steps"][1:]])
+    try:
+        analysis.validate(rec)
+        out = await run_in_threadpool(analysis.context, rec)
+    except analysis.Loading as e:
+        return JSONResponse({"loading": True, "detail": str(e)}, status_code=202, headers=NOSTORE)
     except analysis.RecipeError as e:
         raise HTTPException(400, str(e))
     return JSONResponse(out, headers=NOSTORE)

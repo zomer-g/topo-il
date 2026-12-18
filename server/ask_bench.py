@@ -27,41 +27,41 @@ ACCOUNT = "bench@omap.org.il"
 
 CASES = [
     {"id": "welfare_by_town", "q": "כמה מסגרות רווחה יש בכל יישוב?",
-     "expect": {"source": "welfare", "ops": ["group"], "by": "town", "rows": [100, None]}},
+     "expect": {"source": "welfare", "ops": ["group"], "by": "town", "rows": [100, None], "map": {"areas": True, "value": True}}},
     {"id": "elderly_per_1000", "q": "כמה מסגרות לקשישים יש לכל 1,000 תושבים בכל יישוב?",
-     "expect": {"source": "welfare", "ops": ["group", "ratio"], "filter": [["audience", "ותיקים"]], "rows": [20, None]}},
+     "expect": {"source": "welfare", "ops": ["group", "ratio"], "filter": [["audience", "ותיקים"]], "rows": [20, None], "map": {"areas": True, "size_differs": True}}},
     {"id": "elderly_far_pharmacy", "q": "אילו מסגרות לקשישים רחוקות יותר מקילומטר וחצי מבית מרקחת?",
      "expect": {"source": "welfare", "ops": ["near"], "filter": [["audience", "ותיקים"]],
-                "near": {"mode": "none", "from": "over:", "within": [1400, 1600]}, "rows": [1, None]}},
+                "near": {"mode": "none", "from": "over:", "within": [1400, 1600]}, "rows": [1, None], "map": {"context": True}}},
     {"id": "big_schools", "q": "בתי ספר עם יותר מ-1,000 תלמידים",
      "expect": {"source": "schools", "filter": [["pupils", "1000"]], "rows": [20, None]}},
     {"id": "pupils_by_stream", "q": "כמה תלמידים יש בכל זרם חינוך?",
      "expect": {"source": "schools", "ops": ["group"], "by": "stream", "rows": [3, 12]}},
     {"id": "class_size_top20", "q": "20 הרשויות עם גודל הכיתה הממוצע הגבוה ביותר",
-     "expect": {"source": "schools", "ops": ["group", "sort", "limit"], "by": "authority", "rows": [20, 20]}},
+     "expect": {"source": "schools", "ops": ["group", "sort", "limit"], "by": "authority", "rows": [20, 20], "map": {"areas": True}}},
     {"id": "weak_tipuach", "q": "בתי ספר במדד טיפוח חלש, לפי רשות",
-     "expect": {"source": "schools", "ops": ["group"], "filter": [["tipuach", "חלש"]], "by": "authority", "rows": [10, None]}},
+     "expect": {"source": "schools", "ops": ["group"], "filter": [["tipuach", "חלש"]], "by": "authority", "rows": [10, None], "map": {"areas": True}}},
     {"id": "verdicts_by_year", "q": "כמה פסקי דין של המפקחים על רישום מקרקעין ניתנו בכל שנה?",
      "expect": {"source": "verdicts", "ops": ["group"], "by": "year", "rows": [5, None]}},
     {"id": "verdicts_top_towns", "q": "באילו יישובים יש הכי הרבה פסקי דין של המפקחים על רישום מקרקעין?",
-     "expect": {"source": "verdicts", "ops": ["group", "sort"], "by": "town", "rows": [5, None]}},
+     "expect": {"source": "verdicts", "ops": ["group", "sort"], "by": "town", "rows": [5, None], "map": {"areas": True}}},
     {"id": "schools_near_youth", "q": "לכל בית ספר, כמה מסגרות רווחה לילדים ונוער יש עד 500 מטר ממנו?",
      "expect": {"source": "schools", "ops": ["near"],
-                "near": {"mode": "count", "from": "welfare", "within": [500, 500], "where": ["audience", "ילדים"]}, "rows": [1000, None]}},
+                "near": {"mode": "count", "from": "welfare", "within": [500, 500], "where": ["audience", "ילדים"]}, "rows": [1000, None], "map": {"value": True}}},
     {"id": "disability_nearest_school", "q": "מה המרחק מכל מסגרת לאנשים עם מוגבלות לבית הספר הקרוב?",
      "expect": {"source": "welfare", "ops": ["near"], "filter": [["audience", "מוגבלות"]],
-                "near": {"mode": "nearest"}, "rows": [100, None]}},
+                "near": {"mode": "nearest"}, "rows": [100, None], "map": {"scale": "dist"}}},
     {"id": "statareas_no_highschool", "q": "תציג לי במפה את האזורים הסטטיסטיים שבהם אין שום מוסד חינוכי תיכוני",
      "expect": {"source": "over:", "ops": ["near"],
-                "near": {"mode": "none", "within": [1, 50], "where_text": "עליונה"}, "rows": [1500, None]}},
+                "near": {"mode": "none", "within": [1, 50], "where_text": "עליונה"}, "rows": [1500, None], "map": {"shapes": True, "context": True}}},
     {"id": "big_towns_ratio", "q": "ביישובים מעל 50 אלף תושבים, כמה מקומות במסגרות רווחה יש לכל 1,000 תושבים? מהגבוה לנמוך",
-     "expect": {"source": "welfare", "ops": ["group", "join", "ratio", "sort"], "rows": [10, 40]}},
+     "expect": {"source": "welfare", "ops": ["group", "join", "ratio", "sort"], "rows": [10, 40], "map": {"areas": True, "size_differs": True}}},
     {"id": "bus_stops_by_town", "q": "כמה תחנות אוטובוס יש בכל יישוב?",
-     "expect": {"source": "over:", "ops": ["group"], "rows": [50, None]}},
+     "expect": {"source": "over:", "ops": ["group"], "rows": [50, None], "map": {"areas": True}}},
     {"id": "pharmacies_by_town", "q": "כמה בתי מרקחת יש בכל יישוב?",
-     "expect": {"source": "over:", "ops": ["group"], "rows": [20, None]}},
+     "expect": {"source": "over:", "ops": ["group"], "rows": [20, None], "map": {"areas": True}}},
     {"id": "english", "q": "Number of schools per local authority, largest first",
-     "expect": {"source": "schools", "ops": ["group", "sort"], "by": "authority", "rows": [50, None]}},
+     "expect": {"source": "schools", "ops": ["group", "sort"], "by": "authority", "rows": [50, None], "map": {"areas": True}}},
     {"id": "out_of_scope", "q": "מה מזג האוויר מחר בתל אביב?",
      "expect": {"norecipe": True}},
 ]
@@ -120,6 +120,26 @@ def check(case, recipe, rows):
     return bad
 
 
+def check_map(case, res):
+    """The map checks: what the result looks like on the analysis page (analysis.present)."""
+    m, bad = case["expect"].get("map") or {}, []
+    sh = res.get("show") or {}
+    feats = (res.get("geo") or {}).get("features") or []
+    if m.get("areas") and not res.get("areas") and not any(f["geometry"]["type"] != "Point" for f in feats):
+        bad.append("במפה: יישובים כנקודות, לא כשטחים")
+    if m.get("shapes") and not any(f["geometry"]["type"] != "Point" for f in feats):
+        bad.append("במפה: נקודות במקום שטחים")
+    if m.get("context") and not res.get("context"):
+        bad.append("במפה: בלי השאר באפור")
+    if m.get("value") and not sh.get("value"):
+        bad.append("במפה: אין ערך לצביעה")
+    if m.get("scale") and sh.get("scale") != m["scale"]:
+        bad.append(f"במפה: סקאלה {sh.get('scale')}, ציפינו ל-{m['scale']}")
+    if m.get("size_differs") and not (sh.get("size") and sh.get("size") != sh.get("value")):
+        bad.append("במפה: גודל העיגול זהה לצבע או חסר")
+    return bad
+
+
 def _one(case):
     t0 = time.time()
     out = {"id": case["id"], "q": case["q"]}
@@ -130,7 +150,7 @@ def _one(case):
     except Exception as e:  # noqa: BLE001
         out.update(ok=False, fails=[f"שגיאה: {e!r}"[:200]], seconds=round(time.time() - t0, 1))
         return out
-    rows, err = None, None
+    rows, err, pres = None, None, None
     if a.get("recipe"):
         for _ in range(100):                     # an OVER layer may still be copying (up to 5 min)
             try:
@@ -142,14 +162,26 @@ def _one(case):
                 err = str(e)[:200]
                 break
             rows = res.get("n")
+            for _ in range(20):                  # the authority outlines and the grey rest may still be copying
+                pres = analysis.present(dict(res), a["recipe"]["steps"], a["recipe"].get("show"))
+                if pres.get("context_of") and (case["expect"].get("map") or {}).get("context"):
+                    try:
+                        pres["context"] = analysis.context(a["recipe"])["features"] or None
+                    except (analysis.Loading, analysis.RecipeError):
+                        pass
+                if not check_map(case, pres):
+                    break
+                time.sleep(5)
             break
         else:
             err = "השכבות עוד נטענו אחרי 5 דקות, לא נבדק מספר השורות"
     fails = check(case, a.get("recipe"), rows)
+    if pres is not None:
+        fails += check_map(case, pres)
     if err:
         fails.append(f"הרצה נכשלה: {err}")
     out.update(ok=not fails, fails=fails, rows=rows, title=a.get("title"), explain=a.get("explain"),
-               steps=(a.get("recipe") or {}).get("steps"), cost=a.get("cost"), seconds=round(time.time() - t0, 1))
+               steps=(a.get("recipe") or {}).get("steps"), show=(pres or {}).get("show"), cost=a.get("cost"), seconds=round(time.time() - t0, 1))
     return out
 
 
