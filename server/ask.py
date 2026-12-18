@@ -132,9 +132,28 @@ def _cost(usage):
 
 # ── what the model is told ───────────────────────────────────────────────────
 
+def _values(sid, field, cap=40):
+    """A built-in source's distinct values of a text field, most common first, or None when many."""
+    rows, _ = analysis.source_rows(sid)
+    n = {}
+    for r in rows:
+        v = r.get(field)
+        if isinstance(v, str) and v:
+            n[v] = n.get(v, 0) + 1
+    return [v for v, _ in sorted(n.items(), key=lambda x: -x[1])][:cap] if 0 < len(n) <= cap else None
+
+
 def _system():
-    src = [{"id": s["id"], "label": s["label"], "fields": {f["id"]: f"{f['label']} ({f['type']})" for f in s["fields"]}}
-           for s in analysis.describe_sources()]
+    src = []
+    for s in analysis.describe_sources():
+        fields = {}
+        for f in s["fields"]:
+            d = f"{f['label']} ({f['type']})"
+            vals = _values(s["id"], f["id"], 25) if f["type"] == "text" else None
+            if vals:
+                d += " values: " + " | ".join(vals)
+            fields[f["id"]] = d
+        src.append({"id": s["id"], "label": s["label"], "fields": fields})
     return f"""You turn a question in Hebrew (or another language) about Israeli open data into a recipe for a fixed analysis engine.
 The person sees the recipe as editable steps in a builder, so keep it simple and correct. Never write SQL or code.
 
@@ -145,13 +164,14 @@ Steps:
 - join {{"from": <source id>, "on": [field here, field there], "fields": [...]}} (town names matched loosely; settlements has population by town).
 - join_within {{"from": "over:<polygon layer>", "fields": [...], "inside_only": true}}: each row gets the polygon it lies in. Only when the source and the polygons are both OVER layers, and before group.
 - near {{"from": <source id>, "within": metres, "mode": count|nearest|none|any, "where"?: [[f, op, v]], "sum"?: field (count), "take"?: field (nearest), "as": name, "label": Hebrew}}: what another source has near each row. count up to 10,000 m; nearest up to 50,000 m; none / any keep only rows with no / some point within the distance.
-- ratio {{"num", "den", "per", "as", "label"}}; sort {{"by", "dir": asc|desc}}; limit {{"n"}}; select {{"fields"}}.
+- ratio {{"num", "den", "per", "as", "label"}}; sort {{"by", "dir": asc|desc}}; limit {{"n"}}. Do not use select.
 Names you make up ("as") are lower-case latin letters, digits and _. Labels are short Hebrew.
 Do not add an area step (within): the page applies the area the person picks on the map. If the question names a town, filter by the town field instead.
 
 Built-in sources: {json.dumps(src, ensure_ascii=False)}
 Any of about 1,800 OVER (גרסאות לעם) map layers is a source too, as "over:<table id>": GovMap, ministries, municipalities, and OpenStreetMap (osm_health, osm_education, osm_shelters, osm_transport_stops, osm_shops, osm_food, osm_leisure, ...). Find them with search_over_layers and read their real field names with describe_over_layer before using them. Field names must be exactly as listed.
-Use test_recipe to try your recipe (at most twice); fix it if it fails or returns nothing sensible.
+Filter values must be real values of the field: for built-in sources they are listed above (e.g. the elderly are "אזרחים ותיקים", not "קשישים"); for other fields call field_values. Prefer "=" or "in" with real values over "contains".
+Use test_recipe to try your recipe (at most twice). If it returns 0 rows, a filter value is almost surely wrong: check it with field_values and fix it before answering.
 
 When done, answer with ONLY a JSON object, no prose around it:
 {{"title": "<short Hebrew title>", "explain": "<one or two Hebrew sentences: what the recipe does and any assumption you made>", "steps": [...]}}
@@ -164,6 +184,8 @@ TOOLS = [
                                       "parameters": {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}}},
     {"type": "function", "function": {"name": "describe_over_layer", "description": "An OVER layer's fields: real names, types, Hebrew labels; also its geometry type.",
                                       "parameters": {"type": "object", "properties": {"table": {"type": "string"}}, "required": ["table"]}}},
+    {"type": "function", "function": {"name": "field_values", "description": "The most common values of a text field of a built-in source (not OVER layers).",
+                                      "parameters": {"type": "object", "properties": {"source": {"type": "string"}, "field": {"type": "string"}}, "required": ["source", "field"]}}},
     {"type": "function", "function": {"name": "test_recipe", "description": "Run a recipe and get its row count, columns and first rows, or the error.",
                                       "parameters": {"type": "object", "properties": {"steps": {"type": "array", "items": {"type": "object"}}}, "required": ["steps"]}}},
 ]
@@ -178,12 +200,20 @@ def _tool(name, args, tests):
             d = overtab.describe(str(args.get("table") or "").removeprefix("over:"))
             return {"label": d.get("label"), "geometry": d.get("geometry"), "rows": d.get("rows"),
                     "fields": [{"id": f["id"], "type": f["type"], "label": f["label"]} for f in d.get("fields", [])][:80]}
+        if name == "field_values":
+            sid, f = str(args.get("source") or ""), str(args.get("field") or "")
+            if sid not in analysis.SOURCES or f not in analysis.SOURCES[sid]["fields"]:
+                return {"error": "a built-in source and one of its fields"}
+            return {"values": _values(sid, f, 60) or "too many distinct values; use contains"}
         if name == "test_recipe":
             if tests[0] >= 2:
                 return {"error": "no more tests: give your final answer"}
             tests[0] += 1
             out = analysis.run({"steps": args.get("steps") or []})
-            return {"rows": out["n"], "columns": [c["label"] for c in out["columns"]], "first": out["rows"][:3]}
+            res = {"rows": out["n"], "columns": [c["label"] for c in out["columns"]], "first": out["rows"][:3]}
+            if not out["n"]:
+                res["hint"] = "0 rows: check every filter value with field_values (or describe_over_layer), then fix the recipe"
+            return res
     except analysis.Loading:
         return {"note": "the layer is being read; assume the fields from describe_over_layer and answer"}
     except (analysis.RecipeError, overtab.OverError) as e:
