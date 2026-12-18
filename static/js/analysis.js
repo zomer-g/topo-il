@@ -95,7 +95,7 @@ function toLink() {
 // every run gets a number; a newer run, or a free question, makes an older one's answer and
 // its "the layer is loading, ask again" loop go quiet
 let runSeq = 0, waiting = false;
-function stopRuns() { runSeq++; waiting = false; clearTimeout(retryTimer); clearTimeout(runTimer); loadTries = 0; $("run").disabled = false; }
+function stopRuns() { runSeq++; waiting = false; clearTimeout(retryTimer); clearTimeout(runTimer); loadTries = 0; waitHide(); $("run").disabled = false; }
 async function run(again) {
   const seq = again === true ? runSeq : ++runSeq;
   if (again !== true) { clearTimeout(retryTimer); loadTries = 0; }
@@ -122,22 +122,59 @@ async function run(again) {
     if (res.loading) { waitAndRetry(res, () => { if (seq === runSeq) run(true); }); return; }
     if (rec.id === "custom") res.recipe = { id: "custom", title: builder.title(), show: builder.show(), steps: body.recipe.steps };
     loadTries = 0;
+    waitHide();
     show(res, a !== "view");
     status(`${num(last.n)} שורות, ${last.ms} אלפיות שנייה.`);
     toLink();
   } catch (e) {
-    if (seq === runSeq) status(e.message, true);
+    if (seq === runSeq) { waitHide(); status(e.message, true); }
   } finally {
     if (seq === runSeq && !waiting) $("run").disabled = false;
   }
 }
 // an OVER layer is read in the background the first time (server/overtab.py): ask again until it is in
-let loadTries = 0, retryTimer = null;
+let loadTries = 0, retryTimer = null, waitT0 = 0;
+const WHY = {
+  near: "בניתוח יש שלב קרבה, שגרסאות לעם עוד לא מריץ אצלו. לכן השרת שלנו מעתיק את השכבות מגרסאות לעם ומחשב כאן. ההעתקה קורית פעם אחת: אחריה השכבות שמורות 6 שעות, וכל ניתוח עליהן מיידי.",
+  mixed: "הניתוח משלב שכבה מגרסאות לעם עם נתונים שלנו, ולכן השרת שלנו מעתיק את השכבה ומחשב כאן. ההעתקה קורית פעם אחת: אחריה השכבה שמורה 6 שעות, וכל ניתוח עליה מיידי.",
+  local: "גרסאות לעם לא מריץ את הניתוח הזה כרגע, ולכן השרת שלנו מעתיק את השכבה ומחשב כאן. ההעתקה קורית פעם אחת: אחריה השכבה שמורה 6 שעות.",
+};
+// "about a minute", "about 4 minutes", "under a minute"
+function mins(s) {
+  if (s < 45) return "פחות מדקה";
+  const m = Math.round(s / 60);
+  return m <= 1 ? "כדקה" : `כ-${m} דקות`;
+}
+function clock(s) { return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
+function waitHide() { $("wait").hidden = true; waitT0 = 0; }
+function waitDraw(res) {
+  if (!waitT0) waitT0 = Date.now();
+  const el = $("wait"), ls = res.layers || [];
+  el.hidden = false;
+  let why = WHY[res.why] || WHY.local;
+  if (ls.length === 1) why = why.replace("את השכבות", "את השכבה").replace("השכבות שמורות", "השכבה שמורה").replace("עליהן", "עליה");
+  $("wait-why").textContent = why;
+  // OVER sends about 2,500 rows every few seconds; before the first page there is only the size to go by
+  let eta = 0, slow = false;
+  $("wait-layers").innerHTML = ls.map((l) => {
+    const pct = l.done ? 100 : l.total ? Math.min(99, Math.round((100 * l.read) / l.total)) : 0;
+    const rate = l.read && l.secs ? l.read / l.secs : 0;
+    const left = l.done ? 0 : rate ? (l.total - l.read) / rate : (l.total || 2500) / 500 + 10;
+    eta = Math.max(eta, left);
+    if (!l.done && l.still > 45) slow = true;
+    const what = l.done ? "הועתקה" : l.waiting ? "ממתינה בתור" : l.read ? `${num(l.read)} מתוך ${num(l.total)} שורות` : `מתחילים (${num(l.total)} שורות)`;
+    return `<li class="${l.done ? "done" : ""}"><span class="wl-name">${esc(l.title)}</span>` +
+      `<span class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></span>` +
+      `<span class="wl-n">${what}</span></li>`;
+  }).join("");
+  const gone = Math.round((Date.now() - waitT0) / 1000);
+  $("wait-eta").textContent = (slow ? "גרסאות לעם עונה לאט כרגע, ממשיכים לנסות. " : `צפוי להסתיים בעוד ${mins(eta)}. `) + `עברו ${clock(gone)}.`;
+  status("");
+}
 function waitAndRetry(res, again) {
-  if (++loadTries > 80) { loadTries = 0; waiting = false; status("השכבה עדיין נטענת. נסו שוב בעוד כמה דקות.", true); return; }
-  waiting = true;                                    // the run button stays off and the line steady until it is in
-  const pct = res.total ? ` (${Math.round((100 * (res.read || 0)) / res.total)}%)` : "";
-  status((res.detail || "קורא שכבה מגרסאות לעם...") + pct);
+  if (++loadTries > 200) { loadTries = 0; waiting = false; waitHide(); status("ההעתקה מגרסאות לעם לוקחת יותר מדי זמן. נסו שוב מאוחר יותר.", true); return; }
+  waiting = true;                                    // the run button stays off until the layers are in
+  waitDraw(res);
   retryTimer = setTimeout(again, 3000);
 }
 
@@ -736,6 +773,7 @@ async function init() {
     benchLoad();
   }
   splitInit();
+  $("wait-stop").onclick = () => { stopRuns(); status("הניתוח בוטל. ההעתקה ממשיכה ברקע, כך שהרצה חוזרת תהיה מהירה יותר."); };
   const q = new URLSearchParams(location.search);
   drawn = decPoly(q.get("a"));
   $("recipe").innerHTML = cat.recipes.map((r) => `<option value="${r.id}">${esc(r.title)}</option>`).join("") +

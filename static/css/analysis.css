@@ -163,3 +163,15 @@ input[type=file]{font:inherit;font-size:14px}
   #wrap { flex-direction: row; }
   #map-pane { flex: 0 0 46%; order: 0; min-height: 0; border-top: 0; border-inline-start: 1px solid var(--line); }
 }
+/* waiting for OVER layers to be copied */
+.wait { border: 1px solid #b9d3dd; background: #f3f8fa; border-radius: 10px; padding: 10px 14px; margin: 10px 0 6px; }
+.wait h3 { margin: 0 0 4px; font-size: 16px; }
+.wait ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.wait li { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 2px 12px; align-items: center; font-size: 14px; }
+.wait .wl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.wait .wl-n { grid-column: 1 / -1; color: #4b5563; font-size: 13px; }
+.wait .bar { grid-row: 1; grid-column: 2; height: 8px; border-radius: 4px; background: #dbe5ea; overflow: hidden; }
+.wait .bar i { display: block; height: 100%; background: var(--accent); transition: width .6s; }
+.wait li.done .bar i { background: #1b7a3a; }
+.wait-eta { margin: 4px 0 8px; font-weight: 600; }
+@media (max-width: 600px) { .wait li { grid-template-columns: 1fr; } .wait .bar { grid-row: auto; grid-column: 1; } }

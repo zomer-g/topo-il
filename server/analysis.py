@@ -25,10 +25,11 @@ class RecipeError(ValueError):
 
 
 class Loading(RecipeError):
-    """An OVER table is still being read; the caller should ask again in a few seconds."""
-    def __init__(self, msg, read=0, total=0):
+    """An OVER table is still being read; the caller should ask again in a few seconds.
+    layers: per table {t, title, read, total, done, secs, still}; why: why the copy is needed."""
+    def __init__(self, msg, read=0, total=0, layers=None, why=""):
         super().__init__(msg)
-        self.read, self.total = read, total
+        self.read, self.total, self.layers, self.why = read, total, layers or [], why
 
 
 # ── town names: one spelling for joins ───────────────────────────────────────
@@ -149,7 +150,7 @@ def _over(sid):
     try:
         return overtab.table(sid[5:])
     except overtab.Loading as e:
-        raise Loading(str(e), e.read, e.total)
+        raise Loading(str(e), e.read, e.total, e.layers)
     except overtab.OverError as e:
         raise RecipeError(str(e))
 
@@ -455,6 +456,18 @@ def run(recipe):
              and isinstance(st.get("from"), str) and st["from"].startswith("over:")}
     if len(overs) > 2:
         raise RecipeError("עד שתי שכבות מגרסאות לעם בניתוח אחד")
+    if overs:                             # every OVER layer is read at once, in the background
+        from . import overtab
+        ops = {st.get("op") for st in steps if isinstance(st, dict)}
+        why = ("near" if "near" in ops and "near" not in overtab.remote_steps()
+               else "mixed" if any(isinstance(st, dict) and str(st.get("from") or "") in SOURCES for st in steps)
+               else "local")
+        try:
+            overtab.prefetch([s[5:] for s in sorted(overs)])
+        except overtab.Loading as e:
+            raise Loading(str(e), e.read, e.total, e.layers, why)
+        except overtab.OverError as e:
+            raise RecipeError(str(e))
     for sid in overs:                     # reading OVER takes seconds; the time limit is for our own steps
         source_rows(sid)
     t0 = time.time()

@@ -53,6 +53,13 @@
         <button id="run" class="primary">הרצה</button>
         <button id="map-toggle" aria-pressed="true">מפה</button>
       </div>
+      <div id="wait" class="wait" hidden>
+        <h3>מכינים את הנתונים לניתוח</h3>
+        <p id="wait-why" class="fine"></p>
+        <ul id="wait-layers"></ul>
+        <p id="wait-eta" class="wait-eta" aria-live="polite"></p>
+        <button id="wait-stop" type="button">ביטול</button>
+      </div>
       <p id="status" class="fine" role="status" aria-live="polite"></p>
       <div id="saved" hidden>
         <span class="lbl">הניתוחים ששמרתם (בדפדפן הזה בלבד)</span>

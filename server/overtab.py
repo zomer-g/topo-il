@@ -254,9 +254,68 @@ _loading = threading.BoundedSemaphore(2)
 
 class Loading(Exception):
     """The table is being read from OVER in the background; ask again shortly."""
-    def __init__(self, read, total):
+    def __init__(self, read, total, layers=None):
         self.read, self.total = read, total
-        super().__init__(f"השכבה נטענת מגרסאות לעם ({read:,} מתוך כ-{total or 0:,} שורות). זה קורה פעם אחת לכמה שעות; הניתוח ימשיך מעצמו.")
+        self.layers = layers or []
+        super().__init__(f"מעתיקים את השכבה מגרסאות לעם ({read:,} מתוך כ-{total or 0:,} שורות). זה קורה פעם אחת, והניתוח ימשיך מעצמו.")
+
+
+def _start(t, r):
+    """Starts reading t in the background unless it is cached or already being read (call under _tab_lock).
+    -> its state dict, or None when cached."""
+    hit = _tabs.get(t)
+    if hit and time.time() - hit["t"] < TAB_TTL:
+        return None
+    st = _state.get(t)
+    if st and st["err"] and time.time() - st["at"] > 60:
+        st = None                                   # a failure is retried after a minute
+    if st is None:
+        if (r.get("n") or 0) > MAX_ROWS:
+            raise OverError(f"בשכבה {r.get('n'):,} שורות, והניתוח קורא עד {MAX_ROWS:,}. בחרו שכבה קטנה יותר.")
+        now = time.time()
+        st = _state[t] = {"read": 0, "total": r.get("n") or 0, "err": None, "at": now, "began": now, "moved": now}
+        threading.Thread(target=_bg, args=(t, r, st), daemon=True, name=f"over-{t[:30]}").start()
+    return st
+
+
+def progress(ts):
+    """Where the reading of each table stands, for the page's waiting panel."""
+    out, now = [], time.time()
+    with _tab_lock:
+        for t in ts:
+            r = (_cat.get("by") or {}).get(t) or {}
+            hit = _tabs.get(t)
+            st = _state.get(t)
+            done = bool(hit and now - hit["t"] < TAB_TTL)
+            out.append({"t": t, "title": r.get("title") or t, "total": (st or {}).get("total") or r.get("n") or 0,
+                        "read": (st or {}).get("read", 0) if not done else ((st or {}).get("total") or r.get("n") or 0),
+                        "done": done, "waiting": bool(st and not done and st["read"] == 0 and _loading._value == 0),
+                        "secs": int(now - st["began"]) if st and not done else 0,
+                        "still": int(now - st["moved"]) if st and not done else 0,
+                        "err": (st or {}).get("err")})
+    return out
+
+
+def prefetch(ts, wait=3.0):
+    """Starts reading every table at once, waits up to `wait` seconds, then raises Loading with all
+    their progress if any is not in yet."""
+    rs = {t: meta(t) for t in ts}
+    deadline = time.time() + wait
+    while True:
+        with _tab_lock:
+            sts = {t: _start(t, r) for t, r in rs.items()}
+            for t, st in sts.items():
+                if st and st["err"]:
+                    raise OverError(st["err"])
+        pending = [t for t, st in sts.items() if st is not None]
+        if not pending:
+            return
+        if time.time() >= deadline:
+            ps = progress(list(rs))
+            read = sum(p["read"] for p in ps if not p["done"])
+            total = sum(p["total"] for p in ps if not p["done"])
+            raise Loading(read, total, ps)
+        time.sleep(0.4)
 
 
 def table(t, wait=8.0):
@@ -270,18 +329,11 @@ def table(t, wait=8.0):
             if hit and time.time() - hit["t"] < TAB_TTL:
                 _tabs.move_to_end(t)
                 return hit["rows"], hit["src"]
-            st = _state.get(t)
-            if st and st["err"] and time.time() - st["at"] > 60:
-                st = None                                   # a failure is retried after a minute
-            if st is None:
-                if (r.get("n") or 0) > MAX_ROWS:
-                    raise OverError(f"בשכבה {r.get('n'):,} שורות, והניתוח קורא עד {MAX_ROWS:,}. בחרו שכבה קטנה יותר.")
-                st = _state[t] = {"read": 0, "total": r.get("n") or 0, "err": None, "at": time.time()}
-                threading.Thread(target=_bg, args=(t, r, st), daemon=True, name=f"over-{t[:30]}").start()
+            st = _start(t, r)
             if st["err"]:
                 raise OverError(st["err"])
         if time.time() >= deadline:
-            raise Loading(st["read"], st["total"])
+            raise Loading(st["read"], st["total"], progress([t]))
         time.sleep(0.4)
 
 
@@ -320,7 +372,7 @@ def _read(t, r, st):
                 time.sleep(5 * (attempt + 1))
         f = d.get("features") or []
         feats += f
-        st["read"] = len(feats)
+        st["read"], st["moved"] = len(feats), time.time()
         if len(f) < PAGE:
             break
         off += PAGE
