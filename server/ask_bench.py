@@ -138,6 +138,14 @@ CASES = [
      "expect": {"source": "over:", "ops": ["group"], "no_null_key": True, "rows": [100, None]}},
     {"id": "weather_out_of_scope", "field": "other", "q": "איזה מזג אוויר יהיה מחר בתל אביב?",
      "expect": {"norecipe": True}},
+    # crime (2026-12-19: "OVER has no crime data"; the police tables have no geometry)
+    {"id": "car_theft_per_capita_town", "field": "law", "q": "איפה יש הכי הרבה גניבות רכב יחסית למספר התושבים, ברמת יישוב",
+     "expect": {"source": "crime", "ops": ["group", "join", "ratio"], "filter": [["type", "רכב"]], "join": "settlements",
+                "floor": 1000, "top_pop": 1000, "rows": [30, None]}},
+    {"id": "burglary_by_stat_area", "field": "law", "q": "באילו אזורים סטטיסטיים בתל אביב היו הכי הרבה התפרצויות לדירות?",
+     "expect": {"source": "crime_areas", "ops": ["group", "sort"], "filter": [["town", "תל אביב"], ["type", "התפרצות"]], "by": "area", "rows": [10, None]}},
+    {"id": "violence_trend", "field": "law", "q": "איך השתנה מספר תיקי האלימות בישראל משנה לשנה?",
+     "expect": {"source": "crime", "ops": ["group"], "by": "year", "rows": [4, 6]}},
     {"id": "welfare_per_authority", "field": "welfare", "q": "כמה מסגרות רווחה יש לכל 1,000 תושבים בכל רשות מקומית?",
      "expect": {"source": "welfare", "ops": ["ratio"], "join": "authorities", "not_join": "settlements", "top_pop": 2000, "rows": [50, None]}},
 ]

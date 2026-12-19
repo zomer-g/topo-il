@@ -183,6 +183,16 @@ PREFER = [
     ("shelters", "over:govmap_417_bbd1243d_ece1cf3b", "MAPI; no town field (join_within)"),
     ("authorities with population", "authorities", "built-in; boundaries for join_within: over:govmap_125_eddf0e6e_53d1b1e3"),
     ("settlements with population", "settlements", "built-in"),
+    ("crime, police cases, offences", "crime", "built-in: Israel Police cases per year (2021 to 2025), town and offence type"),
+    ("crime by statistical area or neighbourhood", "crime_areas", "built-in: the latest year by CBS statistical area"),
+]
+
+# Subjects whose data is a built-in source and not an OVER map layer: the layer search names the
+# source, since a question about crime once got "OVER has no crime data" (the police tables have no
+# geometry, so the geo catalogue never lists them).
+BUILTIN_WORDS = [
+    (("פשיע", "עביר", "גניב", "פריצ", "משטר", "אלימות", "תקיפ", "סמים", "שוד", "רצח", "הצתות", "מרמה", "crime", "police", "theft"),
+     "crime", "Israel Police cases by year, town and offence type (and crime_areas: by statistical area, the latest year). Not an OVER layer: use it as the source."),
 ]
 
 
@@ -270,6 +280,19 @@ EXAMPLES = [
                 {"op": "ratio", "num": "pharm", "den": "population", "per": 1000, "as": "per1000", "label": "בתי מרקחת לכל 1,000 תושבים"},
                 {"op": "sort", "by": "per1000", "dir": "desc"}],
       "show": {"value": "per1000", "size": "pharm", "scale": "seq"}}),
+    ("איפה יש הכי הרבה גניבות רכב יחסית למספר התושבים, ברמת יישוב?",
+     "crime is the built-in source crime (not an OVER layer): the latest year, the offence by its exact type values, sum the cases per town, join the population, a floor, ratio.",
+     {"title": "גניבות רכב לכל 1,000 תושבים לפי יישוב (2025)",
+      "assumptions": ["גניבת רכב: שלושה סוגי עבירה של המשטרה (שימוש ברכב ללא רשות, גניבה מתוך רכב, גניבת חלקי רכב)", "תיקים שנפתחו ב-2025",
+                      "יישובי המועצות האזוריות מדווחים יחד, בלי יישוב, ולכן אינם בדירוג", "רק יישובים עם 2,000 תושבים לפחות"],
+      "steps": [{"op": "source", "from": "crime"},
+                {"op": "filter", "where": [["year", "=", 2025], ["type", "in", ["גניבה שמוש רכב ללא רשות", "גניבה מתוך רכב", "גניבת חלקי רכב"]]]},
+                {"op": "group", "by": ["town"], "agg": [{"fn": "sum", "field": "cases", "as": "thefts", "label": "תיקי גניבת רכב"}]},
+                {"op": "join", "from": "settlements", "on": ["town", "town"], "fields": ["population"]},
+                {"op": "filter", "where": [["population", ">=", 2000]]},
+                {"op": "ratio", "num": "thefts", "den": "population", "per": 1000, "as": "per1000", "label": "גניבות רכב לכל 1,000 תושבים"},
+                {"op": "sort", "by": "per1000", "dir": "desc"}],
+      "show": {"value": "per1000", "size": "thefts", "scale": "seq"}}),
     ("אילו אזורים סטטיסטיים של מגורים אין בהם גן ילדים בטווח 500 מטר?",
      "rows are areas (statistical areas with population); near none against a point layer; the areas are measured from their edge.",
      {"title": "אזורים סטטיסטיים בלי גן ילדים בטווח 500 מטר",
@@ -360,6 +383,7 @@ Layers many questions need: {anchors}
 - Per 1,000 residents by AUTHORITY (city, local or regional council, "רשות", "מועצה"): never join settlements by an authority's name (a regional council would get the population of a village of the same name). Use the built-in source "authorities" (its own population: the settlements inside each authority). With join_within the boundaries, take fields ["muni_heb", "cr_pnim"], group by ["cr_pnim", "muni_heb"], join authorities on ["cr_pnim", "code"]. A source whose authority field is a name (welfare, schools: "authority") joins authorities on [that field, "authority"].
 - A per-capita ranking always gets a floor, filter population >= 2000, right after the join, and an assumption that says so ("רק יישובים עם 2,000 תושבים לפחות"), so that a village of 200 people does not top it. Use another floor only when the question asks for one.
 - For a finer unit use the statistical areas with population (Pop_Total).
+- Crime (פשיעה, עבירות, גניבות, פריצות, אלימות, סמים, משטרה): the built-in source "crime" (Israel Police cases, 2021 to 2025: year, place, town, authority, auth_code, group, type, cases) and "crime_areas" (the latest year by statistical area: area, area_code). These are not OVER layers. A row is one place, year and offence type; "cases" counts distinct cases, so sum it (a case with two offence types counts in each). Use the latest year (filter year = 2025) unless the question asks about change over time; then group by year. Filter the offence with the exact values of "type" or "group" (field_values). Vehicle theft (גניבת רכב) is type in ["גניבה שמוש רכב ללא רשות", "גניבה מתוך רכב", "גניבת חלקי רכב"]; violence is group "עבירות נגד גוף"; property crime group "עבירות כלפי הרכוש"; home burglary type contains "התפרצות"; drugs: check the type values for "סמים". Per 1,000 residents by town: group by ["town"] with sum of cases, join settlements on ["town", "town"]; the villages of a regional council are one place without a town and drop out (say so in assumptions). By authority: group by ["auth_code", "authority"], join authorities on ["auth_code", "code"]. By statistical area there is no population: rank by cases, within one town when the question names one.
 - Near, far, within X metres, "בלי ... בקרבת": near. The rows are the things the question is about ("which schools have no ..." means rows are schools). Default distances: 500 m between points, 1000 m from an area; "in the area" / "בתוך" means within 1. Put the distance in assumptions.
 - Trends over time: group by a year field, sort asc. With only a date field, filter date ranges; there is no "year of a date" function.
 - Top N, the most, the least: sort + limit. Comparing categories: group by the category field.
@@ -488,7 +512,9 @@ def _search(args):
     ls.sort(key=lambda l: (l.get("match") != "all", l.get("scope") == "city"))
     ls = ls[:14]
     look = overtab.peek([l["id"] for l in ls[:6]], timeout=8, fields=10)
-    out = [{"title": l.get("title"), "source": l.get("credit"), "rows": l.get("n"), "blocked": True,
+    hint = [{"id": sid, "builtin": True, "note": note} for words, sid, note in BUILTIN_WORDS
+            if any(w in q.lower() for q in qs for w in words)]
+    out = hint + [{"title": l.get("title"), "source": l.get("credit"), "rows": l.get("n"), "blocked": True,
             "why": "exists in OVER, but its licence does not allow analysis: say so, then offer a layer that may be used"} for l in shut]
     for l in ls:
         o = {"id": "over:" + l["id"], "title": l.get("title"), "rows": l.get("n"), "source": l.get("credit"), "scope": l.get("scope")}

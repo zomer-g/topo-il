@@ -47,7 +47,11 @@ def in_poly(x, y, poly):
     return inside(x, y, poly[0]) and not any(inside(x, y, h) for h in poly[1:])
 
 
-def main(out):
+KEY = lambda t: re.sub(r"[\"'״׳\-\s()]|יי|וו", "", (t or "").replace("קריית", "קרית"))
+
+
+def load():
+    """{cr_pnim: {name, eng, kind, district, polys, bbox}} from GovMap 125 through OVER."""
     req = urllib.request.Request(API.format(LAYER), headers={"User-Agent": "topo-il pipeline", **(
         {"X-API-Key": os.environ["OVER_API_KEY"]} if os.environ.get("OVER_API_KEY") else {})})
     feats = json.load(urllib.request.urlopen(req, timeout=300))["features"]
@@ -62,29 +66,41 @@ def main(out):
                                    "kind": (p.get("sug_muni") or "").strip(), "district": (p.get("machoz") or "").strip(),
                                    "polys": []})
         a["polys"] += polys
-    for a in auth.values():
+    for code, a in auth.items():
+        a["code"] = code
         a["bbox"] = [(min(c[0] for c in pl[0]), min(c[1] for c in pl[0]), max(c[0] for c in pl[0]), max(c[1] for c in pl[0])) for pl in a["polys"]]
-        a["pop"], a["n"] = 0, 0
-    s = json.load(open(os.path.join(ROOT, "static/data/settlements.json"), encoding="utf-8"))
-    # a city or local council is its own settlement: match it by name first (the CBS point of
-    # בסמת טבעון falls just inside קרית טבעון's boundary)
-    key = lambda t: re.sub(r"[\"'״׳\-\s()]|יי|וו", "", (t or "").replace("קריית", "קרית"))
-    own = {key(a["name"]): a for a in auth.values() if a["kind"] in ("עירייה", "מועצה מקומית")}
-    lost = 0
-    for name, _, lng, lat, pop in s["n"]:
-        x, y = lng / 1e5, lat / 1e5
-        if key(name) in own:
-            own[key(name)]["pop"] += pop or 0
-            own[key(name)]["n"] += 1
-            continue
-        # else the smallest part that holds the point, so an enclave wins over the authority around it
+    return auth
+
+
+def owner_fn(auth):
+    """-> owner(name, lng, lat): the authority of a settlement, or None. A city or local council is
+    its own settlement, matched by name first (the CBS point of בסמת טבעון falls just inside קרית
+    טבעון's boundary); else the smallest part that holds the point, so an enclave wins."""
+    own = {KEY(a["name"]): a for a in auth.values() if a["kind"] in ("עירייה", "מועצה מקומית")}
+
+    def owner(name, x, y):
+        if KEY(name) in own:
+            return own[KEY(name)]
         hit, best = None, None
-        for code, a in auth.items():
+        for a in auth.values():
             for b, pl in zip(a["bbox"], a["polys"]):
                 if b[0] <= x <= b[2] and b[1] <= y <= b[3] and in_poly(x, y, pl):
                     area = (b[2] - b[0]) * (b[3] - b[1])
                     if best is None or area < best:
                         hit, best = a, area
+        return hit
+    return owner
+
+
+def main(out):
+    auth = load()
+    for a in auth.values():
+        a["pop"], a["n"] = 0, 0
+    owner = owner_fn(auth)
+    s = json.load(open(os.path.join(ROOT, "static/data/settlements.json"), encoding="utf-8"))
+    lost = 0
+    for name, _, lng, lat, pop in s["n"]:
+        hit = owner(name, lng / 1e5, lat / 1e5)
         if hit:
             hit["pop"] += pop or 0
             hit["n"] += 1
