@@ -487,6 +487,28 @@ def aircraft_track(hex_: str, t0: int, t1: int):
                     headers={"Cache-Control": "public, max-age=86400" if past else "no-store"})
 
 
+# Search the recorded hours (server/aircraft.py find) for a callsign, registration or ICAO address:
+# t0, t1 in ms, up to 9 days (default the last 7). A registration the recordings lack is also
+# looked up in the registry (server/acdb.py), so its ICAO address is found too.
+@app.get("/api/aircraft/find")
+def aircraft_find(q: str, t0: int = 0, t1: int = 0):
+    q = q.strip()[:20]
+    if not re.fullmatch(r"~?[A-Za-z0-9][A-Za-z0-9 \-]{1,19}", q):
+        raise HTTPException(400)
+    now = int(time.time() * 1000)
+    t1 = t1 or now
+    t0 = t0 or t1 - 7 * 24 * 3600 * 1000
+    d = aircraft.find(q, t0, t1, acdb.hex_of_reg(q))
+    for e in d["a"]:
+        if not e["r"] or not e["t"]:
+            rr = acdb.reg_of(e["hex"])
+            if rr:
+                e["r"] = e["r"] or rr[0] or ""
+                e["t"] = e["t"] or rr[1] or ""
+    return Response(json.dumps(d, separators=(",", ":"), ensure_ascii=False), media_type="application/json",
+                    headers={"Cache-Control": "no-store"})
+
+
 # Registry details of one aircraft (server/acdb.py, Mictronics aircraft database, ODC-By):
 # registration, type, type name, military flag, and the airline of the callsign `cs`
 @app.get("/api/aircraft/info/{hex_}")

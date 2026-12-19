@@ -20,14 +20,15 @@
 // (/api/aircraft/track), drawn thin under the trail with its start and end times, and its
 // appearances that day listed in the card (a click moves the replay there); "המצלמה עוקבת"
 // keeps it in the middle of the map. The search box finds an aircraft by callsign,
-// registration or ICAO address among those in the data loaded (live: now; replay: the
-// hours around the time shown) and moves the replay to where it was seen.
+// registration or ICAO address in every hour recorded over the last 7 days (the server's
+// /api/aircraft/find), and a pick moves the replay to where it was seen (docs/flights-tool-ux.md).
 // Link key `air` (the layer): s selected hex, l=0 labels off, g=0 aircraft on the ground
 // hidden, tr=0 trail off. Key `flt` (the tool): s selected hex, f=0 whole day's path off,
 // fo=1 camera follows; replay: w the time shown (minutes since 1970, UTC), p=1 playing,
 // x speed. Old `air=` links with w, p, x, f or fo open the tool.
 import { $, emptyFC } from "./util.js";
 import { touch } from "./state.js";
+import { define } from "./numedit.js";
 
 const SRC = "x-air", SRC3 = "x-air-3d", SRCT = "x-air-trail", SRCF = "x-air-full", SRCM = "x-air-ends";
 const L_ICON = "x-air-icon", L_SEL = "x-air-sel", L_3D = "x-air-3d", L_STALK = "x-air-stalk", L_TRAIL = "x-air-trail";
@@ -56,6 +57,7 @@ let labels = true, ground = true, trailOn = true, linkSel = null, linkCamera = f
 let lastList = 0, was3d = null;
 let fullOn = true, follow = false, full = null, fullFor = "", fullT = 0, fullAbort = null;   // full: /api/aircraft/track answer
 let query = "", autoPicked = "", showLegs = false;   // showLegs: bring the day's appearances into view once they arrive
+let fitOnTrack = false, notNow = null;   // a search pick: fit its day's path once it arrives; notNow {hex, t}: picked live but not in the air
 let cur = [], curBy = new Map();   // what is drawn now: [{ hex, r, lon, lat, alt, trk, dt, ts }]
 // replay of the recorded history
 let past = false, playT = 0, playing = false, speed = 60, lastTick = 0, histFirst = null, histRec = 360;
@@ -327,6 +329,7 @@ async function loadFull(hex, d0) {
     full = d;
     drawFull();
     card();
+    if (fitOnTrack && d.p.length) { fitOnTrack = false; fitFull(); }
     legsIntoView();
   } catch (e) {
     if (e.name !== "AbortError") { console.warn("aircraft track", e); fullFor = ""; fullT = Date.now(); }
@@ -441,16 +444,16 @@ function legsHtml() {
   if (!toolOn) return sel ? `<div class="actions"><button type="button" class="btn ghost" id="air-to-tool">מעקב אחריו והיסטוריה ›</button></div>` : "";
   if (!fullOn || !full || full.hex !== sel) return "";
   const T = past ? playT : Date.now(), dayTxt = fmtIL(full.t0).split(" ")[0];
-  if (!full.legs.length) return `<h4>ביום ${dayTxt}</h4><p class="fine">אין לו הקלטות ביום הזה.</p>`;
+  if (!full.legs.length) return `<h4>ביום ${dayTxt}</h4><p class="fine">אין לו הקלטות ביום הזה. חפשו אותו שוב כדי לעבור להופעה האחרונה שלו.</p>`;
   const rows = full.legs.map(([ta, tb, ia, ib], k) => {
     const on = T >= ta - 60000 && T <= tb + full.gap, n = full.legs.length > 1 ? ` (${k + 1})` : "";
     return `<button type="button" data-t="${ta}"${on ? ' class="on"' : ""}>`
       + (ib > ia ? `<b>${hm(ta)} עד ${hm(tb)}${n}</b><span>${dur(tb - ta)}, ${nf(ib - ia + 1)} דיווחים</span>`
         : `<b>${hm(ta)}${n}</b><span>דיווח אחד</span>`) + `</button>`;
   }).join("");
-  return `<h4>הופעות בהקלטה ביום ${dayTxt} (${nf(full.legs.length)})</h4><div class="air-legs">${rows}</div>`
-    + `<div class="actions"><button type="button" class="btn ghost" id="air-fit">כל המסלול במפה</button></div>`
-    + `<p class="fine">לחיצה על שעה מעבירה את ההפעלה לתחילת ההופעה. ההקלטות כל כ-${Math.round(histRec / 60)} דקות, אז שעות ההתחלה והסוף מדויקות עד כדי כך.</p>`;
+  const n = full.legs.length;
+  return `<h4>${dayWord(full.t0 + HOUR)} (${dayTxt}): ${n === 1 ? "הופעה אחת" : `${nf(n)} הופעות`}</h4><div class="air-legs">${rows}</div>`
+    + `<div class="air-legs-foot"><span class="fine">לחיצה על הופעה מעבירה אליה.</span><button type="button" class="btn ghost small" id="air-fit">כל המסלול במפה</button></div>`;
 }
 function goTime(t) {
   if (!past) return setPast(true, t);
@@ -563,7 +566,7 @@ function info() {
   infoBoth();
   if (past) {
     const loading = [...chunks.values()].some((c) => c === "loading");
-    if (cur.length) el.textContent = `${nf(cur.length)} כלי טיס באזור בזמן הזה. ההקלטות כל כ-${Math.round(histRec / 60)} דקות, ובין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שלו.`;
+    if (cur.length) el.textContent = `${nf(cur.length)} כלי טיס באזור בזמן הזה (הקלטה כל כ-${Math.round(histRec / 60)} דקות).`;
     else if (loading) el.textContent = "טוען את ההקלטות של השעה הזאת...";
     else el.textContent = histFirst ? `אין הקלטה מהזמן הזה. ההקלטות מתחילות ב-${fmtIL(histFirst)}.`
       : "אין עדיין הקלטות. השרת שומר את מיקומי המטוסים כל כמה דקות מהרגע שהכלי עלה לאתר.";
@@ -575,7 +578,7 @@ function info() {
   const age = Math.max(0, (Date.now() - snap.t) / 1000);
   const n = [...ac.values()].filter((o) => ground || !o.r[14]).length;
   let s = `${nf(n)} כלי טיס באזור. הדיווח האחרון ${ago(age)}`;
-  if (snap.next > 20) s += `, הבא בעוד כ-${snap.next < 90 ? Math.round(snap.next) + " שניות" : Math.round(snap.next / 60) + " דק'"}; בינתיים כל מטוס נע לפי המהירות והכיוון שדיווח`;
+  if (snap.next > 20) s += `, הבא בעוד כ-${snap.next < 90 ? Math.round(snap.next) + " שניות" : Math.round(snap.next / 60) + " דק'"}`;
   el.textContent = s + ".";
   list();
 }
@@ -598,29 +601,132 @@ function found(q) {
   } else for (const [hex, o] of ac) if (hit(o.r)) { const p = curBy.get(hex); out.push([hex, o.r, p ? p.alt : altFt(o.r), true]); }
   return out.sort((x, y) => y[3] - x[3] || (y[2] || 0) - (x[2] || 0));
 }
+/** The list of the aircraft in view (the search has its own list, #air-found). */
 function list() {
   const box = $("air-list");
   if (!box || box.closest("details:not([open])")) return;
-  let rows = [];
-  if (query) {
-    rows = found(query);
-    $("air-list-n").textContent = `(${nf(rows.length)} מתאימים)`;
-    if (!rows.length) {
-      box.innerHTML = `<p class="fine">לא נמצא כלי טיס כזה ${past ? "בהקלטות של שלוש השעות סביב הזמן המוצג" : "בדיווח האחרון"}.</p>`;
-      return;
-    }
-  } else {
-    const b = map.getBounds();
-    for (const p of cur) if (b.contains([p.lon, p.lat])) rows.push([p.hex, p.r, p.alt, true]);
-    rows.sort((x, y) => (y[2] || 0) - (x[2] || 0));
-    $("air-list-n").textContent = `(${nf(rows.length)} בתצוגה)`;
-  }
-  box.innerHTML = rows.slice(0, 60).map(([hex, r, alt, now]) => `<button type="button" data-h="${esc(hex)}"${hex === sel ? ' class="on"' : ""}>`
+  const rows = [], b = map.getBounds();
+  for (const p of cur) if (b.contains([p.lon, p.lat])) rows.push([p.hex, p.r, p.alt]);
+  rows.sort((x, y) => (y[2] || 0) - (x[2] || 0));
+  $("air-list-n").textContent = `(${nf(rows.length)})`;
+  if (!rows.length) { box.innerHTML = `<p class="fine">${past ? "אין כלי טיס בתצוגה בזמן הזה." : "אין כרגע כלי טיס בתצוגה."}</p>`; return; }
+  box.innerHTML = rows.slice(0, 60).map(([hex, r, alt]) => `<button type="button" data-h="${esc(hex)}"${hex === sel ? ' class="on"' : ""}>`
     + `<i style="background:${r[14] ? GROUND : BANDS[band(alt || 0)][1]}"></i><b dir="ltr">${esc(r[1] || r[10] || hex.toUpperCase())}</b>`
-    + `<span dir="ltr">${esc(query ? r[10] || r[9] || "" : r[9] || "")}</span><span>${!now ? "לא בזמן הזה" : r[14] ? "קרקע" : alt == null ? "" : nf(Math.round(alt / 100) * 100) + " רגל"}</span><em>היום שלו ›</em></button>`).join("")
-    + (rows.length > 60 ? `<p class="fine">ועוד ${nf(rows.length - 60)}. ${query ? "דייקו את החיפוש" : "התקרבו כדי לראות אותם"}.</p>` : "");
+    + `<span dir="ltr">${esc(r[9] || "")}</span><span>${r[14] ? "קרקע" : alt == null ? "" : nf(Math.round(alt / 100) * 100) + " רגל"}</span></button>`).join("")
+    + (rows.length > 60 ? `<p class="fine">ועוד ${nf(rows.length - 60)}. התקרבו כדי לראות אותם.</p>` : "");
 }
 
+// ---------- search: every aircraft recorded in the last days (server/aircraft.py find) ----------
+let hits = null, hitsFor = "", findAbort = null, findT = null, findTries = 0, findRange = null;
+const DAY = 24 * HOUR;
+/** The days searched: the last 7 (live), or the 7 up to the end of the day shown (replay). */
+function searchRange() {
+  const t1 = past ? Math.min(Date.now(), dayStart(playT) + DAY) : Date.now();
+  return [t1 - 7 * DAY, t1];
+}
+/** Matches among the aircraft loaded here, in the server's shape, shown while it answers. */
+function localHits(q) {
+  return found(q).map(([hex, r]) => {
+    const s = past ? tracks.get(hex) : null, o = ac.get(hex);
+    const sp = s && s.length ? [[s[0].t / 1000, s[s.length - 1].t / 1000]] : o ? [[o.t0 / 1000, o.t0 / 1000]] : [];
+    return { hex, cs: r[1] ? [r[1]] : [], r: r[10] || "", t: r[9] || "", spans: sp, last: sp.length ? sp[sp.length - 1][1] : 0, local: true };
+  });
+}
+function search(q) {
+  clearTimeout(findT);
+  if (findAbort) findAbort.abort();
+  if (!q) { hits = null; hitsFor = ""; drawHits(); return; }
+  if (q !== hitsFor) { hits = localHits(q); hitsFor = q; findTries = 0; }
+  drawHits(true);
+  findT = setTimeout(() => ask(q), 250);
+}
+async function ask(q) {
+  findAbort = new AbortController();
+  const [t0, t1] = findRange = searchRange();
+  try {
+    const r = await fetch(`/api/aircraft/find?q=${encodeURIComponent(q)}&t0=${Math.round(t0)}&t1=${Math.round(t1)}`, { signal: findAbort.signal });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    if (q !== query) return;
+    if (d.first) histFirst = d.first;
+    hits = d.a; hits.more = d.more; hits.partial = d.partial; hits.t0 = d.t0; hits.t1 = d.t1;
+    drawHits(false);
+    // older hours not read yet: ask again in a moment
+    if (d.partial && findTries++ < 6) findT = setTimeout(() => ask(q), 2500);
+    autoPick(q);
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    console.warn("aircraft find", e);
+    $("air-q-st").hidden = false;
+    $("air-q-st").textContent = "החיפוש בהקלטות לא זמין כרגע. מוצגות רק ההתאמות מהנתונים שכבר נטענו.";
+  }
+}
+const nrm = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9~]/g, "");
+/** One aircraft whose callsign, registration or address is exactly the text (or the only match) picks itself. */
+function autoPick(q) {
+  if (!hits || q.length < 3 || q === autoPicked) return;
+  const Q = nrm(q);
+  const exact = hits.find((h) => nrm(h.r) === Q || nrm(h.hex) === Q || h.cs.some((c) => nrm(c) === Q));
+  const one = exact || (hits.length === 1 && !hits.partial ? hits[0] : null);
+  if (one && one.hex !== sel) { autoPicked = q; pickHit(one); }
+}
+function dayWord(ms) {
+  const d = dayStart(ms), today = dayStart(Date.now());
+  if (d === today) return "היום";
+  if (d === dayStart(today - HOUR)) return "אתמול";
+  const p = tzParts(ms);
+  return `${p.day}.${p.month}`;
+}
+function spanTxt([a, b]) {
+  a *= 1000; b *= 1000;
+  return b - a < 90000 ? `${dayWord(a)} ${hm(a)}` : `${dayWord(a)} ${hm(a)} עד ${hm(b)}`;
+}
+const flyingNow = (hex) => { const o = ac.get(hex); return !!o && !o.r[14] && Date.now() - o.t0 < 5 * 60000; };
+function drawHits(waiting) {
+  const box = $("air-found"), st = $("air-q-st");
+  if (!query) { box.hidden = true; st.hidden = true; return; }
+  st.hidden = false;
+  const list = hits || [];
+  const from = histFirst && findRange && histFirst > findRange[0] ? histFirst : 0;   // the recording began inside the range
+  const range = past ? `בשבוע שעד ${fmtIL(searchRange()[1] - 1).split(" ")[0]}` : "בשבעת הימים האחרונים";
+  if (!list.length) {
+    st.textContent = waiting ? "מחפש בהקלטות..." : `לא נמצא כלי טיס כזה בהקלטות ${range}${from ? ` (ההקלטות מתחילות ב-${fmtIL(from).split(" ")[0]})` : ""}. אפשר לחפש לפי אות קריאה, מספר זנב או כתובת ICAO.`;
+    box.hidden = true;
+    return;
+  }
+  st.textContent = waiting ? "מחפש בהקלטות..." : (`${list.length === 1 ? "נמצא כלי טיס אחד" : `נמצאו ${nf(list.length)} כלי טיס`} ${range}`
+    + (list.more ? `, ועוד ${nf(list.more)}: דייקו את החיפוש` : "") + (list.partial ? ". עוד קורא הקלטות ישנות יותר..." : "."));
+  box.hidden = false;
+  box.innerHTML = list.map((h, i) => {
+    const live = !past && flyingNow(h.hex), o = ac.get(h.hex), Q = nrm(query);
+    const cs = h.cs.find((c) => nrm(c).includes(Q)) || h.cs[0] || "", name = cs || h.r || h.hex.toUpperCase();
+    const others = h.cs.filter((c) => c !== cs).slice(0, 2);
+    const sub = [cs && h.r ? h.r : "", h.t].filter(Boolean).map((x) => `<bdi>${esc(x)}</bdi>`).join(" · ")
+      + (others.length ? ` · גם ${others.map((c) => `<bdi>${esc(c)}</bdi>`).join(", ")}` : "");
+    const sp = h.spans || [], last = sp[sp.length - 1];
+    const when = live ? "באוויר עכשיו" : last ? spanTxt(last) + (sp.length > 1 ? ` (${nf(sp.length)} הופעות)` : "") : "";
+    const col = live ? BANDS[band(altFt(o.r) || 0)][1] : "transparent";
+    return `<button type="button" data-i="${i}"${h.hex === sel ? ' class="on"' : ""}><i style="background:${col}"></i>`
+      + `<b dir="ltr">${esc(name)}</b><span class="sub">${sub}</span><span class="when${live ? " live" : ""}">${esc(when)}</span></button>`;
+  }).join("");
+}
+/** A pick from the search: the aircraft, at a time it was seen, and its day's path on the map. */
+function pickHit(h) {
+  const hex = h.hex, sp = (h.spans || []).map(([a, b]) => [a * 1000, b * 1000]);
+  showLegs = true; fitOnTrack = true; notNow = null;
+  $("air-found").hidden = true; $("air-q-st").hidden = true;
+  if (!past && (flyingNow(hex) || !sp.length)) return select(hex);
+  if (!sp.length) return select(hex, { near: true });
+  let t;
+  if (!past) t = sp[sp.length - 1][0];
+  else {
+    const T = playT, inside = sp.find(([a, b]) => T >= a - 60000 && T <= b + GAP_MAX);
+    if (inside) t = T;
+    else t = sp.reduce((best, [a, b]) => (Math.min(Math.abs(a - T), Math.abs(b - T)) < Math.min(Math.abs(best[0] - T), Math.abs(best[1] - T)) ? [a, b] : best))[0];
+  }
+  if (!past) { notNow = { hex, t }; setPast(true, t); } else if (t !== playT) seek(t);
+  select(hex);
+}
 function card() {
   const el = $("air-card");
   const o = sel && curBy.get(sel);
@@ -628,8 +734,11 @@ function card() {
     el.hidden = !sel;
     if (!sel) return;
     const r = full && full.hex === sel && full.r, name = r ? r[1] || r[10] || sel.toUpperCase() : sel.toUpperCase();
+    const loading = past && [...chunks.values()].some((c) => c === "loading");
     setCard(`<div class="air-head"><b dir="ltr">${esc(name)}</b><button type="button" class="x" id="air-unsel" aria-label="ביטול הבחירה" title="ביטול הבחירה"></button></div>`
-      + `<p class="fine">כלי הטיס לא נמצא ${past ? "בהקלטה של הזמן הזה" : "בדיווח האחרון"} (נחת, יצא מהאזור או הפסיק לשדר).</p>`, extraHtml(), legsHtml(), "");
+      + nowNote() + `<p class="fine air-away">${loading ? "טוען את ההקלטה של הזמן הזה..." : past ? "לא באוויר בזמן המוצג. בחרו הופעה ברשימה כדי לעבור אליה." : "לא באוויר עכשיו (נחת, יצא מהאזור או הפסיק לשדר)."}</p>`,
+      legsHtml(), "", extraHtml(), "");
+    placeOpts();
     return;
   }
   const { r, alt, dt, ts } = o;
@@ -645,21 +754,37 @@ function card() {
   el.hidden = false;
   setCard(`<div class="air-head"><b dir="ltr">${esc(r[1] || r[10] || r[0].toUpperCase())}</b>`
     + (r[15] ? ` <b class="air-alert">חירום: ${esc(r[15])}</b>` : "")
-    + `<button type="button" class="x" id="air-unsel" aria-label="ביטול הבחירה" title="ביטול הבחירה"></button></div>`
-    + `<dl>${row("גובה", altTxt + geom)}${row("קצב אנכי", vr)}${row("מהירות קרקע", spd)}${row("כיוון", trk)}`
+    + `<button type="button" class="x" id="air-unsel" aria-label="ביטול הבחירה" title="ביטול הבחירה"></button></div>` + nowNote(), legsHtml(),
+    `<dl>${row("גובה", altTxt + geom)}${row("קצב אנכי", vr)}${row("מהירות קרקע", spd)}${row("כיוון", trk)}`
     + row("סוג", r[9] ? `<span dir="ltr">${esc(r[9])}</span>` : "") + row("רישום", r[10] ? `<span dir="ltr">${esc(r[10])}</span>` : "")
     + row("קטגוריה", CAT[r[12]] || "") + row("סקווק", sq) + row("כתובת ICAO", `<span dir="ltr">${esc(r[0].toUpperCase())}</span>`)
     + row("מיקום מדווח", posAge + (!past && dt > 20 ? ", מוצג משוער לפי המהירות והכיוון" : "")) + row("מקור", src)
-    + (r[16] ? row("הערה", "כלי טיס צבאי לפי מאגר adsb.lol") : "") + `</dl>`, extraHtml(), legsHtml(),
+    + (r[16] ? row("הערה", "כלי טיס צבאי לפי מאגר adsb.lol") : "") + `</dl>`, extraHtml(),
     `<p class="fine"><a href="https://adsb.lol/?icao=${encodeURIComponent(r[0])}${past ? `&showTrace=${new Date(ts).toISOString().slice(0, 10)}&timestamp=${Math.round(ts / 1000)}` : ""}" target="_blank" rel="noopener">פתיחה ב-adsb.lol ↗</a></p>`);
 }
-/** The card in three parts, each rewritten only when it changed (it is redrawn every second,
- * and a part rebuilt under the pointer would swallow the click, or reload the photo). */
+/** The card in parts (head, the day's appearances, details, photo and registry, link), each
+ * rewritten only when it changed (it is redrawn every second, and a part rebuilt under the
+ * pointer would swallow the click, or reload the photo). */
 function setCard(...parts) {
   const el = $("air-card");
-  if (!el.firstElementChild || !el.firstElementChild.classList.contains("air-p0"))
+  if (!el.querySelector(".air-p4")) {
+    const o = $("flt-sel-opts");
+    if (el.contains(o)) $("flt-card-slot").after(o);
     el.innerHTML = parts.map((_, i) => `<div class="air-p${i}"></div>`).join("");
-  parts.forEach((h, i) => { const d = el.children[i]; if (d._h !== h) { d._h = h; d.innerHTML = h; } });
+  }
+  parts.forEach((h, i) => { const d = el.querySelector(".air-p" + i); if (d._h !== h) { d._h = h; d.innerHTML = h; } });
+  placeOpts();
+}
+/** In the tool, the switches of the picked aircraft (day's path, follow) sit under its appearances. */
+function placeOpts() {
+  const o = $("flt-sel-opts"), p1 = $("air-card").querySelector(".air-p1");
+  if (toolOn && sel && p1) { if (o.previousElementSibling !== p1) p1.after(o); o.hidden = false; }
+  else o.hidden = true;
+}
+/** Picked from the search while not in the air: said plainly, with the way back to now. */
+function nowNote() {
+  if (!toolOn || !notNow || notNow.hex !== sel || !past) return "";
+  return `<p class="air-note">לא באוויר עכשיו. מוצג מההופעה האחרונה שלו, ${dayWord(notNow.t)} ${hm(notNow.t)}. <button type="button" class="btn ghost small" id="air-to-live">חזרה לעכשיו</button></p>`;
 }
 
 /** A pick from the list or the search: the aircraft, its card, and its day brought into view. */
@@ -670,12 +795,14 @@ function pickFound(hex) {
 function legsIntoView() {
   if (!showLegs) return;
   showLegs = false;
-  const p = $("air-card").querySelector(".air-p2");
+  const p = $("air-card").querySelector(".air-p1");
   if (p && p.innerHTML) requestAnimationFrame(() => p.scrollIntoView({ block: "nearest", behavior: "smooth" }));
 }
 
 export function select(hex, { fly = false, near = false } = {}) {
   sel = hex || null;
+  if (!sel || (notNow && notNow.hex !== sel)) notNow = null;
+  if (!sel) fitOnTrack = false;
   selTrail = [];
   full = null; fullFor = "";
   if (fullAbort) fullAbort.abort();
@@ -760,13 +887,15 @@ function fmtIL(ms, secs = false) {
   const p = tzParts(ms);
   return `${p.day}.${p.month}.${p.year} ${p2(p.hour)}:${p2(p.minute)}${secs ? ":" + p2(p.second) : ""}`;
 }
-const inputVal = (ms) => { const p = tzParts(ms); return `${p.year}-${p2(p.month)}-${p2(p.day)}T${p2(p.hour)}:${p2(p.minute)}`; };
+const WD = ["יום א'", "יום ב'", "יום ג'", "יום ד'", "יום ה'", "יום ו'", "שבת"];
+const dayVal = (ms) => { const p = tzParts(ms); return `${p.year}-${p2(p.month)}-${p2(p.day)}`; };
 function dayStart(ms) { const p = tzParts(ms); return ilToUtc(p.year, p.month, p.day, 0, 0); }
 function clockShow() {
-  const p = tzParts(playT);
-  $("air-clock").textContent = fmtIL(playT, true) + " (שעון ישראל)";
+  const p = tzParts(playT), out = $("air-t-v");
+  if (!out.querySelector("input")) out.textContent = `${p2(p.hour)}:${p2(p.minute)}${playing ? ":" + p2(p.second) : ""}`;
   if (document.activeElement !== $("air-t")) $("air-t").value = p.hour * 60 + p.minute;
-  if (document.activeElement !== $("air-when")) $("air-when").value = inputVal(playT);
+  if (document.activeElement !== $("air-day")) $("air-day").value = dayVal(playT);
+  $("air-day-txt").textContent = `${WD[new Date(dayStart(playT) + 12 * HOUR).getUTCDay()]} ${p.day}.${p.month}.${p.year} ▾`;
 }
 function setPlaying(on) {
   playing = on;
@@ -794,16 +923,17 @@ function setPast(on, t) {
     const t0 = t != null ? t : Date.now() - HOUR;
     fetch("/api/aircraft/range").then((r) => r.json()).then((d) => {
       histFirst = d.first; if (d.rec) histRec = d.rec;
-      if (histFirst) $("air-when").min = inputVal(histFirst);
+      if (histFirst) $("air-day").min = dayVal(histFirst);
       // an hour back may be before the recording began: open on its start instead of
       // "אין הקלטה" (unless a link asked for a time, or the viewer moved meanwhile)
       if (t == null && past && playT === t0 && histFirst && histFirst > t0) seek(histFirst);
       info();
     }).catch(() => {});
-    $("air-when").max = inputVal(Date.now());
+    $("air-day").max = dayVal(Date.now());
     seek(t0);
   } else {
     setPlaying(false);
+    notNow = null;
     chunks.clear(); tracks = new Map();
     if (sel) loadTrail();
     poll();
@@ -889,6 +1019,8 @@ export const tool = {
     if (follow) setFollow(false);
     full = null; fullFor = ""; if (fullAbort) fullAbort.abort();
     drawFull();
+    $("flt-card-slot").after($("flt-sel-opts"));
+    $("flt-sel-opts").hidden = true;
     $("air-card-home").after($("air-card"));
     // the layer keeps a live aircraft picked (its card back in explore), not one of the past
     if (layerOn && sel && ac.has(sel)) card(); else select(null);
@@ -943,28 +1075,29 @@ export function init(m, o = {}) {
   map.on("dragstart", () => { if (follow && !followMoving) setFollow(false); });
   map.on("movestart", (e) => { if (e.originalEvent) userMoving = true; });
   map.on("moveend", () => { userMoving = false; });
-  // the search picks by itself when one aircraft matches, or the text is its exact
-  // callsign, registration or address; Enter picks the first row
+  // the search asks the server for every aircraft recorded in the last days; it picks by
+  // itself when the text is exactly one aircraft's callsign, registration or address (or only
+  // one matches); Enter picks the first row
   $("air-q").addEventListener("input", (e) => {
     query = e.target.value.trim().slice(0, 20);
-    if (query) $("air-list-box").open = true;
-    list();
-    if (query.length < 3 || query === autoPicked) return;
-    const rows = found(query), norm = (v) => String(v || "").toUpperCase().replace(/[-\s]/g, ""), Q = norm(query);
-    const exact = rows.find(([hex, r]) => norm(r[1]) === Q || norm(r[10]) === Q || norm(hex) === Q);
-    const one = exact || (rows.length === 1 ? rows[0] : null);
-    if (one && one[0] !== sel) { autoPicked = query; pickFound(one[0]); }
+    if (query.length < 2) query = "";
+    search(query);
   });
+  $("air-q").addEventListener("focus", () => { if (query && hits && hits.length) drawHits(false); });
   $("air-q").addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const rows = query ? found(query) : [];
-    if (rows.length) pickFound(rows[0][0]);
+    if (hits && hits.length) pickHit(hits[0]);
+  });
+  $("air-found").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-i]");
+    if (b && hits && hits[+b.dataset.i]) pickHit(hits[+b.dataset.i]);
   });
   $("air-card").addEventListener("click", (e) => {
     if (e.target.id === "air-unsel") return select(null);
     if (e.target.id === "air-fit") return fitFull();
     if (e.target.id === "air-to-tool") return toTool();
+    if (e.target.id === "air-to-live") return setPast(false);
     const b = e.target.closest(".air-legs button[data-t]");
     if (b) goTime(+b.dataset.t);
   });
@@ -977,10 +1110,13 @@ export function init(m, o = {}) {
     const b = e.target.closest("button[data-w]");
     if (b && (b.dataset.w === "past") !== past) setPast(b.dataset.w === "past");
   });
-  $("air-when").addEventListener("change", (e) => {
-    const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(e.target.value);
-    if (m) seek(ilToUtc(+m[1], +m[2], +m[3], +m[4], +m[5]));
+  $("air-day").addEventListener("click", (e) => { try { e.target.showPicker(); } catch { /* the browser opens its own */ } });
+  $("air-day").addEventListener("change", (e) => {
+    const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(e.target.value), p = tzParts(playT);
+    if (m) seek(ilToUtc(+m[1], +m[2], +m[3], p.hour, p.minute));
   });
+  // the time of day can be typed (numedit: a click on the time beside the date)
+  define("air-t", { parse: (t) => { const m = String(t).trim().match(/^(\d{1,2})(?:[:.](\d{1,2}))?$/); return m && +m[1] < 24 && +(m[2] || 0) < 60 ? +m[1] * 60 + +(m[2] || 0) : null; } });
   $("air-t").addEventListener("input", (e) => seek(dayStart(playT) + e.target.value * 60000));
   $("air-play").onclick = () => { if (!playing && playT >= Date.now() - 2 * 60000) seek(Date.now() - HOUR); setPlaying(!playing); };
   $("air-back").onclick = () => seek(playT - 10 * 60000);

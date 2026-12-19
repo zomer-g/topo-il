@@ -196,6 +196,7 @@ def _record(t_ms, rows):
         if _hist["first"] is None or t_ms < _hist["first"]:
             _hist["first"] = t_ms
     _write_hour(key, data)
+    _idx_record(key, t_ms, rows)
 
 
 def _find_first():
@@ -294,6 +295,190 @@ def track(hex_, t0, t1):
     return out
 
 
+# ---------- search over the recorded hours (the tool's search box) ----------
+# Each hour gets a small index: one line per aircraft seen in it, "hex|callsign|registration|
+# type|first s|last s" (callsigns joined by "," when it flew under several). Past hours never
+# change, so their index is also written to storage (aircraft/idx/v1/YYYYMMDDHH.txt) and a
+# restart reads those few KB instead of the hour files. The current hour's index is kept up to
+# date by _record. Memory: about 150 lines of 40 bytes per hour, 9 days kept.
+IDX_PREFIX = "aircraft/idx/v1/"
+FIND_MAX_SPAN = 9 * 24 * 3600 * 1000
+FIND_BUDGET_S = 6.0           # a search builds missing hour indexes for at most this long, then answers partial
+_idx = OrderedDict()           # hour key -> {hex: [cs set, reg, type, first s, last s]} (current) or str (past)
+_idx_lock = threading.Lock()
+
+
+def _idx_lines(d):
+    return "\n".join(f"{h}|{','.join(sorted(v[0]))}|{v[1]}|{v[2]}|{v[3]}|{v[4]}" for h, v in d.items())
+
+
+def _idx_add(d, st, rows):
+    for r in rows:
+        ts = int((st - r[13] * 1000) / 1000)
+        v = d.get(r[0])
+        if v is None:
+            d[r[0]] = v = [set(), "", "", ts, ts]
+        if r[1]: v[0].add(r[1])
+        if r[10]: v[1] = r[10]
+        if r[9]: v[2] = r[9]
+        v[3] = min(v[3], ts); v[4] = max(v[4], ts)
+
+
+def _idx_read(key):
+    try:
+        if _use_s3():
+            from server.tiles import s3, bucket
+            return s3().get_object(Bucket=bucket(), Key=IDX_PREFIX + key + ".txt")["Body"].read().decode()
+        with open(os.path.join(_local_dir(), "idx-" + key + ".txt"), encoding="utf-8") as f:
+            return f.read()
+    except Exception:
+        return None
+
+
+def _idx_write(key, text):
+    try:
+        if _use_s3():
+            from server.tiles import s3, bucket
+            s3().put_object(Bucket=bucket(), Key=IDX_PREFIX + key + ".txt", Body=text.encode(), ContentType="text/plain")
+        else:
+            with open(os.path.join(_local_dir(), "idx-" + key + ".txt"), "w", encoding="utf-8") as f:
+                f.write(text)
+    except Exception as e:
+        print("aircraft: storing an index failed", repr(e), flush=True)
+
+
+def _hour_idx(key, cur_key):
+    """The index of one hour: a dict for the current hour, a text for past ones."""
+    with _hist["lock"]:
+        if key in _idx:
+            _idx.move_to_end(key)
+            return _idx[key]
+    if key == cur_key:
+        d = {}
+        for st, rows in _hour(key):   # the current hour is in the hour cache anyway
+            _idx_add(d, st, rows)
+        out = d
+    else:
+        out = _idx_read(key)
+        if out is None:
+            d = {}
+            for st, rows in _hour_peek(key):
+                _idx_add(d, st, rows)
+            out = _idx_lines(d)
+            _idx_write(key, out)
+    with _hist["lock"]:
+        _idx[key] = out
+        while len(_idx) > 9 * 24 + 4:
+            _idx.popitem(last=False)
+    return out
+
+
+def _idx_record(key, t_ms, rows):
+    """_record's part: the current hour's index takes the new snapshot; the hour before is frozen."""
+    with _hist["lock"]:
+        d = _idx.get(key)
+        if isinstance(d, dict):
+            _idx_add(d, t_ms, rows)
+        prev = _hour_key(t_ms - 3600 * 1000)
+        p = _idx.get(prev)
+        if isinstance(p, dict):
+            _idx[prev] = text = _idx_lines(p)
+        else:
+            text = None
+    if text is not None:
+        _idx_write(prev, text)
+
+
+def _norm(s):
+    return "".join(ch for ch in (s or "").upper() if ch.isalnum())
+
+
+def find(q, t0, t1, reg_hex=None):
+    """Aircraft recorded in [t0, t1] (ms, at most FIND_MAX_SPAN) whose callsign or registration holds
+    q, or whose ICAO address starts with it (or is reg_hex, the registry's answer for a registration).
+    Each: hex, callsigns, registration, type, and the times it was seen ([first, last] s, one span
+    per stretch without a gap over TRACK_GAP). partial: hours that were not indexed in time."""
+    Q = _norm(q)
+    now = int(time.time() * 1000)
+    t1 = min(t1, now)
+    t0 = max(t0, t1 - FIND_MAX_SPAN, _hist["first"] or t1)
+    cur_key = _hour_key(now)
+    hits, missing, started = {}, 0, time.time()
+    t = t1 - t1 % 3600000
+    while t >= t0 - t0 % 3600000:      # newest hour first, so a partial answer has the recent ones
+        key = _hour_key(t)
+        t -= 3600000
+        with _hist["lock"]:
+            ready = key in _idx
+        if not ready and time.time() - started > FIND_BUDGET_S:
+            missing += 1
+            continue
+        with _idx_lock if not ready else _nolock:
+            idx = _hour_idx(key, cur_key)
+        lines = idx.items() if isinstance(idx, dict) else (
+            (ln.split("|", 1)[0], ln.split("|")[1:]) for ln in idx.split("\n") if ln)
+        for h, v in lines:
+            if isinstance(v, list) and isinstance(v[0], set):
+                css, reg, typ, a, b = ",".join(sorted(v[0])), v[1], v[2], v[3], v[4]
+            else:
+                css, reg, typ, a, b = v[0], v[1], v[2], int(v[3]), int(v[4])
+            if not (h == reg_hex or Q and (any(Q in _norm(c) for c in css.split(",")) or Q in _norm(reg)
+                                          or (len(Q) >= 4 and h.upper().startswith(Q)))):
+                continue
+            if b * 1000 < t0 or a * 1000 > t1:
+                continue
+            e = hits.get(h)
+            if e is None:
+                e = hits[h] = {"hex": h, "cs": [], "r": reg, "t": typ, "spans": []}
+            for c in css.split(","):
+                if c and c not in e["cs"]: e["cs"].append(c)
+            e["r"] = e["r"] or reg
+            e["t"] = e["t"] or typ
+            e["spans"].append([a, b])
+    out = []
+    for e in hits.values():
+        sp = sorted(e["spans"])
+        merged = []
+        for a, b in sp:
+            if merged and a - merged[-1][1] <= TRACK_GAP / 1000:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        e["spans"] = merged
+        e["last"] = merged[-1][1]
+        e["cs"] = e["cs"][:6]
+        out.append(e)
+    out.sort(key=lambda e: -e["last"])
+    return {"q": q, "t0": t0, "t1": t1, "a": out[:40], "more": max(0, len(out) - 40),
+            "partial": missing, "first": _hist["first"]}
+
+
+class _NoLock:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+_nolock = _NoLock()
+
+
+def warm_index(days=8):
+    """At start: index the last days in the background, so the first search is quick."""
+    def run():
+        time.sleep(20)
+        now = int(time.time() * 1000)
+        cur_key = _hour_key(now)
+        t = now - now % 3600000
+        first = _hist["first"] or 0
+        for _ in range(days * 24):
+            if t + 3600000 < first:
+                break
+            with _idx_lock:
+                _hour_idx(_hour_key(t), cur_key)
+            t -= 3600000
+            time.sleep(0.05)
+    threading.Thread(target=run, daemon=True, name="aircraft-idx").start()
+
+
 def history_range():
     return {"first": _hist["first"], "last": _data["t"] or None, "rec": REC_S}
 
@@ -368,6 +553,7 @@ def start():
     _state["started"] = True
     threading.Thread(target=_loop, daemon=True, name="aircraft").start()
     threading.Thread(target=_find_first, daemon=True, name="aircraft-hist").start()
+    warm_index()
 
 
 def snapshot():
