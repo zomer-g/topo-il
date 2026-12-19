@@ -137,7 +137,6 @@ export function create(root, opts) {
       const area = jw && [...m.keys()].find((k) => k === jw.fields[0] || k === "j_" + jw.fields[0]);
       return { op, by: [area || text], agg: [{ fn: "count", as: uniq("count", new Map()), label: "מספר" }] };
     }
-    if (op === "group") return { op, by: [text], agg: [{ fn: "count", as: uniq("count", new Map()), label: "מספר" }] };
     if (op === "join") {
       const town = [...m].find(([, f]) => /יישוב|ישוב|עיר|רשות/.test(f.label))?.[0] || text;
       return { op, from: "settlements", on: [town, "town"], fields: ["population"] };
@@ -377,7 +376,9 @@ export function create(root, opts) {
         if (el.value.startsWith("over:")) {
           opts.status("קורא את שדות השכבה...");
           const o = await loadOther(el.value);
-          if (o.geometry && /POLYGON|LINE/i.test(o.geometry)) opts.status(`"${o.label}" היא שכבה של ${/LINE/i.test(o.geometry) ? "קווים" : "שטחים"}: המרחק נמדד למרכז של כל אחד.`);
+          // the other layer's lines and areas count by their middle; the rows' own areas (an OVER
+          // area layer as the source) are measured from their edge (server/analysis.py _area_dist)
+          if (o.geometry && /POLYGON|LINE/i.test(o.geometry)) opts.status(`"${o.label}" היא שכבה של ${/LINE/i.test(o.geometry) ? "קווים" : "שטחים"}: כל ${/LINE/i.test(o.geometry) ? "קו" : "שטח"} שלה נספר לפי המרכז שלו. כשהשורות שלכם הן שטחים, המרחק נמדד מהשפה שלהן, ונקודה בתוך שטח רחוקה ממנו 0 מ'.`);
           else opts.status("");
         }
         delete st._ov;

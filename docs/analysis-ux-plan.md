@@ -99,7 +99,9 @@ Severity: **S1** broken or gives a wrong picture; **S2** a first-time user gets 
 
 Sizes: **XS** under an hour, **S** half a day, **M** one to two days, **L** three to five days.
 
-### Phase 0: fix what is broken (do first, one small PR)
+### Phase 0: fix what is broken (done 2026-12-19, Guy's go-ahead)
+
+Done on branch `claude/analysis-ux-fix0`: 0.1 (`placed` read only when present), 0.2 (the text now says the other layer's lines and areas count by their middle, and the rows' own areas are measured from their edge; the old text was half right, since only the row side moved to edges), 0.3 (server side: top rows when sorted, else spread evenly; table header and key say so), 0.4 (all points up to 8,000, each source's share spread evenly, a key row per source), 0.5 (`town_match`: loose match or a Hebrew error with the nearest names; no `<datalist>` yet), 0.6 (the count inside the areas). The rows the spread leaves out are still not in CSV; that stays with Guy's open question 2.
 
 | # | Change | Files | Size |
 |---|---|---|---|

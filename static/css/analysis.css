@@ -207,3 +207,4 @@ input[type=file]{font:inherit;font-size:14px}
 .map-key .mk-row { display: flex; align-items: center; gap: 6px; margin: 2px 0; color: #374151; }
 .map-key .mk-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; border: 1px solid rgba(0,0,0,.15); }
 .map-key .mk-sz { width: 16px; height: 11px; flex: none; background: radial-gradient(circle at 3px 6px, #6b7280 2px, transparent 2.5px), radial-gradient(circle at 11px 5.5px, #6b7280 5px, transparent 5.5px); }
+.map-key .mk-part { margin: 4px 0 2px; color: #7a4a00; font-weight: 600; }
