@@ -349,6 +349,86 @@ function dur(ms) {
   const m = Math.round(ms / 60000);
   return m < 60 ? `${m} דק'` : `${Math.floor(m / 60)} ש' ${m % 60 ? (m % 60) + " דק'" : ""}`.trim();
 }
+// ---------- registry details and a photo of the picked aircraft ----------
+// Details: our server (/api/aircraft/info, the Mictronics aircraft database, ODC-By; the card
+// carries the licence notice of its section 4.3). Photo: the viewer's browser asks
+// planespotters.net itself (its photo API terms: the photographer named next to the photo,
+// the photo a plain link to its page there, images loaded straight from the URLs it returns,
+// unchanged, never stored; the JSON may be kept up to 24 hours, here in memory only).
+const infoCache = new Map(), photoCache = new Map();   // hex -> answer or "loading"
+const PS_API = "https://api.planespotters.net/pub/photos/";
+const PHOTO_TTL = 24 * HOUR;
+function rowOf(hex) {
+  const p = curBy.get(hex) || ac.get(hex);
+  return p ? p.r : full && full.hex === hex ? full.r : null;
+}
+async function loadExtra(hex) {
+  const r = rowOf(hex), cs = r && r[1] ? r[1] : "";
+  const key = hex + "|" + cs;
+  if (!infoCache.has(key)) {
+    infoCache.set(key, "loading");
+    fetch(`/api/aircraft/info/${encodeURIComponent(hex)}?cs=${encodeURIComponent(cs)}`)
+      .then((x) => x.json()).then((d) => { infoCache.set(key, d.ready === false ? null : d); if (hex === sel) { card(); photo(hex); } })
+      .catch(() => infoCache.set(key, null));
+  } else photo(hex);
+  while (infoCache.size > 200) infoCache.delete(infoCache.keys().next().value);
+}
+async function photo(hex) {
+  const old = photoCache.get(hex);
+  if (old === "loading" || (old && Date.now() - old.t < PHOTO_TTL)) return;
+  if (hex[0] === "~") return;
+  photoCache.set(hex, "loading");
+  const ask = async (path) => {
+    const x = await fetch(PS_API + path, { credentials: "omit" });
+    if (!x.ok) throw new Error(x.status);
+    const d = await x.json();
+    return (d.photos || [])[0] || null;
+  };
+  let p = null;
+  try {
+    p = await ask("hex/" + encodeURIComponent(hex));
+    const reg = (infoOf(hex) || {}).r || (rowOf(hex) || [])[10];
+    if (!p && reg) p = await ask("reg/" + encodeURIComponent(reg));
+  } catch (e) { console.warn("aircraft photo", e); }
+  photoCache.set(hex, { t: Date.now(), p: okPhoto(p) });
+  while (photoCache.size > 200) photoCache.delete(photoCache.keys().next().value);
+  if (hex === sel) card();
+}
+/** Only an answer whose addresses are planespotters' own https ones is shown (and then unchanged). */
+function okPhoto(p) {
+  if (!p || typeof p.link !== "string" || !/^https:\/\/www\.planespotters\.net\//.test(p.link)) return null;
+  const im = (p.thumbnail_large && p.thumbnail_large.src) ? p.thumbnail_large : p.thumbnail;
+  if (!im || typeof im.src !== "string" || !/^https:\/\/[a-z0-9.-]+\.(plnspttrs|planespotters)\.net\//.test(im.src)) return null;
+  return { src: im.src, w: im.size && im.size.width, h: im.size && im.size.height, link: p.link, by: String(p.photographer || "").slice(0, 80) };
+}
+function infoOf(hex) {
+  for (const [k, v] of infoCache) if (k.startsWith(hex + "|") && v && v !== "loading") return v;
+  return null;
+}
+function extraHtml() {
+  if (!sel) return "";
+  const r = rowOf(sel), cs = r && r[1] ? r[1] : "", d = infoCache.get(sel + "|" + cs), ph = photoCache.get(sel);
+  let h = "";
+  if (ph && ph !== "loading" && ph.p) {
+    const p = ph.p;
+    h += `<figure class="air-photo"><a href="${esc(p.link)}" target="_blank" rel="noopener">`
+      + `<img src="${esc(p.src)}" alt="תמונה של כלי הטיס" loading="lazy"${p.w && p.h ? ` width="${+p.w}" height="${+p.h}"` : ""}></a>`
+      + `<figcaption>צילום: <span dir="auto">${esc(p.by)}</span>, <a href="${esc(p.link)}" target="_blank" rel="noopener">Planespotters.net</a></figcaption></figure>`;
+  }
+  if (d && d !== "loading") {
+    const rows = [];
+    if (d.d) rows.push(`<dt>דגם</dt><dd dir="ltr">${esc(d.d)}</dd>`);
+    if (d.r && (!r || d.r !== r[10])) rows.push(`<dt>רישום במאגר</dt><dd dir="ltr">${esc(d.r)}</dd>`);
+    if (d.op && d.op.n) rows.push(`<dt>חברת תעופה</dt><dd><span dir="ltr">${esc(d.op.n)}</span>${d.op.k ? ` (<span dir="ltr">${esc(d.op.k)}</span>)` : ""}<br><span class="fine">לפי שלוש האותיות הראשונות של אות הקריאה</span></dd>`);
+    if (d.mil && !(r && r[16])) rows.push(`<dt>הערה</dt><dd>כלי טיס צבאי לפי המאגר</dd>`);
+    if (rows.length && d.src) {
+      h += `<dl>${rows.join("")}</dl><p class="fine">מכיל מידע מ-<a href="${esc(d.src.url)}" target="_blank" rel="noopener">${esc(d.src.name)}</a>, `
+        + `הזמין ברישיון <a href="${esc(d.src.licence_url)}" target="_blank" rel="noopener">ODC Attribution License</a>.</p>`;
+    }
+  }
+  return h;
+}
+
 /** The card's list of the day's appearances (each a button that moves the replay there). */
 function legsHtml() {
   if (!fullOn || !full || full.hex !== sel) return "";
@@ -535,7 +615,7 @@ function card() {
     el.hidden = !sel;
     const r = full && full.hex === sel && full.r, name = r ? r[1] || r[10] || sel.toUpperCase() : sel.toUpperCase();
     if (sel) setCard(`<div class="air-head"><b dir="ltr">${esc(name)}</b><button type="button" class="x" id="air-unsel" aria-label="ביטול הבחירה" title="ביטול הבחירה"></button></div>`
-      + `<p class="fine">כלי הטיס לא נמצא ${past ? "בהקלטה של הזמן הזה" : "בדיווח האחרון"} (נחת, יצא מהאזור או הפסיק לשדר).</p>`, legsHtml(), "");
+      + `<p class="fine">כלי הטיס לא נמצא ${past ? "בהקלטה של הזמן הזה" : "בדיווח האחרון"} (נחת, יצא מהאזור או הפסיק לשדר).</p>`, extraHtml(), legsHtml(), "");
     return;
   }
   const { r, alt, dt, ts } = o;
@@ -556,16 +636,16 @@ function card() {
     + row("סוג", r[9] ? `<span dir="ltr">${esc(r[9])}</span>` : "") + row("רישום", r[10] ? `<span dir="ltr">${esc(r[10])}</span>` : "")
     + row("קטגוריה", CAT[r[12]] || "") + row("סקווק", sq) + row("כתובת ICAO", `<span dir="ltr">${esc(r[0].toUpperCase())}</span>`)
     + row("מיקום מדווח", posAge + (!past && dt > 20 ? ", מוצג משוער לפי המהירות והכיוון" : "")) + row("מקור", src)
-    + (r[16] ? row("הערה", "כלי טיס צבאי לפי מאגר adsb.lol") : "") + `</dl>`, legsHtml(),
+    + (r[16] ? row("הערה", "כלי טיס צבאי לפי מאגר adsb.lol") : "") + `</dl>`, extraHtml(), legsHtml(),
     `<p class="fine"><a href="https://adsb.lol/?icao=${encodeURIComponent(r[0])}${past ? `&showTrace=${new Date(ts).toISOString().slice(0, 10)}&timestamp=${Math.round(ts / 1000)}` : ""}" target="_blank" rel="noopener">פתיחה ב-adsb.lol ↗</a></p>`);
 }
 /** The card in three parts, each rewritten only when it changed (it is redrawn every second,
- * and a part rebuilt under the pointer would swallow the click). */
-function setCard(head, legs, foot) {
+ * and a part rebuilt under the pointer would swallow the click, or reload the photo). */
+function setCard(...parts) {
   const el = $("air-card");
   if (!el.firstElementChild || !el.firstElementChild.classList.contains("air-p0"))
-    el.innerHTML = '<div class="air-p0"></div><div class="air-p1"></div><div class="air-p2"></div>';
-  [head, legs, foot].forEach((h, i) => { const d = el.children[i]; if (d._h !== h) { d._h = h; d.innerHTML = h; } });
+    el.innerHTML = parts.map((_, i) => `<div class="air-p${i}"></div>`).join("");
+  parts.forEach((h, i) => { const d = el.children[i]; if (d._h !== h) { d._h = h; d.innerHTML = h; } });
 }
 
 export function select(hex, { fly = false, near = false } = {}) {
@@ -587,6 +667,7 @@ export function select(hex, { fly = false, near = false } = {}) {
   else if (!sel && opts.hide) opts.hide();
   if (sel) {
     loadTrail();
+    loadExtra(sel);
     const p = curBy.get(sel);
     if (fly && p) map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 9) });
   }

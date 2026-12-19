@@ -30,7 +30,7 @@ variable ("name:sha256,name2:sha256"), so no secret is needed and nothing
 else can be written. Clear UPLOAD_ALLOW when no upload is due: while a name is
 listed, anyone may start an upload for it (it is discarded unless the hash
 matches, but it costs storage and bandwidth until then). Files ending in .pmtiles land in tiles/, .npz in routing/,
-.tif in downloads/, .sqlite in places/.
+.tif in downloads/, .sqlite in places/ (aircraft-db*.sqlite in aircraft/).
 """
 import base64, hashlib, json, logging, os, re, secrets, time, urllib.parse
 from html import escape
@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import aircraft, analysis, ask, ask_bench, landing, mcp, overtab, places, plugins, radar, router, tagit, weather, xauth
+from server import acdb, aircraft, analysis, ask, ask_bench, landing, mcp, overtab, places, plugins, radar, router, tagit, weather, xauth
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -123,6 +123,7 @@ YEAR = "public, max-age=31536000, immutable"
 def startup():
     router.load_async()
     places.load_async()
+    acdb.load_async()      # aircraft registry for the aircraft card (server/acdb.py)
     tagit.warm()   # TAG-IT map layers built in the background (server/tagit.py)
     analysis.warm_towns()   # town outlines for results grouped by town (analysis.present)
     weather.start()
@@ -484,6 +485,19 @@ def aircraft_track(hex_: str, t0: int, t1: int):
     past = t1 < time.time() * 1000 - 3600 * 1000
     return Response(json.dumps(aircraft.track(hex_, t0, t1), separators=(",", ":")), media_type="application/json",
                     headers={"Cache-Control": "public, max-age=86400" if past else "no-store"})
+
+
+# Registry details of one aircraft (server/acdb.py, Mictronics aircraft database, ODC-By):
+# registration, type, type name, military flag, and the airline of the callsign `cs`
+@app.get("/api/aircraft/info/{hex_}")
+def aircraft_info(hex_: str, cs: str = ""):
+    if not re.fullmatch(r"~?[0-9a-fA-F]{6}", hex_) or len(cs) > 8:
+        raise HTTPException(404)
+    d = acdb.info("" if hex_.startswith("~") else hex_, cs)   # a ~ address is not ICAO: only the airline
+    if d is None:
+        return Response(json.dumps({"ready": False, **acdb.status()}), media_type="application/json", headers={"Cache-Control": "no-store"})
+    return Response(json.dumps(d, separators=(",", ":")), media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/api/aircraft/range")
@@ -1247,6 +1261,8 @@ def object_size(c, key):
 PART_MAX = 64 << 20
 
 def _dest(name):
+    if name.startswith("aircraft-db") and name.endswith(".sqlite"):
+        return "aircraft/" + name   # the aircraft registry (server/acdb.py)
     return {"npz": "routing/", "tif": "downloads/", "sqlite": "places/"}.get(name.rsplit(".", 1)[-1], "tiles/") + name
 
 def _incoming(name, key):

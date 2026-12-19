@@ -147,3 +147,23 @@ What the card must do to meet the terms:
 - Keep it out of embeds (the layer already is) and out of any export or API of ours. The about page privacy line should say that opening an aircraft's card asks planespotters.net for its photo from the viewer's browser (it sees the viewer's IP and our page as the referrer).
 
 airport-data.com is the only other photo API with hex lookup, but it states no licence, sends no CORS headers and says all rights reserved, so leave it out unless planespotters stops answering.
+
+## What was built, and how it keeps to the terms (2026-12-19)
+
+Read again on this date: the LICENSE file inside `indexedDB_old.zip` (ODC-By 1.0, sections 4.2 to 4.4) and planespotters' "Photo API Terms of Use" on https://www.planespotters.net/photo/api (read in a browser; the page refuses scripts).
+
+Mictronics aircraft database, ODC-By 1.0:
+
+- `pipeline/24_aircraft_db.py` builds `aircraft-db.sqlite` (457,530 aircraft, 27,956 type names, 6,287 airlines, 12 MB) with a `meta` table naming the source, the licence and the credit. Storage `aircraft/<ACDB_NAME>`; `server/acdb.py` opens it read-only from /tmp.
+- 4.3 (a Produced Work shown in public needs a notice): the card shows "מכיל מידע מ-Mictronics aircraft database, הזמין ברישיון ODC Attribution License", with links to the database and to the licence text, whenever it shows a detail from it; the help page's sources list says the same.
+- 4.2 (publicly conveying the database or a derived one): `/api/aircraft/info/<hex>` answers one aircraft at a time, but someone could walk it to copy much of the database, so every answer carries `src` (name, address, licence name and licence address), and the SQLite file names the licence in `meta`. Nothing in our answers adds restrictions (4.4).
+- Not used: tar1090-db's `ownOp` and `year` (from ADS-B Exchange, all rights reserved), OpenSky, hexdb.io.
+
+Planespotters.net photos:
+
+- The viewer's browser calls `api.planespotters.net/pub/photos/hex/<hex>` (then `/reg/<reg>`) only when an aircraft is picked, from our page, so the Origin header is set; never from our server, never in an embed (the aircraft layer is not in embeds).
+- The photographer is named in text right under the photo ("צילום: <name>, Planespotters.net"), and the photo is a plain `<a href="<link>" target="_blank" rel="noopener">` (no nofollow) to the `link` URL, unchanged, `utm_source=api` included.
+- The image loads from the `thumbnail_large` (else `thumbnail`) URL as returned, in the viewer's browser; it is not cropped, proxied, stored or passed on. Only answers whose addresses are planespotters' own https hosts are shown.
+- The JSON answer is kept in memory only, for at most 24 hours, 200 aircraft.
+- No use for AI training or datasets; the photos are not part of any export or API of ours.
+- The about page privacy section says the browser asks Planespotters for the picked aircraft's photo.
