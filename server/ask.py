@@ -173,18 +173,22 @@ ANCHORS = [
 _anchor = {"t": 0, "v": []}
 
 # One layer per common subject, so the same question gets the same layer every time (kindergartens
-# came once from govmap_18, 51,468 stacked rows, once from append_kindergarten, 11,149 clean ones).
+# came once from govmap_18, once from append_kindergarten). govmap_18 held 51,468 stacked rows until
+# OVER rebuilt it on 2026-12-19: 21,872 kindergartens of the Ministry of Education, with supervision
+# and sector, against append_kindergarten's 11,149.
 PREFER = [
     ("schools", "schools", "the built-in source (one row per school, with pupils, stage, stream); for near, its points"),
-    ("kindergartens", "over:append_kindergarten_5e4575c7", "one row per kindergarten; town SETL_NAME"),
+    ("kindergartens", "over:govmap_18_5e512807_af3fceaf", "Ministry of Education, one row per kindergarten; town shem_yishuv, code semel_misgeret_irgunit"),
     ("pharmacies", "over:govmap_104_c6441e05_de0691e7", "Ministry of Health; town city_desc"),
     ("fuel stations", "over:govmap_228305_af2b1090_84ecfadc", "MAPI"),
     ("bus stops", "over:append_bus_stops_61bf506b", "one row per stop; town CityName"),
-    ("shelters", "over:govmap_417_bbd1243d_ece1cf3b", "MAPI; no town field (join_within)"),
+    ("shelters", "over:govmap_417_bbd1243d_ece1cf3b", "MAPI, one load; no town field (join_within). Not govmap_226453: its full table keeps every past load (86,630 rows, 21,661 in force)"),
     ("authorities with population", "authorities", "built-in; boundaries for join_within: over:govmap_125_eddf0e6e_53d1b1e3"),
     ("settlements with population", "settlements", "built-in"),
-    ("crime, police cases, offences", "crime", "built-in: Israel Police cases per year (2021 to 2025), town and offence type"),
-    ("crime by statistical area or neighbourhood", "crime_areas", "built-in: the latest year by CBS statistical area"),
+    ("crime by offence type (vehicle theft, burglary)", "crime", "built-in: Israel Police cases per year (2021 to 2025), town and offence type"),
+    ("crime by offence group or all crime (violence, property)", "crime_groups", "built-in: distinct cases per year, town and group, and the group \"כל העבירות\""),
+    ("crime by statistical area or neighbourhood", "crime_areas", "built-in: the latest year by CBS 2011 statistical area and type (crime_area_groups by group)"),
+    ("population of statistical areas", "stat_areas", "built-in: CBS 2011 areas with 2019 population, the police's division"),
 ]
 
 # Subjects whose data is a built-in source and not an OVER map layer: the layer search names the
@@ -192,7 +196,7 @@ PREFER = [
 # geometry, so the geo catalogue never lists them).
 BUILTIN_WORDS = [
     (("פשיע", "עביר", "גניב", "פריצ", "משטר", "אלימות", "תקיפ", "סמים", "שוד", "רצח", "הצתות", "מרמה", "crime", "police", "theft"),
-     "crime", "Israel Police cases by year, town and offence type (and crime_areas: by statistical area, the latest year). Not an OVER layer: use it as the source."),
+     "crime", "Israel Police cases: crime (by year, town and offence type), crime_groups (by offence group, a case counted once), crime_areas and crime_area_groups (by statistical area, the latest year). Not OVER layers: use them as the source."),
 ]
 
 
@@ -299,7 +303,7 @@ EXAMPLES = [
       "assumptions": ["רק אזורים שתפקודם העיקרי מגורים", "500 מטר מקצה האזור"],
       "steps": [{"op": "source", "from": "over:append_cbs_pub_file_a74ad779_a13c151c"},
                 {"op": "filter", "where": [["Main_Function_Txt", "contains", "מגורים"], ["Pop_Total", ">", 0]]},
-                {"op": "near", "from": "over:append_kindergarten_5e4575c7", "within": 500, "mode": "none", "as": "kg", "label": "גני ילדים"}],
+                {"op": "near", "from": "over:govmap_18_5e512807_af3fceaf", "within": 500, "mode": "none", "as": "kg", "label": "גני ילדים"}],
       "show": {"value": None, "size": "Pop_Total", "scale": "seq"}}),
     ("איך השתנה מספר תאונות הדרכים מדי שנה?",
      "a trend: group by the year field, sort by year ascending.",
@@ -318,7 +322,7 @@ EXAMPLES = [
 ]
 
 
-REMOTE_ONLY = {1, 2, 3}   # examples that run only with OVER's engine (join_within, a layer over 30,000 rows)
+REMOTE_ONLY = {1, 2, 3, 5}   # examples that run only with OVER's engine (join_within, a layer over 30,000 rows, near from 3,858 area edges to 21,872 kindergartens)
 
 
 def _examples():
@@ -383,14 +387,14 @@ Layers many questions need: {anchors}
 - Per 1,000 residents by AUTHORITY (city, local or regional council, "רשות", "מועצה"): never join settlements by an authority's name (a regional council would get the population of a village of the same name). Use the built-in source "authorities" (its own population: the settlements inside each authority). With join_within the boundaries, take fields ["muni_heb", "cr_pnim"], group by ["cr_pnim", "muni_heb"], join authorities on ["cr_pnim", "code"]. A source whose authority field is a name (welfare, schools: "authority") joins authorities on [that field, "authority"].
 - A per-capita ranking always gets a floor, filter population >= 2000, right after the join, and an assumption that says so ("רק יישובים עם 2,000 תושבים לפחות"), so that a village of 200 people does not top it. Use another floor only when the question asks for one.
 - For a finer unit use the statistical areas with population (Pop_Total).
-- Crime (פשיעה, עבירות, גניבות, פריצות, אלימות, סמים, משטרה): the built-in source "crime" (Israel Police cases, 2021 to 2025: year, place, town, authority, auth_code, group, type, cases) and "crime_areas" (the latest year by statistical area: area, area_code). These are not OVER layers. A row is one place, year and offence type; "cases" counts distinct cases, so sum it (a case with two offence types counts in each). Use the latest year (filter year = 2025) unless the question asks about change over time; then group by year. Filter the offence with the exact values of "type" or "group" (field_values). Vehicle theft (גניבת רכב) is type in ["גניבה שמוש רכב ללא רשות", "גניבה מתוך רכב", "גניבת חלקי רכב"]; violence is group "עבירות נגד גוף"; property crime group "עבירות כלפי הרכוש"; home burglary type contains "התפרצות"; drugs: check the type values for "סמים". Per 1,000 residents by town: group by ["town"] with sum of cases, join settlements on ["town", "town"]; the villages of a regional council are one place without a town and drop out (say so in assumptions). By authority: group by ["auth_code", "authority"], join authorities on ["auth_code", "code"]. By statistical area there is no population: rank by cases, within one town when the question names one.
+- Crime (פשיעה, עבירות, גניבות, פריצות, אלימות, סמים, משטרה): built-in sources, not OVER layers, Israel Police cases 2021 to 2025. "crime": a row per year, place and offence type; "crime_groups": per year, place and offence group, with the group "כל העבירות" for any offence. "crime_areas" / "crime_area_groups": the same for the latest year by CBS 2011 statistical area (area, area_code). Fields: year, place, town, authority, auth_code, group, type, cases. "cases" counts distinct cases in the row, so sum it; a case with two offence types is in two type rows. So a question about a group or all crime (אלימות, רכוש, "כמה פשיעה") uses crime_groups / crime_area_groups (summing types would count 6% to 35% too many); a question about specific types uses crime / crime_areas, and the assumptions say a case with two of the chosen types counts twice. Use the latest year (filter year = 2025) unless the question asks about change over time; then group by year. Filter the offence with the exact values of "type" or "group" (field_values). Vehicle theft (גניבת רכב) is type in ["גניבה שמוש רכב ללא רשות", "גניבה מתוך רכב", "גניבת חלקי רכב"]; violence is group "עבירות נגד גוף"; property crime group "עבירות כלפי הרכוש"; home burglary type "התפרצות לבית דירה"; drugs: the type values containing "סמים". Per 1,000 residents by town: group by ["town"] with sum of cases, join settlements on ["town", "town"]; the villages of a regional council are one place without a town and drop out (say so in assumptions). By authority: group by ["auth_code", "authority"], join authorities on ["auth_code", "code"]. By statistical area: group by ["area_code", "area", "town"], join stat_areas on ["area_code", "area_code"] with ["population"] (CBS 2011 areas, 2019 population, a floor of 500), never the 2022 areas layer (the police use the 2011 division).
 - Near, far, within X metres, "בלי ... בקרבת": near. The rows are the things the question is about ("which schools have no ..." means rows are schools). Default distances: 500 m between points, 1000 m from an area; "in the area" / "בתוך" means within 1. Put the distance in assumptions.
 - Trends over time: group by a year field, sort asc. With only a date field, filter date ranges; there is no "year of a date" function.
 - Top N, the most, the least: sort + limit. Comparing categories: group by the category field.
 - "In <town>": filter the town field with "=" or "in" with the source's own spelling (check it with field_values).
 - Kinds and codes: filter on the description field, never guess what a code means; "high school" is a stage with "עליונה", kindergartens are "גן ילדים". When a layer has the kind as a field, filter it; when the only layer on the subject lacks the kind, say so.
 - Layers to prefer for common subjects (use them unless the question needs a field only another layer has): {prefer}
-- Many GovMap layers in OVER hold several loads of the same data stacked (each load renumbers objectId), so one school can be 2 or 3 rows. When a layer has an institution code (semel_*, UNIQ_ID, code), count with {{"fn": "distinct", "field": <code>}} instead of count, and for a list of institutions first group by [code, name, town] so each is one row. A test warning about repeated rows means exactly this.
+- Count things, not rows: when a row is a part of a thing (an offence of a case, a reading of a station, a past load of a layer), count with {{"fn": "distinct", "field": <its id or code>}} instead of count; OVER's engine runs it as count(DISTINCT ...). Some GovMap layers used to hold several loads stacked (one school 2 or 3 rows); OVER rebuilt schools and kindergartens on 2026-12-19, but a layer that keeps its history (shelters govmap_226453) still repeats. A test warning about repeated rows means this: count distinct by the institution code (semel_*, UNIQ_ID, code), or group by [code, name, town] first.
 - A search hit marked "blocked" exists in OVER but its licence does not allow analysis (the Israel Antiquities Authority's survey, KKL). Then say in explain that the layer exists and may not be analysed, and only then offer the closest layer that may be used, as an alternative.
 - Group keys that are empty (no town) are left out of the result by the engine; do not filter them yourself.
 - Prefer a national layer (scope "national") to one town's layer unless the question is about that town. Among similar layers prefer the newest and the one with the fields the question needs; when two differ in a way that matters (publisher, year, coverage), give the other as an alternative.
@@ -753,7 +757,8 @@ def _clean(s, n):
 
 
 FLOOR = 2000
-POP_SOURCES = ("settlements", "authorities")
+POP_SOURCES = ("settlements", "authorities", "stat_areas")
+FLOORS = {"stat_areas": 500}          # a statistical area has a few thousand people
 
 
 def _floor(steps):
@@ -777,9 +782,10 @@ def _floor(steps):
                                                 for c in s.get("where") or []) for s in steps)
         if has:
             return steps, None
-        out = steps[:i] + [{"op": "filter", "where": [[d, ">=", FLOOR]]}] + steps[i:]
-        what = "רשויות" if pop[d] == "authorities" else "יישובים"
-        return out, f"רק {what} עם {FLOOR:,} תושבים לפחות (אפשר לשנות בשלב הסינון)"
+        fl = FLOORS.get(pop[d], FLOOR)
+        out = steps[:i] + [{"op": "filter", "where": [[d, ">=", fl]]}] + steps[i:]
+        what = {"authorities": "רשויות", "stat_areas": "אזורים סטטיסטיים"}.get(pop[d], "יישובים")
+        return out, f"רק {what} עם {fl:,} תושבים לפחות (אפשר לשנות בשלב הסינון)"
     return steps, None
 
 

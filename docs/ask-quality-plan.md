@@ -29,7 +29,7 @@ Also: results were ordered by size only, a city's layer looked the same as a nat
 ### F3. "Per capita by authority" on a large OVER layer could not be built (reproduced)
 The most common real question ("how many X per 1,000 residents in each town") needs: the OVER layer, its town (join_within the authority boundaries when it has no town field), a group, and our population table (`settlements`). The engine refused every form of it:
 - With join_within: OVER's engine does not know our `settlements`, so the recipe ran locally, where join_within does not exist: "חיבור מרחבי (שיוך לשטח) רץ בגרסאות לעם ... כרגע הוא לא זמין."
-- With the layer's own town field on a layer over 30,000 rows (all three national bus stop layers, clinics 63,130, antennas 34,049): "בשכבה 34,417 שורות, והניתוח קורא עד 30,000."
+- With the layer's own town field on a layer over 30,000 rows (all three national bus stop layers, "מוסדות ומרפאות" govmap_96 with 63,130, antennas 34,049): "בשכבה 34,417 שורות, והניתוח קורא עד 30,000."
 
 ### F4. The prompt gave no method
 No worked examples, no guide by question type (count per town, per capita, near, trend, top N, comparison), no names of the layers almost every question needs (the authority boundaries, statistical areas with population), and wrong hints ("osm_health" while search could not find "osm").
@@ -119,7 +119,7 @@ All ten answered in 3 to 29 s for about 0.12 ₪ in all, and every recipe ran. S
 
 Eleven benchmark cases cover these questions, 47 cases in all. Each was checked by hand against the wrong answer, which fails, and the right one, which passes. New checks: `join` / `not_join` (which source the population comes from), `floor`, `top_pop` (the first row's population), `no_dup`, `no_null_key` and `says` (words the explanation must contain).
 
-Left for OVER: rebuild the stacked GovMap layers (`force_rebuild`) so their `current` view exists, starting with schools (govmap_17), kindergartens (govmap_18), clinics (govmap_253176) and shelters (govmap_226453). Until then, counts that run at OVER on these layers are too large unless the recipe counts `distinct` by a code.
+Left for OVER: rebuild the stacked GovMap layers (`force_rebuild`) so their `current` view exists, starting with schools (govmap_17), kindergartens (govmap_18) and shelters (govmap_226453). (This first named the clinics layer govmap_253176 too, by mistake: it has one load of 43,409 rows; the 63,130 rows above are govmap_96, "מוסדות ומרפאות".) Done by OVER the same day, see section 8.
 
 Not covered: the Judea and Samaria councils, which have no boundaries in GovMap 125. Per-capita rankings by authority leave them out, and `settlements` still covers their towns.
 
@@ -132,8 +132,17 @@ Fix: built-in sources `crime` (year, place, offence type) and `crime_areas` (the
 Result, 2025 per 1,000 residents (towns of 2,000 and more): ירוחם 10.8, תל אביב-יפו 10.2, קריית עקרון 7.1, כפר סבא 6.9, בת ים 6.8. In absolute numbers Tel Aviv leads (5,016 cases), then Jerusalem and Petah Tikva.
 
 What we would need from OVER to drop our copy:
-1. The tables as joinable layers: a town key (YeshuvKod as the CBS settlement code, and municipalKod for the regional councils' villages, whose CBS council code differs from the Interior Ministry code) and a statistical area key (StatisticAreaKod, CBS 2022), joined to the settlements and statistical area layers with their population.
+1. The tables as joinable layers: a town key (YeshuvKod as the CBS settlement code, and municipalKod for the regional councils' villages, whose CBS council code differs from the Interior Ministry code) and a statistical area key (StatisticAreaKod, the CBS 2011 division; this first said 2022, wrongly), joined to the settlements and statistical area layers with their population.
 2. A distinct count in its engine (`distinct` on FictiveIDNumber per group), since a case has several rows.
 3. The offence fields: StatisticGroup / StatisticGroupKod and StatisticType / StatisticTypeKod, plus Year (and Quarter).
 4. The `current` view in the CSV download, or a last_seen column: our counts come from every load and run about 1% over the current view.
+
+## 8. OVER's answers (2026-12-19) and what changed here
+
+- `distinct` is count(DISTINCT ...) in OVER's engine. The prompt now says to count things, not rows: when a row is a part of a thing (an offence of a case, a past load of a layer), aggregate `distinct` on its id. The benchmark has an `agg` check for it, to be used once OVER serves the police tables (FictiveIDNumber).
+- `near` is in OVER's `/api/analysis/ops` (`steps` a list of names, `near: {modes, max_within_m, area_edge: true}` at the top level). Our `remote_steps()` and `near_area_edge()` already read that shape (checked against a stub of OVER's answer), so recipes with near, on area layers too, now run at OVER when their layers are all OVER's. The example "statistical areas without a kindergarten within 500 m" is OVER-only now: here it passes the 15 s limit against 21,872 kindergartens.
+- Stacked layers: schools govmap_17 is 4,762 rows (was 10,754) and kindergartens govmap_18 21,872 (was 51,468). Kindergartens now prefer govmap_18 (Ministry of Education, with supervision and sector) to append_kindergarten (11,149). Shelters govmap_226453 keeps its history (86,630 rows, 21,661 in force in `current.govmap_226453_b707be81_75be7c96`); we prefer govmap_417 (one load, 20,044). Clinics govmap_253176 was never stacked (see the correction in section 6). Our local dedupe (`overtab._read`, `_restack`) and the repeat warning stay as a safety net.
+- The police statistical areas are CBS 2011 (YISHUV_STAT11, town code x 10,000 + area, no padding): all 1,776 codes of 2025 are in the 2011 layer, only 1,235 in the 2022 one. Labels say 2011; a new built-in `stat_areas` (`static/data/stat-areas-2011.json`, 3,195 areas with their 2019 population and middle point, from OVER's append_cbs_pub_file_3a8a81fc_bff0351f, written by `26_crime.py --areas`) gives per 1,000 residents by area (floor 500, `ask.FLOORS`), and each crime area row is drawn at its area's middle instead of the town's point. The prompt forbids joining crime areas to the 2022 layer.
+- Group-level counts: summing types counts a case once per type, 6% (violence) to 35% (security, morality) too many within a group. New built-in sources `crime_groups` and `crime_area_groups` hold distinct cases per offence group and for "כל העבירות" (violence 2025: 58,350 cases, against 62,002 summed types; all offences 284,251).
+- Still waiting: the police tables as a source in OVER's engine, with a sample recipe. Then the copy can go, if the source has the town and 2011 area keys, distinct cases and the offence fields (section 7).
 

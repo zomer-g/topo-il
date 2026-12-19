@@ -206,12 +206,63 @@ def _load_crime_areas():
     types = _crime_types(d)
     rows = []
     for a, t, n in d["a"]:
-        name, code, p = d["ar"][a]
-        r = dict(_crime_place(d, p, pc))
-        r["area"], r["area_code"], r["year"], r["cases"] = name, code, d["areas_year"], n
+        r = _crime_area(d, a, pc)
+        r["cases"] = n
         r.update(types[t])
         rows.append(r)
     return rows, {}
+
+
+def _crime_area(d, a, pc):
+    name, code, p = d["ar"][a][:3]
+    r = dict(_crime_place(d, p, pc))
+    if len(d["ar"][a]) > 4 and d["ar"][a][3] is not None:      # the 2011 area's middle, else the town
+        r["lng"], r["lat"] = d["ar"][a][3], d["ar"][a][4]
+    r["area"], r["area_code"], r["year"] = name, code, d["areas_year"]
+    return r
+
+
+ALL_OFFENCES = "כל העבירות"
+
+
+def _crime_group(d, g):
+    if g < 0:
+        return {"group": ALL_OFFENCES, "group_code": ""}
+    gc = d.get("gc") or [""] * len(d["g"])
+    return {"group": d["g"][g], "group_code": gc[g]}
+
+
+def _load_crime_groups():
+    """Distinct cases per year, place and offence group, and ALL_OFFENCES for any offence: summing
+    the types of crime counts a case once per type (6% to 35% too many within a group)."""
+    d, pc = _crime(), {}
+    rows = []
+    for year, p, g, n in d.get("yg") or []:
+        r = dict(_crime_place(d, p, pc))
+        r["year"], r["cases"] = year, n
+        r.update(_crime_group(d, g))
+        rows.append(r)
+    return rows, {}
+
+
+def _load_crime_area_groups():
+    d, pc = _crime(), {}
+    rows = []
+    for a, g, n in d.get("ag") or []:
+        r = _crime_area(d, a, pc)
+        r["cases"] = n
+        r.update(_crime_group(d, g))
+        rows.append(r)
+    return rows, {}
+
+
+def _load_stat_areas():
+    """CBS 2011 statistical areas with their 2019 population (pipeline/26_crime.py --areas): the
+    division the police use, so crime_areas joins it on area_code."""
+    a = json.loads((ROOT / "static/data/stat-areas-2011.json").read_text(encoding="utf-8"))
+    ix = {c: i for i, c in enumerate(a["cols"])}
+    return [{"area_code": r[ix["code"]], "town": r[ix["town"]], "stat": r[ix["stat"]], "population": r[ix["population"]],
+             "function": r[ix["function"]], "lng": r[ix["lng"]], "lat": r[ix["lat"]]} for r in a["a"]], {}
 
 
 T, N, B = "text", "number", "bool"
@@ -263,7 +314,24 @@ SOURCES = {
     "crime_areas": {
         "label": "תיקי פשיעה של המשטרה לפי אזור סטטיסטי וסוג עבירה (2025)", "load": _load_crime_areas,
         "credit": "משטרת ישראל, נתוני פשיעה, data.gov.il, דרך גרסאות לעם", "licence": "gov.il", "max_in": 120000,
-        "fields": {"area": (T, "אזור סטטיסטי"), "area_code": (T, "סמל אזור סטטיסטי"), "year": (N, "שנה"), **_CRIME_PLACE},
+        "fields": {"area": (T, "אזור סטטיסטי"), "area_code": (T, "סמל אזור סטטיסטי (הלמ\"ס 2011)"), "year": (N, "שנה"), **_CRIME_PLACE},
+    },
+    "crime_groups": {
+        "label": "תיקי פשיעה של המשטרה לפי שנה, יישוב וקבוצת עבירות (2021 עד 2025, תיק נספר פעם אחת)", "load": _load_crime_groups,
+        "credit": "משטרת ישראל, נתוני פשיעה, data.gov.il, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"year": (N, "שנה"), **{k: v for k, v in _CRIME_PLACE.items() if k not in ("type", "type_code")}},
+    },
+    "crime_area_groups": {
+        "label": "תיקי פשיעה של המשטרה לפי אזור סטטיסטי וקבוצת עבירות (2025, תיק נספר פעם אחת)", "load": _load_crime_area_groups,
+        "credit": "משטרת ישראל, נתוני פשיעה, data.gov.il, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"area": (T, "אזור סטטיסטי"), "area_code": (T, "סמל אזור סטטיסטי (הלמ\"ס 2011)"), "year": (N, "שנה"),
+                   **{k: v for k, v in _CRIME_PLACE.items() if k not in ("type", "type_code")}},
+    },
+    "stat_areas": {
+        "label": "אזורים סטטיסטיים 2011 ואוכלוסייתם (הלמ\"ס, 2019)", "load": _load_stat_areas,
+        "credit": "הלשכה המרכזית לסטטיסטיקה, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"area_code": (T, "סמל אזור סטטיסטי (הלמ\"ס 2011)"), "town": (T, "יישוב"), "stat": (T, "מספר האזור ביישוב"),
+                   "population": (N, "אוכלוסייה (2019)"), "function": (T, "תפקוד עיקרי")},
     },
 }
 
