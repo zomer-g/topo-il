@@ -37,7 +37,7 @@ const HTML = `
   </div>
   <input type="file" id="trk-input" accept="${LAYER_ACCEPT}" multiple hidden>
   <details class="about"><summary>על הקבצים</summary>
-    <p class="fine">מסלול (GPX, KML, KMZ, GeoJSON) מוצג כקו עם הכלים של המסלול: חתך שטח, עלייה וירידה, טיסה לאורכו. שכבת GIS (Shapefile בקובץ zip או shp עם dbf ו-prj, GeoJSON, KML או CSV עם קואורדינטות) מוצגת כשכבה: שטחים צבועים, צבע לפי שדה, וכל השדות בלחיצה במצב חקירה. קואורדינטות ברשת ישראל (ITM) מומרות מעצמן.</p>
+    <p class="fine">מסלול (GPX, KML, KMZ, GeoJSON) מוצג כקו עם הכלים של המסלול: חתך שטח, עלייה וירידה, טיסה לאורכו. שכבת GIS (Shapefile בקובץ zip או shp עם dbf ו-prj, GeoJSON, KML, CSV עם קואורדינטות או שרטוט DXF) מוצגת כשכבה: שטחים צבועים, צבע לפי שדה, וכל השדות בלחיצה במצב חקירה. קואורדינטות ברשת ישראל (ITM) מומרות מעצמן.</p>
     <p class="fine">הקובץ נקרא בדפדפן ולא נשלח לשרת. שכבה נשמרת רק בדפדפן הזה, עד שמסירים אותה.</p>
     <p class="fine">האורך, העלייה והירידה מחושבים ממודל הגבהים של האתר ולא מהגבהים שבקובץ, כמו בחתך השטח. מחוץ לתחום המודל אין גבהים, אבל המסלול מוצג.</p>
     <p class="fine">מסלול ארוך מאוד מפושט להצגה. קישור השיתוף כולל רק עותק מפושט של כמה מסלולים ראשונים.</p>
@@ -55,8 +55,8 @@ export function init(m, o = {}) {
   document.body.appendChild(drop);
 
   $("trk-hint").textContent = touchUI
-    ? "פתחו מסלול (GPX, KML) או שכבת GIS (Shapefile, GeoJSON, KML, CSV) מהטלפון. הקובץ נשאר במכשיר."
-    : "פתחו מסלול (GPX, KML) או שכבת GIS (Shapefile, GeoJSON, KML, CSV), או גררו אותו אל המפה. הקובץ נשאר במחשב.";
+    ? "פתחו מסלול (GPX, KML) או שכבת GIS (Shapefile, GeoJSON, KML, CSV, DXF) מהטלפון. הקובץ נשאר במכשיר."
+    : "פתחו מסלול (GPX, KML) או שכבת GIS (Shapefile, GeoJSON, KML, CSV, DXF), או גררו אותו אל המפה. הקובץ נשאר במחשב.";
   $("btn-files").onclick = () => (pop.hidden ? open() : close());
   $("trk-close").onclick = close;
   $("trk-open").onclick = () => $("trk-input").click();

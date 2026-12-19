@@ -1,13 +1,14 @@
 // Reading GIS layers from the viewer's own files, in the browser only (nothing is uploaded).
 // Shapefile (a .zip, or .shp with its .dbf, .prj and .cpg picked or dropped together), GeoJSON,
 // KML / KMZ (with ExtendedData and the description), CSV (lat / lon, x / y or a WKT column) and
-// GPX. The result is a WGS84 FeatureCollection with every attribute kept, for filelayers.js;
+// GPX, and DXF drawings (dxf.js, with the drawing's own colours, line types and texts). The result is a WGS84 FeatureCollection with every attribute kept, for filelayers.js;
 // ITM, UTM 36N and Web Mercator are converted by gisproj.js. Errors are thrown as GisError with
 // a Hebrew message for the viewer.
 import { readXml, unzipList, unzipEntry, parseFile } from "./trackfiles.js";
-import { toWgs84, crsFromPrj, crsFromGeoJSON, CrsError } from "./gisproj.js";
+import { toWgs84, crsFromPrj, crsFromGeoJSON, crsFromRange, CrsError } from "./gisproj.js";
+import { readDxf, DxfError } from "./dxf.js";
 
-export const LAYER_ACCEPT = ".zip,.shp,.dbf,.shx,.prj,.cpg,.geojson,.json,.kml,.kmz,.gpx,.csv,.tsv,.txt,.gpkg,.dxf";
+export const LAYER_ACCEPT = ".zip,.shp,.dbf,.shx,.prj,.cpg,.geojson,.json,.kml,.kmz,.gpx,.csv,.tsv,.txt,.gpkg,.dxf,.dwg";
 const SHP_PARTS = new Set(["shp", "dbf", "shx", "prj", "cpg", "qpj", "sbn", "sbx", "qix", "fix", "xml"]);
 
 export class GisError extends Error {}
@@ -53,12 +54,12 @@ export function groupFiles(list) {
 /** "layer" (always a layer), "track" (GPX: a route unless asked), "maybe" (decided by the content) or an error message. */
 export function kindOf(g) {
   if (g.err) return { err: g.err };
-  if (g.ext === "shp" || g.ext === "csv" || g.ext === "tsv" || g.ext === "txt" || g.ext === "zip") return "layer";
+  if (g.ext === "shp" || g.ext === "dxf" || g.ext === "csv" || g.ext === "tsv" || g.ext === "txt" || g.ext === "zip") return "layer";
   if (g.ext === "gpx") return "track";
   if (["geojson", "json", "kml", "kmz"].includes(g.ext)) return "maybe";
   if (g.ext === "gpkg") return { err: `GeoPackage (${g.name}.gpkg) עוד לא נתמך. אפשר לשמור את השכבה כ-Shapefile, GeoJSON או KML (ב-QGIS: לחיצה ימנית על השכבה, Export, Save Features As) ולפתוח אותה` };
-  if (g.ext === "dxf") return { err: `קובץ DXF (${g.name}.dxf) עוד לא נתמך. אפשר לייצא אותו כ-Shapefile או GeoJSON ולפתוח` };
-  return { err: `לא ידוע איך לפתוח את ${g.name}.${g.ext}. אפשר לפתוח Shapefile (zip), GeoJSON, KML, KMZ, GPX או CSV` };
+  if (g.ext === "dwg") return { err: `קובץ DWG (${g.name}.dwg) עוד לא נתמך. שמרו אותו כ-DXF (ב-AutoCAD: Save As ואז DXF; גם ב-DWG TrueView או ב-ODA File Converter החינמיים) ופתחו את ה-DXF` };
+  return { err: `לא ידוע איך לפתוח את ${g.name}.${g.ext}. אפשר לפתוח Shapefile (zip), GeoJSON, KML, KMZ, GPX, CSV או DXF` };
 }
 
 /**
@@ -68,13 +69,15 @@ export function kindOf(g) {
 export async function readLayers(g) {
   try {
     if (g.ext === "shp") return [await readShapefile(g.name, g.parts)];
+    if (g.ext === "dxf") return [placeDxf(parseDxf(g.name, new Uint8Array(await g.file.arrayBuffer())))];
     if (g.ext === "zip") return await readZip(g.file, g.name);
     if (g.ext === "csv" || g.ext === "tsv" || g.ext === "txt") return [finish(g.name, parseCsv(decode(new Uint8Array(await g.file.arrayBuffer()))), null)];
     if (g.ext === "geojson" || g.ext === "json") return [readGeoJSON(g.name, decode(new Uint8Array(await g.file.arrayBuffer())))];
     if (g.ext === "kml" || g.ext === "kmz") return [finish(g.name, kmlFeatures(await readXml(g.file)), "wgs84")];
     if (g.ext === "gpx") return [finish(g.name, await gpxFeatures(g.file), "wgs84")];
   } catch (e) {
-    if (e instanceof CrsError) throw new GisError(e.message);
+    if (e instanceof CrsAsk) throw e;
+    if (e instanceof CrsError || e instanceof DxfError) throw new GisError(e.message);
     if (e instanceof GisError || e.name === "Error" && /[א-ת]/.test(e.message)) throw new GisError(e.message);
     console.warn("gis file", g.name, e);
     throw new GisError(`לא הצלחנו לקרוא את ${g.name}: ${e.message || "שגיאה"}`);
@@ -82,7 +85,7 @@ export async function readLayers(g) {
   fail(`לא ידוע איך לפתוח את ${g.name}`);
 }
 
-function finish(name, fc, declared) {
+function finish(name, fc, declared, force = false) {
   fc.features = fc.features.filter((f) => f && f.geometry && typeof f.geometry === "object");
   if (!fc.features.length) fail(`לא נמצאו ב-${name} פריטים עם מיקום`);
   if (fc.features.length > MAX_FEATURES) fail(`ב-${name} יש ${fc.features.length.toLocaleString("he-IL")} פריטים, יותר ממה שהדפדפן יכול להציג (עד ${MAX_FEATURES.toLocaleString("he-IL")}). אפשר לחתוך את השכבה לאזור קטן יותר`);
@@ -94,7 +97,7 @@ function finish(name, fc, declared) {
     if (v > MAX_VERTICES) fail(`${name} מפורט מדי לדפדפן (יותר מ-${(MAX_VERTICES / 1e6).toLocaleString("he-IL")} מיליון נקודות). אפשר לפשט את השכבה או לחתוך אותה`);
   }
   for (const f of fc.features) f.properties = clean(f.properties);
-  const crs = toWgs84(fc, declared);
+  const crs = toWgs84(fc, declared, force);
   return { name, fc: { type: "FeatureCollection", features: fc.features }, crs };
 }
 
@@ -113,6 +116,69 @@ function clean(p) {
     out[String(k).slice(0, MAX_KEY)] = v;
     n++;
   }
+  return out;
+}
+
+// ---------- DXF ----------
+// A CAD drawing has no .prj, so its system is guessed from where most of it lies (a stray block
+// at 0,0 or a title block far away must not decide), scaled by $INSUNITS when that is what makes
+// it fall in Israel (many metre drawings carry AutoCAD's default millimetres, so the plain
+// numbers come first). When nothing fits, CrsAsk lets the viewer pick, and placeDxf(read, crs)
+// places it as told.
+export class CrsAsk extends GisError { constructor(m, read) { super(m); this.read = read; } }
+const DXF_CRS = ["itm", "utm36", "wgs84"];
+function parseDxf(name, buf) {
+  try { return { name, ...readDxf(buf) }; }
+  catch (e) { if (e instanceof DxfError) throw new GisError(`${name}.dxf: ${e.message}`); throw e; }
+}
+const pct = (a, q) => a[Math.min(a.length - 1, Math.max(0, Math.floor(a.length * q)))];
+function firstXY(g) { let c = g && g.coordinates; while (Array.isArray(c) && Array.isArray(c[0])) c = c[0]; return Array.isArray(c) ? c : null; }
+function coreRange(fc, s) {
+  const xs = [], ys = [];
+  for (const f of fc.features) { const c = firstXY(f.geometry); if (c && Number.isFinite(c[0]) && Number.isFinite(c[1])) { xs.push(c[0] * s); ys.push(c[1] * s); } }
+  if (!xs.length) return null;
+  xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+  return [pct(xs, 0.02), pct(ys, 0.02), pct(xs, 0.98), pct(ys, 0.98)];
+}
+const NEAR_IL = ([w, s, e, n]) => w >= 25 && e <= 45 && s >= 25 && n <= 40;
+/** Place a parsed DXF: crs given (the viewer's pick) or guessed. Throws CrsAsk when it cannot tell. */
+export function placeDxf(read, crs = null) {
+  const { name, fc } = read;
+  let use = crs, scale = 1;
+  if (!use) {
+    const scales = [...new Set([1, read.units || 1, 0.001, 0.01])];
+    for (const s of scales) {
+      const r = coreRange(fc, s);
+      if (!r) break;
+      const g = crsFromRange(r);
+      if (g === "ics") fail("הקובץ נראה ברשת ישראל הישנה (קסיני, לפני 1993). שמרו אותו ברשת ישראל החדשה (ITM, EPSG:2039) ופתחו שוב");
+      if (g === "itm" || g === "utm36" || (g === "wgs84" || g === "swap") && s === 1 && NEAR_IL(r)) { use = g; scale = s; break; }
+    }
+    if (!use) throw new CrsAsk(`לא זיהינו איפה נמצא השרטוט ${name}.dxf: לקבצי CAD אין קובץ מערכת קואורדינטות, והמספרים בו לא נראים כמו רשת ישראל (ITM), UTM או מעלות. בחרו את המערכת שלו`, read);
+  } else if (!DXF_CRS.includes(use)) fail("מערכת קואורדינטות לא מוכרת");
+  // features far from the rest (outside the system's range) are left out and counted
+  let dropped = 0;
+  if (!crs) {
+    const keep = [];
+    for (const f of fc.features) {
+      const c = firstXY(f.geometry);
+      const g = c && crsFromRange([c[0] * scale, c[1] * scale, c[0] * scale, c[1] * scale]);
+      if (g === use) keep.push(f); else dropped++;
+    }
+    fc.features = keep;
+  }
+  if (scale !== 1 || use === "wgs84") {
+    const walk = (c) => (typeof c[0] === "number" ? c.map((v, i) => (i < 2 ? v * scale : v)) : c.map(walk));
+    for (const f of fc.features) {
+      f.geometry = { type: f.geometry.type, coordinates: walk(f.geometry.coordinates) };
+      if (f.properties._h) f.properties._h *= use === "wgs84" ? 111320 : scale;
+    }
+  }
+  const out = finish(name, fc, use, !!crs);
+  const notes = [read.note, dropped && `${dropped.toLocaleString("he-IL")} פריטים רחוקים משאר השרטוט (למשל בנקודה 0,0) הושמטו`,
+    scale !== 1 && `יחידות השרטוט ${scale === 0.001 ? "מילימטרים" : scale === 0.01 ? "סנטימטרים" : "לא מטרים"}, הוקטנו למטרים`].filter(Boolean);
+  const names = new Set(out.fc.features.map((f) => f.properties["שכבה"]));
+  out.dxf = { layers: read.layers.filter((l) => names.has(l.name)), note: notes.join(". ") };
   return out;
 }
 
