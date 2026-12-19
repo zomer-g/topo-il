@@ -133,7 +133,7 @@ async function run(again) {
     loadTries = 0;
     waitHide();
     show(res, a !== "view");
-    status(`${num(last.n)} שורות, ${last.ms} אלפיות שנייה.`);
+    status(last.n ? `${num(last.n)} שורות.${res.note ? " " + res.note + "." : ""}` : `אין שורות שעונות על התנאים.${res.note ? " " + res.note + "." : ""}`);
     toLink();
     if (res.context_of) greyRest(body, seq);
   } catch (e) {
@@ -239,7 +239,8 @@ async function ovFields(keep = {}) {
     const want = keep[el.dataset.k];
     if (want && fs.some((f) => f.id === want)) el.value = want;
   }
-  $("ov-meta").textContent = `${num(d.rows)} שורות, ${num(d.placed)} עם מיקום. מקור: ${d.credit}${d.licence ? ", רישיון: " + d.licence : ""}.`;
+  const size = typeof d.rows === "number" ? `${num(d.rows)} שורות${typeof d.placed === "number" ? `, ${num(d.placed)} עם מיקום` : ""}. ` : "";
+  $("ov-meta").textContent = `${size}מקור: ${d.credit}${d.licence ? ", רישיון: " + d.licence : ""}.`;
   status("");
   return true;
 }
@@ -278,7 +279,7 @@ function drawTable() {
   for (const c of cols) if (/שנה/.test(c.label)) YEARISH.add(c.id);
   $("result").hidden = false;
   $("res-title").textContent = last.recipe.title;
-  $("res-n").textContent = last.truncated ? `מוצגות ${num(last.rows.length)} מתוך ${num(last.n)}` : "";
+  $("res-n").textContent = last.truncated ? `מוצגות ${num(last.rows.length)} מתוך ${num(last.n)}${last.pick === "spread" ? ", מפוזרות על כל התוצאה" : last.pick === "top" && last.pick_by ? `, הראשונות לפי ${last.pick_by}` : ""}` : "";
   const rows = last.rows.map((r, i) => ({ r, i }));
   if (sortBy) {
     const isNum = cols.find((c) => c.id === sortBy)?.type === "number";
@@ -357,12 +358,22 @@ function boundsOf(coords) {
 // the map's key: what a mark is, what its colour says (low to high), and how many are drawn
 function drawKey(feats, sh, ctx, cuts) {
   const el = $("map-key");
+  if (last.styled && last.legend?.length) {          // "what is in the area": a colour per source
+    const part = last.legend.some((l) => l.drawn < l.n);
+    el.innerHTML = last.legend.map((l) => `<div class="mk-row"><i class="mk-dot" style="background:${esc(l.color)}"></i>${esc(l.label)}: ${num(l.n)}${l.drawn < l.n ? ` (במפה ${num(l.drawn)})` : ""}</div>`).join("") +
+      (part ? '<div class="mk-part">במפה רק חלק מהנקודות, מפוזרות על כל האזור, כדי שהמפה תישאר קלה. המספרים בטבלה הם של כולן.</div>' : "");
+    el.hidden = false;
+    return;
+  }
   if (!feats.length || last.styled) { el.hidden = true; return; }
   const areas = feats.some((f) => f.geometry.type !== "Point"), pts = feats.some((f) => f.geometry.type === "Point");
   const lab = (id) => last.columns.find((c) => c.id === id)?.label;
   const vlab = lab(sh.value), slab = sh.size && sh.size !== sh.value ? lab(sh.size) : null;
   const what = (last.areas ? `כל שטח הוא ${last.areas === "רשויות מקומיות" ? "רשות מקומית" : "שורה"}${pts ? ", ויישוב בלי גבול משלו הוא עיגול" : ""}` : `${areas ? "כל שטח" : "כל נקודה"} היא שורה בטבלה`) +
-    `${last.rows.length > feats.length ? ` (מוצגות ${num(feats.length)} הראשונות)` : ""}. לחיצה מסמנת אותה בטבלה.`;
+    ". לחיצה מסמנת אותה בטבלה.";
+  // only part of the result is drawn: say how many and how they were chosen
+  const part = last.truncated ? `<div class="mk-part">במפה ובטבלה ${num(last.rows.length)} מתוך ${num(last.n)} שורות: ${
+    last.pick === "spread" ? "מפוזרות על כל התוצאה" : last.pick === "top" && last.pick_by ? `הראשונות לפי ${esc(last.pick_by)}` : "הראשונות שהתקבלו"}.</div>` : "";
   let scale = "";
   if (vlab && cuts) {
     const ramp = RAMPS[sh.scale] || RAMP, ends = ENDS[sh.scale] || ENDS.seq;
@@ -371,7 +382,7 @@ function drawKey(feats, sh, ctx, cuts) {
   } else scale = `<div class="mk-row"><i class="mk-dot" style="background:${ONE}"></i>${esc(last.recipe.title || "התוצאה")}: ${num(last.n)}</div>`;
   const size = slab && pts ? `<div class="mk-row"><i class="mk-sz"></i>גודל העיגול: ${esc(slab)}</div>` : "";
   const grey = ctx ? `<div class="mk-row"><i class="mk-dot" style="background:${GREY}"></i>באפור: מה שלא עונה על התנאי (${num(ctx)})</div>` : "";
-  el.innerHTML = `${scale}${size}${grey}<div class="mk-w">${what}</div>`;
+  el.innerHTML = `${scale}${size}${grey}${part}<div class="mk-w">${what}</div>`;
   el.hidden = false;
 }
 async function drawMap(fit) {
@@ -381,7 +392,7 @@ async function drawMap(fit) {
   let feats, cuts = null;
   // the label: the first text column (a name), else the first column
   const name = (last.columns.find((c) => c.type !== "number") || last.columns[0] || {}).id;
-  if (last.styled) feats = last.geo.features.slice(0, 2000);
+  if (last.styled) feats = last.geo.features;
   else {
     const vals = sh.value ? last.rows.map((r) => r[sh.value]).filter((v) => typeof v === "number") : [];
     const col = classes(vals, sh.scale);
@@ -566,7 +577,8 @@ async function countFile() {
     fromFile = true;
     await show(result, true);
     sortBy = "count"; sortDesc = true; drawTable();
-    status(`נספרו ${num(pts.rows.length)} נקודות ב-${num(rows.length)} אזורים${big ? " (הקובץ גדול, במפה מוצג מרכז כל אזור)" : ""}. הקובץ לא נשלח לשרת, והתוצאה לא נשמרת בקישור.`, false, $("file-status"));
+    const inside = rows.reduce((a, r) => a + r.count, 0);
+    status(`נספרו ${num(inside)} ${pts.label} בתוך ${num(rows.length)} האזורים${big ? " (הקובץ גדול, במפה מוצג מרכז כל אזור)" : ""}. הקובץ לא נשלח לשרת, והתוצאה לא נשמרת בקישור.`, false, $("file-status"));
   } catch (e) {
     status(e.message, true, $("file-status"));
   }

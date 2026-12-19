@@ -386,6 +386,8 @@ def _run_over(recipe):
     out.setdefault("credits", [])
     out.setdefault("n", len(rows))
     out.setdefault("truncated", len(rows) > MAX_OUT)
+    if out["truncated"]:
+        out.setdefault("pick", "first")   # in the order OVER answered
     return out
 
 
@@ -633,6 +635,7 @@ def _steps(steps, t0, cap):
     if not isinstance(steps[0], dict) or steps[0].get("op") != "source":
         raise RecipeError("השלב הראשון הוא source")
     tb, grouped = None, False
+    ordered = None                        # the label of the field the rows were last sorted by
     for i, st in enumerate(steps, 1):
         if time.time() - t0 > MAX_SECONDS:
             raise RecipeError("הניתוח ארוך מדי")
@@ -671,6 +674,7 @@ def _steps(steps, t0, cap):
                     keep.append(r)
             tb.rows = keep
         elif op == "group":
+            ordered = None
             by = st.get("by") or []
             by = [by] if isinstance(by, str) else by
             by = [tb.need(f, f"שלב {i} (by)") for f in by]
@@ -740,6 +744,7 @@ def _steps(steps, t0, cap):
             tb.fields[name] = (N, st.get("label") if isinstance(st.get("label"), str) else f"{tb.fields[num_][1]} ל-{int(per):,} {tb.fields[den][1]}")
         elif op == "sort":
             f = tb.need(st.get("by"), f"שלב {i}")
+            ordered = tb.fields[f][1]
             desc = st.get("dir", "desc") != "asc"
             order = st.get("order")
             if isinstance(order, list) and len(order) <= 100:
@@ -767,7 +772,12 @@ def _steps(steps, t0, cap):
         else:
             raise RecipeError(f"שלב {i}: אין פעולה {op}. יש: source, filter, within, group, join, near, ratio, sort, limit, select")
     total = len(tb.rows)
-    rows = tb.rows[:cap]
+    # a result over the cap: the top rows when they were sorted, else rows spread evenly over the
+    # whole result, never the first ones in the source's order (they often lie in one region)
+    if total > cap and not ordered:
+        rows, pick = [tb.rows[int(j * total / cap)] for j in range(cap)], "spread"
+    else:
+        rows, pick = tb.rows[:cap], "top"
     cols = [{"id": f, "type": t, "label": l} for f, (t, l) in tb.fields.items() if f not in ("lng", "lat")]
     clean = [{c["id"]: _round(r.get(c["id"])) for c in cols} for r in rows]
     geo = None
@@ -777,8 +787,13 @@ def _steps(steps, t0, cap):
                   "geometry": r["_g"] if shapes and r.get("_g") else {"type": "Point", "coordinates": [round(r["lng"], 5), round(r["lat"], 5)]},
                   "properties": {**clean[k], "_i": k}} for k, r in enumerate(rows) if r.get("lng") is not None]
         geo = {"type": "FeatureCollection", "features": feats}
-    return {"columns": cols, "rows": clean, "geo": geo, "credits": tb.credits, "n": total,
-            "truncated": total > len(rows), "ms": int((time.time() - t0) * 1000)}
+    out = {"columns": cols, "rows": clean, "geo": geo, "credits": tb.credits, "n": total,
+           "truncated": total > len(rows), "ms": int((time.time() - t0) * 1000)}
+    if out["truncated"]:
+        out["pick"] = pick                # how the rows shown were chosen: spread, or top by `pick_by`
+        if ordered:
+            out["pick_by"] = ordered
+    return out
 
 
 # ── how a result is drawn (colour, size, scale, town areas, grey context) ──────
@@ -797,6 +812,31 @@ def _tkey(s):
     s = fold(str(s or "").split("(")[0])
     s = " ".join(w for w in s.split() if w not in ("א", "אל"))
     return re.sub("[וי ]", "", s)
+
+
+def town_match(sid, typed):
+    """The source's own spelling of a town typed by hand: the same folded name, else the same
+    loose key, else the one town whose name starts with the typed words (תל אביב: תל אביב - יפו).
+    Returns (town, note), note saying which town was taken when it is not what was typed. None or
+    several towns raise a RecipeError that says so, with the nearest names."""
+    import difflib
+    typed = str(typed or "").strip()[:60]
+    towns = sorted({r["town"] for r in source_rows(sid)[0] if isinstance(r.get("town"), str) and r["town"].strip()})
+    f, k = fold(typed), _tkey(typed)
+    exact = [t for t in towns if fold(t) == f]
+    if exact:
+        return exact[0], None
+    same = [t for t in towns if _tkey(t) == k]
+    starts = same or [t for t in towns if fold(t).startswith(f + " ")] or [t for t in towns if k and _tkey(t).startswith(k)]
+    what = source_def(sid)["label"].split("(")[0].strip()
+    if len(starts) == 1:
+        return starts[0], f'נמצא היישוב "{starts[0]}"'
+    if len(starts) > 1:
+        raise RecipeError(f'יש כמה יישובים שמתחילים ב"{typed}" ב{what}: {", ".join(starts[:6])}. כתבו את השם המלא.')
+    near = difflib.get_close_matches(f, [fold(t) for t in towns], n=3, cutoff=0.6)
+    back = {fold(t): t for t in towns}
+    hint = f' אולי התכוונתם ל: {", ".join(back[x] for x in near)}.' if near else ""
+    raise RecipeError(f'לא נמצא יישוב בשם "{typed}" ב{what}.{hint}')
 
 
 def _muni_index():
@@ -1024,8 +1064,17 @@ RECIPES = [
 ]
 
 
-def recipe_steps(rid, params=None):
+def recipe_steps(rid, params=None, notes=None):
+    """The steps of a ready recipe. notes (a list), when given, gets a line for the viewer, such as
+    the town a typed name was matched to."""
     p = params or {}
+    notes = notes if notes is not None else []
+
+    def town(sid):
+        t, note = town_match(sid, p["town"])
+        if note:
+            notes.append(note)
+        return t
     if rid == "welfare_per_1000":
         aud = p.get("audience") or ""
         steps = [{"op": "source", "from": "welfare"}]
@@ -1060,7 +1109,7 @@ def recipe_steps(rid, params=None):
         steps = [{"op": "source", "from": "welfare"}]
         where = []
         if p.get("town"):
-            where.append(["town", "=", str(p["town"])[:60]])
+            where.append(["town", "=", town("welfare")])
         if p.get("audience"):
             if p["audience"] not in AUD.values():
                 raise RecipeError("קהל לא מוכר")
@@ -1089,7 +1138,7 @@ def recipe_steps(rid, params=None):
     if rid == "verdicts_by_year":
         steps = [{"op": "source", "from": "verdicts"}]
         if p.get("town"):
-            steps.append({"op": "filter", "where": [["town", "=", str(p["town"])[:60]]]})
+            steps.append({"op": "filter", "where": [["town", "=", town("verdicts")]]})
         return steps + [
             {"op": "filter", "where": [["year", "not_empty"]]},
             {"op": "group", "by": ["year"], "agg": [{"fn": "count", "as": "verdicts", "label": "פסקי דין"}]},
@@ -1128,11 +1177,14 @@ PROFILE = [  # source, Hebrew name, what to add up, its label, map colour
 ]
 
 
+PROFILE_MAP = 8000   # points "what is in the area" draws in all (the SDK takes 2 MB of layers)
+
+
 def area_profile(area):
     t0 = time.time()
     if not area:
         raise RecipeError("מה יש באזור: צריך אזור (מה שמוצג במפה, אזור מצויר או פוליגון)")
-    rows, feats, credits = [], [], []
+    rows, feats, credits, legend, found = [], [], [], [], []
     for sid, name, field, flabel, col in PROFILE:
         steps = [{"op": "source", "from": sid}, dict(area, op="within")]
         sub = run({"steps": steps})
@@ -1141,14 +1193,21 @@ def area_profile(area):
         pts = [r for r in src if r.get("lng") is not None and inside(r)]
         total = sum(_num(r.get(field)) or 0 for r in pts) if field else None
         rows.append({"source": name, "items": len(pts), "amount": total, "amount_of": flabel})
-        for r in pts[:600]:
-            feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(r["lng"], 5), round(r["lat"], 5)]},
-                          "properties": {"source": name, "name": r.get("name") or r.get("town") or "", "_c": col, "_r": 5}})
+        found.append((name, col, pts))
         credits += [c for c in sub["credits"] if c not in credits]
+    # every point while they fit, else each source's share of the room, spread evenly over its points
+    total = sum(len(p) for _, _, p in found)
+    for name, col, pts in found:
+        room = len(pts) if total <= PROFILE_MAP else max(1, PROFILE_MAP * len(pts) // total)
+        pick = pts if room >= len(pts) else [pts[int(j * len(pts) / room)] for j in range(room)]
+        for r in pick:
+            feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(r["lng"], 5), round(r["lat"], 5)]},
+                          "properties": {"source": name, "name": str(r.get("name") or r.get("town") or "")[:40], "_c": col, "_r": 4}})
+        legend.append({"label": name, "color": col, "n": len(pts), "drawn": len(pick)})
     cols = [{"id": "source", "type": T, "label": "מקור"}, {"id": "items", "type": N, "label": "פריטים באזור"},
             {"id": "amount", "type": N, "label": "סכום"}, {"id": "amount_of", "type": T, "label": "מה נסכם"}]
     return {"columns": cols, "rows": rows, "geo": {"type": "FeatureCollection", "features": feats}, "credits": credits,
-            "n": len(rows), "truncated": False, "ms": int((time.time() - t0) * 1000), "styled": True}
+            "n": len(rows), "truncated": False, "ms": int((time.time() - t0) * 1000), "styled": True, "legend": legend}
 
 
 def run_recipe(rid, params=None, area=None):
@@ -1159,7 +1218,8 @@ def run_recipe(rid, params=None, area=None):
         out = area_profile(area)
         out["recipe"] = {"id": rid, "title": meta["title"], "show": meta["show"], "steps": [dict(area, op="within")]}
         return out
-    steps = recipe_steps(rid, params)
+    notes = []
+    steps = recipe_steps(rid, params, notes)
     if area:
         steps.insert(1, dict(area, op="within"))
     out = run({"steps": steps})
@@ -1171,4 +1231,6 @@ def run_recipe(rid, params=None, area=None):
         show = {"value": "total" if p.get("by") and p.get("sum") else "count" if p.get("by") else None,
                 "size": "count" if p.get("by") else None, "chart": "bar"}
     out["recipe"] = {"id": rid, "title": title, "show": show, "steps": steps}
+    if notes:
+        out["note"] = " ".join(notes)
     return out
