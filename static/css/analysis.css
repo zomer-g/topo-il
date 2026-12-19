@@ -238,3 +238,46 @@ input[type=file]{font:inherit;font-size:14px}
   .to-result:not([hidden]) { display: block; position: fixed; z-index: 20; bottom: 16px; left: 50%; transform: translateX(-50%); border-radius: 999px; padding: 8px 20px; background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
   html.typing .to-result { display: none !important; }
 }
+
+/* ---------- phase 2 of docs/analysis-ux-plan.md: the start screen and the rest ---------- */
+body.home #recipe-card { display: none; }
+.start h3 { font-size: 15px; margin: 12px 0 6px; color: var(--muted); }
+.start-hero h2 { font-size: 20px; }
+.qcards, .rcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.qcard, .rcard { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fbfcfc; color: var(--fg); text-decoration: none; min-height: 44px; }
+.qcard b { font-size: 15.5px; line-height: 1.35; color: var(--brand); }
+.qcard .fine, .rcard .fine { margin: 0; font-size: 13px; }
+.qcard:hover, .rcard:hover, .qcard:focus-visible, .rcard:focus-visible { border-color: var(--accent); background: var(--accent-2); outline: none; }
+.rcard .tag { align-self: flex-start; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #eef1f3; color: var(--muted); margin-top: 2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.chip { font: inherit; font-size: 13.5px; padding: 4px 12px; min-height: 32px; border-radius: 999px; border: 1px solid #c5ccd3; background: #fff; color: var(--fg); text-decoration: none; display: inline-flex; align-items: center; cursor: pointer; }
+.chip:hover, .chip.on { border-color: var(--accent); background: var(--accent-2); }
+a.btn { font: inherit; padding: 7px 16px; border-radius: 8px; border: 1px solid #9aa5ae; background: #fff; color: var(--fg); text-decoration: none; min-height: 38px; display: inline-flex; align-items: center; }
+a.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#st-town-q { flex: 1 1 200px; min-width: 0; }
+.crumb { margin: 0 0 8px; font-size: 14px; color: var(--muted); }
+.crumb a { color: var(--accent); font-weight: 600; }
+.res-say { margin: 2px 0 6px; font-size: 15.5px; line-height: 1.45; }
+.res-say:empty { display: none; }
+.res-more { margin: 4px 0; font-size: 14px; }
+.res-more a { color: var(--accent); }
+.steps-say { margin: 6px 0; padding-inline-start: 22px; font-size: 14px; line-height: 1.5; }
+.steps-json summary { font-size: 13px; color: var(--muted); cursor: pointer; }
+.ask-out .ask-q { margin: 0 0 4px; color: var(--muted); font-size: 14px; }
+.ask-out h3 { margin: 4px 0; font-size: 16px; }
+.ask-out p { margin: 4px 0; }
+.ask-out .row { margin-top: 8px; }
+.ask-hist { margin-top: 8px; }
+details.more > summary { cursor: pointer; font-weight: 600; color: var(--accent); }
+details.more > section { margin-top: 10px; }
+details.more > section + section { border-top: 1px solid var(--line); padding-top: 10px; }
+.b-src-n { margin: 4px 0 8px; }
+.b-after { flex: 1 1 100%; margin: 2px 0 0; }
+.b-cnt { font-weight: 600; color: var(--fg); }
+@media (max-width: 820px) {
+  /* phones: the start screen has nothing on the map yet, so the map waits for a choice */
+  body.home #map-pane, body.home #map-bar { display: none !important; }
+  .qcards, .rcards { grid-template-columns: 1fr; }
+  .chip { min-height: 40px; }
+  a.btn { min-height: 44px; }
+}
