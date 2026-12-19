@@ -117,6 +117,25 @@ def _load_settlements():
     return rows, {}
 
 
+def _load_authorities():
+    """Local authorities with their own population (pipeline/25_authorities.py): the CBS settlements
+    inside each authority's boundary, summed, keyed by the Interior Ministry code. A regional council
+    joined to "settlements" by name got the population of a village of the same name (גזר 400)."""
+    a = json.loads((ROOT / "static/data/authorities.json").read_text(encoding="utf-8"))
+    ix = {c: i for i, c in enumerate(a["cols"])}
+    rows = [{"authority": r[ix["name"]], "authority_en": r[ix["eng"]], "kind": r[ix["kind"]],
+             "district": r[ix["district"]], "code": r[ix["code"]], "population": r[ix["population"]] or None,
+             "settlements": r[ix["settlements"]], "lng": r[ix["lng"]], "lat": r[ix["lat"]]} for r in a["a"]]
+    for r in rows:                                  # other sources' spellings (the welfare register's)
+        if r["authority"] in AUTH_AKA:
+            r["_aka"] = AUTH_AKA[r["authority"]]
+    return rows, {}
+
+
+AUTH_AKA = {"רמת נגב": ["רמת הנגב"], "חוף הכרמל": ["חוף הכרמל-עתלית"], "שבלי - אום אל רנם": ["שבלי - אום אל-גנם"],
+            "רג'ר": ["ע'ג'ר", "ע'ג'ר"]}
+
+
 def _load_schools():
     g = json.loads((ROOT / "plugins/data/shkifut-schools.geojson").read_text(encoding="utf-8"))
     rows = []
@@ -156,6 +175,13 @@ SOURCES = {
         "label": "יישובים ואוכלוסייה (הלמ\"ס 2024)", "load": _load_settlements,
         "credit": "הלשכה המרכזית לסטטיסטיקה, דרך גרסאות לעם", "licence": "gov.il",
         "fields": {"town": (T, "יישוב"), "town_en": (T, "שם באנגלית"), "population": (N, "אוכלוסייה")},
+    },
+    "authorities": {
+        "label": "רשויות מקומיות ואוכלוסייה (גבולות משרד הפנים, אוכלוסיית הלמ\"ס)", "load": _load_authorities,
+        "credit": "משרד הפנים (גבולות רשויות, GovMap) והלשכה המרכזית לסטטיסטיקה, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"authority": (T, "רשות"), "authority_en": (T, "שם הרשות באנגלית"), "kind": (T, "סוג רשות"),
+                   "district": (T, "מחוז"), "code": (T, "סמל רשות"), "population": (N, "אוכלוסייה"),
+                   "settlements": (N, "יישובים ברשות")},
     },
     "schools": {
         "label": "בתי ספר (שקיפות בחינוך, שנה אחרונה)", "load": _load_schools,
@@ -323,6 +349,19 @@ def _agg(fn, vals):
     return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
 
 
+def _jkey(v):
+    """A join key: names folded; a code is the same key as a number, as text or with leading zeros
+    (an authority's 0944 from one layer and 944 or 944.0 from another)."""
+    if isinstance(v, bool) or v is None:
+        return v
+    if isinstance(v, (int, float)):
+        return str(int(v)) if float(v).is_integer() else str(v)
+    t = fold(v)
+    if re.fullmatch(r"\d+(\.0+)?", t):
+        return str(int(float(t)))
+    return t
+
+
 class Table:
     def __init__(self, rows, fields, credits):
         self.rows, self.fields, self.credits = rows, fields, credits   # fields: id -> (type, label)
@@ -348,6 +387,32 @@ def _source(step):
 
 STEP_OPS = {"source", "filter", "within", "group", "join", "join_within", "near", "ratio", "sort", "limit", "select"}
 _isover = lambda x: isinstance(x, str) and x.startswith("over:")
+
+
+def _tidy(out, steps):
+    """The rows of the last group step whose key is empty (no town, no authority) are not a group:
+    they are left out and named in the note, instead of heading the result ("SETL_NAME: null, 25")."""
+    groups = [st for st in steps if isinstance(st, dict) and st.get("op") == "group"]
+    if not groups or not out.get("rows"):
+        return out
+    by = groups[-1].get("by") or []
+    by = [by] if isinstance(by, str) else by
+    cols = {c["id"]: c["label"] for c in out.get("columns") or []}
+    if not by or any(f not in cols for f in by):
+        return out
+    empty = lambda r: all(r.get(f) in (None, "") or (isinstance(r.get(f), str) and not r[f].strip()) for f in by)
+    gone = [r for r in out["rows"] if empty(r)]
+    if not gone:
+        return out
+    out["rows"] = [r for r in out["rows"] if not empty(r)]
+    if out.get("geo"):
+        out["geo"]["features"] = [f for f in out["geo"].get("features") or [] if not empty(f.get("properties") or {})]
+    out["n"] = max(0, (out.get("n") or 0) - len(gone))
+    what = " / ".join(cols[f] for f in by)
+    note = f"קבוצה בלי {what} (שורות שאין בהן ערך בשדה הזה) הושמטה מהתוצאה"
+    out["note"] = "; ".join(x for x in (out.get("note"), note) if x)
+    out["dropped_empty"] = len(gone)
+    return out
 
 
 def _run_over(recipe):
@@ -602,10 +667,14 @@ def run(recipe, local=False, cap=MAX_OUT):
     validate(recipe)
     remote = None if local else _run_over(recipe)
     if remote is not None:
-        return remote
+        return _tidy(remote, steps)
     split = None if local else _run_split(steps, cap)
     if split is not None:
-        return split
+        return _tidy(split, steps)
+    return _tidy(_run_here(steps, cap), steps)
+
+
+def _run_here(steps, cap):
     if any(st.get("op") == "join_within" for st in steps):
         raise RecipeError("חיבור מרחבי (שיוך לשטח) רץ בגרסאות לעם, ורק כשהמקור והשטחים הם שכבות משם. כרגע הוא לא זמין.")
     overs = {st.get("from") for st in steps if isinstance(st, dict) and st.get("op") in ("source", "join", "near")
@@ -803,12 +872,18 @@ def _steps(steps, t0, cap, tb=None):
             elif any(f in tb.fields for f in take):
                 pre = "j_"                       # two OVER tables both have c1, c2, ...
             names = {f: pre + f for f in take}
-            idx = {}
+            idx, loose = {}, {}
             for r in other.rows:
-                idx.setdefault(fold(r.get(right)) if isinstance(r.get(right), str) else r.get(right), r)
+                idx.setdefault(_jkey(r.get(right)), r)
+                if isinstance(r.get(right), str):
+                    for name in [r[right]] + list(r.get("_aka") or []):
+                        loose.setdefault(_tkey(name), []).append(r)
             for r in tb.rows:
                 k = r.get(left)
-                m = idx.get(fold(k) if isinstance(k, str) else k)
+                m = idx.get(_jkey(k))
+                if m is None and isinstance(k, str):  # רמת הנגב / רמת נגב, באקה אל-גרבייה / באקה אל-גרביה
+                    c = loose.get(_tkey(k)) or []
+                    m = c[0] if len(c) == 1 else None
                 for f in take:
                     r[names[f]] = m.get(f) if m else None
             for f in take:

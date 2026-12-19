@@ -103,3 +103,22 @@ These are for the UX session (phase 2.4 of `docs/analysis-ux-plan.md`):
 6. **Try `deepseek-reasoner`** (`ASK_MODEL`) on the benchmark: same price per token, more output tokens, often better plans. The loop already passes its reasoning back.
 7. **A planner round** (before the search; the review round after the answer is done) only if the benchmark shows wrong layer choices after these changes: one cheap call that returns {unit, measure, layers to look for}, then the tool loop. Not done now, since the prompt's process section asks for the same and a round costs time.
 8. **Grow `SYN` from real misses:** log only the fact that a search found nothing (never the words), and review the benchmark's failures.
+
+## 6. Second pass: ten questions asked on prod (2026-12-19, 8913f11)
+
+All ten answered in 3 to 29 s for about 0.12 ₪ in all, and every recipe ran. Six were wrong or weak:
+
+| Question | What went wrong | Fix |
+|---|---|---|
+| בתי מרקחת לכל 1,000 תושבים בכל רשות | the authorities were joined to CBS settlements by name, so גזר got 400 residents and באר טוביה 1,400 | a built-in source `authorities` (pipeline/25_authorities.py): 284 authorities, each with the settlements inside its boundary summed (גזר 28,520, באר טוביה 24,309), joined by the Interior Ministry code; prompt rule and a worked example |
+| מסגרות לאזרחים ותיקים ביחס לאוכלוסייה | נווה איתן (220 residents) on top | a default floor of 2,000 residents for every per-capita ranking, added by the server when missing and listed in the assumptions |
+| בתי ספר פחות מ-500 מ' מתחנת דלק | 2,000 rows (the cap), the same school twice | OVER's GovMap mirrors stack every load (schools: 10,754 rows for 5,187 schools; kindergartens 51,468 for 27,111). The local copy now keeps one row per record and per institution code; a test warning on repeated rows; the prompt counts `distinct` by the code. The built-in schools file had 428 schools twice from the same cause: fixed in the pipeline and the file (5,321). Distances were right: 1,193 of 5,321 schools are within 500 m of a station (22%) |
+| אתרים ארכיאולוגיים מהתקופה הרומית | "no layer with periods" | the search returns layers we may not copy as `blocked`, so the answer says the IAA survey exists but its licence does not allow analysis, then offers what may be used; search now also finds ארכיאולוגי / עתיקות and קק"ל written קקל |
+| גני ילדים רחוקים מ-2 ק"מ ממרפאה | the first row was `SETL_NAME: null` | every result drops the last group's empty key and says so in `note` |
+| layer choice | kindergartens once from govmap_18 (stacked), once from append_kindergarten | `PREFER`: one layer per common subject in the prompt |
+
+Eleven benchmark cases cover these questions, 47 cases in all. Each was checked by hand against the wrong answer, which fails, and the right one, which passes. New checks: `join` / `not_join` (which source the population comes from), `floor`, `top_pop` (the first row's population), `no_dup`, `no_null_key` and `says` (words the explanation must contain).
+
+Left for OVER: rebuild the stacked GovMap layers (`force_rebuild`) so their `current` view exists, starting with schools (govmap_17), kindergartens (govmap_18), clinics (govmap_253176) and shelters (govmap_226453). Until then, counts that run at OVER on these layers are too large unless the recipe counts `distinct` by a code.
+
+Not covered: the Judea and Samaria councils, which have no boundaries in GovMap 125. Per-capita rankings by authority leave them out, and `settlements` still covers their towns.

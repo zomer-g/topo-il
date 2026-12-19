@@ -172,6 +172,31 @@ ANCHORS = [
 ]
 _anchor = {"t": 0, "v": []}
 
+# One layer per common subject, so the same question gets the same layer every time (kindergartens
+# came once from govmap_18, 51,468 stacked rows, once from append_kindergarten, 11,149 clean ones).
+PREFER = [
+    ("schools", "schools", "the built-in source (one row per school, with pupils, stage, stream); for near, its points"),
+    ("kindergartens", "over:append_kindergarten_5e4575c7", "one row per kindergarten; town SETL_NAME"),
+    ("pharmacies", "over:govmap_104_c6441e05_de0691e7", "Ministry of Health; town city_desc"),
+    ("fuel stations", "over:govmap_228305_af2b1090_84ecfadc", "MAPI"),
+    ("bus stops", "over:append_bus_stops_61bf506b", "one row per stop; town CityName"),
+    ("shelters", "over:govmap_417_bbd1243d_ece1cf3b", "MAPI; no town field (join_within)"),
+    ("authorities with population", "authorities", "built-in; boundaries for join_within: over:govmap_125_eddf0e6e_53d1b1e3"),
+    ("settlements with population", "settlements", "built-in"),
+]
+
+
+def _prefer():
+    out = []
+    for what, sid, note in PREFER:
+        if sid.startswith("over:"):
+            try:
+                overtab.meta(sid[5:])
+            except overtab.OverError:
+                continue
+        out.append({"subject": what, "source": sid, "note": note})
+    return out
+
 
 def _anchors():
     """[{id, title, rows, use, geometry, fields}] for ANCHORS, resolved once in 6 hours."""
@@ -208,10 +233,11 @@ def _anchors():
 EXAMPLES = [
     ("כמה מסגרות רווחה לקשישים יש לכל 1,000 תושבים בכל יישוב?",
      "built-in source; filter on a real value; group by town; join the population; ratio; sort.",
-     {"title": "מסגרות לאזרחים ותיקים לכל 1,000 תושבים", "assumptions": ["\"קשישים\" הם הקהל \"אזרחים ותיקים\" במאגר"],
+     {"title": "מסגרות לאזרחים ותיקים לכל 1,000 תושבים", "assumptions": ["\"קשישים\" הם הקהל \"אזרחים ותיקים\" במאגר", "רק יישובים עם 2,000 תושבים לפחות"],
       "steps": [{"op": "source", "from": "welfare"}, {"op": "filter", "where": [["audience", "=", "אזרחים ותיקים"]]},
                 {"op": "group", "by": ["town"], "agg": [{"fn": "count", "as": "frames", "label": "מסגרות"}]},
                 {"op": "join", "from": "settlements", "on": ["town", "town"], "fields": ["population"]},
+                {"op": "filter", "where": [["population", ">=", 2000]]},
                 {"op": "ratio", "num": "frames", "den": "population", "per": 1000, "as": "per1000", "label": "מסגרות לכל 1,000 תושבים"},
                 {"op": "sort", "by": "per1000", "dir": "desc"}],
       "show": {"value": "per1000", "size": "frames", "scale": "seq"}}),
@@ -221,6 +247,7 @@ EXAMPLES = [
       "steps": [{"op": "source", "from": "over:append_bus_stops_61bf506b"},
                 {"op": "group", "by": ["CityName"], "agg": [{"fn": "count", "as": "stops", "label": "תחנות"}]},
                 {"op": "join", "from": "settlements", "on": ["CityName", "town"], "fields": ["population"]},
+                {"op": "filter", "where": [["population", ">=", 2000]]},
                 {"op": "ratio", "num": "stops", "den": "population", "per": 1000, "as": "per1000", "label": "תחנות לכל 1,000 תושבים"},
                 {"op": "sort", "by": "per1000", "dir": "desc"}],
       "show": {"value": "per1000", "size": "stops", "scale": "seq"}}),
@@ -232,6 +259,17 @@ EXAMPLES = [
                 {"op": "group", "by": ["muni_heb"], "agg": [{"fn": "count", "as": "shelters", "label": "מקלטים"}]},
                 {"op": "sort", "by": "shelters", "dir": "desc"}],
       "show": {"value": "shelters", "size": None, "scale": "seq"}}),
+    ("כמה בתי מרקחת יש לכל 1,000 תושבים בכל רשות מקומית?",
+     "per capita by AUTHORITY: join_within the boundaries with the code, group, join the built-in authorities by code (never settlements by name), a population floor, ratio.",
+     {"title": "בתי מרקחת לכל 1,000 תושבים לפי רשות", "assumptions": ["בתי המרקחת של משרד הבריאות", "אוכלוסיית הרשות: סכום היישובים שבתחומה (הלמ\"ס)", "רק רשויות עם 2,000 תושבים לפחות"],
+      "steps": [{"op": "source", "from": "over:govmap_104_c6441e05_de0691e7"},
+                {"op": "join_within", "from": "over:govmap_125_eddf0e6e_53d1b1e3", "fields": ["muni_heb", "cr_pnim"], "inside_only": True},
+                {"op": "group", "by": ["cr_pnim", "muni_heb"], "agg": [{"fn": "count", "as": "pharm", "label": "בתי מרקחת"}]},
+                {"op": "join", "from": "authorities", "on": ["cr_pnim", "code"], "fields": ["population", "kind"]},
+                {"op": "filter", "where": [["population", ">=", 2000]]},
+                {"op": "ratio", "num": "pharm", "den": "population", "per": 1000, "as": "per1000", "label": "בתי מרקחת לכל 1,000 תושבים"},
+                {"op": "sort", "by": "per1000", "dir": "desc"}],
+      "show": {"value": "per1000", "size": "pharm", "scale": "seq"}}),
     ("אילו אזורים סטטיסטיים של מגורים אין בהם גן ילדים בטווח 500 מטר?",
      "rows are areas (statistical areas with population); near none against a point layer; the areas are measured from their edge.",
      {"title": "אזורים סטטיסטיים בלי גן ילדים בטווח 500 מטר",
@@ -257,7 +295,7 @@ EXAMPLES = [
 ]
 
 
-REMOTE_ONLY = {1, 2}      # examples that run only with OVER's engine (join_within, a layer over 30,000 rows)
+REMOTE_ONLY = {1, 2, 3}   # examples that run only with OVER's engine (join_within, a layer over 30,000 rows)
 
 
 def _examples():
@@ -291,6 +329,7 @@ def _system():
         anchors = json.dumps(_anchors(), ensure_ascii=False)
     except Exception:  # noqa: BLE001
         anchors = "[]"
+    prefer = json.dumps(_prefer(), ensure_ascii=False)
     return f"""You turn a question about Israeli open data (in Hebrew, or another language) into a recipe for a fixed analysis engine, and the person sees the recipe as editable steps. Make it correct, simple and honest about its assumptions. Never write SQL or code.
 
 ## The engine
@@ -317,12 +356,19 @@ Layers many questions need: {anchors}
 
 ## How to answer, by kind of question
 - Count per town or authority: (1) a built-in source's town field; (2) an OVER layer's own town field (city, CityName, city_desc, SETL_NAME, shem_yishuv, local_auth...); (3) no town field: join_within the authority boundaries (the "towns" layer above) with fields ["muni_heb"], inside_only, then group by muni_heb.
-- Per 1,000 residents (per capita): group by town, join settlements on [your town field, "town"] with ["population"], ratio per 1000, sort desc. For a finer unit use the statistical areas with population (Pop_Total).
+- Per 1,000 residents (per capita) by TOWN (a settlement): group by the town field, join settlements on [your town field, "town"] with ["population"], filter population >= 2000, ratio per 1000, sort desc.
+- Per 1,000 residents by AUTHORITY (city, local or regional council, "רשות", "מועצה"): never join settlements by an authority's name (a regional council would get the population of a village of the same name). Use the built-in source "authorities" (its own population: the settlements inside each authority). With join_within the boundaries, take fields ["muni_heb", "cr_pnim"], group by ["cr_pnim", "muni_heb"], join authorities on ["cr_pnim", "code"]. A source whose authority field is a name (welfare, schools: "authority") joins authorities on [that field, "authority"].
+- A per-capita ranking always gets a floor, filter population >= 2000, right after the join, and an assumption that says so ("רק יישובים עם 2,000 תושבים לפחות"), so that a village of 200 people does not top it. Use another floor only when the question asks for one.
+- For a finer unit use the statistical areas with population (Pop_Total).
 - Near, far, within X metres, "בלי ... בקרבת": near. The rows are the things the question is about ("which schools have no ..." means rows are schools). Default distances: 500 m between points, 1000 m from an area; "in the area" / "בתוך" means within 1. Put the distance in assumptions.
 - Trends over time: group by a year field, sort asc. With only a date field, filter date ranges; there is no "year of a date" function.
 - Top N, the most, the least: sort + limit. Comparing categories: group by the category field.
 - "In <town>": filter the town field with "=" or "in" with the source's own spelling (check it with field_values).
 - Kinds and codes: filter on the description field, never guess what a code means; "high school" is a stage with "עליונה", kindergartens are "גן ילדים". When a layer has the kind as a field, filter it; when the only layer on the subject lacks the kind, say so.
+- Layers to prefer for common subjects (use them unless the question needs a field only another layer has): {prefer}
+- Many GovMap layers in OVER hold several loads of the same data stacked (each load renumbers objectId), so one school can be 2 or 3 rows. When a layer has an institution code (semel_*, UNIQ_ID, code), count with {{"fn": "distinct", "field": <code>}} instead of count, and for a list of institutions first group by [code, name, town] so each is one row. A test warning about repeated rows means exactly this.
+- A search hit marked "blocked" exists in OVER but its licence does not allow analysis (the Israel Antiquities Authority's survey, KKL). Then say in explain that the layer exists and may not be analysed, and only then offer the closest layer that may be used, as an alternative.
+- Group keys that are empty (no town) are left out of the result by the engine; do not filter them yourself.
 - Prefer a national layer (scope "national") to one town's layer unless the question is about that town. Among similar layers prefer the newest and the one with the fields the question needs; when two differ in a way that matters (publisher, year, coverage), give the other as an alternative.
 
 ## Process
@@ -397,6 +443,23 @@ def _warnings(out, steps=None):
     if not rows:
         return warn
     made = _made(steps)
+    names = [c["id"] for c in out.get("columns") or [] if c["id"] not in made][:30]   # every field of the source
+    if names and len(rows) > 3:
+        pts = {}
+        for f in (out.get("geo") or {}).get("features") or []:
+            g = f.get("geometry") or {}
+            if g.get("type") == "Point":
+                pts[(f.get("properties") or {}).get("_i")] = tuple(g.get("coordinates") or ())
+        keys = [tuple(str(r.get(n)) for n in names) + (pts.get(i, ()),) for i, r in enumerate(rows)]
+        rep_n = len(keys) - len(set(keys))
+        for c in out.get("columns") or []:              # an institution code that repeats says it best
+            if re.search(r"(semel|uniq|code|mispar)", c["id"], re.I) and not re.search(r"setl|yishuv|city|town", c["id"], re.I):
+                vs = [r.get(c["id"]) for r in rows if r.get(c["id"]) not in (None, "")]
+                if vs and len(set(vs)) > 0.3 * len(vs):
+                    rep_n = max(rep_n, len(vs) - len(set(vs)))
+        if rep_n * 20 > len(keys):
+            warn.append(f"{rep_n} of {len(keys)} rows repeat another row in every field and place: the layer probably "
+                        "holds several loads stacked; count distinct by its code, or group by [code, name, town] first")
     for c in out.get("columns") or []:
         if c["id"] not in made and not c["id"].startswith("j_"):
             continue
@@ -416,14 +479,17 @@ def _search(args):
     qs = [str(q)[:100] for q in qs if isinstance(q, str) and q.strip()][:3] or [str(args.get("q") or "")[:100]]
     seen, ls = set(), []
     for q in qs:
-        for l in overtab.search(q, 12):
+        for l in overtab.search(q, 12, blocked_too=True):
             if l["id"] not in seen:
                 seen.add(l["id"])
                 ls.append(l)
+    shut = [l for l in ls if l.get("blocked")][:3]
+    ls = [l for l in ls if not l.get("blocked")]
     ls.sort(key=lambda l: (l.get("match") != "all", l.get("scope") == "city"))
     ls = ls[:14]
     look = overtab.peek([l["id"] for l in ls[:6]], timeout=8, fields=10)
-    out = []
+    out = [{"title": l.get("title"), "source": l.get("credit"), "rows": l.get("n"), "blocked": True,
+            "why": "exists in OVER, but its licence does not allow analysis: say so, then offer a layer that may be used"} for l in shut]
     for l in ls:
         o = {"id": "over:" + l["id"], "title": l.get("title"), "rows": l.get("n"), "source": l.get("credit"), "scope": l.get("scope")}
         if l.get("match") == "part":
@@ -660,11 +726,47 @@ def _clean(s, n):
     return re.sub("\u2014", ",", str(s or "")).strip()[:n]
 
 
+FLOOR = 2000
+POP_SOURCES = ("settlements", "authorities")
+
+
+def _floor(steps):
+    """A per-capita ranking without a population floor gets one: a filter population >= FLOOR right
+    before the ratio (נווה איתן, 220 residents, headed "welfare frames for the elderly per 1,000").
+    -> (steps, Hebrew assumption or None)."""
+    pop = {}
+    for st in steps:
+        if st.get("op") == "join" and st.get("from") in POP_SOURCES:
+            fs = st.get("fields") or ["population"]
+            pre = st.get("prefix") or ""
+            for f in fs:
+                if f == "population":
+                    pop[pre + f] = st["from"]
+                    pop["j_" + f] = st["from"]
+    for i, st in enumerate(steps):
+        if st.get("op") != "ratio" or st.get("den") not in pop:
+            continue
+        d = st["den"]
+        has = any(s.get("op") == "filter" and any(isinstance(c, list) and c and c[0] == d and len(c) > 1 and c[1] in (">", ">=")
+                                                for c in s.get("where") or []) for s in steps)
+        if has:
+            return steps, None
+        out = steps[:i] + [{"op": "filter", "where": [[d, ">=", FLOOR]]}] + steps[i:]
+        what = "רשויות" if pop[d] == "authorities" else "יישובים"
+        return out, f"רק {what} עם {FLOOR:,} תושבים לפחות (אפשר לשנות בשלב הסינון)"
+    return steps, None
+
+
 def _recipe(ans):
     """A model's {steps, show} as a recipe the page can open, or None."""
     steps = [s for s in (ans.get("steps") or []) if isinstance(s, dict) and s.get("op") != "within"]
     if not steps:
         return None
+    steps, note = _floor(steps)
+    if note:
+        asm = ans.get("assumptions") if isinstance(ans.get("assumptions"), list) else []
+        if not any("תושבים לפחות" in str(a) for a in asm):
+            ans["assumptions"] = asm + [note]
     rec = {"steps": steps}
     sh = ans.get("show")
     if isinstance(sh, dict):          # checked against the result's columns when it runs (analysis.present)

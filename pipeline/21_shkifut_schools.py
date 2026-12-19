@@ -96,11 +96,15 @@ def main(out, cache=None):
         s = p["SEMEL_MOSAD"]
         if s not in first or y < first[s][0]:
             first[s] = (y, pupils(p))
-    feats = []
+    feats, done = [], set()
     for r in rows:
         p = r["properties"]
         if p.get("SHANA_LOAZITH") != str(last) or not r.get("geometry"):
             continue
+        # OVER's table holds some school-years twice (two loads stacked): 428 of 5,749 in 2025
+        if p["SEMEL_MOSAD"] in done:
+            continue
+        done.add(p["SEMEL_MOSAD"])
         x, y = r["geometry"]["coordinates"]
         n = pupils(p)
         q = {

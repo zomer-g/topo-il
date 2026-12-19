@@ -242,6 +242,8 @@ def catalogue():
 _FINAL = str.maketrans("ךםןףץ", "כמנפצ")
 _PFX = "ובלמהשכ"
 SYN = [
+    ["ארכיאולוגיה", "ארכיאולוגי", "ארכיאולוגיים", "ארכיאולוגיות", "עתיקות", "אתרי עתיקות", "סקר ארכיאולוגי"],
+    ["קקל", "קרן קיימת", "kkl"],
     ["מרקחת", "pharmacy", "pharmacies", "רוקחות"],
     ["אוטובוס", "bus", "תחבורה ציבורית"],
     ["תחנות אוטובוס", "bus stops", "תחנות תחבורה ציבורית"],
@@ -292,7 +294,7 @@ SYN = [
 ]
 
 
-_IRREG = {"בית": "בתי", "גן": "גני", "עיר": "ערי", "ערים": "ערי", "בתים": "בתי", "גנים": "גני", "שדה": "שדות",
+_IRREG = {"אתר": "אתרי", "אתרים": "אתרי", "בית": "בתי", "גן": "גני", "עיר": "ערי", "ערים": "ערי", "בתים": "בתי", "גנים": "גני", "שדה": "שדות",
           "קריה": "קריות", "מקום": "מקומות", "מוסד": "מוסדות", "רחוב": "רחובות", "ישוב": "יישוב", "ישובים": "יישוב",
           "יישובים": "יישוב", "תכנית": "תוכנית", "תכניות": "תוכנית", "תוכניות": "תוכנית"}
 
@@ -332,7 +334,10 @@ def _row_index(rows):
     if _idx["rows"] is not rows:
         sk = {}
         for r in rows:
-            hay = _fold(" ".join(str(r.get(k) or "") for k in ("title", "credit", "owner", "org", "id", "src")))
+            text = " ".join(str(r.get(k) or "") for k in ("title", "credit", "owner", "org", "id", "src"))
+            # an acronym keeps its letters together too: קק"ל is also קקל, רמ"י also רמי
+            text += " " + " ".join(re.findall(r"[\u05d0-\u05ea]+(?:\"|''|״)[\u05d0-\u05ea]+", text)).replace('"', "").replace("''", "").replace("״", "")
+            hay = _fold(text)
             hay = hay.replace("_", " ").replace("/", " ").replace(".", " ")
             s = set()
             for w in hay.split():
@@ -355,6 +360,11 @@ def _variants(q):
                 for o in fg:
                     if o != p:
                         v = re.sub(r"\s+", " ", f.replace(f" {p} ", f" {o} ")).strip()
+                        ws, keep = v.split(), []
+                        for w in ws:                   # "אתרים אתרי עתיקות": one word, not two
+                            if _skel(w) not in {_skel(k) for k in keep}:
+                                keep.append(w)
+                        v = " ".join(keep)
                         if v not in out:
                             out.append(v)
                 break
@@ -376,7 +386,10 @@ def scope(r):
     return "city" if _CITY.search(" ".join(str(r.get(k) or "") for k in ("title", "credit", "owner", "org"))) else "national"
 
 
-def search(q, limit=20):
+BLOCKED_WHY = "השכבה קיימת בגרסאות לעם, אבל אין לה רישיון שימוש שמתיר להעתיק אותה לניתוח (אפשר רק לראות אותה במפה)"
+
+
+def search(q, limit=20, blocked_too=False):
     """Layers matching q, best first. Every word of q (or of a synonym form) in the title, credit,
     owner or id comes first, the largest layers first; then, when those are few, layers that hold
     most of the words (`match: "part"`). Each hit says its rows, whether it is one city's layer
@@ -408,9 +421,17 @@ def search(q, limit=20):
         1 if scope(x[1]) == "city" else 0,                 # a national layer before one city's
         0 if cap is None or (x[1].get("n") or 0) <= cap else 1,
         -(x[1].get("n") or 0)))
+    shut = []
     for score, r in order:
         if blocked(r):
+            if blocked_too and len(shut) < 3 and score >= 1.5:
+                shut.append({"id": r["id"], "title": title(r), "credit": r.get("credit") or r.get("owner"),
+                             "n": r.get("n"), "blocked": True, "why": BLOCKED_WHY})
             continue
+        if len(out) >= max(1, min(int(limit), 50)):
+            if blocked_too:
+                continue                                   # still looking for a blocked one
+            break
         key = _fold(title(r)) + "|" + str(r.get("n"))
         if key in seen:                                    # the same layer published twice
             continue
@@ -418,9 +439,7 @@ def search(q, limit=20):
         out.append({"id": r["id"], "title": title(r), "credit": r.get("credit") or r.get("owner"), "n": r.get("n"),
                     "scope": scope(r), "match": "all" if score >= 1.5 else "part",
                     "too_big": cap is not None and (r.get("n") or 0) > cap})
-        if len(out) >= max(1, min(int(limit), 50)):
-            break
-    return out
+    return out + shut
 
 
 def peek(ids, timeout=8.0, fields=14):
@@ -664,6 +683,39 @@ def _bg(t, r, st):
         st["err"], st["at"] = "קריאת השכבה מגרסאות לעם נכשלה. נסו שוב בעוד דקה.", time.time()
 
 
+CODE_COL = re.compile(r"(semel|uniq|code|mispar|^id$|_id$|^kod)", re.I)
+
+
+def _restack(raw, cols):
+    """A stacked layer keeps one row per institution even when a field changed between loads (an
+    address, a type): when the rows came in several loads (_first_seen days) and a code column is
+    unique within the newest load but repeats across loads, the newest row of each code is kept.
+    raw: [(props, x, y, shape, when)] -> [(props, x, y, shape)]."""
+    days = {w[:10] for *_, w in raw if w}
+    if len(days) > 1:
+        newest = max(days)
+        last = [t for t in raw if t[4][:10] == newest]
+        for c in cols:
+            if not CODE_COL.search(c):
+                continue
+            vals = [t[0].get(c) for t in last if t[0].get(c) not in (None, "")]
+            if len(vals) < 0.9 * len(last) or len(set(vals)) < 0.98 * len(vals):
+                continue                                # not one code per row in a load
+            allv = [t[0].get(c) for t in raw if t[0].get(c) not in (None, "")]
+            if len(set(allv)) == len(allv):
+                break                                   # nothing repeats: not stacked by this code
+            best = {}
+            for t in raw:
+                k = t[0].get(c)
+                if k in (None, ""):
+                    best[id(t)] = t
+                elif k not in best or t[4] > best[k][4]:
+                    best[k] = t
+            raw = list(best.values())
+            break
+    return [t[:4] for t in raw]
+
+
 def _read(t, r, st):
     try:
         info = _get(f"/tables/{t}/geo-info")
@@ -692,11 +744,26 @@ def _read(t, r, st):
             if k not in cols and not SKIP_COL.search(k) and len(cols) < MAX_FIELDS:
                 cols.append(k)
     ids = {k: k for k in cols}
-    raw = []
+    # Many of OVER's GovMap mirrors stack every load of the layer, and GovMap renumbers objectId on
+    # each load: the schools layer held 10,754 rows for 5,187 schools, so every count was about twice
+    # too large. OVER's `current` view fixes that layer by layer (docs/analysis-api.md, "שכבות idx
+    # שנערמו"); until then a row that repeats another in every field but the bookkeeping ones
+    # (objectId, _first_seen) and the place is kept once, the newest load.
+    raw, seen, stacked = [], {}, 0
     for f in feats[:MAX_ROWS]:
         p = f.get("properties") or {}
         x, y = _point(f.get("geometry"))
-        raw.append((p, x, y, _shape(f.get("geometry"))))
+        key = json.dumps([[k, p.get(k)] for k in cols], ensure_ascii=False, default=str) + f"|{x and round(x, 5)}|{y and round(y, 5)}"
+        when = str(p.get("_first_seen") or p.get("first_seen") or "")
+        if key in seen:
+            stacked += 1
+            j = seen[key]
+            if when > raw[j][4]:
+                raw[j] = (p, x, y, _shape(f.get("geometry")), when)
+            continue
+        seen[key] = len(raw)
+        raw.append((p, x, y, _shape(f.get("geometry")), when))
+    raw = _restack(raw, cols)
     fields = {}
     for k in cols:
         vals = [p.get(k) for p, _, _, _ in raw if p.get(k) not in (None, "")]
@@ -724,7 +791,7 @@ def _read(t, r, st):
     credit = (r.get("credit") or r.get("owner") or r.get("org") or "גרסאות לעם")
     src = {"label": title(r, t)[:120], "credit": f"{credit}, דרך גרסאות לעם",
            "licence": r.get("lic") or "", "fields": fields, "table": t, "n": len(rows),
-           "placed": sum(1 for x in rows if x["lng"] is not None)}
+           "placed": sum(1 for x in rows if x["lng"] is not None), "stacked": len(feats[:MAX_ROWS]) - len(rows)}
     return {"t": time.time(), "rows": rows, "src": src}
 
 

@@ -13,6 +13,13 @@ the model may build a recipe its own way, so we look for what any right answer m
       near      {mode, from ("over:" or a source), within: [min, max] metres, where: [field, text],
                  where_text: a text some near condition's value must hold, on any field}
       rows      [min, max] rows when run (max may be None)
+      join      a join step from this built-in source; not_join: no join from it (a regional
+                council joined to settlements by name got a village's population)
+      floor     a filter on the population (or j_population) field with > or >= at least this
+      top_pop   the first row of the result has a population (any column named so) of at least this
+      no_dup    no two result rows share an institution code, or name and place (stacked layers)
+      no_null_key  no result row whose group key is empty
+      says      the answer's explain holds at least one of these texts
       map       what the result looks like on the page (check_map)
     field: the subject a case belongs to (welfare, education, law, planning, transport, health,
     environment), for showing passing questions as examples by field.
@@ -109,6 +116,30 @@ CASES = [
      "expect": {"source": "over:", "filter": [["age_0_4", "1000"]], "rows": [1, None], "map": {"shapes": True}}},
     {"id": "out_of_scope_person", "field": "other", "q": "מה הכתובת של משה כהן מחיפה?",
      "expect": {"norecipe": True}},
+    # the prod round of 2026-12-19 (10 questions on 8913f11): each case checks what went wrong there
+    {"id": "pharmacies_per_authority", "field": "health", "q": "כמה בתי מרקחת יש לכל 1,000 תושבים בכל רשות?",
+     "expect": {"source": "over:", "ops": ["ratio"], "join": "authorities", "not_join": "settlements",
+                "top_pop": 2000, "rows": [50, None]}},
+    {"id": "elderly_frames_per_capita", "field": "welfare", "q": "באילו יישובים יש הכי הרבה מסגרות רווחה לאזרחים ותיקים ביחס לאוכלוסייה?",
+     "expect": {"source": "welfare", "ops": ["ratio"], "filter": [["audience", "ותיקים"]], "floor": 1000, "top_pop": 1000, "rows": [10, None]}},
+    {"id": "schools_near_fuel", "field": "education", "q": "אילו בתי ספר נמצאים פחות מ-500 מטר מתחנת דלק?",
+     "expect": {"ops": ["near"], "near": {"mode": "any", "within": [400, 600]}, "no_dup": True, "rows": [300, 2500]}},
+    {"id": "roman_sites_by_council", "field": "planning", "q": "כמה אתרים ארכיאולוגיים מהתקופה הרומית יש בכל מועצה אזורית?",
+     "expect": {"says": ["רשות העתיקות", "רישיון", "אסור", "לא ניתן"]}},
+    {"id": "kindergartens_far_clinic", "field": "education", "q": "אילו גני ילדים רחוקים יותר מ-2 קילומטר מכל מרפאה?",
+     "expect": {"ops": ["near"], "near": {"mode": "none", "within": [1800, 2200]}, "no_null_key": True, "rows": [1, None]}},
+    {"id": "kindergartens_per_capita", "field": "education", "q": "כמה גני ילדים יש לכל 1,000 תושבים בכל יישוב?",
+     "expect": {"source": "over:append_kindergarten_5e4575c7", "ops": ["group", "join", "ratio"], "floor": 1000, "top_pop": 1000, "rows": [50, None]}},
+    {"id": "kindergartens_near_bus", "field": "education", "q": "אילו גני ילדים נמצאים ליד תחנת אוטובוס?",
+     "expect": {"source": "over:append_kindergarten_5e4575c7", "ops": ["near"], "rows": [1, None]}},
+    {"id": "verdicts_by_year_2", "field": "law", "q": "כמה פסקי דין של המפקחים ניתנו בכל שנה?",
+     "expect": {"source": "verdicts", "by": "year", "rows": [3, None]}},
+    {"id": "bus_stops_by_city", "field": "transport", "q": "כמה תחנות אוטובוס יש בכל עיר?",
+     "expect": {"source": "over:", "ops": ["group"], "no_null_key": True, "rows": [100, None]}},
+    {"id": "weather_out_of_scope", "field": "other", "q": "איזה מזג אוויר יהיה מחר בתל אביב?",
+     "expect": {"norecipe": True}},
+    {"id": "welfare_per_authority", "field": "welfare", "q": "כמה מסגרות רווחה יש לכל 1,000 תושבים בכל רשות מקומית?",
+     "expect": {"source": "welfare", "ops": ["ratio"], "join": "authorities", "not_join": "settlements", "top_pop": 2000, "rows": [50, None]}},
 ]
 
 
@@ -127,10 +158,16 @@ def _has(v, text):
     return any(str(text) in str(x).replace(",", "") for x in vals)
 
 
-def check(case, recipe, rows):
-    """-> list of failed checks (empty is a pass)."""
+def check(case, recipe, rows, res=None, answer=None):
+    """-> list of failed checks (empty is a pass). res: the run's result; answer: ask's answer."""
     e, bad = case["expect"], []
     steps = (recipe or {}).get("steps") or []
+    if e.get("says"):
+        text = str((answer or {}).get("explain") or "") + " " + " ".join(a.get("explain") or "" for a in (answer or {}).get("alternatives") or [])
+        if not any(w in text for w in e["says"]):
+            bad.append(f"ההסבר לא אומר אף אחד מ: {', '.join(e['says'])}")
+        if not steps and len(e) == 1:
+            return bad
     if e.get("norecipe"):
         return ["בנה מתכון לשאלה שאין לה מתכון"] if steps else []
     if not steps:
@@ -167,6 +204,29 @@ def check(case, recipe, rows):
                 f, text = n["where"]
                 if not any(c[0] == f and len(c) > 2 and _has(c[2], text) for c in (s.get("where") or []) if isinstance(c, list)):
                     bad.append(f"קרבה בלי סינון {f} עם {text}")
+    joins = [s.get("from") for s in steps if s.get("op") == "join"]
+    if e.get("join") and e["join"] not in joins:
+        bad.append(f"אין חיבור ל-{e['join']}")
+    if e.get("not_join") and e["not_join"] in joins:
+        bad.append(f"חיבור ל-{e['not_join']} (לפי שם, ולא לפי רשות)")
+    if e.get("floor"):
+        if not any(c[0] in ("population", "j_population", "Pop_Total") and len(c) > 2 and c[1] in (">", ">=")
+                   and isinstance(c[2], (int, float)) and c[2] >= e["floor"] for c in conds):
+            bad.append(f"אין רף אוכלוסייה של {e['floor']:,} לפחות")
+    out_rows = (res or {}).get("rows") or []
+    if e.get("top_pop") and out_rows:
+        pop = next((out_rows[0].get(k) for k in ("population", "j_population", "Pop_Total") if k in out_rows[0]), None)
+        if pop is None or pop < e["top_pop"]:
+            bad.append(f"השורה הראשונה עם אוכלוסייה {pop}, פחות מ-{e['top_pop']:,}")
+    if e.get("no_dup") and res:
+        w = [x for x in ask._warnings(res, steps) if "repeat" in x]
+        if w:
+            bad.append("שורות כפולות בתוצאה (שכבה שנערמה)")
+    if e.get("no_null_key") and out_rows:
+        by = next((s.get("by") for s in reversed(steps) if s.get("op") == "group"), None) or []
+        by = [by] if isinstance(by, str) else by
+        if by and any(all(r.get(f) in (None, "") for f in by) for r in out_rows if all(f in r for f in by)):
+            bad.append("קבוצה בלי מפתח (null) בתוצאה")
     r = e.get("rows")
     if r and rows is not None:
         lo, hi = r
@@ -205,7 +265,7 @@ def _one(case):
     except Exception as e:  # noqa: BLE001
         out.update(ok=False, fails=[f"שגיאה: {e!r}"[:200]], seconds=round(time.time() - t0, 1))
         return out
-    rows, err, pres = None, None, None
+    rows, err, pres, res = None, None, None, None
     if a.get("recipe"):
         for _ in range(100):                     # an OVER layer may still be copying (up to 5 min)
             try:
@@ -230,7 +290,7 @@ def _one(case):
             break
         else:
             err = "השכבות עוד נטענו אחרי 5 דקות, לא נבדק מספר השורות"
-    fails = check(case, a.get("recipe"), rows)
+    fails = check(case, a.get("recipe"), rows, res, a)
     if pres is not None:
         fails += check_map(case, pres)
     if err:
