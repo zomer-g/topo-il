@@ -20,6 +20,8 @@ the model may build a recipe its own way, so we look for what any right answer m
       no_dup    no two result rows share an institution code, or name and place (stacked layers)
       no_null_key  no result row whose group key is empty
       says      the answer's explain holds at least one of these texts
+      agg       [fn, field text]: a group step aggregates with fn on a field containing the text (["distinct",
+                "FictiveIDNumber"] once OVER serves the police tables: a case there has several rows)
       map       what the result looks like on the page (check_map)
     field: the subject a case belongs to (welfare, education, law, planning, transport, health,
     environment), for showing passing questions as examples by field.
@@ -129,9 +131,9 @@ CASES = [
     {"id": "kindergartens_far_clinic", "field": "education", "q": "אילו גני ילדים רחוקים יותר מ-2 קילומטר מכל מרפאה?",
      "expect": {"ops": ["near"], "near": {"mode": "none", "within": [1800, 2200]}, "no_null_key": True, "rows": [1, None]}},
     {"id": "kindergartens_per_capita", "field": "education", "q": "כמה גני ילדים יש לכל 1,000 תושבים בכל יישוב?",
-     "expect": {"source": "over:append_kindergarten_5e4575c7", "ops": ["group", "join", "ratio"], "floor": 1000, "top_pop": 1000, "rows": [50, None]}},
+     "expect": {"source": "over:govmap_18_5e512807_af3fceaf", "ops": ["group", "join", "ratio"], "floor": 1000, "top_pop": 1000, "rows": [50, None]}},
     {"id": "kindergartens_near_bus", "field": "education", "q": "אילו גני ילדים נמצאים ליד תחנת אוטובוס?",
-     "expect": {"source": "over:append_kindergarten_5e4575c7", "ops": ["near"], "rows": [1, None]}},
+     "expect": {"source": "over:govmap_18_5e512807_af3fceaf", "ops": ["near"], "rows": [1, None]}},
     {"id": "verdicts_by_year_2", "field": "law", "q": "כמה פסקי דין של המפקחים ניתנו בכל שנה?",
      "expect": {"source": "verdicts", "by": "year", "rows": [3, None]}},
     {"id": "bus_stops_by_city", "field": "transport", "q": "כמה תחנות אוטובוס יש בכל עיר?",
@@ -145,7 +147,10 @@ CASES = [
     {"id": "burglary_by_stat_area", "field": "law", "q": "באילו אזורים סטטיסטיים בתל אביב היו הכי הרבה התפרצויות לדירות?",
      "expect": {"source": "crime_areas", "ops": ["group", "sort"], "filter": [["town", "תל אביב"], ["type", "התפרצות"]], "by": "area", "rows": [10, None]}},
     {"id": "violence_trend", "field": "law", "q": "איך השתנה מספר תיקי האלימות בישראל משנה לשנה?",
-     "expect": {"source": "crime", "ops": ["group"], "by": "year", "rows": [4, 6]}},
+     "expect": {"source": "crime_groups", "ops": ["group"], "by": "year", "filter": [["group", "גוף"]], "rows": [4, 6]}},
+    {"id": "crime_per_capita_stat_area", "field": "law", "q": "באילו אזורים סטטיסטיים בחיפה יש הכי הרבה תיקי פשיעה ביחס לאוכלוסייה?",
+     "expect": {"source": "crime_area_groups", "ops": ["group", "join", "ratio"], "join": "stat_areas", "filter": [["town", "חיפה"]],
+                "floor": 300, "top_pop": 300, "rows": [20, None]}},
     {"id": "welfare_per_authority", "field": "welfare", "q": "כמה מסגרות רווחה יש לכל 1,000 תושבים בכל רשות מקומית?",
      "expect": {"source": "welfare", "ops": ["ratio"], "join": "authorities", "not_join": "settlements", "top_pop": 2000, "rows": [50, None]}},
 ]
@@ -212,6 +217,10 @@ def check(case, recipe, rows, res=None, answer=None):
                 f, text = n["where"]
                 if not any(c[0] == f and len(c) > 2 and _has(c[2], text) for c in (s.get("where") or []) if isinstance(c, list)):
                     bad.append(f"קרבה בלי סינון {f} עם {text}")
+    if e.get("agg"):
+        fn, ft = e["agg"]
+        if not any(a.get("fn") == fn and ft in str(a.get("field") or "") for s in steps if s.get("op") == "group" for a in s.get("agg") or []):
+            bad.append(f"אין צבירה {fn} על {ft}")
     joins = [s.get("from") for s in steps if s.get("op") == "join"]
     if e.get("join") and e["join"] not in joins:
         bad.append(f"אין חיבור ל-{e['join']}")
