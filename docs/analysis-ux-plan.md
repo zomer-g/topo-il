@@ -112,7 +112,21 @@ Done on branch `claude/analysis-ux-fix0`: 0.1 (`placed` read only when present),
 | 0.5 | Town parameters: a `<datalist>` of town names from the source (or `settlements`), folded matching on the server (the `_tkey` loose key already exists), and when 0 rows come back say "לא נמצא יישוב בשם הזה" with the nearest names. | `server/analysis.py` (`town` filter through `_tkey`), `analysis.js` `drawParams` | S |
 | 0.6 | File count status: count only what fell inside ("873 מסגרות בתוך 3 האזורים"), scroll to the result, and mark in the recipe card that the result shown is from the file. | `analysis.js` `countFile` | XS |
 
-### Phase 1: quick fixes for clarity (one or two PRs)
+### Phase 1: quick fixes for clarity (done 2026-12-19, Guy's "תמשיך על פי תוכנית")
+
+Done on branch `claude/analysis-ux-phase1`, taking the conservative answer wherever an open question touched it:
+- 1.1: the status line says "N שורות." with the town note, no time. Naming the rows by their column ("184 יישובים") is left for 2.x, since plural nouns of OVER fields are not known.
+- 1.2: a run no longer waits for the map; "המפה נטענת..." in the pane, the result drawn once the map is ready. "מה שמוצג במפה" alone waits for it (it needs the view).
+- 1.3: a button "הרצה מחדש לאזור הזה" on the map after a move by the viewer, only in view mode and not for a file count. No rerun by itself (open question 4, conservative default). Moves the page makes (fit, a row click) are ignored for 5 s.
+- 1.4: a row or chart bar click rings the mark (layer `sel`, SDK style `ring`), flies to zoom 11 for a point or fits an area (max zoom 13), and shows "כל התוצאות".
+- 1.5: labels only from zoom 9.5 when there are over 60 marks (SDK style `labelMinzoom`); the drawn area outline is near black (#111827).
+- 1.6: SDK option `chrome: false` (opt-in, open question 5): hides the "כלים ושכבות" button and the brand. The iframe address carries `bare=1`, so they never flash before hello; embed.js drops the key. Other embeds are unchanged. Documented in `docs/embed-sdk.md`.
+- 1.7: id-like OVER columns (objectid, fid, oid) dropped; the layer select says "טוען את שם השכבה..." until the name is known; long dashes in OVER titles become ", " on the server (`overtab.title`); the waiting panel has one plain line, the why folded under "למה צריך לחכות?".
+- 1.8: the result toolbar is copy link and save, then a "הורדה" menu (CSV, GeoJSON); copy link falls back to a field in the page, not `prompt()`; saved analyses are a card "הניתוחים שלי" at the top.
+- 1.9: the key folds by its title "מקרא", folded at first on phones.
+- 1.10: on phones a run from the button scrolls to the result, and a pill "לתוצאה ↓" shows while the result is below the panel's view (instead of a sticky bar).
+- 1.11: the label above the recipe list follows the choice ("ניתוח מוכן" / "ניתוח משלכם"); search fields styled like the others; step numbers in the builder; the wait clock only after 3 s. The duplicate `newStep` line went in phase 0.
+- Sampling stays as phase 0 left it (open question 2).
 
 | # | Change | Files | Size |
 |---|---|---|---|

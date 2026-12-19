@@ -931,6 +931,8 @@ html.embed-boxed body::after{content:"האתר הזה מציג את המפה ב�
 html.sdk-nocard body[data-mode="explore"] #sheet{display:none}
 /* no card, no pin: the host draws its own marks (the analysis page draws areas with taps) */
 html.sdk-nocard .pt-marker{display:none}
+/* SDK chrome: false (the analysis page): no reader menu, no brand link */
+html.sdk-bare #embed-brand,html.sdk-bare #embed-menu-btn,html.sdk-bare #embed-menu{display:none!important}
 
 /* aircraft mode (aircraft.js) */
 .air-card{scroll-margin-top:44px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;background:var(--bg2, rgba(0,0,0,.02))}

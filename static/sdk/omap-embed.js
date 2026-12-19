@@ -22,7 +22,7 @@
     if (!n) throw new Error("OmapEmbed: no element " + x);
     return n;
   }
-  function src(base, view, tap) {
+  function src(base, view, tap, bare) {
     var q = "", h = "";
     if (typeof view === "string") {
       var i = view.indexOf("#");
@@ -32,6 +32,7 @@
       h = "#map=" + [view.zoom != null ? view.zoom : 12, view.lat, view.lng, view.bearing || 0, view.pitch || 0].join("/");
     }
     if (tap) q = (q ? q + "&" : "") + "tap=1";
+    if (bare) q = (q ? q + "&" : "") + "bare=1";
     return base + "/embed" + (q ? "?" + q : "") + h;
   }
 
@@ -76,7 +77,7 @@
     var self = this;
     if (this._helloing || this._said) return;
     this._helloing = true;
-    this._send("hello", { card: this._opts.card !== false }, 1500).then(function (r) {
+    this._send("hello", { card: this._opts.card !== false, chrome: this._opts.chrome !== false }, 1500).then(function (r) {
       self._said = true;
       clearInterval(self._tries);
       self.version = r.version;
@@ -102,7 +103,8 @@
   Embedded.prototype.profile = function (line, o) { return this._call("profile", { line: line, samples: o && o.samples }); };
   /** Opens the map's own elevation section along the line. */
   Embedded.prototype.showSection = function (line, o) { return this._call("showSection", { line: line, title: o && o.title }); };
-  /** Draws your GeoJSON (up to 10 layers, 2 MB together). style: { color, width, radius, opacity, label (a property) } */
+  /** Draws your GeoJSON (up to 10 layers, 2 MB together). style: { color, width, radius, opacity, label (a property),
+   *  labelMinzoom (labels only from that zoom), ring (points as rings of `color`, areas as outlines only) } */
   Embedded.prototype.addGeoJSON = function (id, data, style) { return this._call("addGeoJSON", { id: id, data: data, style: style }); };
   Embedded.prototype.removeGeoJSON = function (id) { return this._call("removeGeoJSON", { id: id }); };
   Embedded.prototype.destroy = function () {
@@ -115,13 +117,14 @@
    * OmapEmbed.create(element or selector, options) -> Promise<Map>, once the map can be called.
    * options: view (a link from the map's share button, or { lng, lat, zoom, bearing, pitch }),
    *          width (default "100%"), height (default 500), tap (load on a click), card (false:
-   *          your page shows its own card for a click), title, origin (default https://omap.org.il)
+   *          your page shows its own card for a click), chrome (false: no "כלים ושכבות" menu and no
+   *          "מפה לעם" link on the map), title, origin (default https://omap.org.il)
    */
   function create(target, o) {
     o = o || {};
     var box = el(target);
     var f = document.createElement("iframe");
-    f.src = src((o.origin || DEFAULT).replace(/\/$/, ""), o.view, o.tap);
+    f.src = src((o.origin || DEFAULT).replace(/\/$/, ""), o.view, o.tap, o.chrome === false);
     f.width = o.width || "100%";
     f.height = o.height || 500;
     f.style.border = "0";

@@ -25,7 +25,7 @@ body.splitting iframe{pointer-events:none}
 .card{background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(20,30,25,.07);padding:12px 18px;margin:0 0 14px}
 h2{font-size:17px;margin:4px 0 8px}
 .lbl{font-weight:600;display:block;margin-bottom:4px}
-select,input[type=number]{font:inherit;padding:6px 8px;border:1px solid #c5ccd3;border-radius:8px;background:#fff;min-height:38px}
+select,input[type=number],input[type=search],input[type=text]{font:inherit;padding:6px 8px;border:1px solid #c5ccd3;border-radius:8px;background:#fff;min-height:38px}
 #recipe{width:100%}
 .fine{color:var(--muted);font-size:14px;margin:6px 0}
 .params{display:flex;flex-wrap:wrap;gap:10px 18px;margin:8px 0}
@@ -75,7 +75,9 @@ input[type=file]{font:inherit;font-size:14px}
 .b-src{display:flex;flex-wrap:wrap;gap:10px 18px}
 .b-src label{display:flex;flex-direction:column;font-size:14px;gap:2px}
 #b-ov{display:contents}
-.b-steps{margin:0;padding-inline-start:22px;display:flex;flex-direction:column;gap:8px}
+.b-steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;counter-reset:bstep}
+.b-step{counter-increment:bstep}
+.b-step > b::before{content:counter(bstep) ". ";color:var(--muted);font-weight:600}
 .b-step{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#f6f8f9;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px}
 .b-step b{margin-inline-end:4px}
 .b-step select,.b-step input{font:inherit;font-size:14px;max-width:220px}
@@ -92,7 +94,6 @@ input[type=file]{font:inherit;font-size:14px}
 .saved { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .saved li { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line, #ddd); border-radius: 999px; padding: 2px 4px 2px 10px; }
 .saved .x { border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 6px; }
-#result .row.between button { margin-inline-start: 6px; }
 
 /* the free question (server/ask.py) */
 .ask-row { align-items: stretch; flex-wrap: nowrap; }
@@ -140,12 +141,10 @@ input[type=file]{font:inherit;font-size:14px}
   .saved li { padding-block: 0; }
   .saved .x { min-width: 44px; min-height: 44px; }
   .saved a { padding: 10px 0; }
-  /* the result's title on its own line, its four buttons in two even rows */
-  #result .row.between > h2 { flex: 1 1 100%; }
-  #result .row.between > span.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
-  #result .row.between > span.row > * { margin: 0; }
-  #res-n { grid-column: 1 / -1; }
-  #res-n:empty { display: none; }
+  /* the result's toolbar: share on one row, download under it, all full width */
+  .res-bar { display: grid; grid-template-columns: 1fr; }
+  .res-grp { display: grid; grid-template-columns: 1fr 1fr; }
+  .res-dl summary { min-height: 44px; }
   /* the table scrolls sideways only; the page scrolls it up and down (no scroll inside a scroll) */
   .tbl-wrap { max-height: none; overscroll-behavior-x: contain; }
   th, td { padding: 10px 8px; }
@@ -208,3 +207,34 @@ input[type=file]{font:inherit;font-size:14px}
 .map-key .mk-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; border: 1px solid rgba(0,0,0,.15); }
 .map-key .mk-sz { width: 16px; height: 11px; flex: none; background: radial-gradient(circle at 3px 6px, #6b7280 2px, transparent 2.5px), radial-gradient(circle at 11px 5.5px, #6b7280 5px, transparent 5.5px); }
 .map-key .mk-part { margin: 4px 0 2px; color: #7a4a00; font-weight: 600; }
+
+/* ---------- phase 1 of docs/analysis-ux-plan.md ---------- */
+#res-n:empty { display: none; }
+#res-title { margin-bottom: 2px; }
+.res-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin: 6px 0 10px; }
+.res-grp { display: flex; gap: 8px; }
+.res-dl { position: relative; }
+.res-dl summary { list-style: none; cursor: pointer; font: inherit; padding: 7px 16px; border-radius: 8px; border: 1px solid #9aa5ae; background: #fff; min-height: 38px; display: flex; align-items: center; gap: 6px; }
+.res-dl summary::-webkit-details-marker { display: none; }
+.res-dl summary::after { content: "▾"; font-size: 12px; }
+.res-dl[open] summary { background: var(--accent-2); border-color: var(--accent); }
+.res-dl-list { position: absolute; z-index: 5; inset-inline-end: 0; top: calc(100% + 4px); background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 16px rgba(20,30,25,.14); padding: 6px; display: grid; gap: 6px; min-width: 200px; }
+.res-dl-list button { text-align: start; }
+.link-box { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; padding: 8px 10px; background: var(--accent-2); border-radius: 10px; }
+.link-box input { flex: 1 1 220px; min-width: 0; }
+.saved-card h2 { margin: 0 0 4px; }
+.saved-card h2 .fine { font-weight: 400; font-size: 13px; }
+.wait-more summary { cursor: pointer; color: var(--accent); font-size: 14px; }
+/* the map pane: a note while it loads, actions on top, the key folds */
+.map-wait { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 15px; pointer-events: none; z-index: 1; }
+.map-acts { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; gap: 8px; pointer-events: none; }
+.map-acts button { pointer-events: auto; box-shadow: 0 2px 10px rgba(20,30,25,.2); white-space: nowrap; }
+.map-key .mk-fold { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 0; padding: 0 0 4px; border: 0; background: none; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+.map-key .mk-fold[aria-expanded=false] { padding: 0; }
+.to-result { display: none; }
+@media (max-width: 820px) {
+  .map-acts { top: 56px; }
+  .map-key .mk-fold { min-height: 32px; }
+  .to-result:not([hidden]) { display: block; position: fixed; z-index: 20; bottom: 16px; left: 50%; transform: translateX(-50%); border-radius: 999px; padding: 8px 20px; background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+  html.typing .to-result { display: none !important; }
+}

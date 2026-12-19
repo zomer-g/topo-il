@@ -42,7 +42,13 @@ TIMEOUT = 25
 _ID = re.compile(r"^[a-z0-9_]{3,90}$")
 NEVER = re.compile(r"^append_iaa_survey_|kkl", re.I)
 NEVER_TEXT = re.compile(r"קק\"ל|קק״ל|קרן קיימת|KKL|רשות העתיקות", re.I)
-SKIP_COL = re.compile(r"^(_|geom$|geometry$|the_geom$|wkb|first_seen|last_seen|scan_|row_hash|ogc_fid$)", re.I)
+SKIP_COL = re.compile(r"^(_|geom$|geometry$|the_geom$|wkb|first_seen|last_seen|scan_|row_hash|ogc_fid$|objectid$|fid$|oid$)", re.I)
+
+
+def title(r, t=""):
+    """A layer's title for people: OVER's long dash between name and publisher becomes a comma."""
+    s = str(r.get("title") or t)
+    return re.sub(r"\s*[\u2014\u2013]\s*", ", ", s).strip(" ,")
 
 
 class OverError(Exception):
@@ -238,7 +244,7 @@ def search(q, limit=20):
             out.append(r)
     cap = None if remote_ok() else MAX_ROWS
     out.sort(key=lambda r: (-(r.get("n") or 0) if cap is None or (r.get("n") or 0) <= cap else 1e12, str(r.get("title"))))
-    return [{"id": r["id"], "title": r.get("title"), "credit": r.get("credit") or r.get("owner"), "n": r.get("n"),
+    return [{"id": r["id"], "title": title(r), "credit": r.get("credit") or r.get("owner"), "n": r.get("n"),
              "too_big": cap is not None and (r.get("n") or 0) > cap} for r in out[:max(1, min(int(limit), 50))]]
 
 
@@ -380,7 +386,7 @@ def progress(ts):
             hit = _tabs.get(t)
             st = _state.get(t)
             done = bool(hit and now - hit["t"] < TAB_TTL)
-            out.append({"t": t, "title": r.get("title") or t, "total": (st or {}).get("total") or r.get("n") or 0,
+            out.append({"t": t, "title": title(r, t), "total": (st or {}).get("total") or r.get("n") or 0,
                         "read": (st or {}).get("read", 0) if not done else ((st or {}).get("total") or r.get("n") or 0),
                         "done": done, "waiting": bool(st and not done and st["read"] == 0 and _loading._value == 0),
                         "secs": int(now - st["began"]) if st and not done else 0,
@@ -505,7 +511,7 @@ def _read(t, r, st):
             row[cid] = v
         rows.append(row)
     credit = (r.get("credit") or r.get("owner") or r.get("org") or "גרסאות לעם")
-    src = {"label": str(r.get("title") or t)[:120], "credit": f"{credit}, דרך גרסאות לעם",
+    src = {"label": title(r, t)[:120], "credit": f"{credit}, דרך גרסאות לעם",
            "licence": r.get("lic") or "", "fields": fields, "table": t, "n": len(rows),
            "placed": sum(1 for x in rows if x["lng"] is not None)}
     return {"t": time.time(), "rows": rows, "src": src}
@@ -548,6 +554,6 @@ def describe(t):
     r, f = fields_of(t)
     gt = str((_infos.get(t) or (0, {}))[1].get("gt") or "")
     credit = r.get("credit") or r.get("owner") or r.get("org") or "גרסאות לעם"
-    return {"id": "over:" + t, "label": str(r.get("title") or t)[:120], "credit": f"{credit}, דרך גרסאות לעם",
+    return {"id": "over:" + t, "label": title(r, t)[:120], "credit": f"{credit}, דרך גרסאות לעם",
             "licence": r.get("lic") or "", "rows": r.get("n"), "geometry": gt, "engine": "over" if remote_ok() else "local",
             "fields": [{"id": k, "type": ty, "label": l, **({"distinct": nd} if nd is not None else {})} for k, (ty, l, nd) in f.items()]}
