@@ -17,7 +17,7 @@ from server import analysis, keep, overtab
 
 URL = os.environ.get("ASK_API_URL", "https://api.deepseek.com/chat/completions")
 MODEL = os.environ.get("ASK_MODEL", "deepseek-chat")
-MAX_ROUNDS = 9        # model calls for one question (searches, reads, tests and the answer)
+MAX_ROUNDS = 10       # model calls for one question (searches, reads, tests and the answer)
 MAX_CALLS = 6         # tool calls the model may make at once
 MAX_TOKENS = 2400
 MAX_Q = 600
@@ -329,7 +329,7 @@ Layers many questions need: {anchors}
 1. Decide the unit of the answer (a row per what?), the measure, and the layers needed.
 2. Search with a few wordings at once (search_over_layers takes up to 3 queries: Hebrew singular or plural, a synonym, the publisher). Compare candidates by fields, rows and scope.
 3. describe_over_layer the layers you use; field_values for every filter value and town spelling you are not sure of (with "contains" to find values holding a word).
-4. test_recipe (up to 3 times). 0 rows means a wrong filter value; a warning that a column is empty means a join did not match (check both spellings). Fix and test again.
+4. test_recipe (up to 4 times). 0 rows means a wrong filter value; a warning that a column is empty means a join did not match (check both spellings). Fix and test again.
 5. Answer. Never answer with a recipe that failed its test.
 
 ## The map
@@ -358,7 +358,7 @@ TOOLS = [
     {"type": "function", "function": {"name": "test_recipe", "description": "Run a recipe: its row count, columns, first rows and warnings, or the error.",
                                       "parameters": {"type": "object", "properties": {"steps": {"type": "array", "items": {"type": "object"}}}, "required": ["steps"]}}},
 ]
-MAX_TESTS = 3
+MAX_TESTS = 4
 
 
 def _over_values(sid, f, contains=None):
@@ -626,11 +626,12 @@ def ask(email, question, prev=None, on_stage=None):
             _busy.discard(key)
 
 
-def _try(steps, tests):
+def _try(steps, tests, keep=None):
     """(error in Hebrew or None, rows or None). Rows is None when the recipe was already tested as
-    it is or a layer is still loading (nothing more to learn now)."""
+    it is (and keep is None) or a layer is still loading (nothing more to learn now). keep: a dict
+    that gets the result ("out"), for the review."""
     steps = [s for s in steps if isinstance(s, dict) and s.get("op") != "within"]
-    if json.dumps(steps, sort_keys=True) in tests[1:]:
+    if keep is None and json.dumps(steps, sort_keys=True) in tests[1:]:
         return None, None
     try:
         out = analysis.run({"steps": steps})
@@ -640,7 +641,16 @@ def _try(steps, tests):
         return str(e), None
     except Exception as e:  # noqa: BLE001
         return f"{e}"[:300], None
+    if keep is not None:
+        keep["out"] = out
     return None, out.get("n")
+
+
+REVIEW = ("Here is what your recipe returns when it runs: {res}\n"
+          "Check it against the question before it goes to the person: is a row the right unit, are the filter values "
+          "and the distance right, does the measure answer what was asked, did every join match (no empty column), is "
+          "\"show\" right? If it answers the question, reply with exactly {{\"ok\": true}}. Otherwise reply with the whole "
+          "corrected JSON answer, without calling tools.")
 
 
 TOOL_STAGE = {"search_over_layers": "search", "describe_over_layer": "read", "field_values": "values", "test_recipe": "test"}
@@ -684,6 +694,35 @@ def _layers(recipes):
             elif f in analysis.SOURCES:
                 out.append({"id": f, "title": analysis.SOURCES[f]["label"], "credit": analysis.SOURCES[f]["credit"]})
     return out
+
+
+def _review(ans, tests, msgs, call, said, stage):
+    """One more round: the model sees what its final recipe returns (rows, columns, first rows,
+    warnings) and keeps it or corrects it. A correction is taken only when it runs and finds rows."""
+    keep = {}
+    err, n = _try(ans["steps"], tests, keep)
+    out = keep.get("out")
+    if err or not out:
+        return ans                                    # failed or still loading: nothing to show the model
+    stage("check")
+    res = {"rows": out["n"], "columns": [f"{c['id']} ({c['label']})" for c in out["columns"]], "first": out["rows"][:5]}
+    w = _warnings(out, ans["steps"])
+    if w:
+        res["warnings"] = w
+    msgs.append({"role": "assistant", "content": said or json.dumps(ans, ensure_ascii=False)})
+    msgs.append({"role": "user", "content": REVIEW.format(res=json.dumps(res, ensure_ascii=False, default=str)[:5000])})
+    try:
+        reply = call().get("content") or ""
+    except AskError:
+        return ans
+    fixed = _final(reply)
+    if not fixed or not fixed.get("steps") or fixed["steps"] == ans["steps"]:
+        return ans
+    err2, n2 = _try(fixed["steps"], tests)
+    if err2 or n2 == 0:
+        return ans
+    fixed.setdefault("reviewed", True)
+    return fixed
 
 
 def _ask(email, q, prev=None, on_stage=None):
@@ -754,6 +793,8 @@ def _ask(email, q, prev=None, on_stage=None):
                     ans = ans2
                 elif err:
                     ans = {"title": ans.get("title") or "", "steps": [], "explain": "לא הצלחנו לבנות מתכון שרץ על השאלה הזו: " + err[:300]}
+        if ans and ans.get("steps"):
+            ans = _review(ans, tests, msgs, call, msg.get("content"), stage)
         break
     if not ans:
         raise AskError("לא הצלחנו לתרגם את השאלה למתכון. נסו לנסח אותה אחרת, או לבנות אותה בבונה.")

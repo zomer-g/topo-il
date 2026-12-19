@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import acdb, aircraft, analysis, ask, ask_bench, landing, mcp, overtab, places, plugins, radar, router, tagit, weather, xauth
+from server import acdb, aircraft, analysis, ask, ask_bench, landing, mcp, overtab, places, plugins, radar, router, tagit, terms, weather, xauth
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -76,7 +76,7 @@ async def static_revalidate(request, call_next):
 
 CANONICAL = os.environ.get("CANONICAL_HOST", "omap.org.il")
 OLD_HOSTS = {h.strip() for h in os.environ.get("REDIRECT_HOSTS", "topo-il-zomerg.xhostd.app,www.omap.org.il").split(",") if h.strip()}
-PAGES = {"/", "/about", "/help", "/plugins", "/analysis", *landing.PATHS}
+PAGES = {"/", "/about", "/help", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS}
 
 
 @app.middleware("http")
@@ -667,6 +667,9 @@ def _ana_user(request, api=True):
         return None
     if u.get("denied"):
         raise HTTPException(403, {"error": "not_allowed", "email": u["email"]})
+    if api and not terms.agreed(u["email"]):
+        # the trial notice and the privacy policy are approved on the page first (server/terms.py)
+        raise HTTPException(403, {"error": "terms", "url": "/analysis"})
     return u
 
 
@@ -706,31 +709,51 @@ def _ana_meta(request):
 def analysis_page(request: Request):
     u = xauth.user(request)
     title, desc, tags = _ana_meta(request)
+    back = "/analysis" + (f"?{request.url.query}" if request.url.query else "")
     if not u:
-        # a page, not a 303, so link previews (WhatsApp, X, Facebook) read the tags; people are sent
-        # on to the sign-in by script at once, and the button stays for browsers without it
-        back = "/analysis" + (f"?{request.url.query}" if request.url.query else "")
-        login = escape(xauth.login_url(back), quote=True)
-        body = (f'<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8">'
-                f'<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">'
-                f'<title>{escape(title)}</title>\n{tags}<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">'
-                f'<script>location.replace({json.dumps(xauth.login_url(back))});</script>'
-                '<style>body{font-family:"Noto Sans Hebrew",Arial,sans-serif;max-width:560px;margin:48px auto;padding:0 16px;'
-                'line-height:1.6;color:#1d2b36}a.b{display:inline-block;background:#044E66;color:#fff;padding:10px 22px;'
-                'border-radius:8px;text-decoration:none}</style></head><body>'
-                f'<h1>{escape(title)}</h1><p>{escape(desc)}</p><p>סביבת הניתוח פתוחה אחרי כניסה בחשבון Google.</p>'
-                f'<p><a class="b" href="{login}">כניסה</a> <a href="/">למפה</a></p></body></html>')
-        return Response(body, media_type="text/html; charset=utf-8", headers=NOSTORE)
+        # a page, not a 303, so link previews (WhatsApp, X, Facebook) read the tags; people read the
+        # trial notice and approve the privacy policy here, then go on to the sign-in (server/terms.py)
+        return Response(terms.gate_page(title, desc, tags, back), media_type="text/html; charset=utf-8", headers=NOSTORE)
     if u.get("denied"):
         return HTMLResponse(mcp.page("אין הרשאה", f"<h1>אין עדיין הרשאה לניתוח</h1><p>נכנסתם בתור <b>{escape(u['email'])}</b>, "
                                      f"והכתובת הזו לא ברשימת המורשים. <a href=\"{xauth.logout_url('/analysis')}\">כניסה בחשבון אחר</a></p>"),
                             status_code=403, headers=NOSTORE)
+    if not terms.agreed(u["email"]):
+        if request.cookies.get(terms.COOKIE) == terms.VERSION:
+            terms.record(u["email"])                 # approved just before the sign-in
+        else:
+            return Response(terms.gate_page(title, desc, tags, back, u["email"]), media_type="text/html; charset=utf-8", headers=NOSTORE)
     with open(os.path.join(BASE, "static", "analysis.html"), encoding="utf-8") as fh:
         html = fh.read()
     v = asset_version()
     html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)
     html = html.replace("<!-- meta -->", tags.strip())
     return Response(html, media_type="text/html; charset=utf-8", headers=NOSTORE)
+
+
+@app.post("/analysis/agree")
+async def analysis_agree(request: Request):
+    """The approval of the analysis privacy policy and trial notice (server/terms.py): written down
+    for a signed-in person, else carried through the sign-in in a short-lived cookie."""
+    _same_origin(request)
+    form = dict(urllib.parse.parse_qsl((await request.body()).decode("utf-8", "replace")))
+    back = terms.safe_back(form.get("back"))
+    if form.get("privacy") != "1":
+        return HTMLResponse(mcp.page("נדרש אישור", '<h1>נדרש אישור</h1><p>כדי להמשיך צריך לסמן שקראתם את מדיניות הפרטיות '
+                                     f'והסכמתם לה. <a href="{escape(back, quote=True)}">חזרה</a></p>'), status_code=400, headers=NOSTORE)
+    u = xauth.user(request)
+    if u and not u.get("denied"):
+        terms.record(u["email"])
+        return RedirectResponse(back, status_code=303, headers=NOSTORE)
+    r = RedirectResponse(xauth.login_url(back), status_code=303, headers=NOSTORE)
+    r.set_cookie(terms.COOKIE, terms.VERSION, max_age=3600, httponly=True, samesite="lax",
+                 secure=request.url.scheme == "https" or bool(os.environ.get("XHOSTD_HOSTNAME")), path="/analysis")
+    return r
+
+
+@app.get("/analysis/privacy")
+def analysis_privacy():
+    return HTMLResponse(terms.privacy_page(), headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/analysis/me")
@@ -1016,6 +1039,12 @@ async def mcp_authorize_post(request: Request):
     _same_origin(request)
     form = dict(urllib.parse.parse_qsl((await request.body()).decode("utf-8", "replace")))
     u = xauth.user(request)
+    if form.get("ok") == "1":
+        if form.get("terms") != "1":
+            return HTMLResponse(mcp.page("נדרש אישור", "<h1>נדרש אישור</h1><p>כדי לחבר צריך לסמן שקראתם את מדיניות הפרטיות "
+                                         "של סביבת הניתוח והסכמתם לה. התחילו את החיבור מחדש מהאפליקציה.</p>"), status_code=400, headers=NOSTORE)
+        if u and not u.get("denied"):
+            terms.record(u["email"])
     url, err = mcp.consent_answer(form.get("nonce"), form.get("ok") == "1", u if u and not u.get("denied") else None)
     if err:
         return HTMLResponse(mcp.page("שגיאה", f"<h1>אי אפשר לחבר</h1><p>{escape(err)}</p>"), status_code=400, headers=NOSTORE)

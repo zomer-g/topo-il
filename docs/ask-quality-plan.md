@@ -63,11 +63,14 @@ The answer was a title and one line of explanation. No assumptions the person co
 8. **Progress.** The job answers `stage` and `stage_text` while it runs (מחפשים שכבות, קוראים את השדות, בודקים ערכים, מנסים את המתכון, בודקים את התשובה), for phase 2.4 of `docs/analysis-ux-plan.md`.
 9. **Benchmark.** 19 new cases (36 in all), each tagged with a `field` (welfare, education, law, planning, transport, health, environment, other): shelters by authority and per capita, bus stops and pharmacies per capita (one in English), kindergartens by town, statistical areas far from a kindergarten, elementary schools far from a pharmacy, pharmacies within 1 km of elderly frames, accidents by year and top 10 towns, antennas by company, welfare places in Jerusalem by type, top 20 authorities by pupils, class size by stream, verdicts since 2020 and by office, socio-economic cluster by town, statistical areas with many toddlers, and a question about a private person (no recipe). A run also records the assumptions, the number of alternatives and the layers used.
 
+10. **Review round (added after Guy allowed up to double the token cost).** Once the final recipe runs, the model gets what it returns (row count, columns, first 5 rows, warnings) and is asked whether it answers the question (unit, filter values, distance, measure, joins, map hints). It answers `{"ok": true}` or a corrected recipe, which is taken only when it runs and finds rows. Rounds went to 10 and tests to 4. This catches the answers that run but answer something else, which no automatic check can see.
+11. **Trial notice and a separate privacy policy (`server/terms.py`).** Before the sign-in, `/analysis` explains that the environment is in a trial stage, that the language model's cost is paid by Guy for now, and that it will be released in full once there is a fitting economic model; a required box approves the analysis privacy policy (`/analysis/privacy`). Details in CLAUDE.md.
+
 ## 3. Cost
 
 DeepSeek prices (the `ASK_PRICE_*` defaults): 0.028 / 0.28 / 0.42 US dollars per million tokens (cached input, other input, output). The system prompt grew from about 6,900 to about 16,000 characters with OVER's engine on (14,400 without it), roughly 2,500 to 5,500 tokens. It is the same for every question, so after the first call it is read from DeepSeek's cache at a tenth of the price.
 
-A call with 9,000 input tokens (8,000 cached) and 400 output tokens costs about 0.0025 ₪. A question takes 4 to 9 calls, so it costs about 0.01 to 0.04 ₪, against 0.01 to 0.03 before. The personal cap of 0.5 ₪ still covers about 15 to 40 questions. One benchmark run of 36 cases costs about 1 ₪ and takes 30 to 50 minutes.
+A call with 9,000 input tokens (8,000 cached) and 400 output tokens costs about 0.0025 ₪. A question takes 5 to 10 calls with the review round, so it costs about 0.015 to 0.05 ₪, against 0.01 to 0.03 before: up to about twice as much, within what Guy allowed. The personal cap of 0.5 ₪ covers about 10 to 30 questions (consider raising `ASK_LIMIT_ILS`). One benchmark run of 36 cases costs about 1 to 1.5 ₪ and takes 30 to 50 minutes.
 
 ## 4. What to show people (for the page, not changed here)
 
@@ -98,5 +101,5 @@ These are for the UX session (phase 2.4 of `docs/analysis-ux-plan.md`):
 4. **near at OVER** (OVER does not list `near` in `/api/analysis/ops` yet): near against layers over 30,000 rows (every national bus stop layer), and no copy of each layer here.
 5. **A year-of-a-date step** (or `group` by `year(field)`), for trends on layers with only dates (permits, plans, antennas).
 6. **Try `deepseek-reasoner`** (`ASK_MODEL`) on the benchmark: same price per token, more output tokens, often better plans. The loop already passes its reasoning back.
-7. **A planner round** only if the benchmark shows wrong layer choices after these changes: one cheap call that returns {unit, measure, layers to look for}, then the tool loop. Not done now, since the prompt's process section asks for the same and a round costs time.
+7. **A planner round** (before the search; the review round after the answer is done) only if the benchmark shows wrong layer choices after these changes: one cheap call that returns {unit, measure, layers to look for}, then the tool loop. Not done now, since the prompt's process section asks for the same and a round costs time.
 8. **Grow `SYN` from real misses:** log only the fact that a search found nothing (never the words), and review the benchmark's failures.
