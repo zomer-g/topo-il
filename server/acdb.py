@@ -58,6 +58,13 @@ def _load():
         _status["state"] = "error"
         _status["error"] = repr(e)
         print("aircraft db failed", repr(e), flush=True)
+        # not uploaded yet (or storage down): look again in 10 minutes, so an upload needs no restart
+        t = threading.Timer(RETRY_S, _load)
+        t.daemon = True
+        t.start()
+
+
+RETRY_S = 600
 
 
 def _db():
