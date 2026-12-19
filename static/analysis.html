@@ -26,14 +26,51 @@
         <textarea id="ask-q" rows="2" maxlength="600" placeholder="למשל: אילו מסגרות לקשישים רחוקות יותר מק&quot;מ מבית מרקחת? או: כמה מקלטים יש בכל שכונה בירושלים?"></textarea>
         <button id="ask-go" class="primary" type="button">לתרגם לניתוח</button>
       </div>
-      <p class="fine">השאלה מתורגמת לשלבים בבונה שלמטה, ואפשר לבדוק ולשנות כל שלב לפני שסומכים על התוצאה. <span id="ask-left" class="err"></span></p>
-      <p id="ask-out" class="ask-out" role="status" aria-live="polite" hidden></p>
+      <p class="fine">השאלה מתורגמת לשלבים בבונה, ואפשר לבדוק ולשנות כל שלב לפני שסומכים על התוצאה. <span id="ask-left" class="err"></span></p>
+      <div id="ask-ex" class="chips" aria-label="דוגמאות לשאלות"></div>
+      <div id="ask-out" class="ask-out" role="status" aria-live="polite" hidden></div>
+      <div id="ask-hist" class="ask-hist" hidden><span class="fine">שאלות קודמות בדף הזה:</span> <span id="ask-hist-list" class="chips"></span></div>
     </section>
     <section class="card saved-card" id="saved" hidden>
       <h2>הניתוחים שלי <span class="fine">(שמורים בדפדפן הזה בלבד)</span></h2>
       <ul id="saved-list" class="saved"></ul>
     </section>
+    <div id="start" class="start" hidden>
+      <section class="card start-hero">
+        <h2>מה רוצים לדעת?</h2>
+        <p class="fine">נתונים ציבוריים על מסגרות רווחה, בתי ספר ופסקי דין, ועוד אלפי שכבות מגרסאות לעם. בוחרים שאלה, יישוב או ניתוח מוכן, או בונים ניתוח משלכם. כל ניתוח אפשר לראות בטבלה ובמפה, לשנות, להוריד ולשתף.</p>
+      </section>
+      <section class="card">
+        <h2>שאלות מעניינות</h2>
+        <div id="st-qs" class="qcards"></div>
+      </section>
+      <section class="card" id="st-town">
+        <h2>היישוב שלכם</h2>
+        <p class="fine">יישוב אחד במבט אחד: מסגרות רווחה, בתי ספר ופסקי דין, לכל 1,000 תושבים לעומת כל הארץ.</p>
+        <form id="st-town-form" class="row">
+          <label class="inl" for="st-town-q">יישוב</label>
+          <input id="st-town-q" type="search" list="st-towns" placeholder="למשל: חיפה, רהט, מעלות-תרשיחא" autocomplete="off" enterkeyhint="go">
+          <datalist id="st-towns"></datalist>
+          <button type="submit" class="primary">הצגה</button>
+        </form>
+        <div id="st-town-chips" class="chips"></div>
+      </section>
+      <section class="card">
+        <h2>ניתוחים מוכנים</h2>
+        <div id="st-ready"></div>
+      </section>
+      <section class="card">
+        <h2>בונים לבד</h2>
+        <p class="fine">לעיתונאים, לחוקרים ולמי שיודע מה הוא מחפש: מקור, ואחריו שלבים של סינון, קיבוץ, חיבור, קרבה ויחס. בלי קוד.</p>
+        <div class="row">
+          <a class="btn primary" href="/analysis?r=custom" data-go>בונה הניתוחים</a>
+          <a class="btn" href="/analysis?r=over_table" data-go>ספירה בשכבה מגרסאות לעם</a>
+          <button type="button" id="st-file">ספירה בתוך קובץ שלכם</button>
+        </div>
+      </section>
+    </div>
     <section class="card" id="recipe-card">
+      <p class="crumb"><a href="/analysis" id="home-link" data-go>כל הניתוחים</a> <span aria-hidden="true">‹</span> <span id="crumb-t"></span></p>
       <label for="recipe" class="lbl" id="recipe-lbl">ניתוח מוכן</label>
       <select id="recipe"></select>
       <p id="about" class="fine"></p>
@@ -69,6 +106,7 @@
     </section>
     <section class="card" id="result" hidden>
       <h2 id="res-title"></h2>
+      <p id="res-say" class="res-say"></p>
       <p id="res-n" class="fine"></p>
       <div class="res-bar" role="toolbar" aria-label="שיתוף והורדה">
         <span class="res-grp"><button id="copy-link" type="button" title="קישור שפותח את הניתוח הזה, עם הפרמטרים והאזור">העתקת קישור</button><button id="save" type="button" title="שמירה ברשימה בדפדפן הזה בלבד">שמירה</button></span>
@@ -88,7 +126,9 @@
       <div id="pane-table" role="tabpanel" class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
       <div id="pane-chart" role="tabpanel" hidden><div id="chart" class="chart"></div></div>
       <p id="credits" class="fine"></p>
-      <details class="steps" id="steps-box"><summary>השלבים של הניתוח</summary><pre id="steps" dir="ltr"></pre></details>
+      <p id="res-more" class="res-more" hidden></p>
+      <details class="steps" id="steps-box"><summary>השלבים של הניתוח</summary><ol id="steps-say" class="steps-say"></ol>
+        <details class="steps-json"><summary>המתכון כ-JSON</summary><pre id="steps" dir="ltr"></pre></details></details>
       <p><button id="to-builder" type="button" hidden>לשנות את הניתוח הזה בבונה</button></p>
     </section>
     <section class="card" id="file-card">
@@ -108,7 +148,9 @@
       </div>
       <p id="file-status" class="fine" role="status" aria-live="polite"></p>
     </section>
-    <section class="card" id="ask-admin" hidden>
+    <details class="card more" id="more">
+    <summary>עוד: חיבור ל-Claude ולכלי AI אחרים<span id="more-adm" hidden>, וניהול השאלות החופשיות</span></summary>
+    <section id="ask-admin" hidden>
       <h2>שאלות חופשיות: תקרות שימוש</h2>
       <p class="fine">כל משתמש יכול להוציא עד <span id="adm-def"></span> ש"ח על שאלות חופשיות, אלא אם קבעתם לו תקרה אחרת. לחזרה לברירת המחדל מוחקים את הערך.</p>
       <div class="row">
@@ -122,13 +164,14 @@
       <div class="row"><button id="bench-go" type="button">הרצת המבחן</button> <span id="bench-status" class="fine" role="status"></span></div>
       <div class="tbl-wrap"><table id="bench-tbl"><thead><tr><th></th><th>שאלה</th><th>שורות</th><th>מה לא עבר</th><th>שניות</th><th></th></tr></thead><tbody></tbody></table></div>
     </section>
-    <section class="card" id="mcp">
+    <section id="mcp">
       <h2>חיבור ל-Claude ולכלי AI אחרים (MCP)</h2>
       <p class="fine">אותם ניתוחים זמינים גם כשרת MCP, מאחורי אותה כניסה. בהגדרות המחברים של Claude מוסיפים מחבר מותאם אישית עם הכתובת:</p>
       <p><code id="mcp-url" dir="ltr"></code> <button id="mcp-copy">העתקה</button></p>
       <p class="fine">בחיבור הראשון נפתח דף אישור כאן באתר. החיבורים שלכם:</p>
       <ul id="grants" class="grants"></ul>
     </section>
+    </details>
   </main>
   <div id="split" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="map-pane"
        aria-label="גבול בין הניתוח למפה: גוררים או לוחצים על החצים כדי לשנות את הרוחב, לחיצה כפולה מחזירה לחצי" title="גוררים כדי לשנות את רוחב המפה. לחיצה כפולה: חצי חצי"></div>

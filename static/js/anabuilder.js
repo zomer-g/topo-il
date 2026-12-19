@@ -25,6 +25,57 @@ const NEAR_FAR = [1000, 2000, 5000, 10000, 20000, 50000];   // nearest: how far 
 const short = (l) => String(l || "").replace(/\s*\(.*$/, "").slice(0, 34);
 const metres = (d) => (d >= 1000 ? `${(d / 1000).toLocaleString("he-IL")} ק"מ` : `${d} מ'`);
 
+// ---------- a recipe in plain sentences (the steps box, the free question's answer) ----------
+const DIRS = { desc: "מהגדול לקטן", asc: "מהקטן לגדול" };
+const OPS_SAY = { ...OPS, in: "אחד מ", not_in: "אף אחד מ" };
+// "שווה לילדים", "גדול מ-10", "לפחות 10": the Hebrew prefix words join the value
+const opSay = (op, v) => { const o = OPS_SAY[op] || op, t = valSay(v); return /ל$/.test(o) ? o + t : / מ$/.test(o) ? o + (/^[\d-]/.test(t) ? "-" : "") + t : `${o} ${t}`; };
+const valSay = (v) => (Array.isArray(v) ? v.slice(0, 6).join(", ") + (v.length > 6 ? "..." : "") : String(v ?? ""));
+/** steps -> one Hebrew sentence each. sources: the catalog's; extra: {"over:<t>": {label, fields}} known to the page. */
+export function sentences(steps, sources, extra = {}) {
+  const srcs = Object.fromEntries((sources || []).map((s) => [s.id, s]));
+  const info = (sid) => srcs[sid] || extra[sid] || null;
+  const sl = (sid) => short(info(sid)?.label || (String(sid).startsWith("over:") ? "שכבה מגרסאות לעם" : sid));
+  let labels = new Map();
+  const add = (sid, pre = "") => { for (const f of info(sid)?.fields || []) if (!labels.has(pre + f.id)) labels.set(pre + f.id, f.label); };
+  const L = (f) => labels.get(f) || f;
+  const other = (sid, f) => (info(sid)?.fields || []).find((x) => x.id === f)?.label || f;
+  return (steps || []).map((st) => {
+    switch (st.op) {
+      case "source": add(st.from); return `מתחילים מ${info(st.from)?.label || sl(st.from)}`;
+      case "within": return st.bbox ? "רק מה שבתוך האזור שמוצג במפה" : "רק מה שבתוך האזור שצויר";
+      case "filter": return "רק שורות שבהן " + (st.where || []).map(([f, op, v]) =>
+        op === "empty" || op === "not_empty" ? `${L(f)} ${OPS[op]}` : `${L(f)} ${opSay(op, v)}`).join(" וגם ");
+      case "group": {
+        const by = (st.by || []).map(L), aggs = (st.agg || []).map((a) => a.label || (a.fn === "count" ? "מספר" : `${FN[a.fn] || a.fn} ${L(a.field)}`));
+        labels = new Map((st.by || []).map((f, k) => [f, by[k]]));
+        for (const a of st.agg || []) labels.set(a.as, a.label || a.as);
+        return `שורה אחת לכל ${by.join(" ו")}, עם ${aggs.join(", ")}`;
+      }
+      case "join": {
+        const take = (st.fields || []).map((f) => other(st.from, f));
+        add(st.from); add(st.from, "j_");
+        return `מוסיפים ${take.length ? take.join(", ") : "את כל השדות"} מ${sl(st.from)}, לפי ${L(st.on?.[0])}`;
+      }
+      case "join_within": add(st.from); return `משייכים כל שורה לשטח שהיא בתוכו, מ${sl(st.from)}`;
+      case "near": {
+        const w = st.where?.[0]?.[0] ? ` (רק ${other(st.from, st.where[0][0])} ${opSay(st.where[0][1] || "=", st.where[0][2])})` : "";
+        if (st.as) labels.set(st.as, st.label || st.as);
+        const d = metres(st.within || 0);
+        if (st.mode === "nearest") return `המרחק ל${sl(st.from)}${w} הקרוב ביותר, עד ${d}`;
+        if (st.mode === "none") return `רק שורות שאין לידן ${sl(st.from)}${w} עד ${d}`;
+        if (st.mode === "any") return `רק שורות שיש לידן ${sl(st.from)}${w} עד ${d}`;
+        return `כמה ${sl(st.from)}${w} יש עד ${d} מכל שורה`;
+      }
+      case "ratio": { const t = st.label || `${L(st.num)} חלקי ${L(st.den)}`; labels.set(st.as, t); return `מחשבים ${t}`; }
+      case "sort": return `מסדרים לפי ${L(st.by)}, ${DIRS[st.dir === "asc" ? "asc" : "desc"]}`;
+      case "limit": return `משאירים רק ${Number(st.n).toLocaleString("he-IL")} שורות`;
+      case "select": return `מציגים ${(st.fields || []).slice(0, 6).map(L).join(", ")}${(st.fields || []).length > 6 ? " ועוד" : ""}`;
+      default: return st.op;
+    }
+  });
+}
+
 export function encode(rec) {
   const bytes = new TextEncoder().encode(JSON.stringify(rec.show ? { steps: rec.steps, show: rec.show } : { steps: rec.steps }));
   let bin = "";
@@ -50,7 +101,9 @@ export function create(root, opts) {
   let steps = [];          // the steps after the source
   let ovTimer = null, jqTimer = null;
   let hint = null;         // how to show the result, from a free question or a link ({value, size, scale}); gone once a step changes
-  const changed = () => { hint = null; opts.onChange(); };
+  let cnt = null;           // rows left after the source and after each step, from the last run (null at OVER's engine)
+  const changed = () => { hint = null; cnt = null; opts.onChange(); };
+  const cntSay = (n) => `<span class="b-cnt">${n === 1 ? "שורה אחת" : `${Number(n).toLocaleString("he-IL")} שורות`}</span>`;
   const other = {};        // "over:<t>" -> { label, fields } of layers a spatial step reads
 
   const fieldsOf = (sid) => (builtIn[sid] ? builtIn[sid].fields : other[sid] ? other[sid].fields : src && src.id === sid ? src.fields : []);
@@ -172,7 +225,7 @@ export function create(root, opts) {
           <label>חיפוש שכבה<input type="search" id="b-ov-q" placeholder="למשל: מקלטים, גני ילדים" autocomplete="off"></label>
           <label class="wide">שכבה<select id="b-ov-pick">${isOver ? `<option value="${esc(src.id.slice(5))}" selected>${esc(src.label)}</option>` : '<option value="">הקלידו מילה לחיפוש</option>'}</select></label>
         </span>
-      </div>
+      </div>${cnt && cnt[0] != null ? `<p class="fine b-src-n">במקור${cnt.area ? ", בתוך האזור" : ""}: ${cntSay(cnt[0])}</p>` : ""}
       <ol class="b-steps">${steps.map((st, i) => stepHtml(st, i)).join("")}</ol>
       <div class="b-add" ${src ? "" : "hidden"}>
         <span class="fine">הוספת שלב:</span>
@@ -232,8 +285,9 @@ export function create(root, opts) {
     } else {
       body = `<code dir="ltr">${esc(JSON.stringify(st))}</code>`;
     }
+    const after = cnt && cnt[i + 1] != null ? `<span class="fine b-after">אחרי השלב: ${cntSay(cnt[i + 1])}</span>` : "";
     return `<li class="b-step" data-i="${i}"><b>${esc(STEPS[st.op] || st.op)}</b> ${body}
-      <button type="button" class="x" data-p="del" aria-label="הסרת השלב">×</button></li>`;
+      <button type="button" class="x" data-p="del" aria-label="הסרת השלב">×</button>${after}</li>`;
   }
 
   // ---------- editing ----------
@@ -455,6 +509,22 @@ export function create(root, opts) {
       return { value, size: size || value, chart: "bar" };
     },
     title: () => (src ? `ניתוח משלכם: ${src.label}` : "ניתוח משלכם"),
+    // rows after each step of the last run (counts of the engine; with an area, its "within" step
+    // stands in for the source), drawn under the steps
+    counts(c, area) {
+      cnt = Array.isArray(c) ? (area ? [c[1], ...c.slice(2)] : c.slice()) : null;
+      if (cnt) cnt.area = !!area;
+      // patched in place, so a field being edited keeps its focus
+      for (const el of root.querySelectorAll(".b-after, .b-src-n")) el.remove();
+      if (!cnt) return;
+      if (cnt[0] != null) root.querySelector(".b-src")?.insertAdjacentHTML("afterend", `<p class="fine b-src-n">במקור${cnt.area ? ", בתוך האזור" : ""}: ${cntSay(cnt[0])}</p>`);
+      root.querySelectorAll(".b-step").forEach((li) => {
+        const n = cnt[Number(li.dataset.i) + 1];
+        if (n != null) li.insertAdjacentHTML("beforeend", `<span class="fine b-after">אחרי השלב: ${cntSay(n)}</span>`);
+      });
+    },
+    // the OVER layers this builder knows, for sentences()
+    known: () => ({ ...other, ...(src && src.id.startsWith("over:") ? { [src.id]: src } : {}) }),
     async set(rec) {
       const s0 = rec.steps[0];
       await pickSource(s0.from);

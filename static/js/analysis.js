@@ -11,6 +11,37 @@ const CUSTOM = { id: "custom", title: "ניתוח משלכם: בונים שלב 
   about: "בוחרים מקור (מובנה או שכבה מגרסאות לעם) ומוסיפים שלבים: סינון, קיבוץ וספירה, חיבור למקור אחר, יחס, מיון. בלי קוד. אפשר גם לפתוח כאן ניתוח מוכן ולשנות אותו." };
 let builder = null;
 
+// ---------- the start screen (plan 2.1): for the curious public, journalists and researchers, and
+// the staff of authorities and public bodies (Guy, 2026-12-19) ----------
+const Q = (o) => "/analysis?" + new URLSearchParams(o).toString();
+const QB = (steps, show) => Q({ r: "custom", q: anabuilder.encode(show ? { steps, show } : { steps }) });
+const QCARDS = [
+  { q: "באיזה יישוב יש הכי הרבה מסגרות רווחה ביחס למספר התושבים?", sub: "מסגרות רווחה ואוכלוסייה, לפי יישוב", href: Q({ r: "welfare_per_1000" }) },
+  { q: "כמה עולה תלמיד בבית ספר מוחלש, לעומת בית ספר חזק?", sub: "עלות חציונית לתלמיד לפי מדד טיפוח", href: Q({ r: "schools_by_tipuach" }) },
+  { q: "באיזו רשות הכיתות הכי צפופות?", sub: "תלמידים בכיתה, ממוצע לרשות (רשויות עם 10 בתי ספר ומעלה)",
+    href: QB([{ op: "source", from: "schools" },
+      { op: "group", by: ["authority"], agg: [{ fn: "count", as: "schools", label: "בתי ספר" }, { fn: "avg", field: "class_size", as: "avg_class", label: "תלמידים בכיתה (ממוצע)" }] },
+      { op: "filter", where: [["schools", ">=", 10]] }, { op: "sort", by: "avg_class", dir: "desc" }], { value: "avg_class", size: "schools" }) },
+  { q: "איפה יש הכי הרבה מסגרות לאזרחים ותיקים, ביחס לגודל היישוב?", sub: "יישובים מעל 5,000 תושבים", href: Q({ r: "welfare_per_1000", audience: "אזרחים ותיקים", min_pop: 5000 }) },
+  { q: "אילו בתי ספר רחוקים יותר מקילומטר מכל מסגרת רווחה לילדים ונוער?", sub: "בתי ספר ומסגרות רווחה, לפי מרחק",
+    href: QB([{ op: "source", from: "schools" }, { op: "near", from: "welfare", within: 1000, mode: "none", where: [["audience", "=", "ילדים ונוער"]] }]) },
+  { q: "אלה בתי הספר הגדולים בארץ", sub: "20 בתי הספר עם הכי הרבה תלמידים",
+    href: QB([{ op: "source", from: "schools" }, { op: "sort", by: "pupils", dir: "desc" }, { op: "limit", n: 20 }], { value: "pupils", size: "pupils" }) },
+  { q: "באיזו שנה ניתנו הכי הרבה פסקי דין של המפקחים על רישום מקרקעין?", sub: "פסקי דין לפי שנה", href: Q({ r: "verdicts_by_year" }) },
+  { q: "מה יש באזור שמוצג עכשיו במפה?", sub: "מזיזים את המפה ומריצים שוב", href: Q({ r: "area_profile", v: 1 }) },
+];
+const TOWN_CHIPS = ["ירושלים", "תל אביב - יפו", "חיפה", "באר שבע", "נצרת", "רהט", "אשדוד", "קרית שמונה"];
+const READY = [   // subject groups of the ready recipes
+  ["מקום", ["town_profile", "area_profile"]],
+  ["רווחה", ["welfare_per_1000", "welfare_by_type"]],
+  ["חינוך", ["schools_by_authority", "schools_by_tipuach"]],
+  ["מקרקעין ומשפט", ["verdicts_by_town", "verdicts_by_year"]],
+  ["כל שכבה מגרסאות לעם", ["over_table"]],
+];
+// examples for the free question: they only fill the box, never send it (a question costs money)
+const ASK_EX = ["כמה בתי ספר ותלמידים יש בכל זרם?", "באילו יישובים יש יותר מ-20 מסגרות רווחה לנוער וצעירים בסיכון?",
+  "כמה מקלטים יש בכל שכונה בירושלים?", "אילו מסגרות לאזרחים ותיקים רחוקות יותר מקילומטר מבית ספר?"];
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v) => (typeof v === "number" ? v.toLocaleString("he-IL", { maximumFractionDigits: 2 }) : v == null ? "" : v === "" ? "(ללא ערך)" : v);
@@ -58,6 +89,10 @@ function status(t, bad, el = $("status")) { el.textContent = t; el.classList.tog
 // ---------- recipes and their parameters ----------
 function drawParams(rec, given = {}) {
   $("about").textContent = rec.about;
+  $("recipe-lbl").textContent = rec.id === "custom" ? "ניתוח משלכם" : "ניתוח מוכן";
+  $("crumb-t").textContent = rec.id === "custom" ? "בונה" : rec.title;
+  $("area").closest(".row").hidden = rec.area === "none";   // a town's view is its own area
+  if (rec.area === "none") $("area").value = "";
   if (rec.id === "custom") {
     $("params").innerHTML = '<div id="builder" class="builder wide"></div>';
     builder = anabuilder.create($("builder"), { sources: catalog.sources, api, status, onChange: () => { clearTimeout(runTimer); runTimer = setTimeout(run, 400); } });
@@ -138,12 +173,18 @@ async function run(again) {
     const res = await post("/api/analysis/run", body);
     if (seq !== runSeq) return;                      // a newer run or a question took over
     if (res.loading) { waitAndRetry(res, () => { if (seq === runSeq) run(true); }); return; }
-    if (rec.id === "custom") res.recipe = { id: "custom", title: builder.title(), show: res.show || builder.show(), steps: body.recipe.steps };
+    const area = !!(body.bbox || body.polygon);
+    if (rec.id === "custom") {
+      const st = body.recipe.steps;   // the server put its "within" step right after the source
+      res.recipe = { id: "custom", title: builder.title(), show: res.show || builder.show(),
+        steps: area ? [st[0], body.bbox ? { op: "within", bbox: body.bbox } : { op: "within", polygon: body.polygon }, ...st.slice(1)] : st };
+      builder.counts(res.counts, area);
+    }
     else if (res.show && res.recipe) res.recipe.show = { ...res.recipe.show, ...res.show };
     loadTries = 0;
     waitHide();
     show(res, a !== "view");
-    status(last.n ? `${num(last.n)} שורות.${res.note ? " " + res.note + "." : ""}` : `אין שורות שעונות על התנאים.${res.note ? " " + res.note + "." : ""}`);
+    status(last.n ? `${plural(last.n, "שורה אחת", "שורות")}.${res.note ? " " + res.note + "." : ""}` : `אין שורות שעונות על התנאים.${res.note ? " " + res.note + "." : ""}`);
     toLink();
     if (scrollAfter && narrow.matches) $("result").scrollIntoView({ block: "start", behavior: "smooth" });
     scrollAfter = false;
@@ -272,9 +313,53 @@ async function show(result, fit) {
   drawTable();
   drawChart();
   $("steps-box").hidden = !last.recipe.steps;
+  $("res-say").textContent = say();
+  resMore();
   $("to-builder").hidden = !last.recipe.steps || last.recipe.id === "area_profile";
   $("dl-geo").hidden = !last.geo?.features?.length;
   await drawMap(fit);
+}
+
+// ---------- the result in one sentence (plan 2.5): how many, the top, the bottom, the median ----------
+const plural = (n, one, many) => (n === 1 ? one : `${num(n)} ${many}`);
+function say() {
+  const n = last.n;
+  if (last.recipe.id === "town_profile") {
+    const ONE_OF = { "מסגרות רווחה": "מסגרת רווחה אחת", "בתי ספר": "בית ספר אחד", "פסקי דין של המפקחים": "פסק דין אחד של המפקחים" };
+    const parts = last.rows.map((r) => (r.items === 1 && ONE_OF[r.source] ? ONE_OF[r.source] : `${num(r.items)} ${r.source}`) + (r.per_1000 != null ? ` (${fmt(r.per_1000)} לכל 1,000 תושבים, בכל הארץ ${fmt(r.country_1000)})` : ""));
+    return `ב${last.town}${last.population ? ` (${num(last.population)} תושבים)` : ""}: ${parts.join("; ")}.`;
+  }
+  if (last.styled) return "באזור: " + last.rows.map((r) => `${num(r.items)} ${r.source}`).join(", ") + ".";
+  if (!n) return "";
+  const sh = last.recipe.show || {}, val = sh.value, vc = last.columns.find((c) => c.id === val), key = last.columns[0];
+  let t = plural(n, "שורה אחת", "שורות");
+  const rows = vc ? last.rows.filter((r) => typeof r[val] === "number") : [];
+  if (!vc || rows.length < 2 || (last.truncated && last.pick !== "top")) return t + ".";
+  const name = (r) => (key.id !== val && r[key.id] !== "" && r[key.id] != null ? fmtc(r[key.id], key.id) : null);
+  const srt = [...rows].sort((a, b) => b[val] - a[val]);
+  const hi = srt[0], lo = srt[srt.length - 1];
+  const at = (r) => (name(r) ? `${name(r)} (${fmt(r[val])})` : fmt(r[val]));
+  if (sh.chart === "time") return `${t}. הכי הרבה ${vc.label}: ${at(hi)}.`;
+  t += `. ${vc.label}: הכי גבוה ${at(hi)}`;
+  if (!last.truncated) {
+    const m = srt.length % 2 ? srt[(srt.length - 1) / 2][val] : (srt[srt.length / 2 - 1][val] + srt[srt.length / 2][val]) / 2;
+    t += `, הכי נמוך ${at(lo)}, חציון ${fmt(Math.round(m * 100) / 100)}`;
+    if (val === sh.size && /מספר|^שורות$|^מסגרות$|^פסקי דין$|^בתי ספר$/.test(vc.label)) t += `, בסך הכול ${num(rows.reduce((a, r) => a + r[val], 0))}`;
+  }
+  return t + ".";
+}
+// next steps a result invites: a town's view links to the ready recipes for that town
+function resMore() {
+  const el = $("res-more");
+  if (last.recipe.id === "town_profile" && last.town) {
+    const t = last.town;
+    el.innerHTML = `<span class="fine">עוד על ${esc(t)}:</span> ` + [
+      [Q({ r: "welfare_by_type", town: t }), "מסגרות רווחה לפי סוג"],
+      [Q({ r: "verdicts_by_year", town: t }), "פסקי דין לפי שנה"],
+      [QB([{ op: "source", from: "schools" }, { op: "filter", where: [["authority", "=", t]] }, { op: "group", by: ["stream"], agg: [{ fn: "count", as: "schools", label: "בתי ספר" }, { fn: "sum", field: "pupils", as: "pupils", label: "תלמידים" }] }, { op: "sort", by: "pupils", dir: "desc" }]), "בתי ספר לפי זרם"],
+    ].map(([h, l]) => `<a href="${esc(h)}" data-go>${esc(l)}</a>`).join(" · ");
+    el.hidden = false;
+  } else el.hidden = true;
 }
 
 // the value the recipe is about goes right after the name column, so it is in sight on phones too
@@ -313,6 +398,11 @@ function drawTable() {
   }).join("") + "</tr>").join("");
   $("credits").textContent = "מקורות: " + last.credits.join("; ");
   $("steps").textContent = last.recipe.steps ? JSON.stringify(last.recipe.steps, null, 1) : "";
+  if (last.recipe.steps) {
+    const says = anabuilder.sentences(last.recipe.steps, catalog.sources, builder ? builder.known() : {});
+    const c = last.counts && last.counts.length === says.length ? last.counts : null;
+    $("steps-say").innerHTML = says.map((t, k) => `<li>${esc(t)}${c ? ` <span class="fine">(${c[k] === 1 ? "שורה אחת" : num(c[k]) + " שורות"})</span>` : ""}</li>`).join("");
+  }
 }
 
 // ---------- chart: horizontal bars of the top 20, or bars by year for a time recipe ----------
@@ -743,12 +833,37 @@ function drawLeft(a) {
   $("ask-left").textContent = a.left > 0 ? "" : "הגעתם לתקרת השימוש בשאלות חופשיות.";
   $("ask-go").disabled = !(a.left > 0);
 }
+let askHist = [];   // this page's questions, kept only here (lost on reload, never stored)
+function askCard(q, r, says, layers) {
+  return `<p class="ask-q">השאלה: "${esc(q)}"</p>` + (r.title ? `<h3>${esc(r.title)}</h3>` : "") + (r.explain ? `<p>${esc(r.explain)}</p>` : "") +
+    (says ? `<p class="fine">מה נבנה:</p><ol class="steps-say">${says.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>` : "") +
+    (layers && layers.length ? `<p class="fine">שכבות מגרסאות לעם: ${layers.map(esc).join("; ")}</p>` : "") +
+    `<div class="row">${says ? '<button type="button" data-ask="edit">לשנות את השלבים</button>' : ""}<button type="button" data-ask="new">שאלה אחרת</button></div>`;
+}
+async function askOpen(h) {
+  home(false);
+  history.replaceState(null, "", "/analysis?r=custom");
+  $("recipe").value = "custom";
+  drawParams(CUSTOM);
+  await builder.set(h.recipe);
+  $("recipe-lbl").textContent = "השלבים שנבנו מהשאלה (אפשר לשנות כל שלב)";
+  const known = builder.known();
+  const layers = [...new Set(h.recipe.steps.map((st) => st.from).filter((f) => f && f.startsWith("over:")).map((f) => known[f]?.label || f.slice(5)))];
+  const out = $("ask-out");
+  out.hidden = false; out.classList.remove("err");
+  $("ask-ex").hidden = true;
+  out.innerHTML = askCard(h.q, h, anabuilder.sentences(h.recipe.steps, catalog.sources, known), layers);
+  $("ask-hist").hidden = askHist.length < 2;
+  $("ask-hist-list").innerHTML = askHist.map((x, k) => `<button type="button" class="chip${x === h ? " on" : ""}" data-h="${k}">${esc(x.title || x.q)}</button>`).join("");
+  clearTimeout(runTimer);
+  run();
+}
 async function askQ() {
   const q = $("ask-q").value.trim();
   if (q.length < 4) { $("ask-q").focus(); return; }
   const out = $("ask-out");
   out.hidden = false; out.classList.remove("err");
-  out.textContent = "מתרגם את השאלה לשלבים... זה לוקח לרוב חצי דקה עד דקה וחצי.";
+  out.textContent = "מתרגם את השאלה לשלבים: מחפש שכבות מתאימות, בונה שלבים ובודק שהם רצים. זה לוקח לרוב חצי דקה עד דקה וחצי.";
   $("ask-go").disabled = true;
   stopRuns();
   const card = $("recipe-card");
@@ -764,21 +879,16 @@ async function askQ() {
       catch (e) { if (k < 119 && !/לא נמצאה/.test(e.message)) continue; throw e; }   // a dropped poll is retried
       if (j.error) throw new Error(j.error);
       if (j.done) r = j;
-      else out.textContent = `מתרגם את השאלה לשלבים... (${j.seconds} שניות)`;
+      else out.textContent = `מתרגם את השאלה לשלבים: מחפש שכבות מתאימות, בונה שלבים ובודק שהם רצים (${j.seconds} שניות).`;
     }
     if (!r) throw new Error("התרגום לוקח יותר מדי זמן. נסו שוב, אולי בניסוח קצר יותר.");
     drawLeft(r.account);
     if (!$("ask-admin").hidden) drawAdmin().catch(() => {});
-    out.textContent = [r.title, r.explain].filter(Boolean).join(": ");
-    if (!r.recipe) { out.classList.add("err"); return; }
-    $("recipe").value = "custom";
-    drawParams(CUSTOM);
-    await builder.set(r.recipe);
+    if (!r.recipe) { out.innerHTML = askCard(q, r, null); out.classList.add("err"); return; }
+    const h = { q, title: r.title, explain: r.explain, recipe: r.recipe };
+    askHist = [h, ...askHist.filter((x) => x.q !== q)].slice(0, 6);
     card.classList.remove("pending");
-    $("recipe-lbl").textContent = "השלבים שנבנו מהשאלה (אפשר לשנות כל שלב)";
-    $("recipe").scrollIntoView({ block: "start", behavior: "smooth" });
-    clearTimeout(runTimer);
-    run();
+    await askOpen(h);
   } catch (e) {
     card.classList.remove("pending");
     status("");
@@ -917,6 +1027,7 @@ async function init() {
   }
   if (me.ask && me.ask.admin) {
     $("ask-admin").hidden = false;
+    $("more-adm").hidden = false;
     $("adm-set").onclick = adminSet;
     $("adm-tbl").tBodies[0].onclick = (e) => {
       const tr = e.target.closest("tr[data-e]");
@@ -929,20 +1040,14 @@ async function init() {
   splitInit();
   $("wait-stop").onclick = () => { stopRuns(); status("הניתוח בוטל. ההעתקה ממשיכה ברקע, כך שהרצה חוזרת תהיה מהירה יותר."); };
   const q = new URLSearchParams(location.search);
-  drawn = decPoly(q.get("a"));
   $("recipe").innerHTML = cat.recipes.map((r) => `<option value="${r.id}">${esc(r.title)}</option>`).join("") +
     `<option value="custom">${esc(CUSTOM.title)}</option>`;
-  if (q.get("r") === "custom" || cat.recipes.some((r) => r.id === q.get("r"))) $("recipe").value = q.get("r");
-  $("area").value = drawn ? "drawn" : q.get("v") === "1" ? "view" : "";
-  const given = Object.fromEntries([...q].filter(([k]) => !["r", "v", "m", "a", "q"].includes(k)));
-  drawParams(current(), given);
   $("to-builder").onclick = toBuilder;
-  if ($("recipe").value === "custom") $("recipe-lbl").textContent = "ניתוח משלכם";
+  drawStart();
   if (q.get("m") === "0") { $("wrap").classList.remove("map-on"); $("map-toggle").setAttribute("aria-pressed", "false"); }
 
   $("recipe").onchange = () => {
     stopRuns();
-    $("recipe-lbl").textContent = $("recipe").value === "custom" ? "ניתוח משלכם" : "ניתוח מוכן";
     drawParams(current());
     if ($("ov-pick")) { status("חפשו שכבה ובחרו אותה מהרשימה."); $("ov-q").focus(); return; }
     run();
@@ -1015,18 +1120,95 @@ async function init() {
     drawMe(await api("/api/analysis/me"));
   };
   if ($("wrap").classList.contains("map-on")) startMap().catch(() => {});   // the run does not wait for it
+  // links inside the page (cards, the crumb, "עוד על") open without a reload; back and forward too
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-go]");
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+    e.preventDefault();
+    history.pushState(null, "", a.getAttribute("href"));
+    openQuery();
+  });
+  addEventListener("popstate", () => openQuery());
+  $("ask-out").onclick = (e) => {
+    const b = e.target.closest("[data-ask]");
+    if (!b) return;
+    if (b.dataset.ask === "edit") $("recipe-card").scrollIntoView({ block: "start", behavior: "smooth" });
+    else { $("ask-q").value = ""; $("ask-out").hidden = true; $("ask-ex").hidden = false; $("ask-q").focus(); $("ask-card").scrollIntoView({ block: "start", behavior: "smooth" }); }
+  };
+  $("ask-hist-list").onclick = (e) => { const b = e.target.closest("[data-h]"); if (b && askHist[+b.dataset.h]) askOpen(askHist[+b.dataset.h]); };
+  $("ask-ex").onclick = (e) => { const b = e.target.closest("[data-ex]"); if (b) { $("ask-q").value = b.textContent; $("ask-q").focus(); } };
+  await openQuery();
+}
+
+// what the address asks for: a recipe (with its parameters, area and built steps), else the start screen
+async function openQuery() {
+  const q = new URLSearchParams(location.search);
+  const r = q.get("r");
+  stopRuns();
+  if (!(r === "custom" || catalog.recipes.some((x) => x.id === r))) { home(true); return; }
+  home(false);
+  const a = decPoly(q.get("a"));
+  if (a) { drawn = a; if (map) drawArea(drawn, true).catch(() => {}); }
+  $("recipe").value = r;
+  $("area").value = a ? "drawn" : q.get("v") === "1" ? "view" : "";
+  const given = Object.fromEntries([...q].filter(([k]) => !["r", "v", "m", "a", "q"].includes(k)));
+  drawParams(current(), given);
   if (builder) {
-    // a link to a built recipe: rebuild it, then run
+    // a link to a built recipe: rebuild it, then run; without one, wait for a source
     const rec = anabuilder.decode(q.get("q"));
     if (!rec) { status("בחרו מקור כדי להתחיל."); return; }
     try { await builder.set(rec); } catch (e) { status(e.message, true); return; }
   }
   if ($("ov-pick")) {
     // a link to an OVER layer: read its fields first, then run; without a layer, wait for a pick
-    if (!$("ov-pick").value) { status("חפשו שכבה ובחרו אותה מהרשימה."); return; }
+    if (!$("ov-pick").value) { status("חפשו שכבה ובחרו אותה מהרשימה."); $("ov-q").focus({ preventScroll: true }); return; }
     try { await ovFields(given); } catch (e) { status(e.message, true); return; }
   }
   run();
+}
+
+// the start screen and the work view take turns; the free question, saved analyses and the file
+// count are in both
+function home(on) {
+  document.body.classList.toggle("home", on);
+  $("start").hidden = !on;
+  if (on) {
+    document.title = "ניתוח נתונים | מפה לעם";
+    $("result").hidden = true;
+    $("status").textContent = "";
+    $("ana").scrollTop = 0;
+  }
+  pillCheck();
+}
+function drawStart() {
+  $("st-qs").innerHTML = QCARDS.map((c) => `<a class="qcard" href="${esc(c.href)}" data-go><b>${esc(c.q)}</b><span class="fine">${esc(c.sub)}</span></a>`).join("");
+  $("st-town-chips").innerHTML = TOWN_CHIPS.map((t) => `<a class="chip" href="${esc(Q({ r: "town_profile", town: t }))}" data-go>${esc(t)}</a>`).join("");
+  const byId = Object.fromEntries(catalog.recipes.map((r) => [r.id, r]));
+  const kind = (r) => (r.show?.chart === "time" ? "גרף לפי שנה" : r.show?.nomap ? "טבלה וגרף" : "טבלה ומפה");
+  $("st-ready").innerHTML = READY.map(([g, ids]) => {
+    const cards = ids.filter((id) => byId[id]).map((id) => {
+      const r = byId[id];
+      const href = Q(r.area === "required" ? { r: id, v: 1 } : { r: id });
+      return `<a class="rcard" href="${esc(href)}" data-go><b>${esc(r.title)}</b><span class="fine">${esc(r.about)}</span><span class="tag">${kind(r)}</span></a>`;
+    }).join("");
+    return cards ? `<h3>${esc(g)}</h3><div class="rcards">${cards}</div>` : "";
+  }).join("");
+  $("ask-ex").innerHTML = ASK_EX.map((t) => `<button type="button" class="chip" data-ex>${esc(t)}</button>`).join("");
+  $("st-town-form").onsubmit = (e) => {
+    e.preventDefault();
+    const t = $("st-town-q").value.trim();
+    if (!t) { $("st-town-q").focus(); return; }
+    history.pushState(null, "", Q({ r: "town_profile", town: t }));
+    openQuery();
+  };
+  // the town names for the box, from the public settlements file, once it is focused
+  $("st-town-q").addEventListener("focus", () => {
+    if ($("st-towns").childElementCount) return;
+    fetch("/static/data/settlements.json").then((r) => r.json()).then((d) => {
+      $("st-towns").innerHTML = d.n.filter((x) => x[4] >= 2000).map((x) => `<option value="${esc(x[0])}">`).join("");
+    }).catch(() => {});
+  }, { once: true });
+  $("st-file").onclick = () => { $("file-card").scrollIntoView({ block: "start", behavior: "smooth" }); $("file").focus({ preventScroll: true }); };
 }
 
 // phones: a pill "לתוצאה ↓" while the result sits below what the panel shows

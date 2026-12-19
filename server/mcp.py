@@ -360,7 +360,7 @@ def _call_tool(name, args, base):
     if name == "list_sources":
         return analysis.describe_sources()
     if name == "list_recipes":
-        return [{k: r[k] for k in ("id", "title", "about", "params") if k in r} | ({"needs": "bbox or polygon"} if r.get("area") else {}) for r in analysis.RECIPES]
+        return [{k: r[k] for k in ("id", "title", "about", "params") if k in r} | ({"needs": "bbox or polygon"} if r.get("area") == "required" else {}) for r in analysis.RECIPES]
     if name == "run_recipe":
         bbox, poly = args.get("bbox"), args.get("polygon")
         area = {"bbox": bbox} if bbox else {"polygon": poly} if poly else None

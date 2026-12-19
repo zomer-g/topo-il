@@ -636,6 +636,7 @@ def _steps(steps, t0, cap):
         raise RecipeError("השלב הראשון הוא source")
     tb, grouped = None, False
     ordered = None                        # the label of the field the rows were last sorted by
+    counts = []                           # rows left after each step, for the builder's step lines
     for i, st in enumerate(steps, 1):
         if time.time() - t0 > MAX_SECONDS:
             raise RecipeError("הניתוח ארוך מדי")
@@ -751,6 +752,7 @@ def _steps(steps, t0, cap):
                 pos = {fold(x) if isinstance(x, str) else x: k for k, x in enumerate(order)}
                 key = lambda r: pos.get(fold(r.get(f)) if isinstance(r.get(f), str) else r.get(f), len(pos))
                 tb.rows.sort(key=key, reverse=desc)
+                counts.append(len(tb.rows))
                 continue
             has = [r for r in tb.rows if r.get(f) not in (None, "")]
             none = [r for r in tb.rows if r.get(f) in (None, "")]
@@ -771,6 +773,7 @@ def _steps(steps, t0, cap):
             tb.fields = {f: tb.fields[f] for f in keep}
         else:
             raise RecipeError(f"שלב {i}: אין פעולה {op}. יש: source, filter, within, group, join, near, ratio, sort, limit, select")
+        counts.append(len(tb.rows))
     total = len(tb.rows)
     # a result over the cap: the top rows when they were sorted, else rows spread evenly over the
     # whole result, never the first ones in the source's order (they often lie in one region)
@@ -788,7 +791,7 @@ def _steps(steps, t0, cap):
                   "properties": {**clean[k], "_i": k}} for k, r in enumerate(rows) if r.get("lng") is not None]
         geo = {"type": "FeatureCollection", "features": feats}
     out = {"columns": cols, "rows": clean, "geo": geo, "credits": tb.credits, "n": total,
-           "truncated": total > len(rows), "ms": int((time.time() - t0) * 1000)}
+           "truncated": total > len(rows), "ms": int((time.time() - t0) * 1000), "counts": counts}
     if out["truncated"]:
         out["pick"] = pick                # how the rows shown were chosen: spread, or top by `pick_by`
         if ordered:
@@ -1029,6 +1032,12 @@ RECIPES = [
         "show": {"value": "items", "size": "items", "chart": "bar"},
     },
     {
+        "id": "town_profile", "title": "תמונת יישוב",
+        "about": "יישוב אחד במבט אחד: כמה מסגרות רווחה, בתי ספר ופסקי דין יש בו, כמה מקומות ותלמידים, ואיך זה לכל 1,000 תושבים לעומת כל הארץ. בתי הספר נספרים לפי הרשות.",
+        "params": {"town": {"label": "יישוב", "type": "text", "default": "חיפה"}}, "area": "none",
+        "show": {"value": "per_1000", "size": "items", "chart": "bar"},
+    },
+    {
         "id": "welfare_by_type", "title": "מסגרות רווחה לפי סוג",
         "about": "כמה מסגרות ומקומות יש מכל סוג, בכל הארץ או ביישוב אחד, לכל קהל או לאחד.",
         "params": {"town": {"label": "יישוב (ריק: כל הארץ)", "type": "text", "default": ""},
@@ -1210,10 +1219,57 @@ def area_profile(area):
             "n": len(rows), "truncated": False, "ms": int((time.time() - t0) * 1000), "styled": True, "legend": legend}
 
 
+TOWN_SRC = [  # source, its town field, Hebrew name, what to add up, its label, map colour
+    ("welfare", "town", "מסגרות רווחה", "capacity", "מקומות", "#c2185b"),
+    ("schools", "authority", "בתי ספר", "pupils", "תלמידים", "#2e86c1"),
+    ("verdicts", "town", "פסקי דין של המפקחים", None, None, "#8e5a00"),
+]
+
+
+def town_profile(typed):
+    """One town at a glance, for the staff of a local authority: per source how many items and how
+    much (places, pupils), per 1,000 residents, and the same rate for the whole country."""
+    t0 = time.time()
+    if not str(typed or "").strip():
+        raise RecipeError("כתבו שם של יישוב")
+    town, note = town_match("settlements", typed)
+    pops = {_tkey(r["town"]): r["population"] for r in source_rows("settlements")[0] if r.get("population")}
+    country = sum(pops.values()) or 1
+    pop = pops.get(_tkey(town)) or 0
+    k = _tkey(town)
+    rows, feats, legend, credits = [], [], [], [source_def("settlements")["credit"]]
+    for sid, tf, name, field, flabel, col in TOWN_SRC:
+        src = source_rows(sid)[0]
+        mine = [r for r in src if _tkey(r.get(tf)) == k]
+        total = sum(_num(r.get(field)) or 0 for r in mine) if field else None
+        all_n = len(src)
+        rows.append({"source": name, "items": len(mine), "amount": total, "amount_of": flabel,
+                     "per_1000": round(len(mine) * 1000 / pop, 2) if pop else None,
+                     "country_1000": round(all_n * 1000 / country, 2)})
+        pts = [r for r in mine if r.get("lng") is not None]
+        for r in pts:
+            feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(r["lng"], 5), round(r["lat"], 5)]},
+                          "properties": {"source": name, "name": str(r.get("name") or r.get("subject") or "")[:40], "_c": col, "_r": 5}})
+        legend.append({"label": name, "color": col, "n": len(mine), "drawn": len(pts)})
+        credits.append(source_def(sid)["credit"])
+    cols = [{"id": "source", "type": T, "label": "מקור"}, {"id": "items", "type": N, "label": "ביישוב"},
+            {"id": "per_1000", "type": N, "label": "לכל 1,000 תושבים"}, {"id": "country_1000", "type": N, "label": "בכל הארץ, לכל 1,000"},
+            {"id": "amount", "type": N, "label": "סכום"}, {"id": "amount_of", "type": T, "label": "מה נסכם"}]
+    out = {"columns": cols, "rows": rows, "geo": {"type": "FeatureCollection", "features": feats}, "credits": credits,
+           "n": len(rows), "truncated": False, "ms": int((time.time() - t0) * 1000), "styled": True, "legend": legend,
+           "town": town, "population": pop}
+    out["note"] = "; ".join(x for x in (note, f"{pop:,} תושבים" if pop else "אין נתון אוכלוסייה") if x)
+    return out
+
+
 def run_recipe(rid, params=None, area=None):
     meta = next((r for r in RECIPES if r["id"] == rid), None)
     if not meta:
         raise RecipeError(f"אין מתכון בשם {rid}")
+    if rid == "town_profile":
+        out = town_profile((params or {}).get("town"))
+        out["recipe"] = {"id": rid, "title": f"{meta['title']}: {out['town']}", "show": meta["show"]}
+        return out
     if rid == "area_profile":
         out = area_profile(area)
         out["recipe"] = {"id": rid, "title": meta["title"], "show": meta["show"], "steps": [dict(area, op="within")]}
