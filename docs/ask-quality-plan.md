@@ -1,0 +1,102 @@
+# The free question: quality plan (2026-12-19)
+
+Guy's request: look at the free question ("שאלה חופשית") of the analysis workspace as a search over a large body of data, and make it both better and much wider. This note has the findings (with the failures reproduced), the changes made on branch `claude/ask-quality-3631a6` (server side only), and what is left, ranked by expected gain.
+
+How it was looked at: the code (`server/ask.py`, `server/ask_bench.py`, `server/analysis.py`, `server/overtab.py`), OVER's live catalogue (1,921 layers on 2026-12-19) and geo-info, and the engine run locally. There is no DeepSeek key on this machine (the secret is only on xhostd), so no model was called. The model loop was tested with a scripted fake model. The benchmark has to be run by an admin on the site ("הרצת המבחן"). The production logs of the last day hold no benchmark run, so there is no measured "before" number.
+
+## 1. Findings
+
+### F1. Layer search misses most ways people write a subject (reproduced)
+`overtab.search` kept a layer only when every query word was a substring of its title, credit or owner. Hebrew forms and English found nothing:
+
+| Query | Before | After (top hit) |
+|---|---|---|
+| בית מרקחת | 0 | בתי מרקחת, משרד הבריאות (6,844) |
+| תחנת אוטובוס | 0 | תחנות אוטובוס, משרד התחבורה (66,325) |
+| בית חולים | 0 | בתי חולים |
+| שמורת טבע | 0 | שמורות טבע וגנים לאומיים |
+| גן ילדים | 1 (רמת גן only) | גני ילדים (11,149, national) |
+| pharmacy, schools, bus stops | 0 | the same layers as in Hebrew |
+| osm | 0 (the prompt told the model to use osm_* layers) | the 14 OpenStreetMap layers |
+| גבולות רשויות | 1 (drainage authorities) | רשויות מקומיות (410) |
+| מוסדות חינוך | 13, without the national one first | קואורדינטות מוסדות החינוך (28,312) |
+
+Also: results were ordered by size only, a city's layer looked the same as a national one, the same layer published twice showed twice, and `too_big` was dropped before it reached the model.
+
+### F2. The model compared candidates blind
+`search_over_layers` returned id, title, rows and publisher only. To know whether a layer has a town field, a type field or areas, the model had to call `describe_over_layer` per candidate, a round each, out of 7 rounds.
+
+### F3. "Per capita by authority" on a large OVER layer could not be built (reproduced)
+The most common real question ("how many X per 1,000 residents in each town") needs: the OVER layer, its town (join_within the authority boundaries when it has no town field), a group, and our population table (`settlements`). The engine refused every form of it:
+- With join_within: OVER's engine does not know our `settlements`, so the recipe ran locally, where join_within does not exist: "חיבור מרחבי (שיוך לשטח) רץ בגרסאות לעם ... כרגע הוא לא זמין."
+- With the layer's own town field on a layer over 30,000 rows (all three national bus stop layers, clinics 63,130, antennas 34,049): "בשכבה 34,417 שורות, והניתוח קורא עד 30,000."
+
+### F4. The prompt gave no method
+No worked examples, no guide by question type (count per town, per capita, near, trend, top N, comparison), no names of the layers almost every question needs (the authority boundaries, statistical areas with population), and wrong hints ("osm_health" while search could not find "osm").
+
+### F5. Answers that find nothing were accepted
+Only a recipe that raised an error got a fix round. A recipe with a wrong filter value runs and returns 0 rows, and went to the person as it was.
+
+### F6. Weak tools for values
+`describe_over_layer` hid OVER's kinds (category or free text, distinct counts), so the model could not tell which fields have a small set of values. `field_values` had no way to look for a value in a field with many values ("too many distinct values; use contains", but no contains).
+
+### F7. One narrow answer, no conversation
+The answer was a title and one line of explanation. No assumptions the person could change, no list of the layers used, no alternatives when the choice of layer matters, no question back when the request is unclear, and no way to refine the last analysis ("now only in the north", "per 1,000 children instead").
+
+### F8. Engine gaps that limit questions (not fixed here)
+- `join` brings the first matching row, never an aggregate: "schools per kindergarten in each town" (two counts per town) cannot be expressed.
+- No year-of-a-date: a trend works only where a layer has a year field.
+- near against a layer over 30,000 rows is impossible (all national bus stop layers), since OVER does not run near yet.
+
+### F9. The benchmark tested the easy part
+17 cases, 14 on built-in sources, 3 on OVER layers, none on per capita of an OVER layer, trends, top N on OVER, areas of statistical units, or English beyond one case.
+
+## 2. Changes made (ranked by expected gain)
+
+1. **Layer search (`overtab.search`, used by the free question, the builder's layer search and the MCP).** Word-start matching plus a skeleton match: prefixes ו ה ב ל מ ש כ dropped from query words, plural endings, a last ת / ה, a few irregular forms (בית / בתי, גן / גני, תכנית / תוכנית), the title's own article; synonym groups (`SYN`, about 50, Hebrew and English: pharmacy, bus stops, schools, elderly / ותיקים / קשישים, authorities / גבולות שיפוט, osm / OpenStreetMap ...); ids and source names searched too; partial matches (all words but one, for 3+ words) after full ones, marked; full matches ordered national first, then size; duplicates (same title and rows) and "(שכבה N)" / DEMO / CSV copies pushed down; every hit says `scope` (national or one city) and `match`. Fixes F1. Expected: the largest single gain, since a question that does not find its layer cannot be answered at all.
+2. **Split run (`analysis._run_split`).** A recipe that starts with join_within or a layer over 30,000 rows and goes on to a join with our own data (population) or near now runs its first part at OVER and the rest here on OVER's answer (up to 2,000 rows, so group first; a clear Hebrew error otherwise). Tested with a mocked OVER answer. Fixes F3 for "per capita by authority" of any layer size. Needs OVER's engine (the key on xhostd), as join_within always did.
+3. **Prompt (`ask._system`).** Sections: the engine, where it runs and its limits (OVER vs here, 30,000, 2,000, the split), the data (built-in sources with values, plus "anchor" layers resolved from the catalogue every 6 h with their fields: authority boundaries, Judea and Samaria settlements, statistical areas 2022 with population, socio-economic index, neighbourhoods), a guide by question type, the process (plan, search with several wordings, describe, check values, test up to 3 times), the map hints, the answer format, and **six worked examples** that run (welfare per capita, bus stops per capita by the layer's own town field, shelters per authority by join_within, statistical areas without a kindergarten in 500 m, accidents per year, nearest pharmacy). An example whose layer left the catalogue, or that needs OVER's engine when it is off, is left out. Fixes F4.
+4. **Tools.** `search_over_layers` takes up to 3 wordings at once and returns, for the best 6 candidates, geometry and main fields with kinds and distinct counts (OVER's geo-info read in parallel, cached 6 h; about 0.7 s warm), so one round compares candidates (F2). `describe_over_layer` returns kinds (category, text, number, date) and distinct counts, without empty fields. `field_values` takes `contains`. `test_recipe` returns warnings: a column the recipe made that came out empty (a join whose names did not match) or the same in every row, and a note when the result is over 2,000 rows (F6).
+5. **Process (`ask._ask`).** A final recipe that runs but returns 0 rows gets the same fix round as one that fails (F5); 9 rounds (was 7), 3 tests (was 2), 6 tool calls at once (was 4), 2,400 output tokens (was 1,800); a thinking model's `reasoning_content` is passed back within the turn, so `ASK_MODEL=deepseek-reasoner` can be tried without code changes.
+6. **Richer answer (F7).** `assumptions` (up to 5, Hebrew, each a choice the person may change), `alternatives` (up to 2 other recipes, each run on the server and dropped when it fails or finds nothing), `layers` (the sources used, with title, publisher and rows), `clarify` (a question back, with a best-guess recipe still given). The page ignores them until the UX work shows them (section 4).
+7. **Follow-up questions.** `POST /api/analysis/ask` takes `prev: {title, steps}` (checked, up to 8 KB of steps); the model is told the question refines that analysis. Nothing is stored; the page has to send it (section 4).
+8. **Progress.** The job answers `stage` and `stage_text` while it runs (מחפשים שכבות, קוראים את השדות, בודקים ערכים, מנסים את המתכון, בודקים את התשובה), for phase 2.4 of `docs/analysis-ux-plan.md`.
+9. **Benchmark.** 19 new cases (36 in all), each tagged with a `field` (welfare, education, law, planning, transport, health, environment, other): shelters by authority and per capita, bus stops and pharmacies per capita (one in English), kindergartens by town, statistical areas far from a kindergarten, elementary schools far from a pharmacy, pharmacies within 1 km of elderly frames, accidents by year and top 10 towns, antennas by company, welfare places in Jerusalem by type, top 20 authorities by pupils, class size by stream, verdicts since 2020 and by office, socio-economic cluster by town, statistical areas with many toddlers, and a question about a private person (no recipe). A run also records the assumptions, the number of alternatives and the layers used.
+
+## 3. Cost
+
+DeepSeek prices (the `ASK_PRICE_*` defaults): 0.028 / 0.28 / 0.42 US dollars per million tokens (cached input, other input, output). The system prompt grew from about 6,900 to about 16,000 characters with OVER's engine on (14,400 without it), roughly 2,500 to 5,500 tokens. It is the same for every question, so after the first call it is read from DeepSeek's cache at a tenth of the price.
+
+A call with 9,000 input tokens (8,000 cached) and 400 output tokens costs about 0.0025 ₪. A question takes 4 to 9 calls, so it costs about 0.01 to 0.04 ₪, against 0.01 to 0.03 before. The personal cap of 0.5 ₪ still covers about 15 to 40 questions. One benchmark run of 36 cases costs about 1 ₪ and takes 30 to 50 minutes.
+
+## 4. What to show people (for the page, not changed here)
+
+These are for the UX session (phase 2.4 of `docs/analysis-ux-plan.md`):
+- **Stages instead of seconds:** the job's `stage_text`.
+- **An answer card above the result:**
+  - The question, `explain`, and the steps as sentences.
+  - "הנחות" (assumptions) as chips. A click opens that step in the builder, or asks again with the change ("במקום 500 מטר, 1,000").
+  - "שכבות שנבחרו" (layers chosen): the `layers` with publisher and rows, and a link to each on the map.
+  - `alternatives` as "גם אפשר:" buttons that open that recipe.
+  - `clarify` as a short question with a reply box. The reply goes back with `prev`.
+- **Follow-up:** a box "לשנות את הניתוח הזה" that sends the question with `prev` (the recipe shown).
+- **Example questions by field:** chips grouped by `field` (welfare, education, law, planning, transport, health, environment), taken from benchmark cases that pass (`GET /api/analysis/ask/bench` lists them with their field). This needs Guy's answer to open question 8 of the UX plan. Suggested first chips:
+  - welfare: כמה מסגרות לקשישים יש לכל 1,000 תושבים בכל יישוב?
+  - education: אילו אזורים סטטיסטיים רחוקים יותר מ-800 מטר מגן הילדים הקרוב?
+  - law: באילו יישובים ניתנו הכי הרבה פסקי דין של המפקחים מאז 2020?
+  - planning: באילו רשויות יש הכי מעט מקלטים לכל 1,000 תושבים?
+  - transport: איך השתנה מספר תאונות הדרכים משנה לשנה?
+  - health: אילו בתי ספר יסודיים נמצאים יותר משני קילומטרים מבית המרקחת הקרוב?
+  - environment: כמה אנטנות סלולריות פעילות יש לכל חברה?
+- **A one-line hint of what can be asked:** "לפי יישוב, לכל 1,000 תושבים, בקרבת, לאורך השנים, 10 הגבוהים".
+
+## 5. Next, ranked by gain
+
+1. **Run the benchmark on the site** (an admin, "הרצת המבחן") before and after this branch is deployed. Add a case for every real question that fails.
+2. **A count join in the engine** (`join_count` or `near` by key: the number of rows of another source per town), so two layers can be compared per town ("schools per kindergarten", "frames per school"). Today the most common question that still cannot be built.
+3. **Ask OVER for a catalogue index:** per layer, a one-line summary, field names with kinds, and a few sample values, searchable by OVER (Hebrew stemming, its own synonyms). It would replace our in-memory matcher and let the model see sample values without a group query.
+4. **near at OVER** (OVER does not list `near` in `/api/analysis/ops` yet): near against layers over 30,000 rows (every national bus stop layer), and no copy of each layer here.
+5. **A year-of-a-date step** (or `group` by `year(field)`), for trends on layers with only dates (permits, plans, antennas).
+6. **Try `deepseek-reasoner`** (`ASK_MODEL`) on the benchmark: same price per token, more output tokens, often better plans. The loop already passes its reasoning back.
+7. **A planner round** only if the benchmark shows wrong layer choices after these changes: one cheap call that returns {unit, measure, layers to look for}, then the tool loop. Not done now, since the prompt's process section asks for the same and a round costs time.
+8. **Grow `SYN` from real misses:** log only the fact that a search found nothing (never the words), and review the benchmark's failures.

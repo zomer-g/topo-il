@@ -878,7 +878,8 @@ async def analysis_ask(request: Request):
     except ValueError:
         raise HTTPException(400, "JSON לא תקין")
     try:
-        jid = ask.start(u["email"], body.get("q"))
+        # prev: the analysis on the page when the question refines it ({"title", "steps"}, checked in ask._prev)
+        jid = ask.start(u["email"], body.get("q"), prev=body.get("prev") if isinstance(body, dict) else None)
     except ask.AskError as e:
         raise HTTPException(400, str(e))
     return JSONResponse({"job": jid}, status_code=202, headers=NOSTORE)

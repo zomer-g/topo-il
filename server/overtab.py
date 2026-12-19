@@ -232,20 +232,231 @@ def catalogue():
         return _cat["rows"]
 
 
+# ── finding layers: loose Hebrew matching, synonyms, partial matches ─────────
+# OVER's titles are plain Hebrew phrases ("בתי מרקחת, משרד הבריאות"), while people and the model
+# write other forms of the same words ("בית מרקחת", "תחנת אוטובוס", "pharmacy"). A query word
+# matches a title word when they are the same after dropping a one- or two-letter prefix
+# (ו ה ב ל מ ש כ), the plural ending and the vowel letters ו / י (`_skel`); groups of words
+# that mean the same (`SYN`) are tried in place of each other.
+
+_FINAL = str.maketrans("ךםןףץ", "כמנפצ")
+_PFX = "ובלמהשכ"
+SYN = [
+    ["מרקחת", "pharmacy", "pharmacies", "רוקחות"],
+    ["אוטובוס", "bus", "תחבורה ציבורית"],
+    ["תחנות אוטובוס", "bus stops", "תחנות תחבורה ציבורית"],
+    ["בתי ספר", "schools", "school", "מוסדות חינוך"],
+    ["גני ילדים", "kindergartens", "kindergarten"],
+    ["בתי חולים", "hospitals", "hospital"],
+    ["מרפאות", "clinics", "clinic", "קופות חולים", "קופת חולים"],
+    ["פארקים", "parks", "park", "גינות", "גנים ציבוריים"],
+    ["מקלטים", "shelters", "shelter", "מרחב מוגן", "מרחבים מוגנים"],
+    ["ותיקים", "קשישים", "זקנים", "elderly", "גיל הזהב"],
+    ["רשויות מקומיות", "גבולות רשויות", "גבולות רשויות מקומיות", "רשויות", "עיריות", "מועצות", "municipalities", "authorities", "גבולות שיפוט", "שטח שיפוט"],
+    ["אזורים סטטיסטיים", "אזור סטטיסטי", "statistical areas", "אס\"ס"],
+    ["שכונות", "neighbourhoods", "neighborhoods", "שכונה"],
+    ["יישובים", "ישובים", "settlements", "towns"],
+    ["תאונות", "accidents", "תאונות דרכים"],
+    ["אנטנות", "antennas", "סלולריות", "קרינה"],
+    ["רעש", "noise"],
+    ["עצים", "trees"],
+    ["חניונים", "parking", "חניה", "חנייה"],
+    ["בתי כנסת", "synagogues", "מקומות תפילה"],
+    ["מסגדים", "mosques", "מקומות תפילה"],
+    ["כנסיות", "churches", "מקומות תפילה"],
+    ["openstreetmap", "osm"],
+    ["תכניות", "תב\"ע", "plans", "תוכניות בניין עיר"],
+    ["אוכלוסייה", "אוכלוסיה", "תושבים", "population"],
+    ["פשיעה", "crime", "עבירות"],
+    ["עסקאות", "מחירי דירות", "נדל\"ן", "נדלן", "real estate"],
+    ["מים", "water"],
+    ["כיבוי", "כבאות", "שריפות", "fire"],
+    ["כבישים", "roads"],
+    ["רכבת", "railway", "train", "מסילות"],
+    ["ספורט", "sport", "מתקני ספורט"],
+    ["ספריות", "libraries", "library"],
+    ["מתנ\"סים", "מתנסים", "community centers", "מרכזים קהילתיים"],
+    ["חנויות", "shops"],
+    ["מסעדות", "restaurants", "בתי קפה"],
+    ["רווחה", "welfare"],
+    ["תיירות", "tourism", "מלונות", "hotels", "אכסון"],
+    ["זיהום", "pollution", "מזהמים"],
+    ["אסבסט", "asbestos"],
+    ["שמורות טבע", "nature reserves", "גנים לאומיים", "שטחים פתוחים"],
+    ["נחלים", "streams", "rivers", "ערוצים"],
+    ["חקלאות", "agriculture", "חקלאי"],
+    ["תעסוקה", "employment", "אזורי תעשייה"],
+    ["מדד חברתי כלכלי", "אשכול חברתי כלכלי", "socio economic", "socioeconomic", "סוציו אקונומי"],
+    ["דיור ציבורי", "public housing", "עמידר", "עמיגור"],
+    ["התחדשות עירונית", "urban renewal", "פינוי בינוי", "תמ\"א 38"],
+]
+
+
+_IRREG = {"בית": "בתי", "גן": "גני", "עיר": "ערי", "ערים": "ערי", "בתים": "בתי", "גנים": "גני", "שדה": "שדות",
+          "קריה": "קריות", "מקום": "מקומות", "מוסד": "מוסדות", "רחוב": "רחובות", "ישוב": "יישוב", "ישובים": "יישוב",
+          "יישובים": "יישוב", "תכנית": "תוכנית", "תכניות": "תוכנית", "תוכניות": "תוכנית"}
+
+
+def _skel(w):
+    """A word's skeleton for loose matching: final letters as plain ones, a few irregular forms
+    (בית / בתי, גן / גני), the plural ending and a last ת / ה dropped (תחנת, תחנה, תחנות -> תחנ;
+    שמורת, שמורות -> שמור; רשות, רשויות -> רשו)."""
+    w = _IRREG.get(w, w).translate(_FINAL)
+    if re.fullmatch(r"[a-z0-9]+", w):
+        return w[:-1] if len(w) > 4 and w.endswith("s") else w
+    for suf in ("יות", "ים", "ות"):
+        if w.endswith(suf) and len(w) - len(suf) >= 2:
+            w = w[:-len(suf)]
+            break
+    if len(w) > 3 and w[-1] in "תה":
+        w = w[:-1]
+    return w
+
+
+def _forms(w):
+    """The skeletons a query word may stand for: itself, and without one or two prefix letters
+    (במרפאות, והשכונות)."""
+    out = {_skel(w)}
+    if len(w) >= 4 and w[0] in _PFX:
+        out.add(_skel(w[1:]))
+        if len(w) >= 5 and w[1] in _PFX:
+            out.add(_skel(w[2:]))
+    return out
+
+
+_idx = {"rows": None, "sk": {}}
+
+
+def _row_index(rows):
+    """Per catalogue row: its folded text and the skeletons of its words (built once per catalogue)."""
+    if _idx["rows"] is not rows:
+        sk = {}
+        for r in rows:
+            hay = _fold(" ".join(str(r.get(k) or "") for k in ("title", "credit", "owner", "org", "id", "src")))
+            hay = hay.replace("_", " ").replace("/", " ").replace(".", " ")
+            s = set()
+            for w in hay.split():
+                s.add(_skel(w))
+                if (len(w) >= 4 and w[0] in "הו") or (len(w) >= 5 and w[0] in "לב"):
+                    s.add(_skel(w[1:]))                # a title's own article or prefix: החינוך, לקשיש
+            sk[r["id"]] = (" " + hay + " ", s)
+        _idx.update(rows=rows, sk=sk)
+    return _idx["sk"]
+
+
+def _variants(q):
+    """The query and its forms with a synonym in place of a phrase of SYN (up to 12)."""
+    f = " " + _fold(q) + " "
+    out = [f.strip()]
+    for grp in SYN:
+        fg = [_fold(p) for p in grp]
+        for p in sorted(fg, key=len, reverse=True):
+            if f" {p} " in f:
+                for o in fg:
+                    if o != p:
+                        v = re.sub(r"\s+", " ", f.replace(f" {p} ", f" {o} ")).strip()
+                        if v not in out:
+                            out.append(v)
+                break
+    return out[:12]
+
+
+def _word_hit(w, hay, sk):
+    """A query word is in a layer's text: at the start of a word there, or the same skeleton."""
+    return (len(w) >= 3 and f" {w}" in hay) or f" {w} " in hay or bool(_forms(w) & sk)
+
+
+_DUP = re.compile(r"\(שכבה \d+\)|^DEMO|^MVT|\bCSV\b|\bITM\b", re.I)
+_CITY = re.compile(r"עיריית|עירית|מועצה מקומית|מועצה אזורית|מועצת|municipality|^beer-sheva$", re.I)
+
+
+def scope(r):
+    """"city" for a layer of one municipality or council, else "national" (as far as its title,
+    credit and owner tell)."""
+    return "city" if _CITY.search(" ".join(str(r.get(k) or "") for k in ("title", "credit", "owner", "org"))) else "national"
+
+
 def search(q, limit=20):
-    """Tables whose title, credit or owner hold every word of q, the largest first."""
-    words = [w for w in _fold(q).split() if w][:8]
-    out = []
-    for r in catalogue():
+    """Layers matching q, best first. Every word of q (or of a synonym form) in the title, credit,
+    owner or id comes first, the largest layers first; then, when those are few, layers that hold
+    most of the words (`match: "part"`). Each hit says its rows, whether it is one city's layer
+    (`scope`) and, when layers are read here, whether it is too big to read."""
+    rows = catalogue()
+    sk = _row_index(rows)
+    best = {}
+    for vi, v in enumerate(_variants(q)):
+        words = [w for w in v.split() if w][:8]
+        if not words:
+            continue
+        for r in rows:
+            hay, s = sk[r["id"]]
+            hit = sum(1 for w in words if _word_hit(w, hay, s))
+            if not hit:
+                continue
+            full = hit == len(words)
+            if not full and (len(words) < 3 or hit < len(words) - 1):
+                continue
+            score = (2 if full else hit / len(words)) - (0.1 if vi else 0)
+            if score > best.get(r["id"], (-1, None))[0]:
+                best[r["id"]] = (score, r)
+    cap = None if remote_ok() else MAX_ROWS
+    seen, out = set(), []
+    order = sorted(best.values(), key=lambda x: (
+        0 if x[0] >= 1.5 else 1,                           # all words first
+        -round(x[0], 2) if x[0] < 1.5 else 0,
+        1 if _DUP.search(str(x[1].get("title") or "")) else 0,
+        1 if scope(x[1]) == "city" else 0,                 # a national layer before one city's
+        0 if cap is None or (x[1].get("n") or 0) <= cap else 1,
+        -(x[1].get("n") or 0)))
+    for score, r in order:
         if blocked(r):
             continue
-        hay = " " + _fold(" ".join(str(r.get(k) or "") for k in ("title", "credit", "owner", "org"))) + " "
-        if all(w in hay for w in words):
-            out.append(r)
-    cap = None if remote_ok() else MAX_ROWS
-    out.sort(key=lambda r: (-(r.get("n") or 0) if cap is None or (r.get("n") or 0) <= cap else 1e12, str(r.get("title"))))
-    return [{"id": r["id"], "title": title(r), "credit": r.get("credit") or r.get("owner"), "n": r.get("n"),
-             "too_big": cap is not None and (r.get("n") or 0) > cap} for r in out[:max(1, min(int(limit), 50))]]
+        key = _fold(title(r)) + "|" + str(r.get("n"))
+        if key in seen:                                    # the same layer published twice
+            continue
+        seen.add(key)
+        out.append({"id": r["id"], "title": title(r), "credit": r.get("credit") or r.get("owner"), "n": r.get("n"),
+                    "scope": scope(r), "match": "all" if score >= 1.5 else "part",
+                    "too_big": cap is not None and (r.get("n") or 0) > cap})
+        if len(out) >= max(1, min(int(limit), 50)):
+            break
+    return out
+
+
+def peek(ids, timeout=8.0, fields=14):
+    """A short look at several layers at once (geo-info in parallel, cached 6 h): geometry and the
+    most useful fields, so candidates can be compared without describing each in turn.
+    -> {id: {"geometry", "fields": ["col: label (kind, n values)"]}}; a layer that does not answer
+    in time is left out."""
+    import concurrent.futures as cf
+    out = {}
+
+    def one(t):
+        r, d = info(t)
+        kinds = d.get("kinds") if isinstance(d.get("kinds"), dict) else {}
+        labels = d.get("labels") if isinstance(d.get("labels"), dict) else {}
+        fs = []
+        for k in (d.get("props") or [])[:200]:
+            if not isinstance(k, str) or SKIP_COL.search(k) or re.search(r"(^|_)(id|objectid|fid|osm_id|osm_type|shape_(area|len|leng))$", k, re.I):
+                continue
+            kd = kinds.get(k) if isinstance(kinds.get(k), dict) else {}
+            if kd.get("k") == "empty":
+                continue
+            fs.append(f"{k}: {str(labels.get(k) or k)[:40]} ({kd.get('k') or 'text'}" + (f", {kd['nd']} values)" if kd.get("nd") is not None else ")"))
+        return {"geometry": str(d.get("gt") or ""), "fields": fs[:fields], **({"more_fields": len(fs) - fields} if len(fs) > fields else {})}
+
+    ex = cf.ThreadPoolExecutor(max_workers=6)
+    futs = {ex.submit(one, t): t for t in ids}
+    try:
+        for f in cf.as_completed(futs, timeout=timeout):
+            try:
+                out[futs[f]] = f.result()
+            except Exception:  # noqa: BLE001
+                pass
+    except cf.TimeoutError:
+        pass
+    ex.shutdown(wait=False, cancel_futures=True)
+    return out
 
 
 def meta(t):

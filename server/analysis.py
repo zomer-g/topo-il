@@ -603,6 +603,9 @@ def run(recipe, local=False, cap=MAX_OUT):
     remote = None if local else _run_over(recipe)
     if remote is not None:
         return remote
+    split = None if local else _run_split(steps, cap)
+    if split is not None:
+        return split
     if any(st.get("op") == "join_within" for st in steps):
         raise RecipeError("חיבור מרחבי (שיוך לשטח) רץ בגרסאות לעם, ורק כשהמקור והשטחים הם שכבות משם. כרגע הוא לא זמין.")
     overs = {st.get("from") for st in steps if isinstance(st, dict) and st.get("op") in ("source", "join", "near")
@@ -631,10 +634,88 @@ def run(recipe, local=False, cap=MAX_OUT):
         _clock.end = prev
 
 
-def _steps(steps, t0, cap):
-    if not isinstance(steps[0], dict) or steps[0].get("op") != "source":
+def _split_at(steps):
+    """Where a recipe on an OVER layer stops being something OVER can run: the index of the first
+    step that joins or measures against our own datasets, or that OVER does not know (near). None
+    when the whole recipe runs at OVER, or nothing before that step is worth running there."""
+    from . import overtab
+    known = overtab.remote_steps()
+    for k, st in enumerate(steps):
+        op = st.get("op")
+        if op not in known or (op in ("join", "near") and not _isover(st.get("from"))):
+            return k if k >= 2 else None
+    return None
+
+
+def _run_split(steps, cap):
+    """A recipe that starts with work only OVER can do (join_within, or a layer over the 30,000 rows
+    we may copy) and ends with steps only we can do (a join with our population table, near):
+    the first part runs at OVER, its result becomes a table here, and the rest runs on it.
+    None when the recipe is not of that shape. The part at OVER must give at most 2,000 rows
+    (group it there), since that is all OVER returns."""
+    from . import overtab
+    if not _isover(steps[0].get("from")) or not overtab.remote_ok():
+        return None
+    k = _split_at(steps)
+    if k is None:
+        return None
+    head, tail = steps[:k], steps[k:]
+    try:
+        big = (overtab.meta(str(steps[0]["from"])[5:]).get("n") or 0) > MAX_IN
+    except overtab.OverError as e:
+        raise RecipeError(str(e))
+    if not (any(st.get("op") == "join_within" for st in head) or big):
+        return None
+    if any(st.get("op") == "join_within" for st in tail):
+        raise RecipeError("שיוך לשטח (join_within) צריך לבוא לפני שלבים שרצים כאן (חיבור למקור מובנה, קרבה)")
+    out = _run_over({"steps": head})
+    if out is None:
+        return None
+    if out.get("truncated") or (out.get("n") or 0) > MAX_OUT:
+        raise RecipeError(f"החלק שרץ בגרסאות לעם החזיר {out.get('n'):,} שורות, ואפשר להמשיך כאן עד {MAX_OUT:,}. "
+                          "קבצו (group) לפני שלב החיבור או הקרבה, למשל לפי יישוב.")
+    t0 = time.time()
+    prev, _clock.end = getattr(_clock, "end", None), t0 + MAX_SECONDS
+    try:
+        res = _steps(tail, t0, cap, tb=_remote_table(out))
+    finally:
+        _clock.end = prev
+    res["engine"] = "split"
+    res["split_at"] = k
+    return res
+
+
+def _remote_table(out):
+    """OVER's answer (columns, rows, geo) as a Table for the steps that follow here."""
+    fields = {}
+    for c in out.get("columns") or []:
+        if isinstance(c, dict) and isinstance(c.get("id"), str):
+            fields[c["id"]] = (N if c.get("type") == "number" else T, str(c.get("label") or c["id"])[:80])
+    rows = [dict(r) for r in (out.get("rows") or []) if isinstance(r, dict)]
+    for f in (out.get("geo") or {}).get("features") or []:
+        p, g = f.get("properties") or {}, f.get("geometry") or {}
+        i = p.get("_i")
+        if not isinstance(i, int) or not 0 <= i < len(rows):
+            continue
+        if g.get("type") == "Point":
+            c = g.get("coordinates") or []
+            if len(c) >= 2:
+                rows[i]["lng"], rows[i]["lat"] = c[0], c[1]
+        elif g.get("type") in ("Polygon", "MultiPolygon"):
+            from . import overtab
+            x, y = overtab._point(g)
+            if x is not None:
+                rows[i]["lng"], rows[i]["lat"], rows[i]["_g"] = x, y, g
+    if any(r.get("lng") is not None for r in rows):
+        fields["lng"], fields["lat"] = (N, "קו אורך"), (N, "קו רוחב")
+    return Table(rows, fields, list(out.get("credits") or []))
+
+
+def _steps(steps, t0, cap, tb=None):
+    """Run the steps; tb: a table already made (the part of a split recipe that ran at OVER)."""
+    if tb is None and (not isinstance(steps[0], dict) or steps[0].get("op") != "source"):
         raise RecipeError("השלב הראשון הוא source")
-    tb, grouped = None, False
+    grouped = tb is not None             # rows made at OVER are never the source layer itself
     ordered = None                        # the label of the field the rows were last sorted by
     counts = []                           # rows left after each step, for the builder's step lines
     for i, st in enumerate(steps, 1):

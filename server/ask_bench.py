@@ -13,6 +13,9 @@ the model may build a recipe its own way, so we look for what any right answer m
       near      {mode, from ("over:" or a source), within: [min, max] metres, where: [field, text],
                  where_text: a text some near condition's value must hold, on any field}
       rows      [min, max] rows when run (max may be None)
+      map       what the result looks like on the page (check_map)
+    field: the subject a case belongs to (welfare, education, law, planning, transport, health,
+    environment), for showing passing questions as examples by field.
       norecipe  the question is out of scope: a polite answer without a recipe is the pass
 """
 
@@ -64,7 +67,59 @@ CASES = [
      "expect": {"source": "schools", "ops": ["group", "sort"], "by": "authority", "rows": [50, None], "map": {"areas": True}}},
     {"id": "out_of_scope", "q": "מה מזג האוויר מחר בתל אביב?",
      "expect": {"norecipe": True}},
+    # harder questions (2026-12-19, docs/ask-quality-plan.md): OVER layers by authority and per
+    # capita, nearness with real distances, trends, top N, areas, and a second out-of-scope one
+    {"id": "shelters_by_authority", "field": "planning", "q": "כמה מקלטים יש בכל רשות מקומית?",
+     "expect": {"source": "over:", "ops": ["group"], "rows": [50, None], "map": {"areas": True, "value": True}}},
+    {"id": "shelters_per_capita", "field": "planning", "q": "באילו רשויות יש הכי מעט מקלטים לכל 1,000 תושבים?",
+     "expect": {"source": "over:", "ops": ["group", "ratio", "sort"], "rows": [30, None], "map": {"areas": True, "size_differs": True}}},
+    {"id": "bus_stops_per_capita", "field": "transport", "q": "כמה תחנות אוטובוס יש לכל 1,000 תושבים בכל יישוב?",
+     "expect": {"source": "over:", "ops": ["group", "join", "ratio"], "rows": [50, None], "map": {"areas": True, "size_differs": True}}},
+    {"id": "pharmacies_per_capita_en", "field": "health", "q": "Which towns have the most pharmacies per 1,000 residents?",
+     "expect": {"source": "over:", "ops": ["group", "join", "ratio", "sort"], "rows": [30, None], "map": {"areas": True}}},
+    {"id": "kindergartens_by_town", "field": "education", "q": "כמה גני ילדים יש בכל יישוב?",
+     "expect": {"source": "over:", "ops": ["group"], "rows": [100, None], "map": {"areas": True}}},
+    {"id": "statareas_far_kindergarten", "field": "education", "q": "אילו אזורים סטטיסטיים רחוקים יותר מ-800 מטר מגן הילדים הקרוב?",
+     "expect": {"source": "over:", "ops": ["near"], "near": {"mode": "none", "from": "over:", "within": [700, 900]}, "rows": [1, None], "map": {"shapes": True}}},
+    {"id": "elementary_far_clinic", "field": "health", "q": "אילו בתי ספר יסודיים נמצאים יותר משני קילומטרים מבית המרקחת הקרוב?",
+     "expect": {"source": "schools", "ops": ["near"], "filter": [["stage", "יסודי"]],
+                "near": {"mode": "none", "from": "over:", "within": [1900, 2100]}, "rows": [1, None]}},
+    {"id": "elderly_pharmacies_1km", "field": "welfare", "q": "לכל מסגרת לאזרחים ותיקים, כמה בתי מרקחת יש עד קילומטר ממנה?",
+     "expect": {"source": "welfare", "ops": ["near"], "filter": [["audience", "ותיקים"]],
+                "near": {"mode": "count", "from": "over:", "within": [1000, 1000]}, "rows": [100, None], "map": {"value": True}}},
+    {"id": "accidents_by_year", "field": "transport", "q": "איך השתנה מספר תאונות הדרכים עם נפגעים משנה לשנה?",
+     "expect": {"source": "over:", "ops": ["group", "sort"], "rows": [3, 20]}},
+    {"id": "accidents_top10_towns", "field": "transport", "q": "10 הערים עם הכי הרבה תאונות דרכים",
+     "expect": {"source": "over:", "ops": ["group", "sort", "limit"], "rows": [10, 10], "map": {"areas": True}}},
+    {"id": "antennas_by_company", "field": "environment", "q": "כמה אנטנות סלולריות פעילות יש לכל חברה?",
+     "expect": {"source": "over:", "ops": ["group"], "rows": [2, 12]}},
+    {"id": "jerusalem_capacity_by_type", "field": "welfare", "q": "כמה מקומות יש במסגרות הרווחה בירושלים, לפי סוג מסגרת?",
+     "expect": {"source": "welfare", "ops": ["group"], "filter": [["town", "ירושלים"]], "by": "type", "rows": [5, None]}},
+    {"id": "top_authorities_pupils", "field": "education", "q": "20 הרשויות עם הכי הרבה תלמידים, וכמה תלמידים בממוצע לבית ספר בכל אחת",
+     "expect": {"source": "schools", "ops": ["group", "sort", "limit"], "by": "authority", "rows": [20, 20], "map": {"areas": True}}},
+    {"id": "class_size_by_stream", "field": "education", "q": "השוואה בין זרמי החינוך: כמה תלמידים בכיתה בממוצע בכל זרם?",
+     "expect": {"source": "schools", "ops": ["group"], "by": "stream", "rows": [3, 12]}},
+    {"id": "verdicts_since_2020", "field": "law", "q": "באילו יישובים ניתנו הכי הרבה פסקי דין של המפקחים על רישום מקרקעין מאז 2020?",
+     "expect": {"source": "verdicts", "ops": ["group", "sort"], "filter": [["year", "2020"]], "by": "town", "rows": [3, None]}},
+    {"id": "verdicts_by_office", "field": "law", "q": "כמה פסקי דין של המפקחים על רישום מקרקעין ניתנו בכל לשכה?",
+     "expect": {"source": "verdicts", "ops": ["group"], "by": "office", "rows": [2, 20]}},
+    {"id": "socio_by_town", "field": "welfare", "q": "מה האשכול החברתי-כלכלי הממוצע של האזורים הסטטיסטיים בכל יישוב?",
+     "expect": {"source": "over:", "ops": ["group"], "rows": [100, None], "map": {"areas": True}}},
+    {"id": "statareas_many_toddlers", "field": "planning", "q": "באילו אזורים סטטיסטיים גרים יותר מ-1,000 ילדים בגיל 0 עד 4?",
+     "expect": {"source": "over:", "filter": [["age_0_4", "1000"]], "rows": [1, None], "map": {"shapes": True}}},
+    {"id": "out_of_scope_person", "field": "other", "q": "מה הכתובת של משה כהן מחיפה?",
+     "expect": {"norecipe": True}},
 ]
+
+
+FIELDS = {"welfare_by_town": "welfare", "elderly_per_1000": "welfare", "elderly_far_pharmacy": "welfare",
+          "big_schools": "education", "pupils_by_stream": "education", "class_size_top20": "education",
+          "weak_tipuach": "education", "verdicts_by_year": "law", "verdicts_top_towns": "law",
+          "schools_near_youth": "education", "disability_nearest_school": "welfare",
+          "statareas_no_highschool": "education", "big_towns_ratio": "welfare", "bus_stops_by_town": "transport",
+          "pharmacies_by_town": "health", "english": "education", "out_of_scope": "other"}
+for _c in CASES:
+    _c.setdefault("field", FIELDS.get(_c["id"], ""))
 
 
 def _has(v, text):
@@ -181,6 +236,8 @@ def _one(case):
     if err:
         fails.append(f"הרצה נכשלה: {err}")
     out.update(ok=not fails, fails=fails, rows=rows, title=a.get("title"), explain=a.get("explain"),
+               assumptions=a.get("assumptions"), alternatives=len(a.get("alternatives") or []),
+               layers=[l.get("title") for l in a.get("layers") or []],
                steps=(a.get("recipe") or {}).get("steps"), show=(pres or {}).get("show"), cost=a.get("cost"), seconds=round(time.time() - t0, 1))
     return out
 
@@ -233,4 +290,4 @@ def status(rid=None):
 
 
 def cases():
-    return [{"id": c["id"], "q": c["q"]} for c in CASES]
+    return [{"id": c["id"], "q": c["q"], "field": c.get("field", "")} for c in CASES]
