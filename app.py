@@ -240,7 +240,9 @@ def embed(request: Request):
         raise HTTPException(500, "embed page template changed")
     # an iframe sandboxed without allow-same-origin (WordPress does that to oEmbed it
     # discovers) runs at an opaque origin, where module scripts and workers fail: say so
-    html = html.replace('<meta name="robots"', '<script>if (self.origin === "null") document.documentElement.classList.add("embed-boxed");</script>\n<meta name="robots"', 1)
+    html = html.replace('<meta name="robots"', '<script>if (self.origin === "null") document.documentElement.classList.add("embed-boxed"); if (/[?&]bare=1(&|$)/.test(location.search)) document.documentElement.classList.add("sdk-bare");</script>\n<meta name="robots"', 1)
+    # "bare=1" (the SDK's chrome: false) hides our menu button and brand from the first
+    # paint, before hello arrives; embed.js then drops the key from the address
     # "tap=1": load the map only on a click (embed.js draws a still hillshade first), so a
     # page with many embeds, or one high on a busy page, costs a few tiles until used
     if request.query_params.get("tap") == "1":

@@ -29,6 +29,10 @@
       <p class="fine">השאלה מתורגמת לשלבים בבונה שלמטה, ואפשר לבדוק ולשנות כל שלב לפני שסומכים על התוצאה. <span id="ask-left" class="err"></span></p>
       <p id="ask-out" class="ask-out" role="status" aria-live="polite" hidden></p>
     </section>
+    <section class="card saved-card" id="saved" hidden>
+      <h2>הניתוחים שלי <span class="fine">(שמורים בדפדפן הזה בלבד)</span></h2>
+      <ul id="saved-list" class="saved"></ul>
+    </section>
     <section class="card" id="recipe-card">
       <label for="recipe" class="lbl" id="recipe-lbl">ניתוח מוכן</label>
       <select id="recipe"></select>
@@ -55,19 +59,22 @@
       </div>
       <div id="wait" class="wait" hidden>
         <h3>מכינים את הנתונים לניתוח</h3>
-        <p id="wait-why" class="fine"></p>
+        <p class="fine">קוראים את השכבה מגרסאות לעם פעם אחת. אחר כך היא שמורה 6 שעות, וכל ניתוח עליה מהיר.</p>
+        <details class="wait-more"><summary>למה צריך לחכות?</summary><p id="wait-why" class="fine"></p></details>
         <ul id="wait-layers"></ul>
         <p id="wait-eta" class="wait-eta" aria-live="polite"></p>
         <button id="wait-stop" type="button">ביטול</button>
       </div>
       <p id="status" class="fine" role="status" aria-live="polite"></p>
-      <div id="saved" hidden>
-        <span class="lbl">הניתוחים ששמרתם (בדפדפן הזה בלבד)</span>
-        <ul id="saved-list" class="saved"></ul>
-      </div>
     </section>
     <section class="card" id="result" hidden>
-      <div class="row between"><h2 id="res-title"></h2><span class="row"><span id="res-n" class="fine"></span><button id="copy-link" type="button" title="קישור שפותח את הניתוח הזה, עם הפרמטרים והאזור">העתקת קישור</button><button id="save" type="button" title="שמירה ברשימה בדפדפן הזה בלבד">שמירה</button><button id="dl-csv" type="button" title="הטבלה כקובץ CSV שנפתח באקסל">CSV</button><button id="dl-geo" type="button" title="השורות שיש להן מיקום, כקובץ GeoJSON לתוכנות מפה">GeoJSON</button></span></div>
+      <h2 id="res-title"></h2>
+      <p id="res-n" class="fine"></p>
+      <div class="res-bar" role="toolbar" aria-label="שיתוף והורדה">
+        <span class="res-grp"><button id="copy-link" type="button" title="קישור שפותח את הניתוח הזה, עם הפרמטרים והאזור">העתקת קישור</button><button id="save" type="button" title="שמירה ברשימה בדפדפן הזה בלבד">שמירה</button></span>
+        <details class="res-dl" id="dl-menu"><summary>הורדה</summary><div class="res-dl-list"><button id="dl-csv" type="button" title="הטבלה כקובץ CSV שנפתח באקסל">טבלה (CSV, לאקסל)</button><button id="dl-geo" type="button" title="השורות שיש להן מיקום, כקובץ GeoJSON לתוכנות מפה">מפה (GeoJSON)</button></div></details>
+      </div>
+      <div id="link-box" class="link-box" hidden><label for="link-field">העתיקו את הקישור:</label><input id="link-field" type="text" readonly dir="ltr"><button id="link-close" type="button">סגירה</button></div>
       <form id="save-form" class="save-form" hidden>
         <label for="save-name">שם לניתוח</label>
         <input id="save-name" type="text" maxlength="80" autocomplete="off" enterkeyhint="done">
@@ -125,7 +132,11 @@
   </main>
   <div id="split" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="map-pane"
        aria-label="גבול בין הניתוח למפה: גוררים או לוחצים על החצים כדי לשנות את הרוחב, לחיצה כפולה מחזירה לחצי" title="גוררים כדי לשנות את רוחב המפה. לחיצה כפולה: חצי חצי"></div>
-  <aside id="map-pane" aria-label="מפה"><div id="map"></div><div id="map-key" class="map-key" hidden></div></aside>
+  <aside id="map-pane" aria-label="מפה"><div id="map"></div>
+    <p id="map-wait" class="map-wait" role="status">המפה נטענת...</p>
+    <div class="map-acts"><button id="map-rerun" type="button" class="primary" hidden>הרצה מחדש לאזור הזה</button><button id="map-all" type="button" hidden>כל התוצאות</button></div>
+    <div id="map-key" class="map-key" hidden></div></aside>
+  <button id="to-result" type="button" class="to-result" hidden>לתוצאה ↓</button>
   <button id="map-bar" type="button" aria-controls="map-pane" aria-expanded="true"><span class="mb-ic" aria-hidden="true">▲</span><span class="mb-t">הסתרת המפה</span></button>
 </div>
 <script src="/static/sdk/omap-embed.js"></script>

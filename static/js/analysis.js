@@ -36,6 +36,13 @@ let drawing = null;          // vertices while drawing
 let runTimer = null;
 let fileLayer = null;        // { name, fc, polys } from the viewer's file
 let fromFile = false;        // the result shown came from the viewer's file (not in the link)
+let mapP = null;             // the map loading (startMap), so a run never waits for it unless it needs it
+let quietTill = 0;           // our own camera moves do not offer "run again for this area"
+let drawnR = new Map();      // _i -> the radius a point row was drawn with (for the ring around a pick)
+let lastFeats = [];          // what the map shows now, to fit it again
+let scrollAfter = false;     // phones: after a run the person asked for, bring the result into view
+const narrow = matchMedia("(max-width: 820px)");
+let keyOpen = !narrow.matches;   // the map key starts folded on phones
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { credentials: "same-origin", ...opts });
@@ -65,7 +72,7 @@ function drawParams(rec, given = {}) {
     }
     if (p.type === "over_table") {
       return `<label>${esc(p.label)}<input type="search" id="ov-q" placeholder="חיפוש שכבה בגרסאות לעם, למשל: מקלטים, גני ילדים, תחנות" autocomplete="off"></label>` +
-        `<label class="wide">תוצאות<select data-k="${k}" id="ov-pick">${v ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : '<option value="">הקלידו מילה לחיפוש</option>'}</select></label>` +
+        `<label class="wide">תוצאות<select data-k="${k}" id="ov-pick">${v ? `<option value="${esc(v)}" data-pending="1" selected>טוען את שם השכבה...</option>` : '<option value="">הקלידו מילה לחיפוש</option>'}</select></label>` +
         '<p id="ov-meta" class="fine wide"></p>';
     }
     if (p.type === "over_field") {
@@ -110,6 +117,7 @@ async function run(again) {
   const rec = current();
   if (rec.area === "required" && !$("area").value) $("area").value = drawn ? "drawn" : "view";
   $("run").disabled = true;
+  $("map-rerun").hidden = true;
   if (!waiting) status("מריץ...");
   waiting = false;
   try {
@@ -117,7 +125,9 @@ async function run(again) {
     const body = rec.id === "custom" ? { recipe: builder.recipe() } : { recipe_id: rec.id, params: params() };
     const a = $("area").value;
     if (a === "view") {
-      if (!map) throw new Error("המפה עוד לא נטענה");
+      if (!$("wrap").classList.contains("map-on")) throw new Error("הציגו את המפה כדי לנתח את מה שמוצג בה.");
+      if (!map) { status("מחכים למפה, כדי לדעת מה מוצג בה..."); await startMap(); }
+      if (!map) throw new Error("המפה לא נטענה, ולכן אי אפשר לנתח את מה שמוצג בה.");
       body.bbox = (await map.getView()).bounds;
     } else if (a === "drawn") {
       if (!drawn) throw new Error("עוד לא צוייר אזור. לחצו על \"ציור אזור\".");
@@ -135,6 +145,9 @@ async function run(again) {
     show(res, a !== "view");
     status(last.n ? `${num(last.n)} שורות.${res.note ? " " + res.note + "." : ""}` : `אין שורות שעונות על התנאים.${res.note ? " " + res.note + "." : ""}`);
     toLink();
+    if (scrollAfter && narrow.matches) $("result").scrollIntoView({ block: "start", behavior: "smooth" });
+    scrollAfter = false;
+    pillCheck();
     if (res.context_of) greyRest(body, seq);
   } catch (e) {
     if (seq === runSeq) { waitHide(); status(e.message, true); }
@@ -192,7 +205,7 @@ function waitDraw(res) {
       `<span class="wl-n">${what}</span></li>`;
   }).join("");
   const gone = Math.round((Date.now() - waitT0) / 1000);
-  $("wait-eta").textContent = (slow ? "גרסאות לעם עונה לאט כרגע, ממשיכים לנסות. " : `צפוי להסתיים בעוד ${mins(eta)}. `) + `עברו ${clock(gone)}.`;
+  $("wait-eta").textContent = (slow ? "גרסאות לעם עונה לאט כרגע, ממשיכים לנסות. " : `צפוי להסתיים בעוד ${mins(eta)}.`) + (gone >= 3 ? ` עברו ${clock(gone)}.` : "");
   status("");
 }
 function waitAndRetry(res, again) {
@@ -232,7 +245,7 @@ async function ovFields(keep = {}) {
     return ovFields(keep);
   }
   const opt = $("ov-pick").selectedOptions[0];
-  if (opt && opt.value === t && opt.textContent === t) opt.textContent = d.label;
+  if (opt && opt.value === t && opt.dataset.pending) { opt.textContent = d.label; delete opt.dataset.pending; }
   for (const el of document.querySelectorAll(".ov-field")) {
     const fs = d.fields.filter((f) => !el.dataset.num || f.type === "number");
     el.innerHTML = '<option value="">(ללא)</option>' + fs.map((f) => `<option value="${esc(f.id)}">${esc(f.label)}${f.type === "number" ? " (מספר)" : ""}</option>`).join("");
@@ -315,7 +328,7 @@ function drawChart() {
     const W = Math.max(320, rows.length * 44), H = 240, bw = W / rows.length;
     const bars = rows.map((r, k) => {
       const h = Math.round(((H - 50) * r[val]) / max), x = W - (k + 1) * bw;   // right to left: the first year at the right
-      return `<rect x="${x + 6}" y="${H - 24 - h}" width="${bw - 12}" height="${h}" fill="#065B76" rx="3"><title>${esc(fmtc(r[key], key))}: ${esc(fmt(r[val]))}</title></rect>` +
+      return `<rect data-i="${last.rows.indexOf(r)}" x="${x + 6}" y="${H - 24 - h}" width="${bw - 12}" height="${h}" fill="#065B76" rx="3"><title>${esc(fmtc(r[key], key))}: ${esc(fmt(r[val]))}</title></rect>` +
         `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle">${esc(fmtc(r[key], key))}</text>` +
         `<text x="${x + bw / 2}" y="${H - 30 - h}" text-anchor="middle">${esc(fmt(r[val]))}</text>`;
     }).join("");
@@ -329,7 +342,7 @@ function drawChart() {
     const w = Math.max(1, Math.round(((W - L - 70) * r[val]) / max)), y = 4 + k * rowH;
     const name = String(fmt(r[key]));
     return `<text x="${W - 6}" y="${y + 16}" text-anchor="start" direction="rtl">${esc(name.length > chars ? name.slice(0, chars - 1) + "…" : name)}</text>` +
-      `<rect x="${W - L - w}" y="${y + 4}" width="${w}" height="${rowH - 8}" fill="#065B76" rx="3"><title>${esc(fmtc(r[key], key))}: ${esc(fmt(r[val]))}</title></rect>` +
+      `<rect data-i="${last.rows.indexOf(r)}" x="${W - L - w}" y="${y + 4}" width="${w}" height="${rowH - 8}" fill="#065B76" rx="3"><title>${esc(fmtc(r[key], key))}: ${esc(fmt(r[val]))}</title></rect>` +
       `<text x="${W - L - w - 6}" y="${y + 16}" text-anchor="end" direction="ltr">${esc(fmt(r[val]))}</text>`;
   }).join("");
   $("chart").innerHTML = `<p class="fine">${esc(vlabel)}${last.rows.length > 20 ? ", 20 הגבוהים" : ""}</p><svg width="${W}" height="${H}" role="img" aria-label="${esc(vlabel)}">${bars}</svg>`;
@@ -356,12 +369,16 @@ function boundsOf(coords) {
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 // the map's key: what a mark is, what its colour says (low to high), and how many are drawn
+// the key's title folds it (phones start folded); the body is what drawKey writes
+function keyWrap(inner) {
+  return `<button type="button" class="mk-fold" aria-expanded="${keyOpen}">מקרא<span aria-hidden="true">${keyOpen ? "▾" : "◂"}</span></button><div class="mk-body"${keyOpen ? "" : " hidden"}>${inner}</div>`;
+}
 function drawKey(feats, sh, ctx, cuts) {
   const el = $("map-key");
   if (last.styled && last.legend?.length) {          // "what is in the area": a colour per source
     const part = last.legend.some((l) => l.drawn < l.n);
-    el.innerHTML = last.legend.map((l) => `<div class="mk-row"><i class="mk-dot" style="background:${esc(l.color)}"></i>${esc(l.label)}: ${num(l.n)}${l.drawn < l.n ? ` (במפה ${num(l.drawn)})` : ""}</div>`).join("") +
-      (part ? '<div class="mk-part">במפה רק חלק מהנקודות, מפוזרות על כל האזור, כדי שהמפה תישאר קלה. המספרים בטבלה הם של כולן.</div>' : "");
+    el.innerHTML = keyWrap(last.legend.map((l) => `<div class="mk-row"><i class="mk-dot" style="background:${esc(l.color)}"></i>${esc(l.label)}: ${num(l.n)}${l.drawn < l.n ? ` (במפה ${num(l.drawn)})` : ""}</div>`).join("") +
+      (part ? '<div class="mk-part">במפה רק חלק מהנקודות, מפוזרות על כל האזור, כדי שהמפה תישאר קלה. המספרים בטבלה הם של כולן.</div>' : ""));
     el.hidden = false;
     return;
   }
@@ -382,16 +399,19 @@ function drawKey(feats, sh, ctx, cuts) {
   } else scale = `<div class="mk-row"><i class="mk-dot" style="background:${ONE}"></i>${esc(last.recipe.title || "התוצאה")}: ${num(last.n)}</div>`;
   const size = slab && pts ? `<div class="mk-row"><i class="mk-sz"></i>גודל העיגול: ${esc(slab)}</div>` : "";
   const grey = ctx ? `<div class="mk-row"><i class="mk-dot" style="background:${GREY}"></i>באפור: מה שלא עונה על התנאי (${num(ctx)})</div>` : "";
-  el.innerHTML = `${scale}${size}${grey}${part}<div class="mk-w">${what}</div>`;
+  el.innerHTML = keyWrap(`${scale}${size}${grey}${part}<div class="mk-w">${what}</div>`);
   el.hidden = false;
 }
 async function drawMap(fit) {
   if (!map || !last) return;
+  await map.removeGeoJSON("sel").catch(() => {});
+  $("map-all").hidden = true;
   if (!last.geo || last.recipe.show.nomap) { $("map-key").hidden = true; await map.removeGeoJSON("ana").catch(() => {}); await map.removeGeoJSON("ctx").catch(() => {}); return; }
   const sh = last.recipe.show;
   let feats, cuts = null;
   // the label: the first text column (a name), else the first column
   const name = (last.columns.find((c) => c.type !== "number") || last.columns[0] || {}).id;
+  drawnR = new Map();
   if (last.styled) feats = last.geo.features;
   else {
     const vals = sh.value ? last.rows.map((r) => r[sh.value]).filter((v) => typeof v === "number") : [];
@@ -404,7 +424,7 @@ async function drawMap(fit) {
       const p = f.properties;
       const s = typeof p[sh.size] === "number" && p[sh.size] > 0 ? p[sh.size] : 0;
       const props = { _l: name != null && p[name] != null ? String(p[name]).slice(0, 40) : "", _i: p._i, _c: cuts ? col(p[sh.value]) : ONE };
-      if (f.geometry.type === "Point") props._r = sizes.length ? 4 + 14 * Math.sqrt(s / smax) : 6;
+      if (f.geometry.type === "Point") { props._r = sizes.length ? 4 + 14 * Math.sqrt(s / smax) : 6; drawnR.set(p._i, props._r); }
       return { type: "Feature", geometry: f.geometry, properties: props };
     });
   }
@@ -422,50 +442,73 @@ async function drawMap(fit) {
   }
   await map.addGeoJSON("ctx", ctx, { opacity: 0.45, width: 0.5, color: "#6e78828c" }).catch(() => {});
   drawKey(feats, sh, ctx.features.length, cuts);
-  await map.addGeoJSON("ana", { type: "FeatureCollection", features: feats }, { label: last.styled ? "name" : "_l", opacity: 0.7, width: 0.5, color: "#1e283280" });
-  if (fit && feats.length) {
-    const pts = feats.flatMap((f) => (f.geometry.type === "Point" ? [f.geometry.coordinates] : f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates.flatMap((p) => p[0])));
-    const b = boundsOf(pts);
-    if (b[0] < b[2] && b[1] < b[3]) await map.fitBounds(b, { padding: 40 });
-  }
+  // many marks: names only once the map is close enough for them to be read
+  await map.addGeoJSON("ana", { type: "FeatureCollection", features: feats }, { label: last.styled ? "name" : "_l", labelMinzoom: feats.length > 60 ? 9.5 : 0, opacity: 0.7, width: 0.5, color: "#1e283280" });
+  lastFeats = feats;
+  if (fit && feats.length) await fitAll();
 }
-async function startMap() {
-  if (map || !window.OmapEmbed) return;
-  map = await window.OmapEmbed.create($("map"), { view: { lng: 35.0, lat: 31.6, zoom: 6.6 }, height: "100%", card: false, title: "מפת הניתוח", origin: location.origin });
-  map.on("click", (e) => {
-    if (drawing) { addVertex([+e.lng.toFixed(5), +e.lat.toFixed(5)]); return; }
-    const f = (e.features || []).find((x) => x.layer === "ana");
-    if (f && f.properties._i != null) mark(f.properties._i, false);
-  });
-  if (drawn) await drawArea(drawn, true);
-  await drawMap(true);
+function quiet() { quietTill = Date.now() + 5000; }
+async function fitAll() {
+  if (!map || !lastFeats.length) return;
+  const pts = lastFeats.flatMap((f) => (f.geometry.type === "Point" ? [f.geometry.coordinates] : f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates.flatMap((p) => p[0])));
+  const b = boundsOf(pts);
+  if (b[0] < b[2] && b[1] < b[3]) { quiet(); await map.fitBounds(b, { padding: 40 }); }
+}
+// the map moved by hand while it is the area: offer to run again for what it shows now (never by itself)
+function onMove() {
+  if (drawing || Date.now() < quietTill || !last || fromFile) return;
+  if ($("area").value === "view") $("map-rerun").hidden = false;
+}
+function startMap() {
+  if (!window.OmapEmbed) return Promise.resolve(null);
+  if (!mapP) mapP = (async () => {
+    $("map-wait").hidden = false;
+    const m = await window.OmapEmbed.create($("map"), { view: { lng: 35.0, lat: 31.6, zoom: 6.6 }, height: "100%", card: false, chrome: false, title: "מפת הניתוח", origin: location.origin });
+    map = m;
+    $("map-wait").hidden = true;
+    map.on("click", (e) => {
+      if (drawing) { addVertex([+e.lng.toFixed(5), +e.lat.toFixed(5)]); return; }
+      const f = (e.features || []).find((x) => x.layer === "ana");
+      if (f && f.properties._i != null) mark(f.properties._i, false);
+    });
+    map.on("move", onMove);
+    if (drawn) await drawArea(drawn, true);
+    await drawMap(true);
+    return m;
+  })().catch((e) => { mapP = null; $("map-wait").textContent = "המפה לא נטענה. רעננו את הדף כדי לנסות שוב."; throw e; });
+  return mapP;
 }
 function mark(i, fly) {
   for (const tr of $("tbl").tBodies[0].rows) tr.classList.toggle("on", tr.dataset.i === String(i));
   const tr = $("tbl").querySelector(`tr[data-i="${i}"]`);
   if (tr && !fly) tr.scrollIntoView({ block: "nearest" });
-  if (fly && map && last.geo) {
-    const f = last.geo.features.find((x) => x.properties._i === i);
-    if (f && f.geometry.type === "Point") map.flyTo({ lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], zoom: 12 });
-    else if (f) {                                    // an area: fit its outline
-      const ring = f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates.flatMap((p) => p[0]);
-      const b = boundsOf(ring);
-      if (b[0] < b[2] && b[1] < b[3]) map.fitBounds(b, { padding: 60, maxZoom: 15 });
-    }
+  const f = map && last.geo ? last.geo.features.find((x) => x.properties._i === i) : null;
+  if (!f) return;
+  // a dark ring around the pick, so it stands out from its neighbours
+  map.addGeoJSON("sel", { type: "FeatureCollection", features: [{ type: "Feature", geometry: f.geometry, properties: {} }] },
+    { ring: true, color: "#111827", width: 3, radius: (drawnR.get(i) || 6) + 5 }).catch(() => {});
+  if (!fly) return;
+  quiet();
+  if (f.geometry.type === "Point") map.flyTo({ lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], zoom: 11 });
+  else {                                             // an area: fit its outline
+    const ring = f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates.flatMap((p) => p[0]);
+    const b = boundsOf(ring);
+    if (b[0] < b[2] && b[1] < b[3]) map.fitBounds(b, { padding: 60, maxZoom: 13 });
   }
+  $("map-all").hidden = false;
 }
 
 // ---------- drawing an area on the map ----------
 async function drawArea(pts, closed) {
   if (!map) return;
-  const feats = pts.map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: c }, properties: { _r: 4, _c: "#d6336c" } }));
+  const feats = pts.map((c) => ({ type: "Feature", geometry: { type: "Point", coordinates: c }, properties: { _r: 4, _c: "#111827" } }));
   if (pts.length >= 2) {
     const ring = closed && pts.length >= 3 ? [...pts, pts[0]] : pts;
     feats.push(closed && pts.length >= 3
       ? { type: "Feature", geometry: { type: "Polygon", coordinates: [ring] }, properties: {} }
       : { type: "Feature", geometry: { type: "LineString", coordinates: ring }, properties: {} });
   }
-  await map.addGeoJSON("area", { type: "FeatureCollection", features: feats }, { color: "#d6336c", opacity: 0.08, width: 2 });
+  await map.addGeoJSON("area", { type: "FeatureCollection", features: feats }, { color: "#111827", opacity: 0.06, width: 2.5 });
 }
 function drawHint() {
   const n = drawing.length;
@@ -606,7 +649,10 @@ async function copyLink() {
     await navigator.clipboard.writeText(url);
     b.textContent = "הקישור הועתק";
   } catch {
-    window.prompt("העתיקו את הקישור:", url);
+    $("link-box").hidden = false;                   // no clipboard: the link in a field, selected
+    $("link-field").value = url;
+    $("link-field").focus();
+    $("link-field").select();
   }
   setTimeout(() => { b.textContent = "העתקת קישור"; }, 2500);
 }
@@ -891,19 +937,34 @@ async function init() {
   const given = Object.fromEntries([...q].filter(([k]) => !["r", "v", "m", "a", "q"].includes(k)));
   drawParams(current(), given);
   $("to-builder").onclick = toBuilder;
+  if ($("recipe").value === "custom") $("recipe-lbl").textContent = "ניתוח משלכם";
   if (q.get("m") === "0") { $("wrap").classList.remove("map-on"); $("map-toggle").setAttribute("aria-pressed", "false"); }
 
   $("recipe").onchange = () => {
     stopRuns();
-    $("recipe-lbl").textContent = "ניתוח מוכן";
+    $("recipe-lbl").textContent = $("recipe").value === "custom" ? "ניתוח משלכם" : "ניתוח מוכן";
     drawParams(current());
     if ($("ov-pick")) { status("חפשו שכבה ובחרו אותה מהרשימה."); $("ov-q").focus(); return; }
     run();
   };
   $("params").onchange = paramsChanged;
   $("params").oninput = (e) => { if (e.target.id === "ov-q") ovSearch(); };
-  $("area").onchange = () => { if ($("area").value === "drawn" && !drawn) startDraw(); else run(); };
-  $("run").onclick = run;
+  $("area").onchange = () => { $("map-rerun").hidden = true; if ($("area").value === "drawn" && !drawn) startDraw(); else run(); };
+  $("run").onclick = () => { scrollAfter = true; run(); };
+  $("map-rerun").onclick = () => run();
+  $("map-all").onclick = () => { map && map.removeGeoJSON("sel").catch(() => {}); $("map-all").hidden = true; fitAll(); };
+  $("chart").onclick = (e) => { const r = e.target.closest("[data-i]"); if (r && +r.dataset.i >= 0) mark(+r.dataset.i, true); };
+  $("map-key").onclick = (e) => {
+    const b = e.target.closest(".mk-fold");
+    if (!b) return;
+    keyOpen = !keyOpen;
+    b.setAttribute("aria-expanded", String(keyOpen));
+    b.lastElementChild.textContent = keyOpen ? "▾" : "◂";
+    $("map-key").querySelector(".mk-body").hidden = !keyOpen;
+  };
+  $("link-close").onclick = () => { $("link-box").hidden = true; };
+  for (const id of ["dl-csv", "dl-geo"]) $(id).addEventListener("click", () => { $("dl-menu").open = false; });
+  resultPill();
   $("draw").onclick = startDraw;
   $("draw-done").onclick = () => endDraw(true);
   $("draw-cancel").onclick = () => endDraw(false);
@@ -912,7 +973,7 @@ async function init() {
     const on = $("wrap").classList.toggle("map-on");
     $("map-toggle").setAttribute("aria-pressed", String(on));
     mapBar();
-    if (on) startMap();
+    if (on) startMap().catch(() => {});
     toLink();
   };
   // phones: a bar right under the map (beside it when the phone is on its side) hides and shows it
@@ -953,7 +1014,7 @@ async function init() {
     await api(`/api/analysis/grants/${encodeURIComponent(b.dataset.g)}/delete`, { method: "POST" });
     drawMe(await api("/api/analysis/me"));
   };
-  if ($("wrap").classList.contains("map-on")) await startMap().catch(() => status("המפה לא נטענה.", true));
+  if ($("wrap").classList.contains("map-on")) startMap().catch(() => {});   // the run does not wait for it
   if (builder) {
     // a link to a built recipe: rebuild it, then run
     const rec = anabuilder.decode(q.get("q"));
@@ -966,6 +1027,22 @@ async function init() {
     try { await ovFields(given); } catch (e) { status(e.message, true); return; }
   }
   run();
+}
+
+// phones: a pill "לתוצאה ↓" while the result sits below what the panel shows
+function pillCheck() {
+  const pill = $("to-result"), res = $("result"), ana = $("ana");
+  if (!pill) return;
+  pill.hidden = !(narrow.matches && !res.hidden &&
+    res.getBoundingClientRect().top > ana.getBoundingClientRect().bottom - 40);
+}
+function resultPill() {
+  const pill = $("to-result"), res = $("result");
+  $("ana").addEventListener("scroll", pillCheck, { passive: true });
+  addEventListener("resize", pillCheck);
+  narrow.addEventListener("change", pillCheck);
+  new MutationObserver(pillCheck).observe(res, { attributes: true, attributeFilter: ["hidden"] });
+  pill.onclick = () => { res.scrollIntoView({ block: "start", behavior: "smooth" }); pill.hidden = true; };
 }
 
 function mapBar() {

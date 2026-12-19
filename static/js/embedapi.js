@@ -58,18 +58,20 @@ function addGeoJSON({ id, data, style = {} }) {
   const width = num(style.width, 0.5, 12) ? style.width : 2.5;
   const radius = num(style.radius, 1, 20) ? style.radius : 6;
   const opacity = num(style.opacity, 0, 1) ? style.opacity : 0.25;
+  const ring = style.ring === true;                 // a highlight: points as rings, areas as outlines only
+  const minz = num(style.labelMinzoom, 0, 22) ? style.labelMinzoom : 0;
   const src = "x-sdk-" + id;
   if (map.getSource(src)) { map.getSource(src).setData(data); bytes.set(id, size); return true; }
   map.addSource(src, { type: "geojson", data });
   const ids = [src + "-fill", src + "-line", src + "-pt", src + "-lbl"];
-  map.addLayer({ id: ids[0], type: "fill", source: src, filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ["coalesce", ["get", "_c"], color], "fill-opacity": opacity } });
+  map.addLayer({ id: ids[0], type: "fill", source: src, filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": ["coalesce", ["get", "_c"], color], "fill-opacity": ring ? 0 : opacity } });
   map.addLayer({ id: ids[1], type: "line", source: src, filter: ["!=", ["geometry-type"], "Point"], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": color, "line-width": width } });
   map.addLayer({ id: ids[2], type: "circle", source: src, filter: ["==", ["geometry-type"], "Point"], paint: {
     // a feature's own _c (colour) and _r (radius) win, so a host can draw classes and sizes
     "circle-color": ["coalesce", ["get", "_c"], color], "circle-radius": ["coalesce", ["get", "_r"], radius],
-    "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } });
+    "circle-stroke-color": ring ? color : "#fff", "circle-stroke-width": ring ? width : 1.5, ...(ring ? { "circle-opacity": 0 } : {}) } });
   const label = typeof style.label === "string" && /^[\w:.-]{1,60}$/.test(style.label) ? style.label : null;
-  if (label) map.addLayer({ id: ids[3], type: "symbol", source: src, layout: { "text-field": ["to-string", ["coalesce", ["get", label], ""]], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true }, paint: { "text-color": "#333", "text-halo-color": "#fff", "text-halo-width": 1.4 } });
+  if (label) map.addLayer({ id: ids[3], type: "symbol", source: src, ...(minz ? { minzoom: minz } : {}), layout: { "text-field": ["to-string", ["coalesce", ["get", label], ""]], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top", "text-optional": true }, paint: { "text-color": "#333", "text-halo-color": "#fff", "text-halo-width": 1.4 } });
   layers.set(id, { ids: label ? ids : ids.slice(0, 3), src });
   bytes.set(id, size);
   return true;
@@ -87,6 +89,7 @@ const METHODS = {
   hello: (p, origin) => {
     host = origin;
     if (p && p.card === false) document.documentElement.classList.add("sdk-nocard");
+    if (p && p.chrome === false) document.documentElement.classList.add("sdk-bare");   // no reader menu, no brand link
     return { version: VERSION, view: getView() };
   },
   getView: () => getView(),
