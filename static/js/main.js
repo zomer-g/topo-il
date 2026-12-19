@@ -607,7 +607,7 @@ $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
 
 // ---------- modes ----------
-const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim };
+const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim, flt: air.tool };
 // Real estate, building heights and aircraft now are layers, not modes (docs/ux-research.md phase 3):
 // a toggle in the layers panel turns them on in any mode, their settings sit under the
 // toggle, and in explore a click adds their card under the point's card.
@@ -1253,6 +1253,13 @@ air.init(map, {
     showPane("mode");
     requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
   },
+  // the tool "מעקב טיסות" (air.tool, mode flt): a pick shows its own panel with the card
+  showTool() {
+    if (restoring) return;
+    showPane("mode");
+    requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
+  },
+  openTool() { if (mode !== "flt") setMode("flt"); },
   // unpicked: an explore panel left with nothing in it closes
   hide() { if (mode === "explore" && pane === "mode" && !exploreHas()) sheetClose(); },
 });

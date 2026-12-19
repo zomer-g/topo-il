@@ -11,15 +11,21 @@
 // "זמן אחר" replays the snapshots the server records (one every few minutes, kept an
 // hour per file): pick a date and time (Israel time), scrub the day, play at x1 to x300;
 // between two snapshots an aircraft moves on the straight line between its two places.
-// A picked aircraft also gets its whole recorded path of that (Israel) day from the server
+// Two faces (Guy, 2026-12-19): the layer "מטוסים עכשיו" (main.js LAYER_MODS, key `air`) shows
+// the live aircraft only, with its display settings and the click card in explore; the tool
+// "מעקב טיסות" (a map mode, key `flt`, export `tool`) holds the search, "זמן אחר" with its
+// player, a picked aircraft's day and the camera follow. Either one draws the aircraft; the
+// tool also when the layer is off. The card moves into the tool's panel while it runs.
+// In the tool, a picked aircraft also gets its whole recorded path of that (Israel) day from the server
 // (/api/aircraft/track), drawn thin under the trail with its start and end times, and its
 // appearances that day listed in the card (a click moves the replay there); "המצלמה עוקבת"
 // keeps it in the middle of the map. The search box finds an aircraft by callsign,
 // registration or ICAO address among those in the data loaded (live: now; replay: the
 // hours around the time shown) and moves the replay to where it was seen.
-// Link key `air`: s selected hex, l=0 labels off, g=0 aircraft on the ground hidden,
-// tr=0 trail off, f=0 whole day's path off, fo=1 camera follows; replay: w the time shown
-// (minutes since 1970, UTC), p=1 playing, x speed.
+// Link key `air` (the layer): s selected hex, l=0 labels off, g=0 aircraft on the ground
+// hidden, tr=0 trail off. Key `flt` (the tool): s selected hex, f=0 whole day's path off,
+// fo=1 camera follows; replay: w the time shown (minutes since 1970, UTC), p=1 playing,
+// x speed. Old `air=` links with w, p, x, f or fo open the tool.
 import { $, emptyFC } from "./util.js";
 import { touch } from "./state.js";
 
@@ -42,7 +48,7 @@ const CAT = { A1: "מטוס קל (עד 7 טון)", A2: "מטוס קטן (7 עד 
 const SQK = { 7500: "חטיפה", 7600: "תקלת קשר", 7700: "מצב חירום" };
 const DIRS = ["צפון", "צפון-מזרח", "מזרח", "דרום-מזרח", "דרום", "דרום-מערב", "מערב", "צפון-מערב"];
 
-let map, opts = {}, active = false, timer = null, frameT = null, pollAbort = null;
+let map, opts = {}, active = false, layerOn = false, toolOn = false, timer = null, frameT = null, pollAbort = null;
 let snap = null;               // last answer: { t, a, next, err }
 const ac = new Map();          // hex -> { r (row), t0 (ms of the position), corr: {dx, dy, t} }
 let sel = null, selTrail = [];
@@ -280,8 +286,8 @@ function draw() {
     map.setPaintProperty(L_ICON, "icon-opacity", is3d ? ["case", ["==", ["get", "old"], 1], 0.2, 0.45] : ["case", ["==", ["get", "old"], 1], 0.35, 1]);
   }
   if (sel && trailOn) drawTrail(now);
-  if (sel && fullOn) needFull(now);
-  if (follow && sel) {
+  if (sel && fullOn && toolOn) needFull(now);
+  if (follow && toolOn && sel) {
     const p = curBy.get(sel);
     if (p && !userMoving) { followMoving = true; map.jumpTo({ center: [p.lon, p.lat] }); followMoving = false; }
   }
@@ -330,7 +336,7 @@ const hm = (ms) => { const p = tzParts(ms); return `${p2(p.hour)}:${p2(p.minute)
 function drawFull() {
   if (!map.getSource(SRCF)) return;
   const lines = [], ends = [];
-  if (full && fullOn && full.hex === sel) {
+  if (full && fullOn && toolOn && full.hex === sel) {
     const P = full.p, many = full.legs.length > 1;
     full.legs.forEach(([ta, tb, ia, ib], k) => {
       for (let i = ia + 1; i <= ib; i++) {
@@ -432,6 +438,7 @@ function extraHtml() {
 
 /** The card's list of the day's appearances (each a button that moves the replay there). */
 function legsHtml() {
+  if (!toolOn) return sel ? `<div class="actions"><button type="button" class="btn ghost" id="air-to-tool">מעקב אחריו והיסטוריה ›</button></div>` : "";
   if (!fullOn || !full || full.hex !== sel) return "";
   const T = past ? playT : Date.now(), dayTxt = fmtIL(full.t0).split(" ")[0];
   if (!full.legs.length) return `<h4>ביום ${dayTxt}</h4><p class="fine">אין לו הקלטות ביום הזה.</p>`;
@@ -552,8 +559,8 @@ async function loadTrail() {
 
 // ---------- panel ----------
 function info() {
-  const el = $("air-info");
-  if (!el) return;
+  const el = infoEl;
+  infoBoth();
   if (past) {
     const loading = [...chunks.values()].some((c) => c === "loading");
     if (cur.length) el.textContent = `${nf(cur.length)} כלי טיס באזור בזמן הזה. ההקלטות כל כ-${Math.round(histRec / 60)} דקות, ובין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שלו.`;
@@ -573,6 +580,11 @@ function info() {
   list();
 }
 
+// info() writes into a detached element; both panels' status lines get its text
+const infoEl = document.createElement("p");
+function infoBoth() {
+  queueMicrotask(() => { for (const id of ["air-info", "flt-info"]) { const e = $(id); if (e && e.textContent !== infoEl.textContent) e.textContent = infoEl.textContent; } });
+}
 /** Aircraft whose callsign, registration or ICAO address holds the query: [hex, row, alt, seen now]. */
 function found(q) {
   const out = [], key = (r) => `${r[1] || ""} ${r[10] || ""} ${r[0]}`.toUpperCase().replace(/[-\s]/g, " ");
@@ -614,8 +626,9 @@ function card() {
   const o = sel && curBy.get(sel);
   if (!o) {
     el.hidden = !sel;
+    if (!sel) return;
     const r = full && full.hex === sel && full.r, name = r ? r[1] || r[10] || sel.toUpperCase() : sel.toUpperCase();
-    if (sel) setCard(`<div class="air-head"><b dir="ltr">${esc(name)}</b><button type="button" class="x" id="air-unsel" aria-label="ביטול הבחירה" title="ביטול הבחירה"></button></div>`
+    setCard(`<div class="air-head"><b dir="ltr">${esc(name)}</b><button type="button" class="x" id="air-unsel" aria-label="ביטול הבחירה" title="ביטול הבחירה"></button></div>`
       + `<p class="fine">כלי הטיס לא נמצא ${past ? "בהקלטה של הזמן הזה" : "בדיווח האחרון"} (נחת, יצא מהאזור או הפסיק לשדר).</p>`, extraHtml(), legsHtml(), "");
     return;
   }
@@ -676,7 +689,8 @@ export function select(hex, { fly = false, near = false } = {}) {
     seek(best);
   }
   card();
-  if (sel && opts.show) opts.show();
+  if (toolOn) { if (sel && opts.showTool) opts.showTool(); }
+  else if (sel && opts.show) opts.show();
   else if (!sel && opts.hide) opts.hide();
   if (sel) {
     loadTrail();
@@ -690,7 +704,7 @@ export function select(hex, { fly = false, near = false } = {}) {
 
 let userMoving = false, followMoving = false;
 /** main.js: while the camera follows a picked aircraft, the centre is not slid to the ground. */
-export const holdsCamera = () => active && follow && !!sel && curBy.has(sel);
+export const holdsCamera = () => toolOn && follow && !!sel && curBy.has(sel);
 function setFollow(on) {
   follow = on;
   $("air-follow").checked = on;
@@ -798,10 +812,15 @@ function setPast(on, t) {
   touch();
 }
 
-// ---------- layer on / off (main.js LAYER_MODS) ----------
+// ---------- on / off: the layer (main.js LAYER_MODS) and the tool (main.js modules.flt) ----------
 const enter = () => { map.getCanvas().style.cursor = "pointer"; };
 const leave = () => { map.getCanvas().style.cursor = ""; };
-export function activate() {
+export function activate() { layerOn = true; start(); }
+export function deactivate() {
+  layerOn = false;
+  if (!toolOn) { select(null); stop(); }
+}
+function start() {
   if (active) return;
   active = true;
   addLayers();
@@ -812,8 +831,8 @@ export function activate() {
   info();
   if (!past) poll();
 }
-export function deactivate() {
-  if (!active) return;
+function stop() {
+  if (!active || layerOn || toolOn) return;
   active = false;
   clearTimeout(timer); timer = null;
   if (pollAbort) pollAbort.abort();
@@ -832,22 +851,71 @@ export function deactivate() {
   $("air-card").hidden = true;
 }
 
+// the layer's link: display settings, and the aircraft picked in explore
 export function getState() {
   const o = {};
-  if (sel || linkSel) o.s = sel || linkSel;   // a link's aircraft stays in the link until its report arrives
+  if (!toolOn && (sel || linkSel)) o.s = sel || linkSel;   // a link's aircraft stays in the link until its report arrives
   if (!labels) o.l = 0;
   if (!ground) o.g = 0;
   if (!trailOn) o.tr = 0;
-  if (!fullOn) o.f = 0;
-  if (follow) o.fo = 1;
-  if (past) { o.w = Math.round(playT / 60000); if (playing) o.p = 1; if (speed !== 60) o.x = speed; }
   return Object.keys(o).length ? o : null;
 }
 export function setState(o, ctx = {}) {
-  labels = o.l !== 0; ground = o.g !== 0; trailOn = o.tr !== 0; fullOn = o.f !== 0; follow = o.fo === 1;
+  labels = o.l !== 0; ground = o.g !== 0; trailOn = o.tr !== 0;
   $("air-lbl").checked = labels; $("air-gnd").checked = ground; $("air-trail").checked = trailOn;
-  $("air-full").checked = fullOn; $("air-follow").checked = follow;
   setLabels();
+  // an old link of the replay (before the tool): the tool opens with it
+  if (o.w || o.p || o.x || o.fo || o.f === 0) {
+    if (opts.openTool) opts.openTool();
+    return toolSetState(o, ctx);
+  }
+  linkCamera = !!ctx.camera;
+  if (o.s != null) linkSel = String(o.s).toLowerCase();
+  if (linkSel && snap && snap.t) applyLink();
+}
+
+/** The tool "מעקב טיסות" as a map mode (main.js modules.flt, link key flt). */
+export const tool = {
+  activate() {
+    toolOn = true;
+    $("flt-card-slot").appendChild($("air-card"));
+    start();
+    card();
+    info();
+  },
+  deactivate() {
+    toolOn = false;
+    if (past) setPast(false);
+    if (follow) setFollow(false);
+    full = null; fullFor = ""; if (fullAbort) fullAbort.abort();
+    drawFull();
+    $("air-card-home").after($("air-card"));
+    // the layer keeps a live aircraft picked (its card back in explore), not one of the past
+    if (layerOn && sel && ac.has(sel)) card(); else select(null);
+    stop();
+  },
+  onClick(e) { onClick(e); },
+  getState() {
+    const o = {};
+    if (sel || linkSel) o.s = sel || linkSel;
+    if (!fullOn) o.f = 0;
+    if (follow) o.fo = 1;
+    if (past) { o.w = Math.round(playT / 60000); if (playing) o.p = 1; if (speed !== 60) o.x = speed; }
+    return Object.keys(o).length ? o : null;
+  },
+  setState(o, ctx) { toolSetState(o, ctx); },
+};
+/** Opens the tool on the aircraft picked in the layer's card. */
+function toTool() {
+  const hex = sel;
+  showLegs = true;
+  if (opts.openTool) opts.openTool();
+  if (hex && hex !== sel) select(hex);
+  else if (hex) card();
+}
+function toolSetState(o, ctx = {}) {
+  fullOn = o.f !== 0; follow = o.fo === 1;
+  $("air-full").checked = fullOn; $("air-follow").checked = follow;
   linkCamera = !!ctx.camera;
   if (o.s != null) linkSel = String(o.s).toLowerCase();
   if (o.w) {
@@ -868,6 +936,7 @@ export function init(m, o = {}) {
     if (!trailOn && map.getSource(SRCT)) map.getSource(SRCT).setData(emptyFC);
     else loadTrail();
   };
+  $("air-open-tool").onclick = () => opts.openTool && opts.openTool();
   $("air-full").onchange = (e) => { fullOn = e.target.checked; fullFor = ""; if (!fullOn) full = null; drawFull(); card(); touch(); };
   $("air-follow").onchange = (e) => setFollow(e.target.checked);
   // a hand on the map ends following (zoom and turning keep it)
@@ -895,6 +964,7 @@ export function init(m, o = {}) {
   $("air-card").addEventListener("click", (e) => {
     if (e.target.id === "air-unsel") return select(null);
     if (e.target.id === "air-fit") return fitFull();
+    if (e.target.id === "air-to-tool") return toTool();
     const b = e.target.closest(".air-legs button[data-t]");
     if (b) goTime(+b.dataset.t);
   });
