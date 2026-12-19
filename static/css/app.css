@@ -951,6 +951,14 @@ html.sdk-nocard .pt-marker{display:none}
 .air-when input{font:inherit;font-size:14px}
 .air-clock{font-weight:600;font-size:15px;margin:4px 0}
 .air-play{flex-wrap:wrap}
+.air-find{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;margin-top:10px}
+.air-find input{flex:1;min-width:10em;font:inherit;font-size:14px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg, #fff);color:inherit}
+.air-legs{display:flex;flex-direction:column;margin:4px 0 2px}
+.air-legs button{display:flex;gap:8px;align-items:baseline;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);padding:6px 2px;font:inherit;font-size:13.5px;color:inherit;cursor:pointer;min-height:36px}
+.air-legs button:hover,.air-legs button.on{background:rgba(0,0,0,.05)}
+.air-legs button.on b{color:#c92a2a}
+.air-legs span{color:var(--muted)}
+.air-card h4{margin:8px 0 2px;font-size:14px}
 
 /* ---------- takeoff and landing simulator (airsim.js) ---------- */
 .sim-fld{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--muted);margin:8px 0}

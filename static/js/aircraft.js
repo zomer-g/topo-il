@@ -11,13 +11,21 @@
 // "זמן אחר" replays the snapshots the server records (one every few minutes, kept an
 // hour per file): pick a date and time (Israel time), scrub the day, play at x1 to x300;
 // between two snapshots an aircraft moves on the straight line between its two places.
+// A picked aircraft also gets its whole recorded path of that (Israel) day from the server
+// (/api/aircraft/track), drawn thin under the trail with its start and end times, and its
+// appearances that day listed in the card (a click moves the replay there); "המצלמה עוקבת"
+// keeps it in the middle of the map. The search box finds an aircraft by callsign,
+// registration or ICAO address among those in the data loaded (live: now; replay: the
+// hours around the time shown) and moves the replay to where it was seen.
 // Link key `air`: s selected hex, l=0 labels off, g=0 aircraft on the ground hidden,
-// tr=0 trail off; replay: w the time shown (minutes since 1970, UTC), p=1 playing, x speed.
+// tr=0 trail off, f=0 whole day's path off, fo=1 camera follows; replay: w the time shown
+// (minutes since 1970, UTC), p=1 playing, x speed.
 import { $, emptyFC } from "./util.js";
 import { touch } from "./state.js";
 
-const SRC = "x-air", SRC3 = "x-air-3d", SRCT = "x-air-trail";
+const SRC = "x-air", SRC3 = "x-air-3d", SRCT = "x-air-trail", SRCF = "x-air-full", SRCM = "x-air-ends";
 const L_ICON = "x-air-icon", L_SEL = "x-air-sel", L_3D = "x-air-3d", L_STALK = "x-air-stalk", L_TRAIL = "x-air-trail";
+const L_FULL = "x-air-full", L_END = "x-air-end", L_ENDT = "x-air-endt";
 const ATTR = '<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL)';
 const FT = 0.3048, KT = 1.852;
 const MAX_DR = 300;          // seconds of dead reckoning before an aircraft stops and fades
@@ -40,6 +48,8 @@ const ac = new Map();          // hex -> { r (row), t0 (ms of the position), cor
 let sel = null, selTrail = [];
 let labels = true, ground = true, trailOn = true, linkSel = null, linkCamera = false;
 let lastList = 0, was3d = null;
+let fullOn = true, follow = false, full = null, fullFor = "", fullT = 0, fullAbort = null;   // full: /api/aircraft/track answer
+let query = "";
 let cur = [], curBy = new Map();   // what is drawn now: [{ hex, r, lon, lat, alt, trk, dt, ts }]
 // replay of the recorded history
 let past = false, playT = 0, playing = false, speed = 60, lastTick = 0, histFirst = null, histRec = 360;
@@ -270,6 +280,11 @@ function draw() {
     map.setPaintProperty(L_ICON, "icon-opacity", is3d ? ["case", ["==", ["get", "old"], 1], 0.2, 0.45] : ["case", ["==", ["get", "old"], 1], 0.35, 1]);
   }
   if (sel && trailOn) drawTrail(now);
+  if (sel && fullOn) needFull(now);
+  if (follow && sel) {
+    const p = curBy.get(sel);
+    if (p && !userMoving) { followMoving = true; map.jumpTo({ center: [p.lon, p.lat] }); followMoving = false; }
+  }
   const real = Date.now();
   if (real - lastList > 1000) { lastList = real; info(); if (sel) card(); if (past) clockShow(); }
 }
@@ -287,6 +302,90 @@ function drawTrail(now) {
   map.getSource(SRCT).setData({ type: "FeatureCollection", features: f });
 }
 
+// ---------- the whole recorded day of the picked aircraft ----------
+/** Loads the day's track when the aircraft or the (Israel) day shown changes; live: again every 3 min. */
+function needFull(now) {
+  const d0 = dayStart(now), key = `${sel}|${d0}`;
+  if (key === fullFor && (past || Date.now() - fullT < 180000)) return;
+  fullFor = key; fullT = Date.now();
+  loadFull(sel, d0);
+}
+async function loadFull(hex, d0) {
+  if (fullAbort) fullAbort.abort();
+  fullAbort = new AbortController();
+  try {
+    const r = await fetch(`/api/aircraft/track/${encodeURIComponent(hex)}?t0=${d0}&t1=${d0 + 24 * HOUR - 1}`, { signal: fullAbort.signal });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    if (hex !== sel) return;
+    full = d;
+    drawFull();
+    card();
+  } catch (e) {
+    if (e.name !== "AbortError") { console.warn("aircraft track", e); fullFor = ""; fullT = Date.now(); }
+  }
+}
+const hm = (ms) => { const p = tzParts(ms); return `${p2(p.hour)}:${p2(p.minute)}`; };
+function drawFull() {
+  if (!map.getSource(SRCF)) return;
+  const lines = [], ends = [];
+  if (full && fullOn && full.hex === sel) {
+    const P = full.p, many = full.legs.length > 1;
+    full.legs.forEach(([ta, tb, ia, ib], k) => {
+      for (let i = ia + 1; i <= ib; i++) {
+        const a = P[i - 1], b = P[i];
+        lines.push({ type: "Feature", properties: { c: b[6] ? GROUND : BANDS[band(b[3] || 0)][1] },
+          geometry: { type: "LineString", coordinates: [[a[1], a[2]], [b[1], b[2]]] } });
+      }
+      const n = many ? ` (${k + 1})` : "";
+      ends.push({ type: "Feature", properties: { k: ib > ia ? "a" : "o", t: `${ib > ia ? "התחלה" : "נקלט"} ${hm(ta)}${n}` }, geometry: { type: "Point", coordinates: [P[ia][1], P[ia][2]] } });
+      if (ib > ia) ends.push({ type: "Feature", properties: { k: "b", t: `סוף ${hm(tb)}${n}` }, geometry: { type: "Point", coordinates: [P[ib][1], P[ib][2]] } });
+    });
+  }
+  map.getSource(SRCF).setData({ type: "FeatureCollection", features: lines });
+  map.getSource(SRCM).setData({ type: "FeatureCollection", features: ends });
+}
+function dur(ms) {
+  const m = Math.round(ms / 60000);
+  return m < 60 ? `${m} דק'` : `${Math.floor(m / 60)} ש' ${m % 60 ? (m % 60) + " דק'" : ""}`.trim();
+}
+/** The card's list of the day's appearances (each a button that moves the replay there). */
+function legsHtml() {
+  if (!fullOn || !full || full.hex !== sel) return "";
+  const T = past ? playT : Date.now(), dayTxt = fmtIL(full.t0).split(" ")[0];
+  if (!full.legs.length) return `<h4>ביום ${dayTxt}</h4><p class="fine">אין לו הקלטות ביום הזה.</p>`;
+  const rows = full.legs.map(([ta, tb, ia, ib], k) => {
+    const on = T >= ta - 60000 && T <= tb + full.gap, n = full.legs.length > 1 ? ` (${k + 1})` : "";
+    return `<button type="button" data-t="${ta}"${on ? ' class="on"' : ""}>`
+      + (ib > ia ? `<b>${hm(ta)} עד ${hm(tb)}${n}</b><span>${dur(tb - ta)}, ${nf(ib - ia + 1)} דיווחים</span>`
+        : `<b>${hm(ta)}${n}</b><span>דיווח אחד</span>`) + `</button>`;
+  }).join("");
+  return `<h4>הופעות בהקלטה ביום ${dayTxt} (${nf(full.legs.length)})</h4><div class="air-legs">${rows}</div>`
+    + `<div class="actions"><button type="button" class="btn ghost" id="air-fit">כל המסלול במפה</button></div>`
+    + `<p class="fine">לחיצה על שעה מעבירה את ההפעלה לתחילת ההופעה. ההקלטות כל כ-${Math.round(histRec / 60)} דקות, אז שעות ההתחלה והסוף מדויקות עד כדי כך.</p>`;
+}
+function goTime(t) {
+  if (!past) return setPast(true, t);
+  seek(t);
+  const p = curBy.get(sel);
+  if (p && !follow) map.easeTo({ center: [p.lon, p.lat] });
+}
+function fitFull() {
+  if (!full || !full.p.length) return;
+  let w = 180, s = 90, e = -180, n = -90;
+  for (const p of full.p) { w = Math.min(w, p[1]); e = Math.max(e, p[1]); s = Math.min(s, p[2]); n = Math.max(n, p[2]); }
+  if (follow) setFollow(false);
+  // keep the path out from under the panel (side on computers, bottom on phones)
+  const pad = { top: 60, bottom: 60, left: 60, right: 60 }, sh = document.getElementById("sheet");
+  const b = sh && sh.offsetParent !== null ? sh.getBoundingClientRect() : null;
+  if (b && b.width) {
+    if (b.left > innerWidth / 2) pad.right += innerWidth - b.left;
+    else if (b.right < innerWidth / 2) pad.left += b.right;
+    else if (b.top > innerHeight / 4) pad.bottom += innerHeight - b.top;
+  }
+  map.fitBounds([[w, s], [e, n]], { padding: pad, maxZoom: 12 });
+}
+
 function addLayers() {
   addIcons();
   if (!map.getSource(SRC)) {
@@ -294,8 +393,12 @@ function addLayers() {
     map.addSource(SRC3, { type: "geojson", data: emptyFC });
     map.addSource(SRC3 + "-s", { type: "geojson", data: emptyFC });
     map.addSource(SRCT, { type: "geojson", data: emptyFC });
+    map.addSource(SRCF, { type: "geojson", data: emptyFC });
+    map.addSource(SRCM, { type: "geojson", data: emptyFC });
   }
   if (map.getLayer(L_ICON)) return;
+  map.addLayer({ id: L_FULL, type: "line", source: SRCF, layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": ["get", "c"], "line-width": 2, "line-opacity": 0.55, "line-dasharray": [2, 1.2] } });
   map.addLayer({ id: L_TRAIL, type: "line", source: SRCT, layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": ["get", "c"], "line-width": 3, "line-opacity": 0.85 } });
   map.addLayer({ id: L_STALK, type: "fill-extrusion", source: SRC3 + "-s",
@@ -305,6 +408,11 @@ function addLayers() {
   map.addLayer({ id: L_SEL, type: "circle", source: SRC, filter: ["==", ["get", "sel"], 1],
     paint: { "circle-radius": 17, "circle-color": "rgba(255,255,255,.35)", "circle-stroke-color": "#e03131", "circle-stroke-width": 2.5,
       "circle-pitch-alignment": "map" } });
+  map.addLayer({ id: L_END, type: "circle", source: SRCM,
+    paint: { "circle-radius": 5, "circle-color": ["match", ["get", "k"], "a", "#2f9e44", "o", "#868e96", "#e03131"], "circle-stroke-color": "#fff", "circle-stroke-width": 2 } });
+  map.addLayer({ id: L_ENDT, type: "symbol", source: SRCM,
+    layout: { "text-field": ["get", "t"], "text-font": ["Noto Sans Regular"], "text-size": 12, "text-offset": [0, 1], "text-anchor": "top", "text-optional": true },
+    paint: { "text-color": "#1b1e2b", "text-halo-color": "#fff", "text-halo-width": 1.6 } });
   map.addLayer({ id: L_ICON, type: "symbol", source: SRC,
     layout: { "icon-image": ["get", "i"], "icon-size": ["interpolate", ["linear"], ["zoom"], 5, ["*", 0.75, ["get", "s"]], 9, ["get", "s"], 12, ["*", 1.25, ["get", "s"]]],
       "icon-rotate": ["get", "tr"], "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
@@ -314,8 +422,8 @@ function addLayers() {
     paint: { "text-color": "#1b1e2b", "text-halo-color": "#fff", "text-halo-width": 1.5 } });
 }
 function removeLayers() {
-  for (const id of [L_ICON, L_SEL, L_3D, L_STALK, L_TRAIL]) if (map.getLayer(id)) map.removeLayer(id);
-  for (const id of [SRC, SRC3, SRC3 + "-s", SRCT]) if (map.getSource(id)) map.removeSource(id);
+  for (const id of [L_ICON, L_ENDT, L_END, L_SEL, L_3D, L_STALK, L_TRAIL, L_FULL]) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [SRC, SRC3, SRC3 + "-s", SRCT, SRCF, SRCM]) if (map.getSource(id)) map.removeSource(id);
 }
 
 // ---------- polling ----------
@@ -384,17 +492,40 @@ function info() {
   list();
 }
 
+/** Aircraft whose callsign, registration or ICAO address holds the query: [hex, row, alt, seen now]. */
+function found(q) {
+  const out = [], key = (r) => `${r[1] || ""} ${r[10] || ""} ${r[0]}`.toUpperCase().replace(/[-\s]/g, " ");
+  const Q = q.toUpperCase().replace(/-/g, "");
+  const hit = (r) => key(r).includes(q.toUpperCase()) || `${r[10] || ""}`.toUpperCase().replace(/-/g, "").includes(Q);
+  if (past) {
+    for (const [hex, samples] of tracks) {
+      const s = samples[samples.length - 1];
+      if (hit(s.r)) { const p = curBy.get(hex); out.push([hex, p ? p.r : s.r, p ? p.alt : s.alt, !!p]); }
+    }
+  } else for (const [hex, o] of ac) if (hit(o.r)) { const p = curBy.get(hex); out.push([hex, o.r, p ? p.alt : altFt(o.r), true]); }
+  return out.sort((x, y) => y[3] - x[3] || (y[2] || 0) - (x[2] || 0));
+}
 function list() {
   const box = $("air-list");
   if (!box || box.closest("details:not([open])")) return;
-  const b = map.getBounds(), rows = [];
-  for (const p of cur) if (b.contains([p.lon, p.lat])) rows.push([p.hex, p.r, p.alt]);
-  rows.sort((x, y) => (y[2] || 0) - (x[2] || 0));
-  $("air-list-n").textContent = `(${nf(rows.length)} בתצוגה)`;
-  box.innerHTML = rows.slice(0, 60).map(([hex, r, alt]) => `<button type="button" data-h="${esc(hex)}"${hex === sel ? ' class="on"' : ""}>`
+  let rows = [];
+  if (query) {
+    rows = found(query);
+    $("air-list-n").textContent = `(${nf(rows.length)} מתאימים)`;
+    if (!rows.length) {
+      box.innerHTML = `<p class="fine">לא נמצא כלי טיס כזה ${past ? "בהקלטות של שלוש השעות סביב הזמן המוצג" : "בדיווח האחרון"}.</p>`;
+      return;
+    }
+  } else {
+    const b = map.getBounds();
+    for (const p of cur) if (b.contains([p.lon, p.lat])) rows.push([p.hex, p.r, p.alt, true]);
+    rows.sort((x, y) => (y[2] || 0) - (x[2] || 0));
+    $("air-list-n").textContent = `(${nf(rows.length)} בתצוגה)`;
+  }
+  box.innerHTML = rows.slice(0, 60).map(([hex, r, alt, now]) => `<button type="button" data-h="${esc(hex)}"${hex === sel ? ' class="on"' : ""}>`
     + `<i style="background:${r[14] ? GROUND : BANDS[band(alt || 0)][1]}"></i><b dir="ltr">${esc(r[1] || r[10] || hex.toUpperCase())}</b>`
-    + `<span dir="ltr">${esc(r[9] || "")}</span><span>${r[14] ? "קרקע" : alt == null ? "" : nf(Math.round(alt / 100) * 100) + " רגל"}</span></button>`).join("")
-    + (rows.length > 60 ? `<p class="fine">ועוד ${nf(rows.length - 60)}. התקרבו כדי לראות אותם.</p>` : "");
+    + `<span dir="ltr">${esc(query ? r[10] || r[9] || "" : r[9] || "")}</span><span>${!now ? "לא בזמן הזה" : r[14] ? "קרקע" : alt == null ? "" : nf(Math.round(alt / 100) * 100) + " רגל"}</span></button>`).join("")
+    + (rows.length > 60 ? `<p class="fine">ועוד ${nf(rows.length - 60)}. ${query ? "דייקו את החיפוש" : "התקרבו כדי לראות אותם"}.</p>` : "");
 }
 
 function card() {
@@ -402,7 +533,9 @@ function card() {
   const o = sel && curBy.get(sel);
   if (!o) {
     el.hidden = !sel;
-    if (sel) el.innerHTML = `<p class="fine">כלי הטיס <span dir="ltr">${esc(sel.toUpperCase())}</span> לא נמצא ${past ? "בהקלטה של הזמן הזה" : "בדיווח האחרון"} (נחת, יצא מהאזור או הפסיק לשדר).</p><button type="button" class="btn ghost" id="air-unsel">סגירה</button>`;
+    const r = full && full.hex === sel && full.r, name = r ? r[1] || r[10] || sel.toUpperCase() : sel.toUpperCase();
+    if (sel) setCard(`<div class="air-head"><b dir="ltr">${esc(name)}</b><button type="button" class="x" id="air-unsel" aria-label="ביטול הבחירה" title="ביטול הבחירה"></button></div>`
+      + `<p class="fine">כלי הטיס לא נמצא ${past ? "בהקלטה של הזמן הזה" : "בדיווח האחרון"} (נחת, יצא מהאזור או הפסיק לשדר).</p>`, legsHtml(), "");
     return;
   }
   const { r, alt, dt, ts } = o;
@@ -416,21 +549,39 @@ function card() {
   const src = r[17] === "m" ? "מולטילטרציה (חישוב מכמה מקלטים)" : r[17] === "t" ? "TIS-B (ממכ\"ם)" : "ADS-B (המטוס משדר את מיקומו)";
   const posAge = past ? `נקלט ב-${fmtIL(ts, true)}` + (dt > 30 ? ", ומכאן מוצג משוער" : "") : dt < 2 ? "עכשיו" : ago(dt);
   el.hidden = false;
-  el.innerHTML = `<div class="air-head"><b dir="ltr">${esc(r[1] || r[10] || r[0].toUpperCase())}</b>`
+  setCard(`<div class="air-head"><b dir="ltr">${esc(r[1] || r[10] || r[0].toUpperCase())}</b>`
     + (r[15] ? ` <b class="air-alert">חירום: ${esc(r[15])}</b>` : "")
     + `<button type="button" class="x" id="air-unsel" aria-label="ביטול הבחירה" title="ביטול הבחירה"></button></div>`
     + `<dl>${row("גובה", altTxt + geom)}${row("קצב אנכי", vr)}${row("מהירות קרקע", spd)}${row("כיוון", trk)}`
     + row("סוג", r[9] ? `<span dir="ltr">${esc(r[9])}</span>` : "") + row("רישום", r[10] ? `<span dir="ltr">${esc(r[10])}</span>` : "")
     + row("קטגוריה", CAT[r[12]] || "") + row("סקווק", sq) + row("כתובת ICAO", `<span dir="ltr">${esc(r[0].toUpperCase())}</span>`)
     + row("מיקום מדווח", posAge + (!past && dt > 20 ? ", מוצג משוער לפי המהירות והכיוון" : "")) + row("מקור", src)
-    + (r[16] ? row("הערה", "כלי טיס צבאי לפי מאגר adsb.lol") : "") + `</dl>`
-    + `<p class="fine"><a href="https://adsb.lol/?icao=${encodeURIComponent(r[0])}${past ? `&showTrace=${new Date(ts).toISOString().slice(0, 10)}&timestamp=${Math.round(ts / 1000)}` : ""}" target="_blank" rel="noopener">פתיחה ב-adsb.lol ↗</a></p>`;
+    + (r[16] ? row("הערה", "כלי טיס צבאי לפי מאגר adsb.lol") : "") + `</dl>`, legsHtml(),
+    `<p class="fine"><a href="https://adsb.lol/?icao=${encodeURIComponent(r[0])}${past ? `&showTrace=${new Date(ts).toISOString().slice(0, 10)}&timestamp=${Math.round(ts / 1000)}` : ""}" target="_blank" rel="noopener">פתיחה ב-adsb.lol ↗</a></p>`);
+}
+/** The card in three parts, each rewritten only when it changed (it is redrawn every second,
+ * and a part rebuilt under the pointer would swallow the click). */
+function setCard(head, legs, foot) {
+  const el = $("air-card");
+  if (!el.firstElementChild || !el.firstElementChild.classList.contains("air-p0"))
+    el.innerHTML = '<div class="air-p0"></div><div class="air-p1"></div><div class="air-p2"></div>';
+  [head, legs, foot].forEach((h, i) => { const d = el.children[i]; if (d._h !== h) { d._h = h; d.innerHTML = h; } });
 }
 
-export function select(hex, { fly = false } = {}) {
+export function select(hex, { fly = false, near = false } = {}) {
   sel = hex || null;
   selTrail = [];
+  full = null; fullFor = "";
+  if (fullAbort) fullAbort.abort();
   if (map.getSource(SRCT)) map.getSource(SRCT).setData(emptyFC);
+  drawFull();
+  // replay: an aircraft picked from the search that is not in the air at the time shown
+  // moves the replay to its nearest recorded moment
+  if (sel && near && past && !curBy.has(sel) && tracks.get(sel)) {
+    let best = null;
+    for (const x of tracks.get(sel)) if (best == null || Math.abs(x.t - playT) < Math.abs(best - playT)) best = x.t;
+    seek(best);
+  }
   card();
   if (sel && opts.show) opts.show();
   else if (!sel && opts.hide) opts.hide();
@@ -440,6 +591,15 @@ export function select(hex, { fly = false } = {}) {
     if (fly && p) map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 9) });
   }
   draw();
+  touch();
+}
+
+let userMoving = false, followMoving = false;
+/** main.js: while the camera follows a picked aircraft, the centre is not slid to the ground. */
+export const holdsCamera = () => active && follow && !!sel && curBy.has(sel);
+function setFollow(on) {
+  follow = on;
+  $("air-follow").checked = on;
   touch();
 }
 
@@ -571,6 +731,7 @@ export function deactivate() {
   removeLayers();
   was3d = null;
   ac.clear(); snap = null; sel = null; linkSel = null; selTrail = [];
+  full = null; fullFor = ""; if (fullAbort) fullAbort.abort();
   if (past) setPast(false);
   clearTimeout(timer); timer = null;
   if (pollAbort) pollAbort.abort();
@@ -583,12 +744,15 @@ export function getState() {
   if (!labels) o.l = 0;
   if (!ground) o.g = 0;
   if (!trailOn) o.tr = 0;
+  if (!fullOn) o.f = 0;
+  if (follow) o.fo = 1;
   if (past) { o.w = Math.round(playT / 60000); if (playing) o.p = 1; if (speed !== 60) o.x = speed; }
   return Object.keys(o).length ? o : null;
 }
 export function setState(o, ctx = {}) {
-  labels = o.l !== 0; ground = o.g !== 0; trailOn = o.tr !== 0;
+  labels = o.l !== 0; ground = o.g !== 0; trailOn = o.tr !== 0; fullOn = o.f !== 0; follow = o.fo === 1;
   $("air-lbl").checked = labels; $("air-gnd").checked = ground; $("air-trail").checked = trailOn;
+  $("air-full").checked = fullOn; $("air-follow").checked = follow;
   setLabels();
   linkCamera = !!ctx.camera;
   if (o.s != null) linkSel = String(o.s).toLowerCase();
@@ -610,10 +774,26 @@ export function init(m, o = {}) {
     if (!trailOn && map.getSource(SRCT)) map.getSource(SRCT).setData(emptyFC);
     else loadTrail();
   };
-  $("air-card").addEventListener("click", (e) => { if (e.target.id === "air-unsel") select(null); });
+  $("air-full").onchange = (e) => { fullOn = e.target.checked; fullFor = ""; if (!fullOn) full = null; drawFull(); card(); touch(); };
+  $("air-follow").onchange = (e) => setFollow(e.target.checked);
+  // a hand on the map ends following (zoom and turning keep it)
+  map.on("dragstart", () => { if (follow && !followMoving) setFollow(false); });
+  map.on("movestart", (e) => { if (e.originalEvent) userMoving = true; });
+  map.on("moveend", () => { userMoving = false; });
+  $("air-q").addEventListener("input", (e) => {
+    query = e.target.value.trim().slice(0, 20);
+    if (query) $("air-list-box").open = true;
+    list();
+  });
+  $("air-card").addEventListener("click", (e) => {
+    if (e.target.id === "air-unsel") return select(null);
+    if (e.target.id === "air-fit") return fitFull();
+    const b = e.target.closest(".air-legs button[data-t]");
+    if (b) goTime(+b.dataset.t);
+  });
   $("air-list").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-h]");
-    if (b) select(b.dataset.h, { fly: true });
+    if (b) select(b.dataset.h, { fly: true, near: true });
   });
   $("air-list-box").addEventListener("toggle", () => list());
   $("air-mode").addEventListener("click", (e) => {
