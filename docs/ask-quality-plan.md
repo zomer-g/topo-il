@@ -122,3 +122,18 @@ Eleven benchmark cases cover these questions, 47 cases in all. Each was checked 
 Left for OVER: rebuild the stacked GovMap layers (`force_rebuild`) so their `current` view exists, starting with schools (govmap_17), kindergartens (govmap_18), clinics (govmap_253176) and shelters (govmap_226453). Until then, counts that run at OVER on these layers are too large unless the recipe counts `distinct` by a code.
 
 Not covered: the Judea and Samaria councils, which have no boundaries in GovMap 125. Per-capita rankings by authority leave them out, and `settlements` still covers their towns.
+
+## 7. Crime data (2026-12-19)
+
+"איפה יש הכי הרבה גניבות רכב יחסית למספר התושבים, ברמת יישוב" got "OVER has no crime data". OVER does hold it: the Israel Police tables (data.gov.il crime_records_data, 2021 to 2025, about 400,000 rows a year, one row per offence of a case), but they have no geometry, so the geo catalogue our search reads never lists them.
+
+Fix: built-in sources `crime` (year, place, offence type) and `crime_areas` (the latest year by statistical area) from `pipeline/26_crime.py`, keyed by codes (town, authority, statistical area, offence group and type) so recipes can move to an OVER layer later; the layer search returns the source for crime words; the prompt gives the vehicle theft types, the groups, per capita by town and by authority; a worked example; three benchmark cases.
+
+Result, 2025 per 1,000 residents (towns of 2,000 and more): ירוחם 10.8, תל אביב-יפו 10.2, קריית עקרון 7.1, כפר סבא 6.9, בת ים 6.8. In absolute numbers Tel Aviv leads (5,016 cases), then Jerusalem and Petah Tikva.
+
+What we would need from OVER to drop our copy:
+1. The tables as joinable layers: a town key (YeshuvKod as the CBS settlement code, and municipalKod for the regional councils' villages, whose CBS council code differs from the Interior Ministry code) and a statistical area key (StatisticAreaKod, CBS 2022), joined to the settlements and statistical area layers with their population.
+2. A distinct count in its engine (`distinct` on FictiveIDNumber per group), since a case has several rows.
+3. The offence fields: StatisticGroup / StatisticGroupKod and StatisticType / StatisticTypeKod, plus Year (and Quarter).
+4. The `current` view in the CSV download, or a last_seen column: our counts come from every load and run about 1% over the current view.
+

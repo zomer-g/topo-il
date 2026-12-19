@@ -161,7 +161,65 @@ def _load_verdicts():
     return rows, {}
 
 
+_crime_doc = None
+
+
+def _crime():
+    """static/data/crime.json (pipeline/26_crime.py), read once for both crime sources."""
+    global _crime_doc
+    if _crime_doc is None:
+        _crime_doc = json.loads((ROOT / "static/data/crime.json").read_text(encoding="utf-8"))
+    return _crime_doc
+
+
+def _crime_place(d, i, cache):
+    if i not in cache:
+        name, town, tcode, auth, acode, kind, lng, lat = d["p"][i]
+        cache[i] = {"place": name, "town": town, "town_code": tcode, "authority": auth,
+                    "auth_code": acode, "place_kind": kind, "lng": lng, "lat": lat}
+    return cache[i]
+
+
+def _crime_types(d):
+    gc = d.get("gc") or [""] * len(d["g"])
+    return [{"type": t[0], "type_code": t[2] if len(t) > 2 else "", "group": d["g"][t[1]], "group_code": gc[t[1]]} for t in d["t"]]
+
+
+def _load_crime():
+    """Police cases per year, place and offence type: a town (its CBS name, so a join to
+    settlements on town is exact), or the villages of a regional council together (place
+    "יישובי <council>", town empty), each with its authority and code for a join to authorities."""
+    d, pc = _crime(), {}
+    types = _crime_types(d)
+    rows = []
+    for year, p, t, n in d["y"]:
+        r = dict(_crime_place(d, p, pc))
+        r["year"], r["cases"] = year, n
+        r.update(types[t])
+        rows.append(r)
+    return rows, {}
+
+
+def _load_crime_areas():
+    """The latest year's police cases per CBS statistical area and offence type (drawn at the town)."""
+    d, pc = _crime(), {}
+    types = _crime_types(d)
+    rows = []
+    for a, t, n in d["a"]:
+        name, code, p = d["ar"][a]
+        r = dict(_crime_place(d, p, pc))
+        r["area"], r["area_code"], r["year"], r["cases"] = name, code, d["areas_year"], n
+        r.update(types[t])
+        rows.append(r)
+    return rows, {}
+
+
 T, N, B = "text", "number", "bool"
+_CRIME_PLACE = {"place": (T, "מקום"), "town": (T, "יישוב"), "town_code": (T, "סמל יישוב"),
+                "authority": (T, "רשות"), "auth_code": (T, "סמל רשות"), "place_kind": (T, "סוג מקום"),
+                "group": (T, "קבוצת עבירות"), "group_code": (T, "סמל קבוצת עבירות"),
+                "type": (T, "סוג עבירה"), "type_code": (T, "סמל סוג עבירה"),
+                "cases": (N, "תיקים")}
 SOURCES = {
     "welfare": {
         "label": "מסגרות רווחה בפיקוח משרד הרווחה", "load": _load_welfare,
@@ -196,6 +254,16 @@ SOURCES = {
         "credit": "רשות רישום והסדר זכויות מקרקעין, gov.il, דרך גרסאות לעם", "licence": "gov.il",
         "fields": {"kind": (T, "סוג"), "year": (N, "שנה"), "date": (T, "תאריך"), "town": (T, "יישוב"),
                    "office": (T, "לשכה"), "subject": (T, "נושא"), "placed": (T, "איך מוקם")},
+    },
+    "crime": {
+        "label": "תיקי פשיעה של המשטרה לפי שנה, יישוב וסוג עבירה (2021 עד 2025)", "load": _load_crime,
+        "credit": "משטרת ישראל, נתוני פשיעה, data.gov.il, דרך גרסאות לעם", "licence": "gov.il", "max_in": 120000,
+        "fields": {"year": (N, "שנה"), **_CRIME_PLACE},
+    },
+    "crime_areas": {
+        "label": "תיקי פשיעה של המשטרה לפי אזור סטטיסטי וסוג עבירה (2025)", "load": _load_crime_areas,
+        "credit": "משטרת ישראל, נתוני פשיעה, data.gov.il, דרך גרסאות לעם", "licence": "gov.il", "max_in": 120000,
+        "fields": {"area": (T, "אזור סטטיסטי"), "area_code": (T, "סמל אזור סטטיסטי"), "year": (N, "שנה"), **_CRIME_PLACE},
     },
 }
 
@@ -237,7 +305,7 @@ def source_rows(sid):
     with _lock:
         if sid not in _cache:
             rows, meta = SOURCES[sid]["load"]()
-            _cache[sid] = (rows[:MAX_IN], meta)
+            _cache[sid] = (rows[:SOURCES[sid].get("max_in", MAX_IN)], meta)
         return _cache[sid]
 
 
