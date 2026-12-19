@@ -1,7 +1,9 @@
-// Layers from the viewer's own files ("שכבה מקובץ"): a Shapefile, GeoJSON, KML / KMZ, CSV or
-// GPX read in the browser (gisfiles.js) and drawn as a GIS layer: areas filled, lines, points,
-// a colour per file or by a field (with a legend), names from a field, and every attribute in
-// a card on an explore click. Not routes: those stay in tracks.js, which hands over the files
+// Layers from the viewer's own files ("שכבה מקובץ"): a Shapefile, GeoJSON, KML / KMZ, CSV, GPX
+// or DXF read in the browser (gisfiles.js, dxf.js) and drawn as a GIS layer: areas filled, lines,
+// points, a colour per file or by a field (with a legend), names from a field, and every attribute
+// in a card on an explore click. A DXF drawing is drawn in its own look by default (colours, line
+// types as dashes, line weights, texts at their height and angle; "צבעי הקובץ"), or in ours, and
+// its CAD layers are a list that turns each on and off (off and frozen ones start hidden). Not routes: those stay in tracks.js, which hands over the files
 // that look like layers (take()), and either side can pass a file to the other.
 //
 // Nothing leaves the browser. Each layer is kept in this browser only (IndexedDB
@@ -13,7 +15,7 @@
 import { $, notify, toastOk, toastErr } from "./util.js";
 import * as state from "./state.js";
 import { addLayerIds, highlight, openGroupOf } from "./layerpanel.js";
-import { groupFiles, kindOf, readLayers, LAYER_ACCEPT } from "./gisfiles.js";
+import { groupFiles, kindOf, readLayers, placeDxf, CrsAsk, LAYER_ACCEPT } from "./gisfiles.js";
 import { CRS_HE, extent } from "./gisproj.js";
 
 const EMBED = !!window.TOPO_EMBED;
@@ -32,7 +34,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const isPoly = ["match", ["geometry-type"], ["Polygon", "MultiPolygon"], true, false];
 const isLine = ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false];
 const isPoint = ["match", ["geometry-type"], ["Point", "MultiPoint"], true, false];
-const ids = (L) => ["fill", "edge", "line", "pt", "lbl"].map((k) => `x-fl-${L.id}-${k}`);
+const BASE = ["fill", "edge", "line", "pt", "lbl"], DXF_MORE = ["d1", "d2", "d3", "d4", "txt"];
+const ids = (L) => (L.dxf ? BASE.concat(DXF_MORE) : BASE).map((k) => `x-fl-${L.id}-${k}`);
+// the dash classes of dxf.js (_d): dashed, dotted, dash dot, dash dot dot, in line widths
+const DASHES = { d1: [4, 3], d2: [0.1, 2.2], d3: [6, 2.2, 0.1, 2.2], d4: [6, 2.2, 0.1, 2.2, 0.1, 2.2] };
 const src = (L) => "x-fl-" + L.id;
 const phone = matchMedia("(max-width: 760px)");
 const n2 = (n) => n.toLocaleString("he-IL");
@@ -57,7 +62,8 @@ async function tx(stores, mode, fn) {
     t.onerror = t.onabort = () => rej(t.error);
   });
 }
-const meta = (L) => ({ id: L.id, name: L.name, file: L.file, color: L.color, by: L.by, label: L.label, crs: L.crs, ts: L.ts, n: L.fc.features.length });
+const meta = (L) => ({ id: L.id, name: L.name, file: L.file, color: L.color, by: L.by, label: L.label, crs: L.crs, ts: L.ts, n: L.fc.features.length,
+  ...(L.dxf ? { dxf: L.dxf, look: L.look, hide: L.hide } : {}) });
 async function saveMeta(L) { try { await tx(["meta"], "readwrite", (t) => t.objectStore("meta").put(meta(L))); } catch (e) { console.warn("file layer meta", e); } }
 async function saveAll(L) {
   try {
@@ -94,9 +100,18 @@ const ID_RE = /^[a-z0-9]{4,12}$/, COLOR_RE = /^#[0-9a-f]{6}$/i;
 function checkMeta(m) {
   if (!m || !ID_RE.test(String(m.id)) || layers.some((L) => L.id === m.id) || layers.length >= MAX_LAYERS) return null;
   const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : null);
-  return { id: m.id, name: str(m.name, 200) || "שכבה", file: str(m.file, 300), color: COLOR_RE.test(m.color) ? m.color : COLORS[0],
+  const out = { id: m.id, name: str(m.name, 200) || "שכבה", file: str(m.file, 300), color: COLOR_RE.test(m.color) ? m.color : COLORS[0],
     by: str(m.by, 100), label: str(m.label, 100), crs: m.crs in CRS_HE ? m.crs : "wgs84", ts: Number(m.ts) || 0 };
+  if (m.dxf && typeof m.dxf === "object") {
+    const lays = Array.isArray(m.dxf.layers) ? m.dxf.layers : [];
+    out.dxf = { note: str(m.dxf.note, 800) || "", layers: lays.slice(0, MAX_DXF_LAYERS).filter((l) => l && typeof l.name === "string")
+      .map((l) => ({ name: l.name.slice(0, 100), n: Math.max(0, Number(l.n) || 0), color: COLOR_RE.test(l.color) ? l.color : GREY })) };
+    out.look = m.look === "ours" ? "ours" : "file";
+    out.hide = Array.isArray(m.hide) ? m.hide.filter((h) => typeof h === "string").slice(0, MAX_DXF_LAYERS).map((h) => h.slice(0, 100)) : [];
+  }
+  return out;
 }
+const MAX_DXF_LAYERS = 500;
 
 // ---------- reading files ----------
 // does a GeoJSON or KML look like a GIS layer (areas, attributes, many items) rather than a route?
@@ -136,7 +151,15 @@ export async function take(list, { force = false, from = "files" } = {}) {
     const done = notify("קורא את " + g.name + "...", { type: "loading" });
     let read;
     try { read = await readLayers(g); }
-    catch (e) { done(); notify(e.message || "לא הצלחנו לקרוא את הקובץ", { type: "error", ms: 10000 }); continue; }
+    catch (e) {
+      done();
+      if (e instanceof CrsAsk) {
+        const crs = await askCrs(e.message);
+        if (!crs) continue;
+        try { read = [placeDxf(e.read, crs)]; }
+        catch (e2) { notify(e2.message || "לא הצלחנו למקם את השרטוט", { type: "error", ms: 10000 }); continue; }
+      } else { notify(e.message || "לא הצלחנו לקרוא את הקובץ", { type: "error", ms: 10000 }); continue; }
+    }
     done();
     if (k === "maybe" && !force && !read.some((l) => looksLikeLayer(l.fc))) { rest.push(g.file); continue; }
     for (const l of read) {
@@ -157,15 +180,25 @@ function make(o) {
     const t = f.geometry && f.geometry.type;
     if (/Polygon/.test(t)) L.kinds.pg++; else if (/LineString/.test(t)) L.kinds.ln++; else if (/Point/.test(t)) L.kinds.pt++;
   }
-  L.fields = fieldsOf(L.fc);
+  L.fields = fieldsOf(L.fc).filter((f) => !(L.dxf && f.startsWith("_")));
+  if (L.dxf) {
+    L.look = L.look === "ours" ? "ours" : "file";
+    L.hide = Array.isArray(L.hide) ? L.hide : [];
+    const [w, s, e, n] = L.bbox;
+    // pixels per metre at zoom 0 (512 px tiles), at the drawing's latitude, for text heights
+    L.k0 = 512 / (40075016.686 * Math.cos(((Number.isFinite(s) ? (s + n) / 2 : 31.5) * Math.PI) / 180));
+    void w; void e;
+  }
   return L;
 }
 function add(l, g) {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => (b % 36).toString(36)).join("");
   const used = new Set(layers.map((x) => x.color));
   const L = make({ id, name: l.name, file: g.file ? g.file.name : g.name + ".shp", fc: l.fc, crs: l.crs, ts: Date.now(),
-    color: COLORS.find((c) => !used.has(c)) || COLORS[layers.length % COLORS.length] });
-  const nf = L.fields.find((f) => NAME_RE.test(f));
+    color: COLORS.find((c) => !used.has(c)) || COLORS[layers.length % COLORS.length],
+    ...(l.dxf ? { dxf: { note: l.dxf.note || "", layers: l.dxf.layers.slice(0, MAX_DXF_LAYERS).map(({ name, n, color }) => ({ name, n, color })) },
+      look: "file", hide: l.dxf.layers.filter((x) => x.hidden).map((x) => x.name), by: "שכבה" } : {}) });
+  const nf = L.dxf ? null : L.fields.find((f) => NAME_RE.test(f));
   if (nf && L.fc.features.length <= 5000) L.label = nf;
   layers.push(L);
   row(L);
@@ -178,7 +211,8 @@ function add(l, g) {
 function arrived(L, count, from) {
   fit(L);
   const kinds = [L.kinds.pg && `${n2(L.kinds.pg)} שטחים`, L.kinds.ln && `${n2(L.kinds.ln)} קווים`, L.kinds.pt && `${n2(L.kinds.pt)} נקודות`].filter(Boolean).join(", ");
-  const conv = L.crs && L.crs !== "wgs84" ? ` הקואורדינטות הומרו מ${CRS_HE[L.crs]}.` : "";
+  const conv = (L.crs && L.crs !== "wgs84" ? ` הקואורדינטות הומרו מ${CRS_HE[L.crs]}.` : "") +
+    (L.dxf && L.hide.length ? ` ${n2(L.hide.length)} שכבות שרטוט כבויות או מוקפאות בקובץ מוסתרות (אפשר להציג אותן בהגדרות השכבה).` : "");
   const [w, s, e, n] = L.bbox;
   const out = !(w <= 38.5 && e >= 31.5 && s <= 35 && n >= 27.8);
   notify(count > 1 ? `נפתחו ${count} שכבות.${conv}` : `"${L.name}" נפתחה כשכבה: ${kinds}.${conv}${out ? " השכבה מחוץ לאזור המפה." : ""}`,
@@ -250,17 +284,68 @@ function firstSymbol() {
   for (const l of map.getStyle().layers) if (l.type === "symbol" && !l.id.startsWith("x-")) return l.id;
   return undefined;
 }
+// what each map layer shows, and how: one place for draw() and restyle()
+function looks(L) {
+  const C = L.dxf && L.look === "file" ? ["coalesce", ["get", "_c"], L.color] : colorExpr(L);
+  const shown = L.dxf && L.hide.length ? ["match", ["get", "שכבה"], L.hide, false, true] : true;
+  const all = (...f) => ["all", ...f, shown];
+  const dash = ["coalesce", ["get", "_d"], 0];
+  const notText = ["!", ["has", "_t"]];
+  const w = (a, b) => (L.dxf && L.look === "file"
+    ? ["interpolate", ["linear"], ["zoom"], 8, ["*", a / 1.8, ["coalesce", ["get", "_w"], 1.2]], 15, ["*", b / 3.5, ["coalesce", ["get", "_w"], 1.6]]]
+    : ["interpolate", ["linear"], ["zoom"], 8, a, 15, b]);
+  const o = {
+    fill: { filter: all(isPoly), paint: { "fill-color": C, "fill-opacity": L.dxf ? ["coalesce", ["get", "_f"], 0.32] : 0.32 } },
+    edge: { filter: L.dxf ? all(isPoly, ["==", dash, 0]) : isPoly, paint: { "line-color": C, "line-width": w(0.8, 1.8) } },
+    line: { filter: L.dxf ? all(isLine, ["==", dash, 0]) : isLine, paint: { "line-color": C, "line-width": w(1.8, 3.5) } },
+    pt: { filter: L.dxf ? all(isPoint, notText) : isPoint, paint: { "circle-color": C } },
+    lbl: { filter: L.dxf ? all(notText) : undefined },
+  };
+  if (L.dxf) {
+    for (const k of Object.keys(DASHES)) o[k] = { filter: all(["!", isPoint], ["==", dash, +k[1]]), paint: { "line-color": C, "line-width": w(1.4, 2.8) } };
+    // a text at its height in metres: pixels = height x k0 x 2^zoom; shown from the zoom where it
+    // reaches 4 px (_z, a step per zoom since a filter cannot compare zoom with a field)
+    const steps = [];
+    for (let z = 1; z <= 24; z++) steps.push(z, ["case", ["<=", ["get", "_z"], z], 1, 0]);
+    o.txt = { filter: all(["has", "_t"]),
+      paint: { "text-color": L.look === "file" ? ["coalesce", ["get", "_c"], "#1d2420"] : "#1d2420", "text-opacity": ["step", ["zoom"], ["case", ["<=", ["get", "_z"], 0], 1, 0], ...steps] },
+      // a stop at every zoom: symbol sizes are interpolated between the two stops around the tile's zoom
+      size: ["interpolate", ["exponential", 2], ["zoom"], ...Array.from({ length: 25 }, (_, z) => [z, ["*", ["coalesce", ["get", "_h"], 1], L.k0 * 2 ** z]]).flat()] };
+  }
+  return o;
+}
+// the zoom at which each text reaches 4 px, once per layer
+function textZooms(L) {
+  if (!L.dxf || L.zDone) return;
+  for (const f of L.fc.features) {
+    const p = f.properties;
+    if (p && p._t) p._z = Math.max(0, Math.ceil(Math.log2(4 / Math.max(1e-6, (p._h || 1) * L.k0))));
+  }
+  L.zDone = true;
+}
 function draw(L) {
   if (!map || map.getSource(src(L))) { if (map) restyle(L); return; }
+  textZooms(L);
   map.addSource(src(L), { type: "geojson", data: L.fc, attribution: "שכבה מקובץ שלכם" });
-  const [fill, edge, line, pt, lbl] = ids(L), C = colorExpr(L), before = firstSymbol();
-  map.addLayer({ id: fill, type: "fill", source: src(L), filter: isPoly, paint: { "fill-color": C, "fill-opacity": 0.32 } }, before);
-  map.addLayer({ id: edge, type: "line", source: src(L), filter: isPoly, paint: { "line-color": C, "line-width": ["interpolate", ["linear"], ["zoom"], 8, 0.8, 15, 1.8] } }, before);
-  map.addLayer({ id: line, type: "line", source: src(L), filter: isLine, layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": C, "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.8, 15, 3.5] } }, before);
-  map.addLayer({ id: pt, type: "circle", source: src(L), filter: isPoint,
-    paint: { "circle-color": C, "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 3.5, 14, 6.5], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5, "circle-pitch-alignment": "map" } });
-  map.addLayer({ id: lbl, type: "symbol", source: src(L),
+  const [fill, edge, line, pt, lbl] = ids(L), o = looks(L), before = firstSymbol();
+  const F = (k) => (o[k].filter ? { filter: o[k].filter } : {});
+  map.addLayer({ id: fill, type: "fill", source: src(L), ...F("fill"), paint: o.fill.paint }, before);
+  map.addLayer({ id: edge, type: "line", source: src(L), ...F("edge"), paint: o.edge.paint }, before);
+  map.addLayer({ id: line, type: "line", source: src(L), ...F("line"), layout: { "line-cap": "round", "line-join": "round" }, paint: o.line.paint }, before);
+  if (L.dxf) for (const k of Object.keys(DASHES)) {
+    map.addLayer({ id: `x-fl-${L.id}-${k}`, type: "line", source: src(L), filter: o[k].filter,
+      layout: { "line-cap": k === "d1" ? "butt" : "round", "line-join": "round" }, paint: { ...o[k].paint, "line-dasharray": DASHES[k] } }, before);
+  }
+  map.addLayer({ id: pt, type: "circle", source: src(L), ...F("pt"),
+    paint: { ...o.pt.paint, "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, L.dxf ? 2.5 : 3.5, 14, L.dxf ? 4.5 : 6.5], "circle-stroke-color": "#ffffff", "circle-stroke-width": L.dxf ? 1 : 1.5, "circle-pitch-alignment": "map" } });
+  if (L.dxf) {
+    map.addLayer({ id: `x-fl-${L.id}-txt`, type: "symbol", source: src(L), filter: o.txt.filter,
+      layout: { "text-field": ["get", "_t"], "text-font": FONT, "text-size": o.txt.size, "text-rotate": ["-", 0, ["coalesce", ["get", "_r"], 0]],
+        "text-rotation-alignment": "map", "text-pitch-alignment": "map", "text-anchor": ["coalesce", ["get", "_a"], "bottom-left"],
+        "text-allow-overlap": true, "text-ignore-placement": true, "text-max-width": 1000, "text-line-height": 1.25, "text-padding": 0 },
+      paint: { ...o.txt.paint, "text-halo-color": "rgba(255,255,255,.7)", "text-halo-width": 0.6 } });
+  }
+  map.addLayer({ id: lbl, type: "symbol", source: src(L), ...F("lbl"),
     layout: { visibility: L.label ? "visible" : "none", "text-field": L.label ? ["to-string", ["get", L.label]] : "", "text-font": FONT, "text-size": 12,
       "text-max-width": 9, "text-optional": true, "text-padding": 3,
       "text-anchor": ["match", ["geometry-type"], ["Point", "MultiPoint"], "top", "center"],
@@ -268,12 +353,15 @@ function draw(L) {
     paint: { "text-color": "#1d2420", "text-halo-color": "rgba(255,255,255,.92)", "text-halo-width": 1.5 } });
 }
 function restyle(L) {
-  const [fill, edge, line, pt, lbl] = ids(L), C = colorExpr(L);
+  const [fill, edge, line, pt, lbl] = ids(L), o = looks(L);
   if (!map.getLayer(fill)) return;
-  map.setPaintProperty(fill, "fill-color", C);
-  map.setPaintProperty(edge, "line-color", C);
-  map.setPaintProperty(line, "line-color", C);
-  map.setPaintProperty(pt, "circle-color", C);
+  const byKey = { fill, edge, line, pt, lbl };
+  if (L.dxf) for (const k of [...Object.keys(DASHES), "txt"]) byKey[k] = `x-fl-${L.id}-${k}`;
+  for (const [k, id] of Object.entries(byKey)) {
+    if (!map.getLayer(id)) continue;
+    if (o[k].filter) map.setFilter(id, o[k].filter);
+    for (const [prop, v] of Object.entries(o[k].paint || {})) map.setPaintProperty(id, prop, v);
+  }
   map.setLayoutProperty(lbl, "visibility", L.label ? "visible" : "none");
   if (L.label) map.setLayoutProperty(lbl, "text-field", ["to-string", ["get", L.label]]);
 }
@@ -331,15 +419,21 @@ function row(L) {
   o.hidden = !L.on;
   const opt = (v, t, sel) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(t)}</option>`;
   const fields = L.fields.map((f) => [f, f]);
-  o.innerHTML = `<div class="fl-legend" id="fl-${L.id}-lg"></div>
-    <label class="plain">צבע לפי <select id="fl-${L.id}-by">${opt("", "צבע אחד", !L.by)}${fields.map(([v, t]) => opt(v, t, v === L.by)).join("")}</select></label>
+  const dxfTop = L.dxf ? `<div class="seg fl-look" id="fl-${L.id}-look" role="group" aria-label="צבעים"><button type="button" data-look="file"${L.look === "file" ? ' class="on"' : ""} title="הצבעים, סוגי הקו, העוביים והטקסטים כפי שהם בשרטוט">צבעי הקובץ</button><button type="button" data-look="ours"${L.look === "ours" ? ' class="on"' : ""} title="צבע לפי שדה לבחירה, למשל שכבת השרטוט, עם מקרא">צבע לפי שדה</button></div>` : "";
+  const dxfList = L.dxf ? `<details class="fl-dxl" id="fl-${L.id}-dxl"${L.dxf.layers.length <= 12 ? " open" : ""}><summary>שכבות בשרטוט (${n2(L.dxf.layers.length)})</summary>
+      <div class="row fl-dxl-acts"><button type="button" class="link" data-all="1">הצגת הכול</button><button type="button" class="link" data-all="0">הסתרת הכול</button></div><div class="fl-dxl-list"></div></details>
+    ${L.dxf.note ? `<p class="fine fl-note"></p>` : ""}` : "";
+  o.innerHTML = `${dxfTop}<div class="fl-legend" id="fl-${L.id}-lg"></div>
+    <label class="plain fl-by" id="fl-${L.id}-byl"${L.dxf && L.look === "file" ? " hidden" : ""}>צבע לפי <select id="fl-${L.id}-by">${opt("", "צבע אחד", !L.by)}${fields.map(([v, t]) => opt(v, t, v === L.by)).join("")}</select></label>
     <label class="plain">שמות על המפה <select id="fl-${L.id}-lb">${opt("", "בלי שמות", !L.label)}${fields.map(([v, t]) => opt(v, t, v === L.label)).join("")}</select></label>
-    <label class="plain fl-color" id="fl-${L.id}-cl"${L.by ? " hidden" : ""}>צבע השכבה <input type="color" id="fl-${L.id}-c" value="${esc(L.color)}"></label>
+    <label class="plain fl-color" id="fl-${L.id}-cl"${L.by || L.dxf && L.look === "file" ? " hidden" : ""}>צבע השכבה <input type="color" id="fl-${L.id}-c" value="${esc(L.color)}"></label>
+    ${dxfList}
     <div class="row fl-acts"><button type="button" class="btn quiet" data-a="fit">התמקדות</button><button type="button" class="btn quiet" data-a="dl" title="הורדה כ-GeoJSON ב-WGS84, למשל להמרה של Shapefile">הורדת GeoJSON</button>${L.kinds.ln || L.kinds.pt ? `<button type="button" class="btn quiet" data-a="trk" title="פתיחה כמסלול: חתך שטח, עלייה וירידה, טיסה לאורכו">כמסלול</button>` : ""}<button type="button" class="btn quiet" data-a="rm">הסרה</button></div>
     <p class="fine">${n2(L.fc.features.length)} פריטים${L.crs && L.crs !== "wgs84" ? `, הומרו מ${esc(CRS_HE[L.crs])}` : ""}. השכבה נקראה בדפדפן ושמורה רק בו: היא לא נשלחת לשרת, לא נכללת בקישור השיתוף ולא מוצגת במפה מוטמעת.</p>`;
   const foot = $("fl-foot");
   if (foot) foot.before(lab, o); else grp.append(lab, o);
   o.querySelector(`#fl-${L.id}-by`).onchange = (e) => { L.by = e.target.value || null; L.cls = null; o.querySelector(`#fl-${L.id}-cl`).hidden = !!L.by; restyle(L); legend(L); saveMeta(L); };
+  if (L.dxf) dxfControls(L, o);
   o.querySelector(`#fl-${L.id}-lb`).onchange = (e) => { L.label = e.target.value || null; restyle(L); saveMeta(L); };
   o.querySelector(`#fl-${L.id}-c`).oninput = (e) => { if (!COLOR_RE.test(e.target.value)) return; L.color = e.target.value; restyle(L); render(); };
   o.querySelector(`#fl-${L.id}-c`).onchange = () => saveMeta(L);
@@ -356,9 +450,70 @@ function row(L) {
 function legend(L) {
   const box = $(`fl-${L.id}-lg`);
   if (!box) return;
-  if (!L.by) { box.innerHTML = ""; return; }
+  if (!L.by || L.dxf && L.look === "file") { box.innerHTML = ""; return; }
   const c = L.cls || (L.cls = classesOf(L, L.by));
   box.innerHTML = `<div class="sat-classes">${c.rows.map((r) => `<span><i class="pl-sw fill" style="--c:${esc(r.color)}"></i>${esc(r.label)} <small>(${n2(r.n)})</small></span>`).join("")}</div>`;
+}
+
+// a DXF drawing's settings: the look switch, and its CAD layers with counts, each on or off
+function dxfControls(L, o) {
+  const note = o.querySelector(".fl-note");
+  if (note) note.textContent = L.dxf.note;
+  o.querySelector(`#fl-${L.id}-look`).onclick = (e) => {
+    const b = e.target.closest("button[data-look]");
+    if (!b || b.dataset.look === L.look) return;
+    L.look = b.dataset.look;
+    for (const x of o.querySelectorAll(".fl-look button")) x.classList.toggle("on", x === b);
+    o.querySelector(`#fl-${L.id}-byl`).hidden = L.look === "file";
+    o.querySelector(`#fl-${L.id}-cl`).hidden = L.look === "file" || !!L.by;
+    restyle(L); legend(L); render(); saveMeta(L);
+  };
+  const list = o.querySelector(".fl-dxl-list");
+  const hidden = new Set(L.hide);
+  for (const [i, l] of L.dxf.layers.entries()) {
+    const lab = document.createElement("label");
+    lab.className = "chk fl-dxl-row";
+    lab.innerHTML = `<input type="checkbox" data-i="${i}"> <i class="pl-sw fill"></i><span dir="auto"></span> <small></small>`;
+    lab.querySelector("input").checked = !hidden.has(l.name);
+    lab.querySelector("i").style.setProperty("--c", COLOR_RE.test(l.color) ? l.color : GREY);
+    lab.querySelector("span").textContent = l.name;
+    lab.querySelector("small").textContent = `(${n2(l.n)})`;
+    list.append(lab);
+  }
+  const apply = () => {
+    L.hide = [...list.querySelectorAll("input")].filter((x) => !x.checked).map((x) => L.dxf.layers[+x.dataset.i].name);
+    restyle(L); saveMeta(L);
+  };
+  list.onchange = (e) => { e.stopPropagation(); apply(); };
+  o.querySelector(".fl-dxl-acts").onclick = (e) => {
+    const b = e.target.closest("button[data-all]");
+    if (!b) return;
+    for (const x of list.querySelectorAll("input")) x.checked = b.dataset.all === "1";
+    apply();
+  };
+}
+
+/** Ask which coordinate system a drawing is in (CAD files carry none). Resolves "itm", "utm36", "wgs84" or null. */
+function askCrs(msg) {
+  return new Promise((res) => {
+    let d = $("fl-crs-dlg");
+    if (!d) {
+      d = document.createElement("dialog");
+      d.id = "fl-crs-dlg";
+      d.dir = "rtl";
+      d.innerHTML = `<form method="dialog" class="emb"><h2>באיזו מערכת קואורדינטות השרטוט?</h2><p class="fine" id="fl-crs-msg"></p>
+        <label class="chk"><input type="radio" name="crs" value="itm" checked> רשת ישראל החדשה (ITM, EPSG:2039), הנפוצה בשרטוטי מדידה בארץ</label>
+        <label class="chk"><input type="radio" name="crs" value="utm36"> UTM אזור 36 צפון (EPSG:32636)</label>
+        <label class="chk"><input type="radio" name="crs" value="wgs84"> קו רוחב וקו אורך (WGS84)</label>
+        <p class="fine">שרטוט בקואורדינטות מקומיות (שמתחיל בנקודה 0,0 של האתר) אי אפשר למקם: צריך לשמור אותו מחדש בקואורדינטות ITM. ברשת ישראל הישנה (קסיני) צריך להמיר ל-ITM.</p>
+        <div class="emb-acts"><button class="btn" value="ok">מיקום השרטוט</button><button class="btn quiet" value="">ביטול</button></div></form>`;
+      document.body.append(d);
+    }
+    d.querySelector("#fl-crs-msg").textContent = msg;
+    d.onclose = () => res(d.returnValue === "ok" ? d.querySelector("input[name=crs]:checked").value : null);
+    d.returnValue = "";
+    d.showModal();
+  });
 }
 
 // ---------- the files pane: a list of the layers ----------
@@ -402,7 +557,7 @@ export function onMapClick(e) {
   const secs = [];
   for (const L of layers) {
     if (!L.on) continue;
-    const ls = ids(L).slice(0, 4).filter((id) => map.getLayer(id));
+    const ls = ids(L).filter((id) => !id.endsWith("-lbl") && map.getLayer(id));
     if (!ls.length) continue;
     const seen = new Set();
     for (const f of map.queryRenderedFeatures(box, { layers: ls })) {
@@ -411,8 +566,8 @@ export function onMapClick(e) {
       seen.add(key);
       const p = f.properties || {};
       const nf = L.label || L.fields.find((k) => NAME_RE.test(k));
-      const title = (nf && p[nf] != null && String(p[nf])) || "פריט מ" + L.name;
-      const rows = Object.entries(p).filter(([, v]) => v != null && v !== "").slice(0, 40).map(([k, v]) => {
+      const title = (nf && p[nf] != null && String(p[nf])) || (L.dxf && (p["טקסט"] || (p["סוג"] && `${String(p["סוג"]).replace(/ \(.*$/, "")} בשכבה ${p["שכבה"]}`))) || "פריט מ" + L.name;
+      const rows = Object.entries(p).filter(([k, v]) => v != null && v !== "" && !(L.dxf && k.startsWith("_"))).slice(0, 40).map(([k, v]) => {
         const t = String(v).slice(0, 600);
         const val = /^https:\/\/\S+$/.test(t) ? `<a href="${esc(t)}" target="_blank" rel="noopener noreferrer">פתיחה ↗</a>` : esc(t).replace(/\n/g, "<br>");
         return `<dt>${esc(k)}</dt><dd dir="auto">${val}</dd>`;
@@ -450,9 +605,9 @@ export function init(m, o = {}) {
   if (grp) {
     const foot = document.createElement("div");
     foot.id = "fl-foot";
-    foot.innerHTML = `<button type="button" class="link" id="fl-open" title="Shapefile (zip), GeoJSON, KML, KMZ, GPX או CSV עם קואורדינטות, גם ברשת ישראל (ITM)">פתיחת שכבה מקובץ במחשב</button>
+    foot.innerHTML = `<button type="button" class="link" id="fl-open" title="Shapefile (zip), GeoJSON, KML, KMZ, GPX, CSV עם קואורדינטות או שרטוט DXF, גם ברשת ישראל (ITM)">פתיחת שכבה מקובץ במחשב</button>
       <input type="file" id="fl-input" accept="${LAYER_ACCEPT}" multiple hidden>
-      <p class="fine">Shapefile (קובץ zip, או shp עם dbf ו-prj יחד), GeoJSON, KML, KMZ, GPX או CSV עם קואורדינטות, גם ברשת ישראל (ITM). הקובץ נקרא בדפדפן, לא נשלח לשרת, ונשמר רק בדפדפן הזה.</p>`;
+      <p class="fine">Shapefile (קובץ zip, או shp עם dbf ו-prj יחד), GeoJSON, KML, KMZ, GPX, CSV עם קואורדינטות או שרטוט DXF (אוטוקאד), גם ברשת ישראל (ITM). הקובץ נקרא בדפדפן, לא נשלח לשרת, ונשמר רק בדפדפן הזה.</p>`;
     grp.querySelector("summary").after(foot);
     $("fl-open").onclick = () => $("fl-input").click();
     $("fl-input").onchange = (e) => { const f = [...e.target.files]; e.target.value = ""; take(f, { force: true, from: "layers" }); };

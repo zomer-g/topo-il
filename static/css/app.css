@@ -415,6 +415,21 @@ body.recording #fly-rec{pointer-events:auto}
 .fl-opts .fl-color input{width:44px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;vertical-align:middle;background:none}
 .fl-opts .fl-acts{flex-wrap:wrap;gap:4px;margin:6px 0 2px}
 .fl-opts .sat-classes small{color:var(--muted)}
+/* a DXF drawing's settings: the look switch and its CAD layers (filelayers.js) */
+.fl-opts .fl-look{margin:2px 0 6px}
+.fl-dxl{margin:6px 0;font-size:13px}
+.fl-dxl summary{cursor:pointer;font-weight:600;padding:4px 0}
+.fl-dxl-acts{gap:12px;margin:2px 0 4px}
+.fl-dxl-list{max-height:260px;overflow:auto}
+.fl-dxl-row{display:flex;align-items:center;gap:6px;padding:2px 0;font-size:13px}
+.fl-dxl-row i.pl-sw{display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--c);flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.fl-dxl-row small{color:var(--muted)}
+#fl-crs-dlg{border:0;border-radius:var(--r);box-shadow:var(--shadow);padding:0;width:min(520px,calc(100% - 24px));color:var(--fg);background:var(--bg)}
+#fl-crs-dlg::backdrop{background:rgba(17,24,39,.35)}
+#fl-crs-dlg .emb{padding:8px 18px 14px;display:flex;flex-direction:column;gap:8px}
+#fl-crs-dlg h2{font-size:18px;margin:8px 0 0}
+#fl-crs-dlg .fine{margin:0}
+#fl-crs-dlg label.chk{font-size:14px}
 .trk-file{border:1.5px solid var(--line);border-inline-start:5px solid var(--c);border-radius:12px;padding:6px 10px 4px;margin:8px 0}
 .trk-h{display:flex;align-items:center;gap:7px;min-height:30px}
 .trk-h .sw{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}

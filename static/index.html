@@ -135,7 +135,7 @@
     <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg></button>
   <button id="btn-cam" class="tool" title="נקודת הצפייה: כיוון, גובה ונ&quot;צ" aria-label="נקודת הצפייה" aria-pressed="false">
     <svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
-  <button id="btn-files" class="tool" title="פתיחת קובץ: מסלול או שכבת GIS (Shapefile, GeoJSON, KML, KMZ, GPX, CSV)" aria-label="קבצים במפה" aria-expanded="false">
+  <button id="btn-files" class="tool" title="פתיחת קובץ: מסלול או שכבת GIS (Shapefile, GeoJSON, KML, KMZ, GPX, CSV, DXF)" aria-label="קבצים במפה" aria-expanded="false">
     <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 18c1.5-4 3.5 0 5-4"/><circle cx="9" cy="11" r="1.3"/></svg></button>
   <button id="btn-share" class="tool" title="שיתוף: קישור לתצוגה הזאת" aria-label="שיתוף">
     <svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4m-7.6 6.8 7.6 4.4"/></svg></button>
@@ -481,7 +481,7 @@
     <h3 class="sub">זמן, ייצוא ותצוגה</h3>
     <div class="tl-grid">
       <button class="tl-item" data-act="timelapse" title="לוויין לאורך זמן: הנפשה של צילומי Sentinel-2 לפי שנה או רבעון, מ-2016"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5v4m8-4v4"/><path d="m10 12 4 2.5-4 2.5z"/></svg>לוויין לאורך זמן</button>
-      <button class="tl-item" data-act="filelayer" title="פתיחת שכבת GIS מקובץ במחשב: Shapefile (shp, zip), GeoJSON, KML, KMZ, GPX, CSV, גם ברשת ישראל (ITM). העלאה, ייבוא, קבצים"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="m8.5 15 3.5-2 3.5 2-3.5 2z"/><path d="m8.5 17.5 3.5 2 3.5-2"/></svg>שכבה מקובץ</button>
+      <button class="tl-item" data-act="filelayer" title="פתיחת שכבת GIS מקובץ במחשב: Shapefile (shp, zip), GeoJSON, KML, KMZ, GPX, CSV, שרטוט DXF (אוטוקאד, CAD), גם ברשת ישראל (ITM). העלאה, ייבוא, קבצים"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="m8.5 15 3.5-2 3.5 2-3.5 2z"/><path d="m8.5 17.5 3.5 2 3.5-2"/></svg>שכבה מקובץ</button>
       <button class="tl-item" data-act="export" title="ייצוא מודל תלת-ממדי של אזור (DXF, OBJ, STL)"><svg viewBox="0 0 24 24"><path d="m3 15 5-6 4 4 3-3 6 5"/><path d="M12 3v7m-3-3 3 3 3-3"/><path d="M3 15v4h18v-4"/></svg>מודל תלת-ממדי</button>
       <button class="tl-item" data-act="cam" title="נקודת הצפייה: כיוון, זווית, גובה ונ&quot;צ של המצלמה"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>נקודת הצפייה</button>
     </div>
@@ -915,7 +915,7 @@
   <button data-nav="explore" class="on" title="חקירה: גובה, שיפוע ופרטים בכל נקודה"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg><span>חקירה</span></button>
   <button data-nav="layers" title="מפת רקע ושכבות מידע"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg><span>שכבות</span></button>
   <button data-nav="tools" title="כל הכלים: רכיבה, תצפית, ניקוז, טיסה ועוד"><span id="nav-tool-ic"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span id="nav-tool-l">כלים</span></button>
-  <button data-nav="files" title="פתיחת קובץ מהמחשב: מסלול או שכבת GIS (Shapefile, GeoJSON, KML, KMZ, GPX, CSV)"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 18c1.5-4 3.5 0 5-4"/><circle cx="9" cy="11" r="1.3"/></svg><span>קבצים</span></button>
+  <button data-nav="files" title="פתיחת קובץ מהמחשב: מסלול או שכבת GIS (Shapefile, GeoJSON, KML, KMZ, GPX, CSV, שרטוט DXF)"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 18c1.5-4 3.5 0 5-4"/><circle cx="9" cy="11" r="1.3"/></svg><span>קבצים</span></button>
   <button data-nav="share" title="שיתוף: קישור לתצוגה הזאת"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.4m-7.6 6.8 7.6 4.4"/></svg><span>שיתוף</span></button>
 </nav>
 <script>

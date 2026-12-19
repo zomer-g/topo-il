@@ -95,16 +95,17 @@ function mapCoords(fc, fn) {
 
 /**
  * Bring a FeatureCollection to WGS84 in place. declared: what the file says ("itm", from a .prj
- * or a crs member) or null. Returns the system used ("wgs84" when nothing was done).
+ * or a crs member) or null; force makes it win over the extent. Returns the system used ("wgs84" when nothing was done).
  * Throws CrsError (Hebrew) when the coordinates cannot be placed.
  */
-export function toWgs84(fc, declared) {
+export function toWgs84(fc, declared, force = false) {
   const bbox = extent(fc);
   if (!Number.isFinite(bbox[0])) return "wgs84";
   const guess = crsFromRange(bbox);
-  // a declaration wins, unless the numbers are plainly degrees (a wrong or copied .prj)
+  // a declaration wins, unless the numbers are plainly degrees (a wrong or copied .prj);
+  // force: the viewer chose the system by hand, so it wins regardless
   let use = declared && declared !== "unknown" ? declared : guess;
-  if (guess === "wgs84" || guess === "swap") use = guess;
+  if (!force && (guess === "wgs84" || guess === "swap")) use = guess;
   if (use === "ics") throw new CrsError("הקובץ ברשת ישראל הישנה (קסיני, לפני 1993). שמרו אותו ברשת ישראל החדשה (ITM, EPSG:2039) או ב-WGS84 ופתחו שוב");
   if (!(use in INV)) throw new CrsError("לא זיהינו את מערכת הקואורדינטות של הקובץ. שמרו אותו ב-WGS84 (EPSG:4326) או ברשת ישראל (ITM, EPSG:2039) ופתחו שוב");
   const f = INV[use];
