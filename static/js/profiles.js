@@ -151,7 +151,7 @@ export const PROFILES = {
   avi: {
     page: "/fly",
     name: "תעופה",
-    tools: ["sim", "flight", "sight", "section"],
+    tools: ["flt", "sim", "flight", "sight", "section"],
     layers: ["ly-air",
       ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"],
       ["ov:govmap_301_6b519171_91b518f8", "חשיפה לרעש משדות תעופה"],
