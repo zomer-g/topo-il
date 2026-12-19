@@ -476,6 +476,16 @@ def aircraft_history(t0: int, t1: int):
                     headers={"Cache-Control": "public, max-age=86400" if past else "no-store"})
 
 
+# One aircraft's recorded path (server/aircraft.py track): t0, t1 in ms, up to 26 h, split into appearances
+@app.get("/api/aircraft/track/{hex_}")
+def aircraft_track(hex_: str, t0: int, t1: int):
+    if not re.fullmatch(r"~?[0-9a-fA-F]{6}", hex_) or t1 < t0:
+        raise HTTPException(404 if t1 >= t0 else 400)
+    past = t1 < time.time() * 1000 - 3600 * 1000
+    return Response(json.dumps(aircraft.track(hex_, t0, t1), separators=(",", ":")), media_type="application/json",
+                    headers={"Cache-Control": "public, max-age=86400" if past else "no-store"})
+
+
 @app.get("/api/aircraft/range")
 def aircraft_range():
     return Response(json.dumps(aircraft.history_range()), media_type="application/json", headers={"Cache-Control": "no-store"})

@@ -231,6 +231,69 @@ def history(t0, t1):
     return {"s": out, "first": _hist["first"], "rec": REC_S}
 
 
+TRACK_MAX_SPAN = 26 * 3600 * 1000   # longest window one track request may ask (ms): an Israel day and a little
+TRACK_STEP = 30 * 1000              # at most one point per this many ms (live hours have one every 12 s)
+TRACK_GAP = 20 * 60 * 1000          # a pause longer than this starts a new appearance
+_tracks = OrderedDict()             # (hex, t0, t1) -> answer, for windows wholly in the past
+
+
+def _hour_peek(key):
+    """One hour's snapshots without adding it to the hour cache (a track reads many hours once)."""
+    with _hist["lock"]:
+        if key in _hours:
+            return _hours[key]
+    return _read_hour(key)
+
+
+def track(hex_, t0, t1):
+    """Every recorded place of one aircraft in [t0, t1] (ms, at most TRACK_MAX_SPAN), split into
+    appearances. Reads the hour files one at a time and keeps only that aircraft's rows, so the
+    memory cost is one hour file. Answers for windows that ended over an hour ago are kept (16)."""
+    hex_ = hex_.lower()
+    now = int(time.time() * 1000)
+    t1 = min(t1, t0 + TRACK_MAX_SPAN, now)
+    done = t1 < now - 3600 * 1000
+    ck = (hex_, t0, t1)
+    if done:
+        with _hist["lock"]:
+            if ck in _tracks:
+                _tracks.move_to_end(ck)
+                return _tracks[ck]
+    pts, meta = [], None
+    t = t0 - t0 % 3600000
+    while t <= t1:
+        for st, rows in _hour_peek(_hour_key(t)):
+            if not (t0 <= st <= t1):
+                continue
+            for r in rows:
+                if r[0] != hex_:
+                    continue
+                ts = st - int(r[13] * 1000)
+                if pts and ts - pts[-1][0] < TRACK_STEP:
+                    break
+                alt = r[4] if r[4] is not None else r[5]
+                pts.append([ts, r[2], r[3], 0 if r[14] else alt, r[6], r[7], r[14]])
+                meta = r
+                break
+        t += 3600000
+    legs = []
+    for i, p in enumerate(pts):
+        if not legs or p[0] - pts[i - 1][0] > TRACK_GAP:
+            legs.append([p[0], p[0], i, i])
+        legs[-1][1] = p[0]
+        legs[-1][3] = i
+    out = {"hex": hex_, "t0": t0, "t1": t1, "p": pts,
+           "legs": legs,   # [start ms, end ms, first point index, last point index]
+           "r": meta,      # the aircraft's latest row in the window (callsign, type, registration...)
+           "first": _hist["first"], "gap": TRACK_GAP}
+    if done:
+        with _hist["lock"]:
+            _tracks[ck] = out
+            while len(_tracks) > 16:
+                _tracks.popitem(last=False)
+    return out
+
+
 def history_range():
     return {"first": _hist["first"], "last": _data["t"] or None, "rec": REC_S}
 
