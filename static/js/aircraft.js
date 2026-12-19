@@ -49,7 +49,7 @@ let sel = null, selTrail = [];
 let labels = true, ground = true, trailOn = true, linkSel = null, linkCamera = false;
 let lastList = 0, was3d = null;
 let fullOn = true, follow = false, full = null, fullFor = "", fullT = 0, fullAbort = null;   // full: /api/aircraft/track answer
-let query = "";
+let query = "", autoPicked = "", showLegs = false;   // showLegs: bring the day's appearances into view once they arrive
 let cur = [], curBy = new Map();   // what is drawn now: [{ hex, r, lon, lat, alt, trk, dt, ts }]
 // replay of the recorded history
 let past = false, playT = 0, playing = false, speed = 60, lastTick = 0, histFirst = null, histRec = 360;
@@ -321,6 +321,7 @@ async function loadFull(hex, d0) {
     full = d;
     drawFull();
     card();
+    legsIntoView();
   } catch (e) {
     if (e.name !== "AbortError") { console.warn("aircraft track", e); fullFor = ""; fullT = Date.now(); }
   }
@@ -604,7 +605,7 @@ function list() {
   }
   box.innerHTML = rows.slice(0, 60).map(([hex, r, alt, now]) => `<button type="button" data-h="${esc(hex)}"${hex === sel ? ' class="on"' : ""}>`
     + `<i style="background:${r[14] ? GROUND : BANDS[band(alt || 0)][1]}"></i><b dir="ltr">${esc(r[1] || r[10] || hex.toUpperCase())}</b>`
-    + `<span dir="ltr">${esc(query ? r[10] || r[9] || "" : r[9] || "")}</span><span>${!now ? "לא בזמן הזה" : r[14] ? "קרקע" : alt == null ? "" : nf(Math.round(alt / 100) * 100) + " רגל"}</span></button>`).join("")
+    + `<span dir="ltr">${esc(query ? r[10] || r[9] || "" : r[9] || "")}</span><span>${!now ? "לא בזמן הזה" : r[14] ? "קרקע" : alt == null ? "" : nf(Math.round(alt / 100) * 100) + " רגל"}</span><em>היום שלו ›</em></button>`).join("")
     + (rows.length > 60 ? `<p class="fine">ועוד ${nf(rows.length - 60)}. ${query ? "דייקו את החיפוש" : "התקרבו כדי לראות אותם"}.</p>` : "");
 }
 
@@ -646,6 +647,18 @@ function setCard(...parts) {
   if (!el.firstElementChild || !el.firstElementChild.classList.contains("air-p0"))
     el.innerHTML = parts.map((_, i) => `<div class="air-p${i}"></div>`).join("");
   parts.forEach((h, i) => { const d = el.children[i]; if (d._h !== h) { d._h = h; d.innerHTML = h; } });
+}
+
+/** A pick from the list or the search: the aircraft, its card, and its day brought into view. */
+function pickFound(hex) {
+  showLegs = true;
+  select(hex, { fly: true, near: true });
+}
+function legsIntoView() {
+  if (!showLegs) return;
+  showLegs = false;
+  const p = $("air-card").querySelector(".air-p2");
+  if (p && p.innerHTML) requestAnimationFrame(() => p.scrollIntoView({ block: "nearest", behavior: "smooth" }));
 }
 
 export function select(hex, { fly = false, near = false } = {}) {
@@ -861,10 +874,23 @@ export function init(m, o = {}) {
   map.on("dragstart", () => { if (follow && !followMoving) setFollow(false); });
   map.on("movestart", (e) => { if (e.originalEvent) userMoving = true; });
   map.on("moveend", () => { userMoving = false; });
+  // the search picks by itself when one aircraft matches, or the text is its exact
+  // callsign, registration or address; Enter picks the first row
   $("air-q").addEventListener("input", (e) => {
     query = e.target.value.trim().slice(0, 20);
     if (query) $("air-list-box").open = true;
     list();
+    if (query.length < 3 || query === autoPicked) return;
+    const rows = found(query), norm = (v) => String(v || "").toUpperCase().replace(/[-\s]/g, ""), Q = norm(query);
+    const exact = rows.find(([hex, r]) => norm(r[1]) === Q || norm(r[10]) === Q || norm(hex) === Q);
+    const one = exact || (rows.length === 1 ? rows[0] : null);
+    if (one && one[0] !== sel) { autoPicked = query; pickFound(one[0]); }
+  });
+  $("air-q").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const rows = query ? found(query) : [];
+    if (rows.length) pickFound(rows[0][0]);
   });
   $("air-card").addEventListener("click", (e) => {
     if (e.target.id === "air-unsel") return select(null);
@@ -874,7 +900,7 @@ export function init(m, o = {}) {
   });
   $("air-list").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-h]");
-    if (b) select(b.dataset.h, { fly: true, near: true });
+    if (b) pickFound(b.dataset.h);
   });
   $("air-list-box").addEventListener("toggle", () => list());
   $("air-mode").addEventListener("click", (e) => {
