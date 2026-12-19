@@ -72,11 +72,14 @@ const s2Year = (v) => (v == null || v === "" || !Number.isFinite(+v) ? S2_LAST
 function s2Source(y) {
   const layer = y === 2016 ? "s2cloudless_3857" : `s2cloudless-${y}_3857`;
   const lic = y === 2016 ? ["CC BY 4.0", "by/4.0"] : ["CC BY-NC-SA 4.0", "by-nc-sa/4.0"];
+  // EOX's own table (cloudless.eox.at/license-non-commercial): the 2016 mosaic holds
+  // data of 2016 and 2017, the 2018 one of 2017 and 2018, every other year its own.
+  const data = y === 2016 ? "2016 & 2017" : y === 2018 ? "2017 & 2018" : String(y);
   return {
     type: "raster", tileSize: 256, maxzoom: 14,
     tiles: [`https://tiles.maps.eox.at/wmts/1.0.0/${layer}/default/g/{z}/{y}/{x}.jpg`],
-    attribution: `<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> ${y} by EOX IT Services GmbH ` +
-      `(Contains modified Copernicus Sentinel data ${y}), <a href="https://creativecommons.org/licenses/${lic[1]}/" target="_blank" rel="noopener">${lic[0]}</a>`,
+    attribution: `<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless https://cloudless.eox.at</a> by EOX IT Services GmbH ` +
+      `(Contains modified Copernicus Sentinel data ${data}), <a href="https://creativecommons.org/licenses/${lic[1]}/" target="_blank" rel="noopener">${lic[0]}</a>`,
   };
 }
 
