@@ -467,9 +467,23 @@ def _near(tb, st, i, same=False):
     as_ = _name(st.get("as") or ("near_m" if mode == "nearest" else "near_n"), f"שלב {i} (as)")
     what = st.get("label") if isinstance(st.get("label"), str) and len(st["label"]) <= 60 else None
     src_label = source_def(st.get("from"))["label"] if not _isover(st.get("from")) else _over(st["from"])[1]["label"]
+    import numpy as np
     tree = cKDTree([(o["lng"] * _KX, o["lat"] * _KY) for o in pts]) if pts else None
     pad = 1.04                                     # the flat projection is off by up to ~3% in Israel
     keep = []
+    # a point row's candidates are measured with numpy in one call, not one by one in Python:
+    # a layer measured against itself at 10 km took minutes (it now stops at the time limit)
+    P_lng = np.radians([o["lng"] for o in pts]) if pts else None
+    P_lat = np.radians([o["lat"] for o in pts]) if pts else None
+    P_sum = (np.array([v if v is not None else 0.0 for v in (_num(o.get(sum_f)) for o in pts)], dtype=float)
+             if pts and sum_f else None)
+
+    def metres(row, ix):
+        """Haversine metres from the row to the points ix (a numpy index array)."""
+        p1, l1 = math.radians(row["lat"]), math.radians(row["lng"])
+        p2, l2 = P_lat[ix], P_lng[ix]
+        a = np.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * np.cos(p2) * np.sin((l2 - l1) / 2) ** 2
+        return 12742000.0 * np.arcsin(np.minimum(1.0, np.sqrt(a)))
 
     def mine(row, o):                              # the row itself, when a source meets itself
         return same and o.get("lng") == row.get("lng") and o.get("lat") == row.get("lat") and all(row.get(k) == v for k, v in o.items())
@@ -517,9 +531,21 @@ def _near(tb, st, i, same=False):
                     for d in [_metres(row["lng"], row["lat"], pts[j]["lng"], pts[j]["lat"])] if d <= r]
             hits.sort(key=lambda h: h[0])
         else:
-            ix = tree.query_ball_point((row["lng"] * _KX, row["lat"] * _KY), r * pad)
-            ok = (pts[j] for j in ix if not mine(row, pts[j]) and _metres(row["lng"], row["lat"], pts[j]["lng"], pts[j]["lat"]) <= r)
-            hits = [h for h in [next(ok, None)] if h is not None] if mode in ("none", "any") else list(ok)
+            ix = np.asarray(tree.query_ball_point((row["lng"] * _KX, row["lat"] * _KY), r * pad), dtype=int)
+            d = metres(row, ix) if len(ix) else np.zeros(0)
+            ok = d <= r
+            if same:
+                for q in np.flatnonzero(ok & (d < 0.5)):   # the row itself (and identical twins) sit at 0 m
+                    if mine(row, pts[ix[q]]):
+                        ok[q] = False
+            n_hit = int(ok.sum())
+            hits = n_hit                                    # only its truth is read below
+            if mode == "count":
+                row[as_] = n_hit
+                if sum_f:
+                    sm = float(P_sum[ix[ok]].sum()) if n_hit else 0
+                    row[as_ + "_sum"] = int(sm) if float(sm).is_integer() else sm
+                continue
         if mode == "none":
             if not hits:
                 keep.append(row)
