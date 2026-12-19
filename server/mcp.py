@@ -12,7 +12,7 @@ Transport: Streamable HTTP with plain JSON answers (no SSE stream). Tools in TOO
 """
 import base64, hashlib, html, json, secrets, threading, time, urllib.parse
 
-from server import analysis, keep, overtab, xauth
+from server import analysis, keep, overtab, terms, xauth
 
 VERSION = "2025-06-18"
 ACCESS_S = 3600
@@ -154,8 +154,10 @@ def consent_page(q, user):
 <p>אפליקציה שקוראת לעצמה <b>{e(c['name'])}</b> (השם נבחר על ידה) מבקשת להריץ ניתוחים בשמכם, <b>{e(user['email'])}</b>.</p>
 <p>אחרי האישור היא תחזור לכתובת: <code dir="ltr">{e(q['redirect_uri'])}</code></p>{warn}
 <p>היא תוכל לקרוא את רשימת המקורות והמתכונים ולהריץ ניתוחים, לא יותר. אפשר לנתק אותה בכל רגע בעמוד <a href="/analysis#mcp">ניתוח נתונים</a>.</p>
+<div class="warn">{terms.TRIAL}</div>
 <form method="post" action="/mcp/oauth/authorize"><input type="hidden" name="nonce" value="{nonce}">
-<button name="ok" value="1" class="ok">אישור</button> <button name="ok" value="0">ביטול</button></form>"""
+<p><label><input type="checkbox" name="terms" value="1" required> קראתי את <a href="/analysis/privacy">מדיניות הפרטיות של סביבת הניתוח</a> והסכמתי לה, והבנתי שהכלי בשלב ניסוי.</label></p>
+<button name="ok" value="1" class="ok">אישור</button> <button name="ok" value="0" formnovalidate>ביטול</button></form>"""
     return page("אישור חיבור MCP", body)
 
 
