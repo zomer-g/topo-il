@@ -91,3 +91,22 @@ def info(hex_, callsign=""):
         if op:
             out["op"] = {"code": m.group(1).upper(), "n": op[0], "k": op[1], "s": op[2]}
     return out
+
+
+def hex_of_reg(reg):
+    """The ICAO address the registry gives a registration (dashes and spaces ignored), or None.
+    The table has no index on r, so this scans it (about 50 ms); the search calls it once a query."""
+    if _status["state"] != "ready":
+        return None
+    q = re.sub(r"[^A-Za-z0-9]", "", reg or "").upper()
+    if not (4 <= len(q) <= 10 and re.search(r"[A-Z]", q) and re.search(r"\d", q)):
+        return None
+    row = _db().execute("select h from a where replace(replace(upper(r), '-', ''), ' ', '') = ? limit 1", (q,)).fetchone()
+    return f"{row[0]:06x}" if row else None
+
+
+def reg_of(hex_):
+    """The registry's registration and type for an ICAO hex, or None."""
+    if _status["state"] != "ready" or not re.fullmatch(r"[0-9a-fA-F]{6}", hex_ or ""):
+        return None
+    return _db().execute("select r, t from a where h = ?", (int(hex_, 16),)).fetchone()

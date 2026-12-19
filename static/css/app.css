@@ -940,7 +940,7 @@ html.sdk-nocard .pt-marker{display:none}
 .air-alert{color:#c92a2a}
 .air-listbox summary{cursor:pointer;margin-top:10px;font-size:14px}
 .air-list{display:flex;flex-direction:column;max-height:300px;overflow:auto;margin-top:4px}
-.air-list button{display:grid;grid-template-columns:12px 1fr auto auto auto;gap:8px;align-items:center;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);padding:5px 2px;font:inherit;font-size:13.5px;color:inherit;cursor:pointer}
+.air-list button{display:grid;grid-template-columns:12px 1fr auto auto;gap:8px;align-items:center;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);padding:5px 2px;font:inherit;font-size:13.5px;color:inherit;cursor:pointer}
 .air-list button:hover,.air-list button.on{background:rgba(0,0,0,.05)}
 .air-list button i{width:10px;height:10px;border-radius:50%}
 .air-list button span{color:var(--muted);white-space:nowrap}
@@ -949,12 +949,10 @@ html.sdk-nocard .pt-marker{display:none}
 #air-past{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0}
 .air-when{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
 .air-when input{font:inherit;font-size:14px}
-.air-clock{font-weight:600;font-size:15px;margin:4px 0}
 .air-play{flex-wrap:wrap}
 .air-find{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;margin-top:10px}
 .air-find input{flex:1;min-width:10em;font:inherit;font-size:14px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg, #fff);color:inherit}
 .air-list button em{font-style:normal;font-size:12.5px;color:var(--accent, #0b6e8a);white-space:nowrap}
-.air-q-hint{margin:4px 0 0}
 .air-legs{display:flex;flex-direction:column;margin:4px 0 2px}
 .air-legs button{display:flex;gap:8px;align-items:baseline;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);padding:6px 2px;font:inherit;font-size:13.5px;color:inherit;cursor:pointer;min-height:36px}
 .air-legs button:hover,.air-legs button.on{background:rgba(0,0,0,.05)}
@@ -1203,3 +1201,34 @@ html.touch .wf-aud button{min-height:36px;padding:6px 11px;font-size:13px}
 .aq-t td{padding:2px 4px;border-bottom:1px solid var(--line,#e3e3e3)}
 .aq-t td:last-child{text-align:left;direction:ltr;white-space:nowrap}
 .aq-key{font-size:11px;background:var(--surface-2,#eee);border-radius:6px;padding:0 4px}
+/* flight tracking tool (docs/flights-tool-ux.md) */
+section[data-panel=flt] .air-find{margin-top:6px}
+section[data-panel=flt] .air-find input{font-size:16px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--accent, #0b6e8a)}
+.air-q-st{margin:6px 2px 0}
+.air-found{max-height:280px;margin:4px 0 6px;border:1px solid var(--line);border-radius:10px;padding:0 6px}
+.air-found button{grid-template-columns:12px auto 1fr;grid-template-areas:"i n s" ". w w";row-gap:1px;padding:7px 2px;min-height:44px}
+.air-found button i{grid-area:i;border:1.5px solid var(--muted)}
+.air-found button b{grid-area:n}
+.air-found button .sub{grid-area:s;text-align:end;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.air-found button .when{grid-area:w;color:var(--ink, inherit);white-space:normal}
+.air-found button .when.live{color:#2b8a3e;font-weight:600}
+.btn.small{padding:3px 10px;font-size:13px;min-height:30px}
+.air-note{background:#fff4e6;border:1px solid #ffd8a8;border-radius:8px;padding:6px 8px;margin:6px 0;font-size:13.5px}
+.air-note .btn{margin-inline-start:6px}
+.air-away{margin:4px 0}
+.air-legs-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:4px}
+.air-sel-opts{margin:2px 0 6px}
+.air-sel-opts .chk{margin:2px 0}
+#air-past .air-when{gap:6px}
+.air-time{font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}
+#air-t{width:100%;margin:8px 0 0}
+.air-ticks{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);padding:0 2px}
+.air-play{display:flex;gap:8px;justify-content:center;margin:8px 0 6px}
+.air-play .btn{flex:1;max-width:9em;white-space:nowrap;padding-inline:8px}
+#air-spd{display:flex}
+#air-spd button{flex:1;white-space:nowrap}
+.air-day{position:relative;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;padding:4px 10px;cursor:pointer;font-weight:600;min-height:32px}
+.air-day input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;border:0;padding:0}
+.air-day:focus-within{outline:2px solid var(--accent, #0b6e8a)}
+.air-play .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.air-play .btn i{font-style:normal;font-size:10px}

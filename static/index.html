@@ -843,36 +843,40 @@
 
   <section data-panel="flt" hidden>
     <h2>מעקב טיסות</h2>
-    <p class="hint">מוצאים מטוס לפי אות הקריאה, הרישום (מספר הזנב) או כתובת ICAO, ורואים איפה היה עכשיו או בזמן אחר, ואת המסלול שלו לאורך היום. לחיצה על מטוס במפה בוחרת אותו.</p>
-    <div class="seg small" id="air-mode">
+    <p class="hint">מחפשים מטוס, למשל <bdi>ELY001</bdi> או <bdi>4X-EKU</bdi>, או לוחצים על מטוס במפה.</p>
+    <div class="air-find"><input type="search" id="air-q" aria-label="חיפוש כלי טיס" placeholder="אות קריאה, מספר זנב או כתובת ICAO" autocomplete="off" spellcheck="false" aria-controls="air-found"></div>
+    <p class="fine air-q-st" id="air-q-st" role="status" hidden></p>
+    <div id="air-found" class="air-list air-found" hidden></div>
+    <div class="seg small" id="air-mode" aria-label="מתי">
       <button data-w="live" class="on">עכשיו</button>
       <button data-w="past" title="הצגה של כלי הטיס בזמן אחר, מההקלטות שהשרת שומר">זמן אחר</button>
     </div>
     <div id="air-past" hidden>
-      <div class="air-when"><label for="air-when">מתי (שעון ישראל)</label> <input type="datetime-local" id="air-when" step="60"></div>
-      <label class="slider">שעה ביום <input type="range" id="air-t" min="0" max="1439" step="1" value="720"></label>
-      <p class="air-clock" id="air-clock" aria-live="off"></p>
-      <div class="actions air-play">
-        <button class="btn ghost" id="air-back" title="10 דקות אחורה">10 דק' אחורה</button>
+      <div class="air-when"><label class="air-day" title="בחירת תאריך"><span id="air-day-txt"></span><input type="date" id="air-day" aria-label="תאריך"></label> <span>בשעה</span> <output id="air-t-v" class="air-time" for="air-t" title="שעון ישראל. לחיצה להקלדת שעה">12:00</output></div>
+      <input type="range" id="air-t" dir="ltr" min="0" max="1439" step="1" value="720" aria-label="שעה ביום">
+      <div class="air-ticks" dir="ltr" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      <div class="air-play" dir="ltr">
+        <button class="btn ghost" id="air-back" title="10 דקות אחורה"><i aria-hidden="true">◀</i><span dir="rtl">10 דקות</span></button>
         <button class="btn" id="air-play" aria-pressed="false">הפעלה</button>
-        <button class="btn ghost" id="air-fwd" title="10 דקות קדימה">10 דק' קדימה</button>
+        <button class="btn ghost" id="air-fwd" title="10 דקות קדימה"><span dir="rtl">10 דקות</span><i aria-hidden="true">▶</i></button>
       </div>
       <div class="seg small" id="air-spd" aria-label="מהירות ההפעלה">
-        <button data-x="1">פי 1</button><button data-x="10">פי 10</button><button data-x="60" class="on">פי 60</button><button data-x="300">פי 300</button>
+        <button data-x="1" title="פי 1">זמן אמת</button><button data-x="10">פי 10</button><button data-x="60" class="on" title="פי 60">דקה בשנייה</button><button data-x="300" title="פי 300">5 דק' בשנייה</button>
       </div>
     </div>
     <p class="fine" id="flt-info" role="status"></p>
-    <div class="air-find"><label for="air-q">חיפוש כלי טיס</label> <input type="search" id="air-q" placeholder="אות קריאה, רישום או כתובת ICAO" autocomplete="off" spellcheck="false"></div>
-    <p class="fine air-q-hint">בוחרים שורה ברשימה (או Enter) ונפתח הכרטיס של כלי הטיס, עם המסלול שלו באותו יום וכל השעות שבהן נקלט. כשיש התאמה אחת היא נבחרת מעצמה.</p>
     <div id="flt-card-slot"></div>
-    <label class="chk"><input type="checkbox" id="air-full" checked> כל המסלול המוקלט שלו באותו יום, עם שעות ההתחלה והסוף</label>
-    <label class="chk"><input type="checkbox" id="air-follow"> המצלמה עוקבת אחריו</label>
-    <details id="air-list-box" class="air-listbox"><summary>רשימת כלי הטיס <span id="air-list-n"></span></summary>
+    <div id="flt-sel-opts" class="air-sel-opts" hidden>
+      <label class="chk"><input type="checkbox" id="air-full" checked> המסלול של כל היום על המפה</label>
+      <label class="chk"><input type="checkbox" id="air-follow"> המצלמה עוקבת אחריו</label>
+    </div>
+    <details id="air-list-box" class="air-listbox"><summary>כלי הטיס בתצוגה <span id="air-list-n"></span></summary>
       <div id="air-list" class="air-list"></div>
     </details>
     <details class="about"><summary>על ההקלטות</summary>
-      <p class="fine">"זמן אחר" מציג את ההקלטות שהשרת שלנו שומר: תמונת מצב של כל כלי הטיס כל כמה דקות, מהיום שהכלי עלה לאתר. בין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שנקלטו, ולכן בפניות ובנחיתות הוא מקוצר.</p>
-      <p class="fine">המיקומים מ-<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. המסלול של מטוס ביום נבנה מההקלטות, ושעות ההתחלה והסוף מדויקות עד כמה דקות. התצוגה (שמות, כלי טיס על הקרקע, השובל) לפי ההגדרות של השכבה "מטוסים עכשיו".</p>
+      <p class="fine">החיפוש עובר על ההקלטות של 7 הימים האחרונים (ב"זמן אחר": 7 הימים עד סוף היום המוצג), לפי אות קריאה, מספר זנב או כתובת ICAO. בוחרים שורה (או Enter) ונפתח הכרטיס של המטוס עם כל ההופעות שלו באותו יום. מטוס שלא באוויר עכשיו מוצג בהופעה האחרונה שלו.</p>
+      <p class="fine">"זמן אחר" מציג את ההקלטות שהשרת שלנו שומר: תמונת מצב של כל כלי הטיס כל כמה דקות, מהיום שהכלי עלה לאתר. בין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שנקלטו, ולכן בפניות ובנחיתות הוא מקוצר. שעות ההתחלה והסוף מדויקות עד כמה דקות.</p>
+      <p class="fine">המיקומים מ-<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. התצוגה (שמות, כלי טיס על הקרקע, השובל) לפי ההגדרות של השכבה "מטוסים עכשיו".</p>
       <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
     </details>
   </section>
