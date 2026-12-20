@@ -13,7 +13,7 @@ the model may build a recipe its own way, so we look for what any right answer m
       near      {mode, from ("over:" or a source), within: [min, max] metres, where: [field, text],
                  where_text: a text some near condition's value must hold, on any field}
       rows      [min, max] rows when run (max may be None)
-      join      a join step from this built-in source; not_join: no join from it (a regional
+      join      a join step from this built-in source (or a list: from each of them); not_join: no join from it (a regional
                 council joined to settlements by name got a village's population)
       floor     a filter on the population (or j_population) field with > or >= at least this
       top_pop   the first row of the result has a population (any column named so) of at least this
@@ -148,6 +148,11 @@ CASES = [
      "expect": {"source": "crime_areas", "ops": ["group", "sort"], "filter": [["town", "תל אביב"], ["type", "התפרצות"]], "by": "area", "rows": [10, None]}},
     {"id": "violence_trend", "field": "law", "q": "איך השתנה מספר תיקי האלימות בישראל משנה לשנה?",
      "expect": {"source": "crime_groups", "ops": ["group"], "by": "year", "filter": [["group", "גוף"]], "rows": [4, 6]}},
+    {"id": "crime_per_capita_stat_area_2022", "field": "law", "q": "כמה תיקי פשיעה יש לכל 1,000 תושבים בכל אזור סטטיסטי לפי החלוקה של 2022?",
+     "expect": {"source": "crime_area_groups", "ops": ["group", "join", "ratio"], "join": ["stat_area_xwalk", "stat_areas_2022"],
+                "filter": [["group", "כל העבירות"]], "floor": 300, "top_pop": 300, "rows": [900, 1300], "says": ["פוצל", "פיצול", "2011"]}},
+    {"id": "pop_2024_by_stat_area_2011", "field": "other", "q": "מה האוכלוסייה של 2024 בכל אזור סטטיסטי של 2011?",
+     "expect": {"source": "stat_areas_2022", "ops": ["group", "join"], "join": "stat_area_xwalk", "by": "area_code", "rows": [1500, 2000]}},
     {"id": "crime_per_capita_stat_area", "field": "law", "q": "באילו אזורים סטטיסטיים בחיפה יש הכי הרבה תיקי פשיעה ביחס לאוכלוסייה?",
      "expect": {"source": "crime_area_groups", "ops": ["group", "join", "ratio"], "join": "stat_areas", "filter": [["town", "חיפה"]],
                 "floor": 300, "top_pop": 300, "rows": [20, None]}},
@@ -222,8 +227,9 @@ def check(case, recipe, rows, res=None, answer=None):
         if not any(a.get("fn") == fn and ft in str(a.get("field") or "") for s in steps if s.get("op") == "group" for a in s.get("agg") or []):
             bad.append(f"אין צבירה {fn} על {ft}")
     joins = [s.get("from") for s in steps if s.get("op") == "join"]
-    if e.get("join") and e["join"] not in joins:
-        bad.append(f"אין חיבור ל-{e['join']}")
+    for j in ([e["join"]] if isinstance(e.get("join"), str) else e.get("join") or []):
+        if j not in joins:
+            bad.append(f"אין חיבור ל-{j}")
     if e.get("not_join") and e["not_join"] in joins:
         bad.append(f"חיבור ל-{e['not_join']} (לפי שם, ולא לפי רשות)")
     if e.get("floor"):

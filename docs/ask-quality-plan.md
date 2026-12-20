@@ -146,3 +146,13 @@ What we would need from OVER to drop our copy:
 - Group-level counts: summing types counts a case once per type, 6% (violence) to 35% (security, morality) too many within a group. New built-in sources `crime_groups` and `crime_area_groups` hold distinct cases per offence group and for "כל העבירות" (violence 2025: 58,350 cases, against 62,002 summed types; all offences 284,251).
 - Still waiting: the police tables as a source in OVER's engine, with a sample recipe. Then the copy can go, if the source has the town and 2011 area keys, distinct cases and the offence fields (section 7).
 
+## 9. The 2011 to 2022 crosswalk (OVER, 2026-12-21)
+
+- OVER added the CBS crosswalk (`append_cbs_pub_file_9d5efea1_467188e7_74c626c4`, no geometry, 2,943 pairs) and the key `YISHUV_STAT22` on the 2022 areas layer (`append_cbs_pub_file_a74ad779_a13c151c`, 2024 population).
+- Here both are built-in sources from `pipeline/28_stat_areas.py`: `stat_area_xwalk` (with `moves`, true for change codes 1, 2, 7, 9) and `stat_areas_2022`. So crime by 2022 area runs locally, on our crime copy, with no key: crime_area_groups, join the crosswalk, filter moves, group by the 2022 code, join stat_areas_2022 (floor 500), ratio.
+- Tables without geometry are in our OVER catalogue now (`with_tables=true`); a recipe on one runs only at OVER's engine.
+- OVER's sample recipes were checked in OVER's SQL, not through `/api/analysis/run` (it needs the analysis key, which only the server has):
+  - A (cases per 1,000 by 2022 area): 1,776 areas and 177,897 cases in 2025; 1,260 areas and 113,014 cases move; 1,259 areas of 2022, 1,145 with 500 residents or more. Top: Tel Aviv 50000551 (502 cases, 1,105 residents, 454 per 1,000), Be'er Sheva 90000624 (395). Every 2011 area with change code 1, 2, 7 or 9 has exactly one crosswalk row, so the filter leaves no doubled key. Our local run gives the same 1,145 rows, with about 1% more cases (we count every load of the police tables).
+  - B (2024 population per 2011 area): 1,876 areas of 2011 (our run 1,879; which 2011 area gets a merged 2022 area depends on the first match). 1,243 areas of 2022 (1.37 million residents) are towns with one area, which are not in the crosswalk, so they drop out (an empty group key, `_tidy`); 69 areas of 2011 that were merged get nothing, since one 2022 area gives its population to one of them.
+- Benchmark: crime per 1,000 by 2022 area (must join both sources and leave out split areas), 2024 population per 2011 area.
+
