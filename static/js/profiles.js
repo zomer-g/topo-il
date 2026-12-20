@@ -164,7 +164,7 @@ export const PROFILES = {
   law: {
     page: "/law",
     name: "משפט",
-    tools: ["crime", "measure", "section", "sight"],
+    tools: ["rulings", "crime", "measure", "section", "sight"],
     // the plugin's toggle appears once plugins.js has loaded it (extendLayers redraws)
     layers: [["pl-tabu-verdicts", "פסקי דין של המפקחים על רישום מקרקעין"],
       ["pl-tagit-tob", "פסקי דין בעבירות תכנון ובנייה"],

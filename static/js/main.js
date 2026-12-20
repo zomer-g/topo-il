@@ -42,6 +42,7 @@ import * as embedmenu from "./embedmenu.js";
 import * as air from "./aircraft.js";
 import * as sim from "./airsim.js";
 import * as crime from "./crime.js";
+import * as rulings from "./rulings.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -608,7 +609,7 @@ $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
 
 // ---------- modes ----------
-const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim, flt: air.tool, ...(EMBED ? {} : { crime }) };
+const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim, flt: air.tool, ...(EMBED ? {} : { crime, rulings }) };
 // Real estate, building heights and aircraft now are layers, not modes (docs/ux-research.md phase 3):
 // a toggle in the layers panel turns them on in any mode, their settings sit under the
 // toggle, and in explore a click adds their card under the point's card.
@@ -1226,6 +1227,8 @@ realestate.init(map);
 sun.init(map);
 // police data through gov.il: never in an embed, like the welfare frames
 if (EMBED) document.querySelector(".tl-item[data-mode='crime']")?.remove(); else crime.init(map, { beforeId: OVERLAY_BEFORE });
+// the rulings timeline: TAG-IT and gov.il layers, never in an embed
+if (EMBED) document.querySelector(".tl-item[data-mode='rulings']")?.remove(); else rulings.init(map, { pad: freePadding });
 buildings.init(map);
 numedit.init();
 mousemode.init(map);

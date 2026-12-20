@@ -1240,5 +1240,12 @@ section[data-panel=crime] label.field{display:flex;align-items:center;gap:8px;ma
 section[data-panel=crime] .seg{margin:8px 0}
 .cr-legend{display:block}.cr-legend b{display:block;color:var(--ink,#111);margin-bottom:4px}.cr-legend .k{display:flex;margin:2px 0}.cr-legend .k i{width:18px;height:12px;border-radius:2px;border:1px solid rgba(0,0,0,.12)}
 #cr-card{margin-top:12px;position:relative}#cr-card .cr-cmp>div{display:grid;grid-template-columns:7.5em 1fr 3.5em;align-items:center;gap:6px;margin:4px 0;font-size:13px}
-.cr-bar{display:block;height:10px;background:#F1F2F4;border-radius:5px;overflow:hidden}.cr-bar i{display:block;height:100%%;border-radius:5px}
-.cr-tab{width:100%%;border-collapse:collapse;font-size:13px}.cr-tab th,.cr-tab td{text-align:start;padding:3px 4px;border-bottom:1px solid var(--line,#e5e7eb)}.cr-tab td+td,.cr-tab th+th{text-align:end}
+.cr-bar{display:block;height:10px;background:#F1F2F4;border-radius:5px;overflow:hidden}.cr-bar i{display:block;height:100%;border-radius:5px}
+.cr-tab{width:100%;border-collapse:collapse;font-size:13px}.cr-tab th,.cr-tab td{text-align:start;padding:3px 4px;border-bottom:1px solid var(--line,#e5e7eb)}.cr-tab td+td,.cr-tab th+th{text-align:end}
+/* rulings timeline (rulings.js) */
+section[data-panel=rulings] label.field{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px}section[data-panel=rulings] label.field select{flex:1;min-height:36px;min-width:0}
+.rt-now{margin:8px 0 4px;font-size:15px}.rt-hist{height:44px;cursor:pointer;border-bottom:1px solid var(--line,#ddd)}.rt-hist svg{width:100%;height:100%;display:block}
+#rt-hw{fill:rgba(201,61,34,.13)}#rt-hc{fill:#111827}.rt-hlab{display:flex;justify-content:space-between;margin:2px 0 4px}
+#rt-t{width:100%}.rt-play{justify-content:center;gap:8px}.rt-play .btn{min-width:44px}section[data-panel=rulings] .seg{margin:4px 0 8px;flex-wrap:wrap}
+.rt-list{list-style:none;padding:0;margin:4px 0;font-size:13px}.rt-list li{margin:4px 0}.rt-list .linkbtn{text-align:start}#rt-card{margin-top:10px;position:relative}
+#sheet .rt-hist svg{width:100%!important;height:44px!important;stroke:none!important}#sheet .rt-hist svg g rect{fill:inherit}

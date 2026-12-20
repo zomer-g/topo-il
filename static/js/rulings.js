@@ -1,0 +1,314 @@
+// Rulings timeline (mode "rulings", tools list "ציר זמן של פסיקה"): one legal plugin (the
+// inspectors' verdicts, planning and building, each TAG-IT scope) played along its dates. A window
+// of time slides to a date on a slider (or plays at a chosen speed); the documents dated inside it
+// are drawn, the newest strongest, and the map either stays put or follows them (fits their middle
+// 90% every step). Data and cards come from plugins.js. Never in an embed.
+import { $, notify } from "./util.js";
+import { touch } from "./state.js";
+import * as plugins from "./plugins.js";
+
+const SRC = "x-rt", DAY = 86400000;
+const WINDOWS = { m1: 30, m3: 91, y: 365, a: 0 };            // days; a = everything up to the date
+const SPEEDS = { 1: 7, 2: 30, 3: 120, 4: 365 };               // days a second
+const FOLLOW_MS = 1400;
+let map, pad = (x) => x, active = false;
+let cat = null, items = [], days = [], t0 = 0, t1 = 0, t = 0; // items sorted by day; days[i] = items[i]._d
+let win = "m3", speed = 2, follow = true, playing = false, raf = 0, last = 0, lastFit = 0, fitTimer = 0;
+let colour = "#7A1F1F", loading = 0, wantPlay = false;
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const dayOf = (s) => { const v = Date.parse(String(s).slice(0, 10)); return Number.isFinite(v) ? Math.floor(v / DAY) : null; };
+const dateTxt = (d) => new Date(d * DAY).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "numeric", timeZone: "UTC" });
+const monthTxt = (d) => new Date(d * DAY).toLocaleDateString("he-IL", { month: "long", year: "numeric", timeZone: "UTC" });
+const ymd = (d) => new Date(d * DAY).toISOString().slice(0, 10).replace(/-/g, "");
+
+export function init(m, o = {}) {
+  map = m;
+  if (o.pad) pad = o.pad;
+  $("rt-c").onchange = (e) => pick(e.target.value);
+  $("rt-t").oninput = (e) => { stop(); seek(+e.target.value); };
+  $("rt-play").onclick = () => (playing ? stop() : play());
+  $("rt-back").onclick = () => { stop(); seek(t - step()); };
+  $("rt-fwd").onclick = () => { stop(); seek(t + step()); };
+  $("rt-w").onclick = (e) => { const b = e.target.closest("button[data-w]"); if (b) { win = b.dataset.w; draw(); fitSoon(); } };
+  $("rt-s").onclick = (e) => { const b = e.target.closest("button[data-s]"); if (b) { speed = +b.dataset.s; marks(); touch(); } };
+  $("rt-cam").onclick = (e) => { const b = e.target.closest("button[data-f]"); if (b) { follow = b.dataset.f === "1"; marks(); if (follow) fit(true); touch(); } };
+  $("rt-hist").onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = (r.right - e.clientX) / r.width;   // the bars run right to left, like the slider in RTL
+    stop(); seek(t0 + x * (t1 - t0));
+  };
+  $("rt-x").onclick = () => { $("rt-card").hidden = true; };
+}
+// one step of the arrows: a tenth of the window, at least a week (the whole range for "everything")
+const step = () => Math.max(7, Math.round((WINDOWS[win] || (t1 - t0) / 10) / (WINDOWS[win] ? 3 : 1)));
+
+export async function activate() {
+  active = true;
+  await plugins.whenReady();
+  if (!active) return;
+  const list = plugins.legal();
+  const sel = $("rt-c");
+  sel.innerHTML = list.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+  if (!list.length) { $("rt-st").textContent = "אין כרגע שכבות פסיקה לטעינה."; return; }
+  if (!cat || !list.some((p) => p.id === cat)) cat = list.some((p) => p.id === "tagit-sentences") ? "tagit-sentences" : list[0].id;
+  sel.value = cat;
+  await pick(cat, true);
+}
+export function deactivate() {
+  active = false;
+  stop();
+  for (const id of ["x-rt-new", "x-rt-pt"]) if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource(SRC)) map.removeSource(SRC);
+}
+
+async function pick(id, keepT) {
+  cat = id;
+  const p = plugins.legal().find((x) => x.id === id);
+  colour = (p && p.legend && p.legend[0] && p.legend[0].color) || "#7A1F1F";
+  const my = ++loading;
+  stop();
+  $("rt-st").textContent = "טוען...";
+  let fc;
+  try { fc = await plugins.data(id); } catch (e) {
+    if (my !== loading) return;
+    $("rt-st").textContent = `לא הצלחנו לטעון את השכבה: ${e.message || e}. ייתכן שהיא עוד נבנית; נסו שוב בעוד כמה דקות.`;
+    return;
+  }
+  if (my !== loading || !active) return;
+  const all = (fc.features || []).filter((f) => f.geometry && f.geometry.type === "Point");
+  const dated = [];
+  for (const f of all) {
+    const d = dayOf(f.properties && f.properties.date);
+    if (d != null) dated.push({ type: "Feature", geometry: f.geometry, properties: { ...f.properties, _d: d } });
+  }
+  dated.sort((a, b) => a.properties._d - b.properties._d);
+  items = dated;
+  days = dated.map((f) => f.properties._d);
+  if (!items.length) { $("rt-st").textContent = "אין בשכבה הזו מסמכים עם תאריך."; return; }
+  t0 = days[0]; t1 = days[days.length - 1];
+  // a long tail of old documents (sentences go back to 2003, most are recent): start the slider
+  // where the first 2% are behind, but keep the whole range reachable
+  const startAt = days[Math.floor(days.length * 0.02)];
+  if (!keepT || !(t >= t0 && t <= t1)) t = Math.min(t1, startAt + (WINDOWS[win] || 0));
+  const s = $("rt-t");
+  s.min = String(t0); s.max = String(t1); s.step = "1";
+  const docs = new Set(items.map((f) => f.properties.id || f.properties.doc || f.properties.title)).size;
+  $("rt-st").textContent = `${docs.toLocaleString("he-IL")} מסמכים מ-${dateTxt(t0)} עד ${dateTxt(t1)}`
+    + (all.length > dated.length ? `, ${(all.length - dated.length).toLocaleString("he-IL")} נקודות בלי תאריך לא מוצגות.` : ".");
+  $("rt-card").hidden = true;
+  addLayers();
+  map.getSource(SRC).setData({ type: "FeatureCollection", features: items });
+  hist();
+  seek(t, true);
+  marks();
+  if (wantPlay) { wantPlay = false; play(); }
+}
+
+function addLayers() {
+  if (!map.getSource(SRC)) map.addSource(SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  if (!map.getLayer("x-rt-pt")) map.addLayer({ id: "x-rt-pt", type: "circle", source: SRC, filter: ["==", ["get", "_d"], -1],
+    paint: { "circle-color": colour, "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 4, 13, 7],
+      "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.2, "circle-opacity": 0.9, "circle-stroke-opacity": 0.9 } });
+  if (!map.getLayer("x-rt-new")) map.addLayer({ id: "x-rt-new", type: "circle", source: SRC, filter: ["==", ["get", "_d"], -1],
+    paint: { "circle-color": "rgba(0,0,0,0)", "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, 9, 13, 14],
+      "circle-stroke-color": colour, "circle-stroke-width": 2, "circle-stroke-opacity": 0.75 } });
+  map.setPaintProperty("x-rt-pt", "circle-color", colour);
+  map.setPaintProperty("x-rt-new", "circle-stroke-color", colour);
+}
+
+// the window [a, t]: index range in the sorted items
+const from = () => (WINDOWS[win] ? t - WINDOWS[win] + 1 : t0);
+function range() {
+  const a = from();
+  let lo = 0, hi = days.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (days[m] < a) lo = m + 1; else hi = m; }
+  let i = lo; hi = days.length;
+  while (i < hi) { const m = (i + hi) >> 1; if (days[m] <= t) i = m + 1; else hi = m; }
+  return [lo, i];
+}
+
+function seek(d, quiet) {
+  if (!items.length) return;
+  t = Math.max(t0, Math.min(t1, Math.round(d)));
+  $("rt-t").value = String(t);
+  draw();
+  if (!playing) fitSoon();
+  if (!quiet) touch();
+}
+function draw() {
+  if (!items.length || !map.getLayer("x-rt-pt")) return;
+  const a = from(), span = Math.max(1, t - a);
+  map.setFilter("x-rt-pt", ["all", [">=", ["get", "_d"], a], ["<=", ["get", "_d"], t]]);
+  // the newest strongest: older documents in the window fade to a third
+  const op = WINDOWS[win] ? ["interpolate", ["linear"], ["get", "_d"], a, 0.3, t, 0.95] : 0.85;
+  map.setPaintProperty("x-rt-pt", "circle-opacity", op);
+  map.setPaintProperty("x-rt-pt", "circle-stroke-opacity", op);
+  // a ring round the documents of the last tenth of the window (at least a week): what just came
+  const fresh = Math.max(7, Math.round((WINDOWS[win] || 30) / 10));
+  map.setFilter("x-rt-new", ["all", [">", ["get", "_d"], t - fresh], ["<=", ["get", "_d"], t]]);
+  const [lo, hi] = range();
+  const docs = new Set();
+  for (let i = lo; i < hi; i++) docs.add(items[i].properties.id || items[i].properties.doc || items[i].properties.title);
+  $("rt-date").textContent = dateTxt(t);
+  $("rt-span").textContent = WINDOWS[win] ? `${dateTxt(a)} עד ${dateTxt(t)}` : `מ-${dateTxt(t0)} עד ${dateTxt(t)}`;
+  $("rt-n").textContent = docs.size ? `${docs.size.toLocaleString("he-IL")} מסמכים בחלון (${(hi - lo).toLocaleString("he-IL")} נקודות)` : "אין מסמכים בחלון הזה";
+  newest(lo, hi);
+  histCursor(a);
+}
+// the newest documents of the window, a click flies to one and opens its card
+function newest(lo, hi) {
+  const seen = new Set(), rows = [];
+  for (let i = hi - 1; i >= lo && rows.length < 6; i--) {
+    const pr = items[i].properties, k = pr.id || pr.doc || pr.title;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    rows.push(`<li><button type="button" class="linkbtn" data-i="${i}">${esc(dateTxt(pr._d))}: ${esc(String(pr.title || pr.case || "").slice(0, 70))}</button>${pr.place || pr.city ? ` <span class="fine">${esc(pr.place || pr.city)}</span>` : ""}</li>`);
+  }
+  const ul = $("rt-list");
+  ul.innerHTML = rows.join("");
+  ul.onclick = (e) => {
+    const b = e.target.closest("button[data-i]");
+    if (!b) return;
+    const f = items[+b.dataset.i];
+    stop();
+    if (follow) { follow = false; marks(); }
+    map.easeTo({ center: f.geometry.coordinates, zoom: Math.max(map.getZoom(), 13), duration: 800 });
+    card([f]);
+  };
+}
+
+// ---------- the histogram of documents per month, with the window shaded ----------
+let bins = [], binW = 1;
+function hist() {
+  const span = t1 - t0 + 1;
+  binW = span > 365 * 6 ? 91 : span > 365 * 2 ? 30 : span > 120 ? 7 : 1;
+  const n = Math.ceil(span / binW);
+  bins = new Array(n).fill(0);
+  for (const d of days) bins[Math.min(n - 1, Math.floor((d - t0) / binW))]++;
+  const max = Math.max(1, ...bins);
+  // right to left: the first bin at the right edge
+  const bars = bins.map((c, i) => c ? `<rect x="${n - i - 1}" y="${(40 * (1 - c / max)).toFixed(2)}" width="0.86" height="${(40 * c / max).toFixed(2)}"/>` : "").join("");
+  $("rt-hist").innerHTML = `<svg viewBox="0 0 ${n} 40" preserveAspectRatio="none" aria-hidden="true"><rect id="rt-hw" y="0" height="40" x="0" width="0"/><g fill="${esc(colour)}">${bars}</g><rect id="rt-hc" y="0" height="40" width="${Math.max(0.6, n / 300)}" x="0"/></svg>`;
+  $("rt-h0").textContent = monthTxt(t0);
+  $("rt-h1").textContent = monthTxt(t1);
+}
+function histCursor(a) {
+  const n = bins.length, w = $("rt-hw"), c = $("rt-hc");
+  if (!w || !c) return;
+  const x = (d) => n - (d - t0) / binW;
+  c.setAttribute("x", String(x(t) - 0.3));
+  w.setAttribute("x", String(x(t))); w.setAttribute("width", String(Math.max(0, x(Math.max(a, t0)) - x(t))));
+}
+
+// ---------- playing ----------
+function play() {
+  if (!items.length) { wantPlay = true; return; }
+  if (t >= t1) seek(days[Math.floor(days.length * 0.02)] + (WINDOWS[win] || 0));
+  playing = true; last = performance.now(); lastFit = 0;
+  marks();
+  const tick = (now) => {
+    if (!playing) return;
+    const dt = Math.min(0.25, (now - last) / 1000);
+    last = now;
+    const nt = t + SPEEDS[speed] * dt;
+    if (nt >= t1) { seek(t1, true); stop(); touch(); return; }
+    t = nt;
+    $("rt-t").value = String(Math.round(t));
+    if (Math.floor(t) !== lastDrawn) { lastDrawn = Math.floor(t); draw(); }
+    if (follow && now - lastFit > FOLLOW_MS) { lastFit = now; fit(); }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+let lastDrawn = -1;
+function stop() {
+  if (!playing) return;
+  playing = false;
+  cancelAnimationFrame(raf);
+  t = Math.round(t);
+  marks();
+  touch();
+}
+function marks() {
+  $("rt-play").textContent = playing ? "השהיה" : "הפעלה";
+  $("rt-play").setAttribute("aria-pressed", playing ? "true" : "false");
+  for (const b of $("rt-w").querySelectorAll("button")) b.classList.toggle("on", b.dataset.w === win);
+  for (const b of $("rt-s").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.s === speed);
+  for (const b of $("rt-cam").querySelectorAll("button")) b.classList.toggle("on", (b.dataset.f === "1") === follow);
+}
+
+// ---------- the camera ----------
+function fitSoon() { if (!follow) return; clearTimeout(fitTimer); fitTimer = setTimeout(() => fit(true), 350); }
+// padding that keeps the fit beside the side panel (computers) or above the sheet (phones: main.js)
+function padding() {
+  const p = pad(60);
+  if (typeof p === "object") return p;
+  const sh = document.getElementById("sheet"), c = map.getContainer().getBoundingClientRect();
+  if (!sh || document.body.classList.contains("sheet-closed")) return p;
+  const r = sh.getBoundingClientRect();
+  if (!r.width || r.height < c.height * 0.5) return p;
+  const right = r.left > c.left + c.width / 2 ? Math.max(p, c.right - r.left + 24) : p;
+  const left = r.left <= c.left + c.width / 2 ? Math.max(p, r.right - c.left + 24) : p;
+  return { top: p, bottom: p, left, right };
+}
+// fit the middle 90% of the window's points (so one far document does not zoom the map out to the country)
+function fit(now) {
+  if (!follow || !items.length) return;
+  const [lo, hi] = range();
+  if (hi <= lo) return;
+  const xs = [], ys = [];
+  for (let i = lo; i < hi; i++) { xs.push(items[i].geometry.coordinates[0]); ys.push(items[i].geometry.coordinates[1]); }
+  xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+  const q = (arr, p) => arr[Math.min(arr.length - 1, Math.max(0, Math.round(p * (arr.length - 1))))];
+  const cut = xs.length > 12 ? 0.05 : 0;
+  const w = q(xs, cut), e = q(xs, 1 - cut), s = q(ys, cut), n = q(ys, 1 - cut);
+  const dur = now ? 900 : Math.min(FOLLOW_MS - 100, 1300);
+  if (e - w < 0.01 && n - s < 0.01) map.easeTo({ center: [(w + e) / 2, (s + n) / 2], zoom: 12, duration: dur, padding: padding() });
+  else map.fitBounds([[w, s], [e, n]], { padding: padding(), maxZoom: 12.5, duration: dur });
+}
+
+// ---------- clicks ----------
+export function onClick(e) {
+  if (!map.getLayer("x-rt-pt")) return;
+  const r = 6, box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
+  const fs = map.queryRenderedFeatures(box, { layers: ["x-rt-pt"] });
+  if (!fs.length) { $("rt-card").hidden = true; return; }
+  stop();
+  // newest first
+  card(fs.sort((a, b) => b.properties._d - a.properties._d));
+}
+function card(fs) {
+  const html = plugins.itemCard(cat, fs, null, "כאן, בחלון הזמן");
+  if (!html) return;
+  $("rt-card-body").innerHTML = html;
+  $("rt-card").hidden = false;
+}
+
+// ---------- the link: rulings=c:<plugin>;t:<yyyymmdd>;w:<m1|m3|y|a>;s:<1-4>;f:0;p:1 ----------
+export function getState() {
+  const o = {};
+  if (cat && cat !== "tagit-sentences") o.c = cat;
+  if (items.length) o.t = ymd(Math.round(t));
+  if (win !== "m3") o.w = win;
+  if (speed !== 2) o.s = speed;
+  if (!follow) o.f = 0;
+  if (playing) o.p = 1;
+  return Object.keys(o).length ? o : null;
+}
+export async function setState(o) {
+  if (typeof o.c === "string" && /^[\w-]{1,60}$/.test(o.c)) cat = o.c;
+  if (o.w && WINDOWS[o.w] != null) win = o.w;
+  if (SPEEDS[o.s]) speed = o.s;
+  if (o.f === 0) follow = false;
+  const ts = String(o.t || "");
+  if (/^\d{8}$/.test(ts)) { const d = dayOf(`${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}`); if (d != null) t = d; }
+  marks();
+  if (o.p === 1) wantPlay = true;
+  // activate has run (setMode comes first); pick again with the link's choices
+  await plugins.whenReady();
+  if (!active) return;
+  if ($("rt-c").querySelector(`option[value="${cat}"]`)) $("rt-c").value = cat;
+  else notify("שכבת הפסיקה שבקישור אינה זמינה כאן", { type: "error" });
+  await pick($("rt-c").value || cat, true);
+}
