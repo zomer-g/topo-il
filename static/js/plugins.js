@@ -367,7 +367,7 @@ export function onMapClick(e) {
       const k = ring.geometry.coordinates.map((x) => x.toFixed(5)).join(",");
       const fs = fcs.get(p.id).features.filter((f) => f.geometry && f.geometry.type === "Point"
         && f.geometry.coordinates.slice(0, 2).map((x) => x.toFixed(5)).join(",") === k);
-      if (fs.length) { showCard(p, fs, fs.length); return true; }
+      if (fs.length) { showCard(p, fs, fs.length, null, "באותה נקודה בדיוק. לפעמים זה מקום כללי (מרכז יישוב או רחוב) ולא כתובת מדויקת"); return true; }
     }
     const skip = new Set(clusterIds(p));
     const ids = layerIds(p).filter((id) => !skip.has(id) && map.getLayer(id) && map.getLayer(id).type !== "symbol");
@@ -381,7 +381,23 @@ export function onMapClick(e) {
   return false;
 }
 // the card of a plugin's items: the first three open, the rest folded; n = how many there are
-function showCard(p, fs, n, zoom) {
+function showCard(p, fs, n, zoom, phrase) {
+  $("pl-card-body").innerHTML = cardHtml(p, fs, n, zoom, phrase);
+  $("pl-card").hidden = false;
+  if (zoom && $("pl-zoom")) $("pl-zoom").onclick = zoom;
+}
+// the card of one plugin's items as HTML (also for the rulings timeline, rulings.js)
+export const whenReady = () => ready || Promise.resolve();
+export function itemCard(id, fs, n, phrase) { const p = byId.get(id); return p && p.card ? cardHtml(p, fs, n, null, phrase) : ""; }
+// the legal plugins drawn from one GeoJSON with dated items (group law), for the rulings timeline
+export const legal = () => [...byId.values()].filter((p) => p.group === "law" && p.data && p.data.type === "geojson" && p.card && !p.dev && !p.outside);
+export function data(id) {
+  const p = byId.get(id);
+  if (!p) return Promise.reject(new Error("אין תוסף כזה"));
+  if (fcs.has(id)) return Promise.resolve(fcs.get(id));
+  return fetchGeojson(p.data.url, /^https?:/.test(p.data.url), !!p.data.credentials);
+}
+function cardHtml(p, fs, n, zoom, phrase) {
   {
     const c = p.card, seen = new Set(), items = [];
     const MAX = MAX_LIST;
@@ -405,11 +421,9 @@ function showCard(p, fs, n, zoom) {
     // several items here (often on one town's point): say how many, the first three open, the rest folded
     const sec = (s) => `<section class="ov-sec">${s}</section>`;
     const count = n || items.length;
-    const head = count > 1 ? `<p class="fine pl-many">${count} פריטים ${zoom ? "בקבוצה הזו" : "באותה נקודה בדיוק. לפעמים זה מקום כללי (מרכז יישוב או רחוב) ולא כתובת מדויקת"}.${count > items.length ? ` מוצגים ${items.length}.` : ""}${zoom ? ` <button type="button" class="linkbtn" id="pl-zoom">התקרבות אליהם במפה</button>` : ""}</p>` : "";
+    const head = count > 1 ? `<p class="fine pl-many">${count} פריטים ${zoom ? "בקבוצה הזו" : phrase || "ליד המקום שנלחץ"}.${count > items.length ? ` מוצגים ${items.length}.` : ""}${zoom ? ` <button type="button" class="linkbtn" id="pl-zoom">התקרבות אליהם במפה</button>` : ""}</p>` : "";
     const rest = items.length > 3 ? `<details class="pl-more"><summary>עוד ${items.length - 3}</summary>${items.slice(3).map(sec).join("")}</details>` : "";
-    $("pl-card-body").innerHTML = `<div dir="rtl">${head}${items.slice(0, 3).map(sec).join("")}${rest}<p class="fine">${credit}</p></div>`;
-    $("pl-card").hidden = false;
-    if (zoom && $("pl-zoom")) $("pl-zoom").onclick = zoom;
+    return `<div dir="rtl">${head}${items.slice(0, 3).map(sec).join("")}${rest}<p class="fine">${credit}</p></div>`;
   }
 }
 export function hide() { const c = $("pl-card"); if (c) c.hidden = true; }
