@@ -160,7 +160,7 @@ function drawSel() {
 }
 
 function legend() {
-  const unit = v === "n" ? "תיקים" : "תיקים לכל 1,000 תושבים";
+  const unit = (v === "n" ? "תיקים" : "תיקים לכל 1,000 תושבים") + (lvl === "a" ? ", לפי אזורים סטטיסטיים בחלוקת 2011" : "");
   const yr = lvl === "a" ? data.year : year;
   const rows = [];
   rows.push(`<span class="k"><i style="background:${RAMP[0]}"></i>0</span>`);
@@ -209,7 +209,8 @@ function card() {
     const rank = peers.findIndex((p) => p.c === a[0]) + 1;
     const small = !pop || pop < FLOOR;
     const max = Math.max(rate || 0, t.rate || 0, nat);
-    html += `<b class="ov-h">${esc(t.name)}, אזור סטטיסטי ${esc(a[2])}</b>`
+    html += `<b class="ov-h">${esc(t.name)}, אזור סטטיסטי ${esc(a[2])} (חלוקת 2011)</b>`
+      + `<p class="fine">קוד האזור בלמ"ס: ${esc(a[0])}, בחלוקת האזורים הסטטיסטיים של 2011. בחלוקת 2022 המספרים שונים.</p>`
       + `<dl><dt>שימוש עיקרי</dt><dd>${esc(a[4] || "לא ידוע")}</dd><dt>תושבים (2019)</dt><dd>${num(pop)}</dd>`
       + `<dt>תיקים ב-${data.year}</dt><dd>${num(a[5][g])} (${esc(gName(g))})</dd></dl>`
       + (small ? `<p class="notice">באזור יש ${pop ? "רק " + num(pop) : "אפס"} תושבים, כך שהשיעור לתושב אינו משמעותי: אזורי מסחר, תעשייה ובילוי מושכים תיקים של מי שאינו גר בהם.</p>` : "")
