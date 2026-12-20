@@ -1235,3 +1235,10 @@ section[data-panel=flt] .air-find input{font-size:16px;padding:8px 10px;border-r
 .air-play .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .air-play .btn i{font-style:normal;font-size:10px}
 #pl-card .pl-more{margin-top:8px}#pl-card .pl-more>summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}#pl-card .pl-more .ov-sec{border-top:1px solid var(--line,#ddd);margin-top:8px;padding-top:8px}#pl-card .pl-many{margin:0 0 6px}
+/* crime in space (crime.js) */
+section[data-panel=crime] label.field{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:14px}section[data-panel=crime] label.field select{flex:1;min-height:36px}
+section[data-panel=crime] .seg{margin:8px 0}
+.cr-legend{display:block}.cr-legend b{display:block;color:var(--ink,#111);margin-bottom:4px}.cr-legend .k{display:flex;margin:2px 0}.cr-legend .k i{width:18px;height:12px;border-radius:2px;border:1px solid rgba(0,0,0,.12)}
+#cr-card{margin-top:12px;position:relative}#cr-card .cr-cmp>div{display:grid;grid-template-columns:7.5em 1fr 3.5em;align-items:center;gap:6px;margin:4px 0;font-size:13px}
+.cr-bar{display:block;height:10px;background:#F1F2F4;border-radius:5px;overflow:hidden}.cr-bar i{display:block;height:100%%;border-radius:5px}
+.cr-tab{width:100%%;border-collapse:collapse;font-size:13px}.cr-tab th,.cr-tab td{text-align:start;padding:3px 4px;border-bottom:1px solid var(--line,#e5e7eb)}.cr-tab td+td,.cr-tab th+th{text-align:end}

@@ -1,0 +1,273 @@
+// Crime in space (mode "crime", tools list "פשיעה במרחב"): Israel Police cases by CBS 2011
+// statistical area (the latest year) or by town (2021 on), per 1,000 residents or as a count, for
+// every offence or one offence group. Data: static/data/crime-map.json (pipeline/27_crime_map.py
+// from the police tables on data.gov.il through OVER and the CBS area outlines). Never in an embed.
+import { $, notify } from "./util.js";
+import { touch } from "./state.js";
+
+const SRC = "x-cr", TSRC = "x-cr-t", FLOOR = 500, TFLOOR = 2000;
+const RAMP = ["#FFF5D6", "#FDE3A0", "#FBC56B", "#F69A45", "#E8682E", "#C93D22", "#8E1B16"];
+const NODATA = "#C9CCD3";
+let map, before, data = null, loading = null, active = false;
+let g = 0, v = "r", lvl = "a", year = null, sel = null;   // group column, value r(ate)/n, level a(rea)/t(own), town year, picked code
+let breaks = [];
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (x, d = 0) => (x == null || !Number.isFinite(x) ? "אין נתון" : x.toLocaleString("he-IL", { maximumFractionDigits: d, minimumFractionDigits: d }));
+const gName = (k) => (k === 0 ? "כל העבירות" : data.g[k - 1]);
+
+export function init(m, o = {}) {
+  map = m; before = o.beforeId;
+  $("cr-g").onchange = (e) => { g = +e.target.value; redraw(); };
+  $("cr-v").onclick = (e) => { const b = e.target.closest("button[data-v]"); if (b) { v = b.dataset.v; redraw(); } };
+  $("cr-l").onclick = (e) => { const b = e.target.closest("button[data-l]"); if (b) { lvl = b.dataset.l; sel = null; redraw(); } };
+  $("cr-y").onchange = (e) => { year = +e.target.value; redraw(); };
+  $("cr-x").onclick = () => { sel = null; drawSel(); card(); touch(); };
+}
+
+async function load() {
+  if (data) return data;
+  if (!loading) loading = fetch("/static/data/crime-map.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  try { data = await loading; } catch (e) { loading = null; throw e; }
+  const sel = $("cr-g");
+  sel.innerHTML = `<option value="0">כל העבירות</option>` + data.g.map((n, i) => `<option value="${i + 1}">${esc(n)}</option>`).join("");
+  sel.value = String(g);
+  $("cr-y").innerHTML = data.years.slice().reverse().map((y) => `<option>${y}</option>`).join("");
+  if (year == null || !data.years.includes(year)) year = data.years[data.years.length - 1];
+  $("cr-y").value = String(year);
+  data.feats = data.areas.map((a, i) => ({ type: "Feature", id: i, properties: { i },
+    geometry: { type: "MultiPolygon", coordinates: a[6].map((r) => [dec(r)]) } }));
+  data.byCode = new Map(data.areas.map((a, i) => [a[0], i]));
+  return data;
+}
+// a ring from integers in 1e-5 degrees, the first point whole and then steps
+function dec(r) {
+  const out = [];
+  let x = 0, y = 0;
+  for (let i = 0; i < r.length; i += 2) { x += r[i]; y += r[i + 1]; out.push([x / 1e5, y / 1e5]); }
+  if (out.length && (out[0][0] !== out[out.length - 1][0] || out[0][1] !== out[out.length - 1][1])) out.push(out[0]);
+  return out;
+}
+
+export async function activate() {
+  active = true;
+  $("cr-status").textContent = "טוען את נתוני הפשיעה...";
+  try { await load(); } catch (e) {
+    $("cr-status").textContent = "לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר.";
+    return;
+  }
+  if (!active) return;
+  $("cr-status").textContent = "";
+  addLayers();
+  redraw();
+}
+export function deactivate() {
+  active = false;
+  for (const id of ["x-cr-fill", "x-cr-line", "x-cr-sel", "x-cr-tc", "x-cr-tl"]) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [SRC, TSRC]) if (map.getSource(id)) map.removeSource(id);
+}
+
+function addLayers() {
+  const credit = `<a href="https://www.over.org.il" target="_blank" rel="noopener">${esc(data.src)}; אזורים: הלמ"ס</a>`;
+  if (!map.getSource(SRC)) map.addSource(SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: credit });
+  if (!map.getSource(TSRC)) map.addSource(TSRC, { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: credit });
+  const b = before && map.getLayer(before) ? before : undefined;
+  if (!map.getLayer("x-cr-fill")) map.addLayer({ id: "x-cr-fill", type: "fill", source: SRC,
+    paint: { "fill-color": ["get", "c"], "fill-opacity": ["interpolate", ["linear"], ["zoom"], 8, 0.72, 15, 0.5] } }, b);
+  if (!map.getLayer("x-cr-line")) map.addLayer({ id: "x-cr-line", type: "line", source: SRC,
+    paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.3, 14, 1.2], "line-opacity": 0.8 } }, b);
+  if (!map.getLayer("x-cr-sel")) map.addLayer({ id: "x-cr-sel", type: "line", source: SRC, filter: ["==", ["get", "i"], -1],
+    paint: { "line-color": "#111827", "line-width": 3 } }, b);
+  if (!map.getLayer("x-cr-tc")) map.addLayer({ id: "x-cr-tc", type: "circle", source: TSRC,
+    paint: { "circle-color": ["get", "c"], "circle-opacity": 0.88, "circle-radius": ["get", "r"],
+      "circle-stroke-color": ["case", ["get", "s"], "#111827", "#ffffff"], "circle-stroke-width": ["case", ["get", "s"], 3, 1] } });
+  if (!map.getLayer("x-cr-tl")) map.addLayer({ id: "x-cr-tl", type: "symbol", source: TSRC, minzoom: 8.5,
+    layout: { "text-field": ["get", "n"], "text-font": ["Noto Sans Regular"], "text-size": 11, "text-offset": [0, 1.4], "text-anchor": "top" },
+    paint: { "text-color": "#1f2937", "text-halo-color": "#ffffff", "text-halo-width": 1.4 } });
+}
+
+// ---------- values ----------
+const yi = () => data.years.indexOf(year);
+function areaVal(a) {
+  const n = a[5][g], pop = a[3];
+  if (v === "n") return n;
+  return pop && pop >= FLOOR ? (n / pop) * 1000 : null;
+}
+function townCases(t, y = yi()) { return t[5][y] ? t[5][y][g] : null; }
+function townVal(t, y) {
+  const n = townCases(t, y);
+  if (v === "n") return n;
+  return t[2] && t[2] >= TFLOOR && n != null ? (n / t[2]) * 1000 : null;
+}
+const natRate = (y = data.years.indexOf(data.year)) => (data.nat.cases[y][g] / data.nat.pop) * 1000;
+// a town's rate from its areas (the year of the areas), the comparison line in an area's card
+function townOfArea(ti) {
+  const t = data.towns[ti], y = data.years.indexOf(data.year);
+  return { name: t[0], n: t[5][y][g], rate: t[2] ? (t[5][y][g] / t[2]) * 1000 : null };
+}
+
+// 7 classes by quantiles of the values shown (zero kept apart, so empty areas are the palest)
+function makeBreaks(vals) {
+  const s = vals.filter((x) => x != null && x > 0).sort((a, b) => a - b);
+  if (!s.length) return [];
+  const q = [];
+  for (let k = 1; k < RAMP.length - 1; k++) q.push(s[Math.min(s.length - 1, Math.floor((k / (RAMP.length - 1)) * s.length))]);
+  return [...new Set(q)];
+}
+function colour(x) {
+  if (x == null) return NODATA;
+  if (x === 0) return RAMP[0];
+  let k = 1;
+  while (k - 1 < breaks.length && x >= breaks[k - 1]) k++;
+  return RAMP[Math.min(k, RAMP.length - 1)];
+}
+
+function redraw() {
+  if (!data || !active) return;
+  $("cr-g").value = String(g);
+  for (const b of $("cr-v").querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === v);
+  for (const b of $("cr-l").querySelectorAll("button")) b.classList.toggle("on", b.dataset.l === lvl);
+  $("cr-y-row").hidden = lvl !== "t";
+  $("cr-y").value = String(year);
+  const areas = lvl === "a";
+  for (const id of ["x-cr-fill", "x-cr-line", "x-cr-sel"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", areas ? "visible" : "none");
+  for (const id of ["x-cr-tc", "x-cr-tl"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", areas ? "none" : "visible");
+  if (areas) {
+    const vals = data.areas.map(areaVal);
+    breaks = makeBreaks(vals);
+    data.feats.forEach((f, i) => { f.properties.c = colour(vals[i]); });
+    map.getSource(SRC).setData({ type: "FeatureCollection", features: data.feats });
+    map.getSource(TSRC).setData({ type: "FeatureCollection", features: [] });
+  } else {
+    const vals = data.towns.map((t) => townVal(t));
+    breaks = makeBreaks(vals);
+    const max = Math.max(1, ...data.towns.map((t) => townCases(t) || 0));
+    const fs = data.towns.map((t, i) => ({ type: "Feature", geometry: { type: "Point", coordinates: [t[3], t[4]] },
+      properties: { i, c: colour(vals[i]), n: t[0], s: sel === t[1],
+        r: 4 + 22 * Math.sqrt((townCases(t) || 0) / max) } }));
+    fs.sort((a, b) => b.properties.r - a.properties.r);   // big circles under the small ones
+    map.getSource(TSRC).setData({ type: "FeatureCollection", features: fs });
+  }
+  legend();
+  drawSel();
+  card();
+  touch();
+}
+function drawSel() {
+  if (!map.getLayer("x-cr-sel")) return;
+  const i = lvl === "a" && sel != null && data.byCode.has(sel) ? data.byCode.get(sel) : -1;
+  map.setFilter("x-cr-sel", ["==", ["get", "i"], i]);
+}
+
+function legend() {
+  const unit = v === "n" ? "תיקים" : "תיקים לכל 1,000 תושבים";
+  const yr = lvl === "a" ? data.year : year;
+  const rows = [];
+  rows.push(`<span class="k"><i style="background:${RAMP[0]}"></i>0</span>`);
+  let lo = 0;
+  const d = v === "n" ? 0 : 1;
+  breaks.forEach((b, k) => { rows.push(`<span class="k"><i style="background:${RAMP[k + 1]}"></i>${k ? num(lo, d) + " עד " : "עד "}${num(b, d)}</span>`); lo = b; });
+  rows.push(`<span class="k"><i style="background:${RAMP[Math.min(breaks.length + 1, RAMP.length - 1)]}"></i>${num(lo, d)} ומעלה</span>`);
+  if (v === "r") rows.push(`<span class="k"><i style="background:${NODATA}"></i>${lvl === "a" ? `פחות מ-${FLOOR} תושבים` : `פחות מ-${num(TFLOOR)} תושבים`}, או אין נתון</span>`);
+  const nat = natRate(data.years.indexOf(yr));
+  $("cr-legend").innerHTML = `<b>${esc(gName(g))}, ${yr}: ${unit}</b>${rows.join("")}`
+    + (v === "r" ? `<p class="fine">בכל הארץ: ${num(nat, 1)} תיקים לכל 1,000 תושבים.${lvl === "t" ? " גודל העיגול לפי מספר התיקים." : ""}</p>` : "");
+}
+
+// ---------- clicks and the card ----------
+export function onClick(e) {
+  if (!data) return;
+  if (lvl === "a") {
+    const f = map.queryRenderedFeatures(e.point, { layers: ["x-cr-fill"] })[0];
+    sel = f ? data.areas[f.properties.i][0] : null;
+  } else {
+    const pad = 4, box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
+    const f = map.queryRenderedFeatures(box, { layers: ["x-cr-tc"] })[0];
+    sel = f ? data.towns[f.properties.i][1] : null;
+    redraw();
+    return;
+  }
+  drawSel(); card(); touch();
+}
+
+function bar(x, max, c) {
+  const w = max > 0 && x != null ? Math.max(1, Math.round((x / max) * 100)) : 0;
+  return `<span class="cr-bar"><i style="width:${w}%;background:${c}"></i></span>`;
+}
+function card() {
+  const box = $("cr-card");
+  if (!data || sel == null) { box.hidden = true; return; }
+  let html = "";
+  if (lvl === "a") {
+    const i = data.byCode.get(String(sel));
+    if (i == null) { box.hidden = true; return; }
+    const a = data.areas[i], t = townOfArea(a[1]), pop = a[3];
+    const rate = pop ? (a[5][g] / pop) * 1000 : null, nat = natRate();
+    // rank within the town, among its areas with enough residents
+    const peers = data.areas.filter((b) => b[1] === a[1] && b[3] >= FLOOR).map((b) => ({ c: b[0], r: (b[5][g] / b[3]) * 1000 }))
+      .sort((x, y) => y.r - x.r);
+    const rank = peers.findIndex((p) => p.c === a[0]) + 1;
+    const small = !pop || pop < FLOOR;
+    const max = Math.max(rate || 0, t.rate || 0, nat);
+    html += `<b class="ov-h">${esc(t.name)}, אזור סטטיסטי ${esc(a[2])}</b>`
+      + `<dl><dt>שימוש עיקרי</dt><dd>${esc(a[4] || "לא ידוע")}</dd><dt>תושבים (2019)</dt><dd>${num(pop)}</dd>`
+      + `<dt>תיקים ב-${data.year}</dt><dd>${num(a[5][g])} (${esc(gName(g))})</dd></dl>`
+      + (small ? `<p class="notice">באזור יש ${pop ? "רק " + num(pop) : "אפס"} תושבים, כך שהשיעור לתושב אינו משמעותי: אזורי מסחר, תעשייה ובילוי מושכים תיקים של מי שאינו גר בהם.</p>` : "")
+      + `<div class="cr-cmp">`
+      + (rate != null ? `<div><span>האזור</span>${bar(rate, max, "#C93D22")}<b>${num(rate, 1)}</b></div>` : "")
+      + (t.rate != null ? `<div><span>${esc(t.name)}</span>${bar(t.rate, max, "#6B7280")}<b>${num(t.rate, 1)}</b></div>` : "")
+      + `<div><span>כל הארץ</span>${bar(nat, max, "#9CA3AF")}<b>${num(nat, 1)}</b></div></div>`
+      + `<p class="fine">תיקים לכל 1,000 תושבים.${rank && !small ? ` במקום ${rank} מתוך ${peers.length} אזורי ${esc(t.name)} עם ${FLOOR} תושבים לפחות.` : ""}</p>`;
+    // the offence groups of the area, largest first
+    const gs = data.g.map((n, k) => ({ n, c: a[5][k + 1] })).filter((x) => x.c > 0).sort((x, y) => y.c - x.c).slice(0, 8);
+    if (gs.length) html += `<h4 class="sub">לפי קבוצת עבירה</h4><table class="cr-tab"><tr><th>קבוצה</th><th>תיקים</th>${pop >= FLOOR ? "<th>לכל 1,000</th>" : ""}</tr>`
+      + gs.map((x) => `<tr><td>${esc(x.n)}</td><td>${num(x.c)}</td>${pop >= FLOOR ? `<td>${num((x.c / pop) * 1000, 1)}</td>` : ""}</tr>`).join("") + "</table>";
+  } else {
+    const t = data.towns.find((x) => x[1] === String(sel));
+    if (!t) { box.hidden = true; return; }
+    const ys = data.years.map((y, k) => ({ y, n: t[5][k][g], r: t[2] ? (t[5][k][g] / t[2]) * 1000 : null }));
+    const max = Math.max(...ys.map((x) => (v === "n" ? x.n : x.r) || 0), 1);
+    const cur = ys[yi()];
+    html += `<b class="ov-h">${esc(t[0])}</b><dl><dt>תושבים</dt><dd>${num(t[2])}</dd>`
+      + `<dt>תיקים ב-${year}</dt><dd>${num(cur.n)} (${esc(gName(g))})</dd>`
+      + `<dt>לכל 1,000 תושבים</dt><dd>${num(cur.r, 1)} (בכל הארץ ${num(natRate(yi()), 1)})</dd></dl>`
+      + `<h4 class="sub">לאורך השנים</h4><div class="cr-cmp">`
+      + ys.map((x) => `<div><span>${x.y}</span>${bar(v === "n" ? x.n : x.r, max, x.y === year ? "#C93D22" : "#9CA3AF")}<b>${v === "n" ? num(x.n) : num(x.r, 1)}</b></div>`).join("")
+      + `</div><p class="fine">${v === "n" ? "מספר תיקים." : "תיקים לכל 1,000 תושבים, לפי אוכלוסיית היישוב היום."}</p>`;
+    if (data.areas.some((a) => data.towns[a[1]] === t)) html += `<button type="button" class="linkbtn" id="cr-to-areas">לאזורים הסטטיסטיים של ${esc(t[0])}</button>`;
+  }
+  $("cr-card-body").innerHTML = html;
+  box.hidden = false;
+  const go = $("cr-to-areas");
+  if (go) go.onclick = () => {
+    const t = data.towns.find((x) => x[1] === String(sel)), ti = data.towns.indexOf(t);
+    lvl = "a"; sel = null;
+    const bb = [180, 90, -180, -90];
+    for (const a of data.areas) if (a[1] === ti) for (const r of data.feats[data.areas.indexOf(a)].geometry.coordinates) for (const [x, y] of r[0]) {
+      bb[0] = Math.min(bb[0], x); bb[1] = Math.min(bb[1], y); bb[2] = Math.max(bb[2], x); bb[3] = Math.max(bb[3], y);
+    }
+    redraw();
+    if (bb[0] < bb[2]) map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: 40 });
+  };
+}
+
+// ---------- the link: crime=g:<group>;v:n;l:t;y:<year>;s:<code> ----------
+export function getState() {
+  const o = {};
+  if (g) o.g = g;
+  if (v === "n") o.v = "n";
+  if (lvl === "t") { o.l = "t"; if (data && year !== data.years[data.years.length - 1]) o.y = year; }
+  if (sel != null) o.s = String(sel);
+  return Object.keys(o).length ? o : null;
+}
+export async function setState(o) {
+  if (Number.isFinite(o.g) && o.g >= 0 && o.g < 40) g = o.g;
+  if (o.v === "n") v = "n";
+  if (o.l === "t") lvl = "t";
+  if (Number.isFinite(o.y)) year = o.y;
+  if (o.s != null && /^\d{1,9}$/.test(String(o.s))) sel = String(o.s);
+  try { await load(); } catch { notify("לא הצלחנו לטעון את נתוני הפשיעה", { type: "error" }); return; }
+  if (g > data.g.length) g = 0;
+  if (!data.years.includes(year)) year = data.years[data.years.length - 1];
+  redraw();
+}

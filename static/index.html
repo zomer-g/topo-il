@@ -457,6 +457,7 @@
     </div>
     <h3 class="sub">עיר ונדל"ן</h3>
     <div class="tl-grid">
+      <button class="tl-item" data-mode="crime" title="פשיעה, עבירות, תיקי משטרה, אלימות, רכוש, מרמה, סמים, לפי אזור סטטיסטי או יישוב, לכל 1,000 תושבים (משטרת ישראל, 2021 עד 2025)"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6z"/><path d="M9 12h6M12 9v6"/></svg>פשיעה במרחב</button>
       <button class="tl-item" data-act="re" title="מחירי דיור: שכבה בחלונית השכבות"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>נדל"ן</button>
       <button class="tl-item" data-act="bld" title="גובה בניינים וכרטיס חלקה: שכבה בחלונית השכבות"><svg viewBox="0 0 24 24"><path d="M4 21V8l6-3v16M10 21V3l10 4v14M2 21h20M13 9h4M13 13h4M13 17h4"/></svg>בניינים</button>
     </div>
@@ -705,6 +706,22 @@
     </details>
   </section>
 
+
+  <section data-panel="crime" hidden>
+    <h2>פשיעה במרחב</h2>
+    <p class="hint">תיקים שנפתחו במשטרה לפי המקום שבו נרשמה העבירה: בערים לפי אזור סטטיסטי, ובכל הארץ לפי יישוב. לחצו על אזור או על יישוב לפרטים.</p>
+    <p class="fine" id="cr-status" role="status"></p>
+    <label class="field">קבוצת עבירות <select id="cr-g"><option value="0">כל העבירות</option></select></label>
+    <div class="seg" id="cr-l"><button type="button" data-l="a" class="on">אזורים סטטיסטיים</button><button type="button" data-l="t">יישובים</button></div>
+    <div class="seg small" id="cr-v"><button type="button" data-v="r" class="on">לכל 1,000 תושבים</button><button type="button" data-v="n">מספר תיקים</button></div>
+    <label class="field" id="cr-y-row" hidden>שנה <select id="cr-y"></select></label>
+    <div class="legend cr-legend" id="cr-legend"></div>
+    <div id="cr-card" class="ov-pop feat-card" hidden><button class="x" id="cr-x" aria-label="סגירה"></button><div id="cr-card-body" dir="rtl"></div></div>
+    <details class="about"><summary>על הנתונים ומה לא להסיק מהם</summary>
+      <p class="fine">המקור: נתוני הפשיעה של משטרת ישראל באתר data.gov.il (כל תיק נספר פעם אחת בכל קבוצת עבירות שיש בו), דרך גרסאות לעם. האזורים הסטטיסטיים הם של הלשכה המרכזית לסטטיסטיקה, חלוקת 2011, עם אוכלוסיית 2019. המשטרה מפרסמת אזורים רק ב-114 ערים ובשנה האחרונה בלבד (2025). את היישובים יש לכל השנים מ-2021, והשיעור מחושב לפי האוכלוסייה של היום.</p>
+      <p class="fine">התיקים נרשמים במקום העבירה, לא במקום מגוריו של מי שביצע אותה. לכן אזורי מסחר, תעשייה, בילוי ותחבורה נראים "פשיעתיים" ביחס למספר התושבים המועט בהם. אזור עם פחות מ-500 תושבים (או יישוב עם פחות מ-2,000) לא נצבע לפי שיעור. מספר התיקים משקף גם אכיפה ודיווח, לא רק את היקף הפשיעה. לפני כל מסקנה כדאי לבדוק מול המאגר המקורי.</p>
+    </details>
+  </section>
 
   <section data-panel="measure" hidden>
     <h2>מדידה</h2>
