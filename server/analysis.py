@@ -265,6 +265,23 @@ def _load_stat_areas():
              "function": r[ix["function"]], "lng": r[ix["lng"]], "lat": r[ix["lat"]]} for r in a["a"]], {}
 
 
+def _load_stat_areas_2022():
+    """CBS 2022 statistical areas with their 2024 population (pipeline/28_stat_areas.py)."""
+    a = json.loads((ROOT / "static/data/stat-areas-2022.json").read_text(encoding="utf-8"))
+    return [dict(zip(a["cols"], r)) for r in a["a"]], {}
+
+
+def _load_stat_area_xwalk():
+    """The CBS crosswalk from the 2011 to the 2022 statistical areas (pipeline/28_stat_areas.py):
+    one row per pair of areas sharing ground; `moves` is true when the 2011 area's counts move to
+    2022 exactly (change 1, 2, 7, 9), false when the area was split."""
+    a = json.loads((ROOT / "static/data/stat-area-xwalk.json").read_text(encoding="utf-8"))
+    rows = [dict(zip(a["cols"], r)) for r in a["x"]]
+    for r in rows:
+        r["moves"] = r["change_code"] in (1, 2, 7, 9)
+    return rows, {}
+
+
 T, N, B = "text", "number", "bool"
 _CRIME_PLACE = {"place": (T, "מקום"), "town": (T, "יישוב"), "town_code": (T, "סמל יישוב"),
                 "authority": (T, "רשות"), "auth_code": (T, "סמל רשות"), "place_kind": (T, "סוג מקום"),
@@ -332,6 +349,21 @@ SOURCES = {
         "credit": "הלשכה המרכזית לסטטיסטיקה, דרך גרסאות לעם", "licence": "gov.il",
         "fields": {"area_code": (T, "סמל אזור סטטיסטי (הלמ\"ס 2011)"), "town": (T, "יישוב"), "stat": (T, "מספר האזור ביישוב"),
                    "population": (N, "אוכלוסייה (2019)"), "function": (T, "תפקוד עיקרי")},
+    },
+    "stat_areas_2022": {
+        "label": "אזורים סטטיסטיים 2022 ואוכלוסייתם (הלמ\"ס, 2024)", "load": _load_stat_areas_2022,
+        "credit": "הלשכה המרכזית לסטטיסטיקה, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"area_code_2022": (T, "סמל אזור סטטיסטי (הלמ\"ס 2022)"), "town_code": (T, "סמל יישוב"), "town": (T, "יישוב"),
+                   "stat": (T, "מספר האזור ביישוב"), "population": (N, "אוכלוסייה (2024)"), "function": (T, "תפקוד עיקרי"),
+                   "religion": (T, "דת היישוב")},
+    },
+    "stat_area_xwalk": {
+        "label": "מפתח מעבר מאזורים סטטיסטיים 2011 ל-2022 (הלמ\"ס)", "load": _load_stat_area_xwalk,
+        "credit": "הלשכה המרכזית לסטטיסטיקה, דרך גרסאות לעם", "licence": "gov.il",
+        "fields": {"area_code": (T, "סמל אזור סטטיסטי (הלמ\"ס 2011)"), "area_code_2022": (T, "סמל אזור סטטיסטי (הלמ\"ס 2022)"),
+                   "town_code": (T, "סמל יישוב (2011)"), "town": (T, "יישוב (2011)"), "town_code_2022": (T, "סמל יישוב (2022)"),
+                   "town_2022": (T, "יישוב (2022)"), "change_code": (N, "סוג השינוי (קוד)"), "change": (T, "סוג השינוי"),
+                   "moves": (B, "עובר במדויק ל-2022 (לא פוצל)")},
     },
 }
 
@@ -1022,6 +1054,12 @@ def _steps(steps, t0, cap, tb=None):
                     m = c[0] if len(c) == 1 else None
                 for f in take:
                     r[names[f]] = m.get(f) if m else None
+                if st.get("geometry") is True and m and m.get("lng") is not None:   # the area's place (as at OVER)
+                    r["lng"], r["lat"] = m["lng"], m["lat"]
+                    if m.get("_g"):
+                        r["_g"] = m["_g"]
+            if st.get("geometry") is True and "lng" in other.fields:
+                tb.fields.setdefault("lng", other.fields["lng"]); tb.fields.setdefault("lat", other.fields["lat"])
             for f in take:
                 tb.fields.setdefault(names[f], other.fields[f])
             tb.credits += [c for c in other.credits if c not in tb.credits]

@@ -48,7 +48,11 @@ SKIP_COL = re.compile(r"^(_|geom$|geometry$|the_geom$|wkb|first_seen|last_seen|s
 def title(r, t=""):
     """A layer's title for people: OVER's long dash between name and publisher becomes a comma."""
     s = str(r.get("title") or t)
-    return re.sub(r"\s*[\u2014\u2013]\s*", ", ", s).strip(" ,")
+    parts, out = re.split(r"\s*[\u2014\u2013]\s*", s), []
+    for x in parts:                                 # a title repeating its parts ("X, X, Y"): each part once
+        if x.strip() and x.strip() not in out:
+            out.append(x.strip())
+    return ", ".join(out).strip(" ,")
 
 
 class OverError(Exception):
@@ -215,6 +219,11 @@ _cat = {"t": 0, "rows": [], "by": {}}
 _cat_lock = threading.Lock()
 
 
+def is_table(row):
+    """A table without geometry (police crime, the CBS crosswalk): only OVER's engine reads it."""
+    return (row or {}).get("kind") == "table"
+
+
 def blocked(row):
     return bool(NEVER.search(row["id"]) or NEVER_TEXT.search(" ".join(str(row.get(k) or "") for k in ("title", "credit", "owner", "org"))))
 
@@ -223,7 +232,7 @@ def catalogue():
     with _cat_lock:
         if time.time() - _cat["t"] > CAT_TTL or not _cat["rows"]:
             try:
-                d = _get("/tables/geo/layers")
+                d = _get("/tables/geo/layers?with_tables=true")   # tables without geometry too (kind "table")
                 rows = [r for r in d.get("layers", []) if isinstance(r, dict) and _ID.match(str(r.get("id", "")))]
                 _cat.update(t=time.time(), rows=rows, by={r["id"]: r for r in rows})
             except OverError:
@@ -437,7 +446,7 @@ def search(q, limit=20, blocked_too=False):
             continue
         seen.add(key)
         out.append({"id": r["id"], "title": title(r), "credit": r.get("credit") or r.get("owner"), "n": r.get("n"),
-                    "scope": scope(r), "match": "all" if score >= 1.5 else "part",
+                    "scope": scope(r), "match": "all" if score >= 1.5 else "part", **({"table": True} if is_table(r) else {}),
                     "too_big": cap is not None and (r.get("n") or 0) > cap})
     return out + shut
 
@@ -595,6 +604,9 @@ def _start(t, r):
     hit = _tabs.get(t)
     if hit and time.time() - hit["t"] < TAB_TTL:
         return None
+    if is_table(r):
+        raise OverError(f"\"{title(r, t)}\" היא טבלה בלי מיקום, ואותה קורא רק המנוע של גרסאות לעם: מתכון שלה רץ שם, "
+                        "כשכל המקורות בו הם של גרסאות לעם (בלי המקורות המובנים כאן), ואם המנוע לא זמין כרגע, נסו שוב מאוחר יותר.")
     st = _state.get(t)
     if st and st["err"] and time.time() - st["at"] > 60:
         st = None                                   # a failure is retried after a minute
