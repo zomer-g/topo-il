@@ -16,7 +16,7 @@ import urllib.parse
 
 from server import keep
 
-VERSION = "2026-12-19"
+VERSION = "2026-12-20"
 COOKIE = "omap_terms"
 
 _lock = threading.Lock()
@@ -54,9 +54,18 @@ TRIAL = ("<p><b>סביבת הניתוח והשאלה החופשית נמצאות
          "<p>כשהבנייה תושלם וימצא מודל כלכלי מתאים, הכלי ישוחרר באופן מלא לכל המשתמשים, או למשתמשים "
          "שתהיה דרך לגבות מהם את עלות מודל השפה שהם משתמשים בו.</p>")
 
+# Guy, 2026-12-20: a prominent warning that results may be wrong, before the trial notice everywhere it shows.
+RELIABILITY = ("<p><b>אזהרה: התוצאות עלולות להיות לא מדויקות ואף שגויות.</b></p>"
+               "<p>הכלי מבוסס על מודל שפה, שמתרגם שאלה לשלבי ניתוח ובוחר את המאגרים בעצמו, והוא טועה. "
+               "המאגרים הפתוחים עצמם מתועדים חלקית מאוד: יש בהם כפילויות, טעינות חוזרות של אותו מידע, "
+               "ומאגרים דומים אך לא זהים שנראים כאילו הם מתארים את אותו הדבר. כל אלה יוצרים הרבה רעש וטעויות, "
+               "גם כשהניתוח נראה סביר.</p>"
+               "<p>לכן יש להיזהר מאוד בכל מסקנה שמבוססת על הניתוח הזה. לפני שמסתמכים על תוצאה, "
+               "בפרסום, בהחלטה או בכל שימוש אחר, יש לתקף אותה מול חומר הגלם הפתוח: המאגר המקורי שמקושר בכל תוצאה.</p>")
+
 STYLE = ('body{font-family:"Rubik","Noto Sans Hebrew",Arial,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;'
          'line-height:1.65;color:#1d2b36;background:#F6F6F6}main{background:#fff;border:1px solid #E5E7EB;border-radius:10px;padding:8px 24px 20px}'
-         'h1{font-size:23px;color:#044E66}h2{font-size:18px;margin-top:22px}.trial{background:#FFF7E0;border:1px solid #F0D58A;border-radius:8px;padding:4px 16px;margin:16px 0}'
+         'h1{font-size:23px;color:#044E66}h2{font-size:18px;margin-top:22px}.risk{background:#FDECEC;border:2px solid #C62828;border-radius:8px;padding:4px 16px;margin:16px 0;color:#5B1111}.risk b{color:#B71C1C}.trial{background:#FFF7E0;border:1px solid #F0D58A;border-radius:8px;padding:4px 16px;margin:16px 0}'
          'label.agree{display:flex;gap:10px;align-items:flex-start;margin:16px 0;font-weight:500}label.agree input{width:20px;height:20px;margin-top:4px;flex:none}'
          'button{font:inherit;font-size:17px;padding:10px 24px;border-radius:8px;border:0;background:#044E66;color:#fff;cursor:pointer}'
          'a{color:#065B76}.fine{color:#464F5E;font-size:14px}li{margin:6px 0}')
@@ -77,12 +86,12 @@ def gate_page(title, desc, tags, back, email=None):
            '<p class="fine">אחרי האישור תעברו לכניסה בחשבון Google.</p>')
     head = title.split(" | ")[0]
     body = (f'<p class="fine">מפה לעם · סביבת הניתוח</p><h1>{e(head)}</h1><p>{e(desc)}</p>'
-            f'<div class="trial">{TRIAL}</div>'
+            f'<div class="risk">{RELIABILITY}</div><div class="trial">{TRIAL}</div>'
             '<form method="post" action="/analysis/agree">'
             f'<input type="hidden" name="back" value="{e(back)}">'
             '<label class="agree"><input type="checkbox" name="privacy" value="1" required>'
             '<span>קראתי את <a href="/analysis/privacy" target="_blank" rel="noopener">מדיניות הפרטיות של סביבת הניתוח</a> '
-            'והסכמתי לה, והבנתי שהכלי בשלב ניסוי.</span></label>'
+            'והסכמתי לה, והבנתי שהכלי בשלב ניסוי, שתוצאותיו עלולות להיות שגויות ושיש לתקף אותן מול המאגרים המקוריים.</span></label>'
             f'<button type="submit">{"המשך לניתוח" if email else "המשך לכניסה"}</button></form>'
             f'{who}<p class="fine"><a href="/">חזרה למפה</a> (המפה עצמה פתוחה לכולם, בלי כניסה)</p>')
     return _page(title, body, tags)
@@ -91,6 +100,7 @@ def gate_page(title, desc, tags, back, email=None):
 def privacy_page():
     body = f"""<h1>מדיניות הפרטיות של סביבת הניתוח</h1>
 <p class="fine">גרסה {VERSION}. המדיניות הזו חלה על סביבת הניתוח (<span dir="ltr">omap.org.il/analysis</span>), על השאלה החופשית ועל חיבורי MCP. על שאר האתר חלה <a href="/about#privacy">מדיניות הפרטיות הכללית</a>.</p>
+<div class="risk">{RELIABILITY}</div>
 <div class="trial">{TRIAL}</div>
 <h2>מי אחראי</h2>
 <p>מפה לעם מופעלת על ידי גיא זומר. לכל שאלה או בקשה: <a href="mailto:guy@z-g.co.il">guy@z-g.co.il</a>.</p>

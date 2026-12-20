@@ -154,9 +154,10 @@ def consent_page(q, user):
 <p>אפליקציה שקוראת לעצמה <b>{e(c['name'])}</b> (השם נבחר על ידה) מבקשת להריץ ניתוחים בשמכם, <b>{e(user['email'])}</b>.</p>
 <p>אחרי האישור היא תחזור לכתובת: <code dir="ltr">{e(q['redirect_uri'])}</code></p>{warn}
 <p>היא תוכל לקרוא את רשימת המקורות והמתכונים ולהריץ ניתוחים, לא יותר. אפשר לנתק אותה בכל רגע בעמוד <a href="/analysis#mcp">ניתוח נתונים</a>.</p>
+<div class="risk">{terms.RELIABILITY}</div>
 <div class="warn">{terms.TRIAL}</div>
 <form method="post" action="/mcp/oauth/authorize"><input type="hidden" name="nonce" value="{nonce}">
-<p><label><input type="checkbox" name="terms" value="1" required> קראתי את <a href="/analysis/privacy">מדיניות הפרטיות של סביבת הניתוח</a> והסכמתי לה, והבנתי שהכלי בשלב ניסוי.</label></p>
+<p><label><input type="checkbox" name="terms" value="1" required> קראתי את <a href="/analysis/privacy">מדיניות הפרטיות של סביבת הניתוח</a> והסכמתי לה, והבנתי שהכלי בשלב ניסוי, שתוצאותיו עלולות להיות שגויות ושיש לתקף אותן מול המאגרים המקוריים.</label></p>
 <button name="ok" value="1" class="ok">אישור</button> <button name="ok" value="0" formnovalidate>ביטול</button></form>"""
     return page("אישור חיבור MCP", body)
 
@@ -165,7 +166,7 @@ def page(title, body):
     return f"""<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>{html.escape(title)} | מפה לעם</title>
 <style>body{{font-family:"Noto Sans Hebrew",Arial,sans-serif;max-width:560px;margin:48px auto;padding:0 16px;line-height:1.6;color:#1d2b36}}
-h1{{font-size:22px}}code{{background:#f1f3f5;padding:2px 6px;border-radius:4px;word-break:break-all}}.warn{{background:#fff3cd;padding:8px 12px;border-radius:6px}}
+h1{{font-size:22px}}code{{background:#f1f3f5;padding:2px 6px;border-radius:4px;word-break:break-all}}.risk{{background:#FDECEC;border:2px solid #C62828;padding:4px 12px;border-radius:6px;color:#5B1111;margin:12px 0}}.warn{{background:#fff3cd;padding:8px 12px;border-radius:6px}}
 button{{font:inherit;padding:8px 20px;border-radius:6px;border:1px solid #888;background:#fff;cursor:pointer;margin-inline-end:8px}}.ok{{background:#0d5c63;color:#fff;border-color:#0d5c63}}</style>
 </head><body>{body}</body></html>"""
 
