@@ -1234,3 +1234,4 @@ section[data-panel=flt] .air-find input{font-size:16px;padding:8px 10px;border-r
 .air-day:focus-within{outline:2px solid var(--accent, #0b6e8a)}
 .air-play .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .air-play .btn i{font-style:normal;font-size:10px}
+#pl-card .pl-more{margin-top:8px}#pl-card .pl-more>summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}#pl-card .pl-more .ov-sec{border-top:1px solid var(--line,#ddd);margin-top:8px;padding-top:8px}#pl-card .pl-many{margin:0 0 6px}

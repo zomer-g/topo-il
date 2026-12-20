@@ -43,7 +43,7 @@ const srcId = (id) => "x-pl-" + id;
 // a GeoJSON plugin drawn only with circles and labels is points: zoomed out they gather into
 // clusters (a count in a circle of the legend's first colour), so a whole country is not a rain of dots
 const clusters = (p) => p.data.type === "geojson" && p.layers.every((l) => l.type === "circle" || l.type === "symbol");
-const clusterIds = (p) => (clusters(p) ? [`x-pl-${p.id}-cl`, `x-pl-${p.id}-cn`] : []);
+const clusterIds = (p) => (clusters(p) ? [`x-pl-${p.id}-cl`, `x-pl-${p.id}-cn`, `x-pl-${p.id}-st`, `x-pl-${p.id}-sn`] : []);
 const layerIds = (p) => [...p.layers.map((_, i) => `x-pl-${p.id}-${i}`), ...clusterIds(p)];
 const CLUSTER_MAX = 11;   // clusters up to this zoom, single points from the next
 
@@ -82,6 +82,7 @@ async function draw(p) {
     const data = await fetchGeojson(d.url, p.outside || /^https?:/.test(d.url), !!d.credentials);   // another site: no cookies, no referrer
     if (!on.has(p.id) && !p.outside) return;          // turned off while loading
     if (map.getSource(id)) return;
+    if (clusters(p)) stackCount(data);
     map.addSource(id, { type: "geojson", data, attribution, ...(d.maxzoom != null ? { maxzoom: d.maxzoom } : {}),
       ...(clusters(p) ? { cluster: true, clusterMaxZoom: CLUSTER_MAX, clusterRadius: 44 } : {}) });
   }
@@ -110,9 +111,26 @@ async function draw(p) {
       map.addLayer({ id: cn, type: "symbol", source: id, filter: ["has", "point_count"],
         layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": FONT, "text-size": 12, "text-allow-overlap": true },
         paint: { "text-color": "#ffffff" } });
+      // several items on the very same point (a town-level place, say) look like one dot once the
+      // clusters come apart: a ring with their number there, and the card lists them all
+      const [st, sn] = clusterIds(p).slice(2), many = ["all", single, [">", ["get", "_n"], 1]];
+      map.addLayer({ id: st, type: "circle", source: id, filter: many,
+        paint: { "circle-color": "#ffffff", "circle-opacity": 0.9, "circle-stroke-color": c, "circle-stroke-width": 2.5,
+          "circle-radius": ["step", ["get", "_n"], 9, 10, 11, 100, 14] } });
+      map.addLayer({ id: sn, type: "symbol", source: id, filter: many,
+        layout: { "text-field": ["to-string", ["get", "_n"]], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
+        paint: { "text-color": c } });
     }
   } finally { map.off("error", onErr); }
   if (bad.length) { undraw(p); throw new Error(bad[0]); }
+}
+// _n on every point: how many items share its exact place (only shown when more than one)
+function stackCount(fc) {
+  const fs = fc && fc.type === "FeatureCollection" && Array.isArray(fc.features) ? fc.features : [];
+  const key = (f) => (f && f.geometry && f.geometry.type === "Point" ? f.geometry.coordinates.slice(0, 2).join(",") : null);
+  const n = new Map();
+  for (const f of fs) { const k = key(f); if (k) n.set(k, (n.get(k) || 0) + 1); }
+  for (const f of fs) { const k = key(f); if (k && n.get(k) > 1) f.properties = { ...(f.properties || {}), _n: n.get(k) }; }
 }
 function undraw(p) {
   for (const id of layerIds(p)) if (map.getLayer(id)) map.removeLayer(id);
@@ -331,6 +349,7 @@ export function onMapClick(e) {
     if (!p || !p.card) continue;
     const skip = new Set(clusterIds(p));
     const ids = layerIds(p).filter((id) => !skip.has(id) && map.getLayer(id) && map.getLayer(id).type !== "symbol");
+    const MAX = 40;
     if (!ids.length) continue;
     const fs = map.queryRenderedFeatures(box, { layers: ids });
     if (!fs.length) continue;
@@ -342,17 +361,21 @@ export function onMapClick(e) {
       const pr = f.properties || {};
       const title = (c.title && pr[c.title]) || c.fallback;
       const rows = c.all
-        ? Object.entries(pr).slice(0, 14).filter(([, v]) => v != null && v !== "" && typeof v !== "object").map(([k, v]) => [k, String(v).slice(0, 200)])
+        ? Object.entries(pr).filter(([k]) => !k.startsWith("_")).slice(0, 14).filter(([, v]) => v != null && v !== "" && typeof v !== "object").map(([k, v]) => [k, String(v).slice(0, 200)])
         : c.fields.map((fd) => [fd.label, fieldText(fd, pr[fd.field])]).filter(([, v]) => v != null);
       items.push(`<b class="ov-h">${esc(title)}</b>${linkFor(c, pr)}`
         + (rows.length ? `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>` : ""));
-      if (items.length === 3) break;
+      if (items.length === MAX) break;
     }
     const credit = p.outside
       ? `שכבה מכתובת: <span dir="ltr">${esc(p.credit)}</span>. לא נבדקה על ידינו.`
       : !p.source ? `${esc(p.name)}.`
       : `${esc(p.name)}. מקור: <a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.source.name)}</a>${p.license ? `, רישיון ${esc(p.license_he)}` : ""}.`;
-    $("pl-card-body").innerHTML = `<div dir="rtl">${items.map((s) => `<section class="ov-sec">${s}</section>`).join("")}<p class="fine">${credit}</p></div>`;
+    // several items here (often on one town's point): say how many, the first three open, the rest folded
+    const sec = (s) => `<section class="ov-sec">${s}</section>`;
+    const head = items.length > 1 ? `<p class="fine pl-many">${items.length === MAX ? "יותר מ-" + (MAX - 1) : items.length} פריטים באותה נקודה בדיוק. לפעמים זה מקום כללי (מרכז יישוב או רחוב) ולא כתובת מדויקת.</p>` : "";
+    const rest = items.length > 3 ? `<details class="pl-more"><summary>עוד ${items.length - 3}</summary>${items.slice(3).map(sec).join("")}</details>` : "";
+    $("pl-card-body").innerHTML = `<div dir="rtl">${head}${items.slice(0, 3).map(sec).join("")}${rest}<p class="fine">${credit}</p></div>`;
     $("pl-card").hidden = false;
     return true;
   }
