@@ -82,7 +82,7 @@ async function draw(p) {
     const data = await fetchGeojson(d.url, p.outside || /^https?:/.test(d.url), !!d.credentials);   // another site: no cookies, no referrer
     if (!on.has(p.id) && !p.outside) return;          // turned off while loading
     if (map.getSource(id)) return;
-    if (clusters(p)) stackCount(data);
+    if (clusters(p)) { stackCount(data); fcs.set(p.id, data); }
     map.addSource(id, { type: "geojson", data, attribution, ...(d.maxzoom != null ? { maxzoom: d.maxzoom } : {}),
       ...(clusters(p) ? { cluster: true, clusterMaxZoom: CLUSTER_MAX, clusterRadius: 44 } : {}) });
   }
@@ -132,7 +132,9 @@ function stackCount(fc) {
   for (const f of fs) { const k = key(f); if (k) n.set(k, (n.get(k) || 0) + 1); }
   for (const f of fs) { const k = key(f); if (k && n.get(k) > 1) f.properties = { ...(f.properties || {}), _n: n.get(k) }; }
 }
+const fcs = new Map();   // plugin id -> its GeoJSON, for the items of a ring or a cluster
 function undraw(p) {
+  fcs.delete(p.id);
   for (const id of layerIds(p)) if (map.getLayer(id)) map.removeLayer(id);
   if (map.getSource(srcId(p.id))) map.removeSource(srcId(p.id));
 }
@@ -336,6 +338,7 @@ export function clusterClick(e) {
     if (!cl || !map.getLayer(cl)) continue;
     const f = map.queryRenderedFeatures(box, { layers: [cl] })[0];
     if (!f) continue;
+    if (f.properties.point_count <= MAX_LIST) return false;   // a small one: onMapClick lists its items
     Promise.resolve(map.getSource(srcId(p.id)).getClusterExpansionZoom(f.properties.cluster_id))
       .then((z) => map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(z + 0.3, CLUSTER_MAX + 2) }))
       .catch(() => map.easeTo({ center: f.geometry.coordinates, zoom: map.getZoom() + 2 }));
@@ -343,17 +346,45 @@ export function clusterClick(e) {
   }
   return false;
 }
+const MAX_LIST = 40;   // a cluster up to this many is listed on a click, a bigger one zooms in
 export function onMapClick(e) {
   const pad = 6, box = [[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]];
   for (const p of [...[...on].map((id) => byId.get(id)), byId.get("ext")]) {
     if (!p || !p.card) continue;
+    const [cl, , st] = clusterIds(p);
+    // a cluster: exactly its items, so the card's count is the number on the circle
+    const hit = cl && map.getLayer(cl) && map.queryRenderedFeatures(box, { layers: [cl] })[0];
+    if (hit) {
+      const n = hit.properties.point_count, at = hit.geometry.coordinates;
+      Promise.resolve(map.getSource(srcId(p.id)).getClusterLeaves(hit.properties.cluster_id, MAX_LIST, 0))
+        .then((fs) => showCard(p, fs, n, () => map.easeTo({ center: at, zoom: Math.max(map.getZoom() + 2, CLUSTER_MAX + 1.2) })))
+        .catch(() => hide());
+      return true;
+    }
+    // a ring of items on one spot: exactly the items at that spot
+    const ring = st && map.getLayer(st) && map.queryRenderedFeatures(box, { layers: [st] })[0];
+    if (ring && fcs.has(p.id)) {
+      const k = ring.geometry.coordinates.map((x) => x.toFixed(5)).join(",");
+      const fs = fcs.get(p.id).features.filter((f) => f.geometry && f.geometry.type === "Point"
+        && f.geometry.coordinates.slice(0, 2).map((x) => x.toFixed(5)).join(",") === k);
+      if (fs.length) { showCard(p, fs, fs.length); return true; }
+    }
     const skip = new Set(clusterIds(p));
     const ids = layerIds(p).filter((id) => !skip.has(id) && map.getLayer(id) && map.getLayer(id).type !== "symbol");
-    const MAX = 40;
     if (!ids.length) continue;
     const fs = map.queryRenderedFeatures(box, { layers: ids });
     if (!fs.length) continue;
+    showCard(p, fs);
+    return true;
+  }
+  hide();
+  return false;
+}
+// the card of a plugin's items: the first three open, the rest folded; n = how many there are
+function showCard(p, fs, n, zoom) {
+  {
     const c = p.card, seen = new Set(), items = [];
+    const MAX = MAX_LIST;
     for (const f of fs) {
       const key = JSON.stringify(f.properties);
       if (seen.has(key)) continue;
@@ -373,14 +404,13 @@ export function onMapClick(e) {
       : `${esc(p.name)}. מקור: <a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.source.name)}</a>${p.license ? `, רישיון ${esc(p.license_he)}` : ""}.`;
     // several items here (often on one town's point): say how many, the first three open, the rest folded
     const sec = (s) => `<section class="ov-sec">${s}</section>`;
-    const head = items.length > 1 ? `<p class="fine pl-many">${items.length === MAX ? "יותר מ-" + (MAX - 1) : items.length} פריטים באותה נקודה בדיוק. לפעמים זה מקום כללי (מרכז יישוב או רחוב) ולא כתובת מדויקת.</p>` : "";
+    const count = n || items.length;
+    const head = count > 1 ? `<p class="fine pl-many">${count} פריטים ${zoom ? "בקבוצה הזו" : "באותה נקודה בדיוק. לפעמים זה מקום כללי (מרכז יישוב או רחוב) ולא כתובת מדויקת"}.${count > items.length ? ` מוצגים ${items.length}.` : ""}${zoom ? ` <button type="button" class="linkbtn" id="pl-zoom">התקרבות אליהם במפה</button>` : ""}</p>` : "";
     const rest = items.length > 3 ? `<details class="pl-more"><summary>עוד ${items.length - 3}</summary>${items.slice(3).map(sec).join("")}</details>` : "";
     $("pl-card-body").innerHTML = `<div dir="rtl">${head}${items.slice(0, 3).map(sec).join("")}${rest}<p class="fine">${credit}</p></div>`;
     $("pl-card").hidden = false;
-    return true;
+    if (zoom && $("pl-zoom")) $("pl-zoom").onclick = zoom;
   }
-  hide();
-  return false;
 }
 export function hide() { const c = $("pl-card"); if (c) c.hidden = true; }
 
