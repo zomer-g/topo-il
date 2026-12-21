@@ -50,7 +50,12 @@ const cache = new Map();   // station id -> {days, total, full, promise}
 async function page(q, offset) {
   const u = `${API}/append/${DAILY}/rows?limit=${PAGE}&offset=${offset}&q=${encodeURIComponent(q)}` +
     `&sort=${encodeURIComponent(DATE)}&order=desc&current=true`;
-  const r = await fetch(u, { credentials: "omit" });
+  // OVER sometimes holds a request a long time while it is busy: give up after 25 s
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000);
+  let r;
+  try { r = await fetch(u, { credentials: "omit", signal: ac.signal }); }
+  catch (e) { throw new Error(e && e.name === "AbortError" ? "busy" : "net"); }
+  finally { clearTimeout(tm); }
   if (!r.ok) throw new Error(r.status === 429 || r.status >= 500 ? "busy" : "http " + r.status);
   return r.json();
 }
@@ -163,7 +168,7 @@ export function mount(el, props) {
   const id = String(props[ID] || "").trim(), name = String(props[NAME] || "").trim();
   if (!id) return;
   if (/10/.test(String(props[KIND] || ""))) {
-    el.innerHTML = `<p class="fine agm-note">תחנה שמודדת כל 10 דקות. גרסאות לעם שומרים כרגע רק את המדידות היומיות, כך שהמדידות שלה מופיעות רק <a href="${SRC.replace("#/daily", "")}" target="_blank" rel="noopener">באתר השירות המטאורולוגי החקלאי ↗</a>. כשבאותו מקום יש גם תחנה יומית, המדידות שלה מופיעות בכרטיס שלה.</p>`;
+    el.innerHTML = `<p class="fine agm-note">תחנה שמודדת כל 10 דקות (המדידה של עכשיו). גרסאות לעם שומרים כרגע רק את הסיכומים היומיים, ולכן את המדידה העדכנית רואים רק <a href="${SRC.replace("#/daily", "")}" target="_blank" rel="noopener">באתר השירות המטאורולוגי החקלאי ↗</a>. כשבאותו מקום יש גם תחנה יומית, הסיכומים היומיים שלה מופיעים בכרטיס שלה.</p>`;
     return;
   }
   const st = { m: MEAS[0], range: 30 };
@@ -207,7 +212,7 @@ export function mount(el, props) {
       draw();
     }
   });
-  load(id, name, false).then((c) => {
+  const start = () => load(id, name, false).then((c) => {
     data = c;
     if (!c.days.length) { stEl.textContent = "אין לתחנה הזו מדידות יומיות בגרסאות לעם."; return; }
     stEl.hidden = true;
@@ -215,7 +220,10 @@ export function mount(el, props) {
       `<p class="fine">המקור: <a href="${SRC}" target="_blank" rel="noopener">השירות המטאורולוגי החקלאי, משרד החקלאות ↗</a>, דרך <a href="https://www.over.org.il/versions/${DAILY}" target="_blank" rel="noopener">גרסאות לעם</a>. ${c.total.toLocaleString("he-IL")} ימי מדידה בתחנה.</p>`);
     draw();
   }).catch((err) => {
-    stEl.textContent = err && err.message === "busy" ? "גרסאות לעם עמוסים כרגע. נסו ללחוץ על התחנה שוב בעוד רגע." : "לא הצלחנו לטעון את המדידות של התחנה.";
     cache.delete(id);
+    stEl.innerHTML = (err && err.message === "busy" ? "גרסאות לעם לא ענו בזמן (כנראה עומס רגעי). " : "לא הצלחנו לטעון את המדידות של התחנה. ") +
+      '<button type="button" class="agm-retry">ניסיון חוזר</button>';
+    stEl.querySelector(".agm-retry").onclick = (e) => { e.stopPropagation(); stEl.textContent = "טוען את המדידות מגרסאות לעם... (כמה שניות)"; start(); };
   });
+  start();
 }
