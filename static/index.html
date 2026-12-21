@@ -713,13 +713,24 @@
 
   <section data-panel="rulings" hidden>
     <h2>ציר זמן של פסיקה</h2>
-    <p class="hint">פסקי דין לפי המקום שהם מזכירים, לאורך הזמן. ציר הזמן מתייחס לשטח שהוצג במפה כשהכלי נפתח (מסומן במסגרת מקווקוות). גוררים את הסרגל או מפעילים, והמפה מראה את המסמכים שניתנו בחלון הזמן עד התאריך: החדשים חזקים, הישנים דוהים, ומה שזה עתה ניתן מוקף טבעת.</p>
+    <p class="hint">פסקי דין לפי המקום שהם מזכירים, לאורך הזמן. הכלי מתייחס לשטח שהוצג במפה כשנפתח (מסומן במסגרת מקווקוות). בסיור המפה עוברת ממסמך למסמך לפי סדר התאריכים, ובכל תחנה נפתח הכרטיס שלו. במבט על רואים את כל המסמכים שניתנו בחלון זמן שנע לאורך השנים.</p>
     <label class="field">שכבת פסיקה <select id="rt-c"></select></label>
     <p class="fine" id="rt-st" role="status"></p>
     <div class="rt-area"><span class="fine" id="rt-area"></span> <button type="button" class="linkbtn" id="rt-here">השטח שמוצג עכשיו</button> <button type="button" class="linkbtn" id="rt-all" hidden>כל הארץ</button></div>
+    <div class="seg" id="rt-md"><button type="button" data-md="tour" class="on">סיור בין המסמכים</button><button type="button" data-md="ov">מבט על לאורך זמן</button></div>
     <div class="rt-now"><b id="rt-date">-</b> <span class="fine" id="rt-span"></span></div>
     <div id="rt-hist" class="rt-hist" title="מספר המסמכים לאורך הזמן. לחיצה עוברת לתאריך"></div>
     <div class="rt-hlab fine"><span id="rt-h0"></span><span id="rt-h1"></span></div>
+    <div id="rt-tour">
+      <p class="fine" id="rt-tst" role="status"></p>
+      <input type="range" id="rt-ti" min="0" max="0" step="1" value="0" aria-label="תחנה בסיור">
+      <div class="actions rt-play"><button type="button" class="btn ghost" id="rt-tprev" aria-label="התחנה הקודמת">◀</button><button type="button" class="btn" id="rt-tplay" aria-pressed="false">התחלת הסיור</button><button type="button" class="btn ghost" id="rt-tnext" aria-label="התחנה הבאה">▶</button></div>
+      <div id="rt-tcard" class="ov-pop feat-card" hidden><div id="rt-tcard-body"></div></div>
+      <h4 class="sub">זמן בכל תחנה</h4>
+      <div class="seg small" id="rt-ts"><button type="button" data-ts="1">איטי</button><button type="button" data-ts="2" class="on">רגיל</button><button type="button" data-ts="3">מהיר</button></div>
+      <label class="chk" id="rt-town-row" hidden><input type="checkbox" id="rt-town"> <span id="rt-town-t"></span></label>
+    </div>
+    <div id="rt-ov" hidden>
     <input type="range" id="rt-t" min="0" max="1" step="1" value="0" aria-label="תאריך">
     <div class="actions rt-play"><button type="button" class="btn ghost" id="rt-back" aria-label="אחורה">◀</button><button type="button" class="btn" id="rt-play" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="rt-fwd" aria-label="קדימה">▶</button></div>
     <h4 class="sub">מהירות</h4>
@@ -731,6 +742,7 @@
     <p class="fine" id="rt-n"></p>
     <ul class="rt-list" id="rt-list"></ul>
     <div id="rt-card" class="ov-pop feat-card" hidden><button class="x" id="rt-x" aria-label="סגירה"></button><div id="rt-card-body"></div></div>
+    </div>
     <details class="about"><summary>על הנתונים</summary>
       <p class="fine">השכבות הן שכבות הפסיקה שבחלונית השכבות: פסקי הדין של המפקחים על רישום מקרקעין, פסקי דין בתכנון ובנייה, וכל תחום משפטי מ-TAG-IT. כל מסמך מוצג בתאריך שלו, בכל המקומות שהוא מזכיר. לא כל מקום שמוזכר הוא מקום התיק, ומסמך שמוקם רק לפי היישוב מוצג במרכז היישוב. השכבות מתעדכנות כל כמה שעות, ומספר המסמכים בכל תקופה תלוי גם במה שפורסם ונאסף, לא רק במה שנפסק.</p>
     </details>
