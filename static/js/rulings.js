@@ -1,4 +1,5 @@
-// Rulings timeline (mode "rulings", tools list "ציר זמן של פסיקה"): one legal plugin (the
+// Rulings timeline (mode "rulings", tools list "ציר זמן של פסיקה"): a tour from document to document
+// (the default) or an overview along time, of one legal plugin (the
 // inspectors' verdicts, planning and building, each TAG-IT scope) played along its dates. A window
 // of time slides to a date on a slider (or plays at a chosen speed); the documents dated inside it
 // are drawn, the newest strongest, and the map either stays put or follows them (fits their middle
@@ -18,6 +19,7 @@ let box = null, all = [], nAll = 0;
 let cat = null, items = [], days = [], t0 = 0, t1 = 0, t = 0; // items sorted by day; days[i] = items[i]._d
 let win = "m3", speed = 2, follow = true, playing = false, raf = 0, last = 0, lastFit = 0, fitTimer = 0;
 let colour = "#7A1F1F", loading = 0, wantPlay = false;
+let mode = "tour";                                          // tour: stop by stop; ov: the overview along time
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const dayOf = (s) => { const v = Date.parse(String(s).slice(0, 10)); return Number.isFinite(v) ? Math.floor(v / DAY) : null; };
@@ -42,9 +44,36 @@ export function init(m, o = {}) {
   $("rt-hist").onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const x = (r.right - e.clientX) / r.width;   // the bars run right to left, like the slider in RTL
-    stop(); seek(t0 + x * (t1 - t0));
+    const d = t0 + x * (t1 - t0);
+    if (mode === "tour") { if (!stops.length) return; tourPause(); let i = stops.findIndex((q) => q.d >= d); if (i < 0) i = stops.length - 1; goStop(i, { quick: true }); return; }
+    stop(); seek(d);
   };
   $("rt-x").onclick = () => { $("rt-card").hidden = true; };
+  $("rt-md").onclick = (e) => { const b = e.target.closest("button[data-md]"); if (b && b.dataset.md !== mode) setMode(b.dataset.md); };
+  $("rt-tplay").onclick = () => (touring ? tourPause() : tourPlay());
+  $("rt-tprev").onclick = () => { tourPause(); goStop(si - 1, { quick: true }); };
+  $("rt-tnext").onclick = () => { tourPause(); goStop(si + 1, { quick: true }); };
+  $("rt-ti").oninput = (e) => { tourPause(); goStop(+e.target.value, { quick: true }); };
+  $("rt-ts").onclick = (e) => { const b = e.target.closest("button[data-ts]"); if (b) { tspeed = +b.dataset.ts; tourUi(); touch(); } };
+  $("rt-town").onchange = (e) => {
+    tourPause();
+    const k = si >= 0 ? stops[si].d : null;
+    withTown = e.target.checked; buildStops();
+    si = k == null ? -1 : Math.max(0, stops.findIndex((x) => x.d >= k));
+    drawTour(); tourCard(); touch();
+  };
+  // a drag, a wheel or a pinch of the viewer pauses the tour (flyTo's own moves have no originalEvent)
+  map.on("movestart", (e) => { if (touring && e.originalEvent) { tourPause(); $("rt-tst").textContent += " הסיור הושהה כי הזזתם את המפה."; } });
+}
+function setMode(m) {
+  stop(); tourPause();
+  mode = m;
+  $("rt-tour").hidden = m !== "tour"; $("rt-ov").hidden = m === "tour";
+  for (const b of $("rt-md").querySelectorAll("button")) b.classList.toggle("on", b.dataset.md === m);
+  $("rt-card").hidden = true; $("rt-tcard").hidden = true;
+  if (m === "tour") { buildStops(); si = -1; drawTour(); }
+  else { dropTour(); if (items.length) { t = Math.max(t0, Math.min(t1, Math.round(t))); draw(); fitSoon(); } }
+  touch();
 }
 // one step of the arrows: a tenth of the window, at least a week (the whole range for "everything")
 const step = () => Math.max(7, Math.round((WINDOWS[win] || (t1 - t0) / 10) / (WINDOWS[win] ? 3 : 1)));
@@ -65,6 +94,8 @@ export async function activate() {
 export function deactivate() {
   active = false;
   stop();
+  tourPause();
+  dropTour();
   for (const id of ["x-rt-new", "x-rt-pt", "x-rt-box"]) if (map.getLayer(id)) map.removeLayer(id);
   for (const id of [SRC, "x-rt-b"]) if (map.getSource(id)) map.removeSource(id);
 }
@@ -95,7 +126,7 @@ async function pick(id, keepT) {
   $("rt-card").hidden = true;
   addLayers();
   applyArea(keepT);
-  if (wantPlay) { wantPlay = false; play(); }
+  if (wantPlay) { wantPlay = false; if (mode === "ov") play(); }
 }
 
 // the visible part of the map (the panel, the top row and the nav bar left out), as [w, s, e, n];
@@ -138,7 +169,11 @@ function applyArea(keepT) {
   $("rt-all").hidden = !box;
   map.getSource(SRC).setData({ type: "FeatureCollection", features: items });
   $("rt-card").hidden = true;
+  $("rt-tour").hidden = mode !== "tour"; $("rt-ov").hidden = mode === "tour";
+  for (const b of $("rt-md").querySelectorAll("button")) b.classList.toggle("on", b.dataset.md === mode);
+  if (mode === "tour") { tourPause(); buildStops(); if (!keepT) si = -1; $("rt-tcard").hidden = true; }
   if (!items.length) {
+    if (mode === "tour") drawTour();
     $("rt-st").textContent = all.length ? "אין בשטח הזה מסמכים עם תאריך. אפשר להזיז את המפה ולבחור \"השטח שמוצג עכשיו\", או לעבור לכל הארץ." : "אין בשכבה הזו מסמכים עם תאריך.";
     $("rt-hist").innerHTML = ""; $("rt-h0").textContent = ""; $("rt-h1").textContent = "";
     $("rt-date").textContent = "-"; $("rt-span").textContent = ""; $("rt-n").textContent = ""; $("rt-list").innerHTML = "";
@@ -200,6 +235,7 @@ function seek(d, quiet) {
 }
 function draw() {
   if (!items.length || !map.getLayer("x-rt-pt")) return;
+  if (mode === "tour") { drawTour(); return; }
   const a = from(), span = Math.max(1, t - a);
   map.setFilter("x-rt-pt", ["all", [">=", ["get", "_d"], a], ["<=", ["get", "_d"], t]]);
   // the newest strongest: older documents in the window fade to a third
@@ -301,7 +337,7 @@ function marks() {
 }
 
 // ---------- the camera ----------
-function fitSoon() { if (!follow) return; clearTimeout(fitTimer); fitTimer = setTimeout(() => fit(true), 350); }
+function fitSoon() { if (!follow || mode === "tour") return; clearTimeout(fitTimer); fitTimer = setTimeout(() => fit(true), 350); }
 // padding that keeps the fit beside the side panel (computers) or above the sheet (phones: main.js)
 function padding() {
   const p = pad(60);
@@ -330,9 +366,227 @@ function fit(now) {
   else map.fitBounds([[w, s], [e, n]], { padding: padding(), maxZoom: 12.5, duration: dur });
 }
 
+// ---------- the tour: from document to document, one stop at a time ----------
+// Each document once, at its most precise place; documents at the same spot within a week are one stop.
+// The camera flies to a stop, the card opens, it waits (slow / normal / fast), then the next one.
+// Past stops stay as fading dots joined by a line, the current one pulses with its date and place.
+const PREC_RANK = { p: 0, a: 1, g: 2, s: 2, n: 3, t: 9 };
+const PREC_TXT = { p: "לפי גוש וחלקה", a: "לפי כתובת", g: "במרכז הגוש", s: "לפי רחוב", n: "לפי שכונה או כפר", t: "במרכז היישוב בלבד, לא במקום המדויק" };
+const ZOOM = { p: 15.6, a: 15.6, g: 14.8, s: 15, n: 14, t: 12.8 };
+const DWELL = { 1: 10000, 2: 6500, 3: 3500 };
+const TC = "#B4231A";                                        // the tour's own colour (some legends start grey)
+const precOf = (pr) => pr.prec || pr.how || "a";
+let stops = [], si = -1, touring = false, tspeed = 2, withTown = false, nTown = 0, ttimer = 0, ttoken = 0, pulse = 0, gapEl = null;
+
+function buildStops() {
+  const best = new Map();
+  for (const f of items) {
+    const k = docKey(f.properties), r = PREC_RANK[precOf(f.properties)] ?? 5, b = best.get(k);
+    if (!b || r < b.r) best.set(k, { f, r });
+  }
+  let docs = [...best.values()];
+  nTown = docs.filter((d) => d.r === 9).length;
+  if (!withTown) docs = docs.filter((d) => d.r < 9);
+  docs.sort((a, b) => a.f.properties._d - b.f.properties._d);
+  stops = [];
+  const open = new Map();
+  for (const { f } of docs) {
+    const [x, y] = f.geometry.coordinates, k = `${x.toFixed(4)},${y.toFixed(4)}`, s = open.get(k);
+    if (s && f.properties._d - s.d <= 7) { s.fs.push(f); continue; }
+    const ns = { d: f.properties._d, ll: [x, y], fs: [f], prec: precOf(f.properties) };
+    stops.push(ns); open.set(k, ns);
+  }
+  if (si >= stops.length) si = stops.length - 1;
+}
+const placeOf = (pr) => String(pr.place || pr.address || pr.city || "").slice(0, 40);
+function gapText(days) {
+  if (days < 14) return "";
+  const n = (v, one, two, many) => (v === 1 ? one : v === 2 ? two : `${v} ${many}`);
+  if (days < 60) return `${n(Math.round(days / 7), "שבוע", "שבועיים", "שבועות")} אחר כך`;
+  if (days < 700) return `${n(Math.round(days / 30.4), "חודש", "חודשיים", "חודשים")} אחר כך`;
+  return `${n(Math.round(days / 365), "שנה", "שנתיים", "שנים")} אחר כך`;
+}
+
+function tourUi() {
+  const N = stops.length, r = $("rt-ti");
+  r.max = String(Math.max(0, N - 1)); r.value = String(Math.max(0, si));
+  r.disabled = N < 2;
+  $("rt-tplay").textContent = touring ? "השהיה" : si < 0 ? "התחלת הסיור" : si >= N - 1 ? "מההתחלה" : "המשך הסיור";
+  $("rt-tplay").setAttribute("aria-pressed", touring ? "true" : "false");
+  $("rt-tplay").disabled = !N;
+  $("rt-tprev").disabled = si <= 0; $("rt-tnext").disabled = si >= N - 1;
+  for (const b of $("rt-ts").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.ts === tspeed);
+  $("rt-town").checked = withTown;
+  $("rt-town-row").hidden = !nTown;
+  $("rt-town-t").textContent = `לצרף גם ${nTown.toLocaleString("he-IL")} מסמכים שמוקמו רק לפי מרכז היישוב`;
+  if (!N) { $("rt-tst").textContent = items.length ? "אין בשטח הזה מסמכים במיקום מדויק." : ""; return; }
+  const span = `מ-${dateTxt(stops[0].d)} עד ${dateTxt(stops[N - 1].d)}`;
+  $("rt-tst").textContent = si < 0 ? `${N.toLocaleString("he-IL")} תחנות בסיור, ${span}.` : `תחנה ${(si + 1).toLocaleString("he-IL")} מתוך ${N.toLocaleString("he-IL")}, ${span}.`;
+}
+// the map: every document of the area faint, the stops seen so far, the line of the last few, the current one
+function drawTour() {
+  if (!map.getLayer("x-rt-pt")) return;
+  map.setFilter("x-rt-pt", null);
+  map.setPaintProperty("x-rt-pt", "circle-opacity", 0.16);
+  map.setPaintProperty("x-rt-pt", "circle-stroke-opacity", 0.2);
+  map.setFilter("x-rt-new", ["==", ["get", "_d"], -1]);
+  const fs = [];
+  if (si >= 0) {
+    for (let j = Math.max(0, si - 40); j <= si; j++) {
+      const s = stops[j], pr = s.fs[0].properties;
+      fs.push({ type: "Feature", geometry: { type: "Point", coordinates: s.ll },
+        properties: { age: si - j, cur: j === si ? 1 : 0, lbl: j === si ? `${dateTxt(s.d)}${placeOf(pr) ? "\n" + placeOf(pr) : ""}` : "" } });
+    }
+    const line = stops.slice(Math.max(0, si - 5), si + 1).map((s) => s.ll);
+    if (line.length > 1) fs.push({ type: "Feature", geometry: { type: "LineString", coordinates: line }, properties: {} });
+  }
+  tourLayers();
+  map.getSource("x-rt-tour").setData({ type: "FeatureCollection", features: fs });
+  $("rt-date").textContent = si >= 0 ? dateTxt(stops[si].d) : "-";
+  $("rt-span").textContent = si >= 0 && stops[si].fs.length > 1 ? `${stops[si].fs.length} מסמכים באותו מקום` : "";
+  histCursor(si >= 0 ? stops[si].d : t0);
+  tourUi();
+}
+function tourLayers() {
+  if (!map.getSource("x-rt-tour")) map.addSource("x-rt-tour", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  const pt = ["==", ["geometry-type"], "Point"];
+  const add = (l) => { if (!map.getLayer(l.id)) map.addLayer({ source: "x-rt-tour", ...l }); };
+  add({ id: "x-rt-trail", type: "line", filter: ["==", ["geometry-type"], "LineString"], layout: { "line-cap": "round" },
+    paint: { "line-color": TC, "line-width": 2.2, "line-opacity": 0.55, "line-dasharray": [1.5, 1.5] } });
+  add({ id: "x-rt-seen", type: "circle", filter: ["all", pt, ["==", ["get", "cur"], 0]],
+    paint: { "circle-color": TC, "circle-radius": 5.5, "circle-stroke-color": "#fff", "circle-stroke-width": 1.2,
+      "circle-opacity": ["interpolate", ["linear"], ["get", "age"], 1, 0.85, 40, 0.12],
+      "circle-stroke-opacity": ["interpolate", ["linear"], ["get", "age"], 1, 0.9, 40, 0.15] } });
+  add({ id: "x-rt-halo", type: "circle", filter: ["all", pt, ["==", ["get", "cur"], 1]],
+    paint: { "circle-color": TC, "circle-radius": 14, "circle-opacity": 0.3 } });
+  add({ id: "x-rt-cur", type: "circle", filter: ["all", pt, ["==", ["get", "cur"], 1]],
+    paint: { "circle-color": TC, "circle-radius": 9, "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } });
+  add({ id: "x-rt-lbl", type: "symbol", filter: ["all", pt, ["==", ["get", "cur"], 1]],
+    layout: { "text-field": ["get", "lbl"], "text-font": ["Noto Sans Regular"], "text-size": 13, "text-offset": [0, 1.4],
+      "text-anchor": "top", "text-allow-overlap": true, "text-ignore-placement": true },
+    paint: { "text-color": "#111827", "text-halo-color": "#fff", "text-halo-width": 2 } });
+  if (!pulse) {
+    let lastP = 0;
+    const tick = (now) => {
+      if (!active || mode !== "tour") { pulse = 0; return; }
+      if (now - lastP > 50 && map.getLayer("x-rt-halo")) {
+        lastP = now;
+        const ph = (now % 1700) / 1700;
+        map.setPaintProperty("x-rt-halo", "circle-radius", 10 + 20 * ph);
+        map.setPaintProperty("x-rt-halo", "circle-opacity", 0.45 * (1 - ph));
+      }
+      pulse = requestAnimationFrame(tick);
+    };
+    pulse = requestAnimationFrame(tick);
+  }
+}
+const TOUR_LAYERS = ["x-rt-lbl", "x-rt-cur", "x-rt-halo", "x-rt-seen", "x-rt-trail"];
+function dropTour() {
+  cancelAnimationFrame(pulse); pulse = 0;
+  for (const id of TOUR_LAYERS) if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource("x-rt-tour")) map.removeSource("x-rt-tour");
+  if (gapEl) gapEl.classList.remove("on");
+  map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });   // flyTo's padding stays on the map otherwise
+}
+
+function tourCard() {
+  const c = $("rt-tcard");
+  if (si < 0) { c.hidden = true; return; }
+  const s = stops[si];
+  const body = plugins.itemCard(cat, s.fs, null, s.fs.length > 1 ? "באותו מקום, באותו שבוע" : "כאן");
+  $("rt-tcard-body").innerHTML = `<div class="rt-th"><b>${esc(dateTxt(s.d))}</b> <span class="fine">תחנה ${si + 1} מתוך ${stops.length}</span></div>`
+    + `<p class="fine rt-prec">המיקום ${esc(PREC_TXT[s.prec] || "")}${placeOf(s.fs[0].properties) ? `: ${esc(placeOf(s.fs[0].properties))}` : ""}</p>` + body;
+  c.hidden = false;
+}
+// a short title between two stops far apart in time ("חודשיים אחר כך"), in the middle of the free part of the map
+function showGap(txt) {
+  if (!gapEl) { gapEl = document.createElement("div"); gapEl.id = "rt-gap"; gapEl.setAttribute("aria-live", "polite"); }
+  if (gapEl.parentNode !== map.getContainer()) map.getContainer().appendChild(gapEl);
+  const p = padding(), W = map.getContainer().clientWidth;
+  const l = typeof p === "object" ? p.left : p, r = typeof p === "object" ? p.right : p;
+  gapEl.style.left = `${l + (W - l - r) / 2}px`;
+  gapEl.textContent = txt;
+  gapEl.classList.add("on");
+}
+
+function goStop(i, o = {}) {
+  if (!stops.length) return;
+  si = Math.max(0, Math.min(stops.length - 1, i));
+  const s = stops[si], my = ++ttoken;
+  t = s.d;
+  clearTimeout(ttimer);
+  if (gapEl) gapEl.classList.remove("on");
+  const fly = () => {
+    if (my !== ttoken || !active) return;
+    drawTour(); tourCard();
+    if (o.still) { arrived(my); return; }
+    const z = ZOOM[s.prec] || 15;
+    map.flyTo({ center: s.ll, zoom: Math.max(z, Math.min(map.getZoom(), z + 1)), pitch: 45,
+      bearing: map.getBearing() + (si % 2 ? 10 : -10), padding: padding(), speed: 0.6, curve: 1.5, maxDuration: o.quick ? 1500 : 4000, essential: true });
+    let done = false;
+    const end = () => { if (done) return; done = true; arrived(my); };
+    map.once("moveend", end);
+    setTimeout(end, o.quick ? 1800 : 4500);
+  };
+  const prev = stops[si - 1], gap = o.auto && prev ? gapText(s.d - prev.d) : "";
+  if (gap) { showGap(gap); ttimer = setTimeout(fly, 1700); } else fly();
+  touch();
+}
+function arrived(my) {
+  if (my !== ttoken) return;
+  if (gapEl) gapEl.classList.remove("on");
+  if (!touring) return;
+  if (si >= stops.length - 1) { touring = false; tourUi(); $("rt-tst").textContent = `הסיור הסתיים: ${stops.length.toLocaleString("he-IL")} תחנות.`; touch(); return; }
+  ttimer = setTimeout(() => { if (my === ttoken && touring) goStop(si + 1, { auto: true }); }, DWELL[tspeed] * Math.min(2, 1 + (stops[si].fs.length - 1) * 0.25));
+}
+function tourPlay() {
+  if (!stops.length) return;
+  touring = true;
+  if (si < 0 || si >= stops.length - 1) {
+    // a look at all the stops first, then down to the first one
+    si = -1; drawTour(); $("rt-tcard").hidden = true;
+    const xs = stops.map((s) => s.ll[0]), ys = stops.map((s) => s.ll[1]);
+    const b = box || [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: padding(), pitch: 0, bearing: 0, duration: 1200, maxZoom: 14 });
+    const my = ++ttoken;
+    ttimer = setTimeout(() => { if (my === ttoken && touring) goStop(0, { auto: true }); }, 2200);
+    tourUi();
+    touch();
+    return;
+  }
+  tourUi();
+  goStop(si + 1, { auto: true });
+}
+function tourPause() {
+  if (!touring) return;
+  touring = false;
+  clearTimeout(ttimer);
+  ttoken++;
+  if (gapEl) gapEl.classList.remove("on");
+  tourUi();
+  touch();
+}
+function tourClick(e) {
+  const r = 8, bx = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
+  const fs = map.queryRenderedFeatures(bx, { layers: ["x-rt-cur", "x-rt-seen", "x-rt-pt"].filter((id) => map.getLayer(id)) });
+  for (const f of fs) {
+    const k = f.properties.cur != null ? null : docKey(f.properties);
+    if (f.properties.cur === 1) return;                       // the current stop: its card is open already
+    let i = -1;
+    if (k) i = stops.findIndex((s) => s.fs.some((g) => docKey(g.properties) === k));
+    else {
+      const [x, y] = f.geometry.coordinates;
+      let best = 1e-3;
+      for (let j = Math.max(0, si - 40); j <= si; j++) { const dd = Math.hypot(stops[j].ll[0] - x, stops[j].ll[1] - y); if (dd < best) { best = dd; i = j; } }
+    }
+    if (i >= 0) { tourPause(); goStop(i, { quick: true }); return; }
+  }
+}
+
 // ---------- clicks ----------
 export function onClick(e) {
   if (!map.getLayer("x-rt-pt")) return;
+  if (mode === "tour") { tourClick(e); return; }
   const r = 6, box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
   const fs = map.queryRenderedFeatures(box, { layers: ["x-rt-pt"] });
   if (!fs.length) { $("rt-card").hidden = true; return; }
@@ -358,7 +612,9 @@ export function getState() {
   if (win !== "m3") o.w = win;
   if (speed !== 2) o.s = speed;
   if (!follow) o.f = 0;
-  if (playing) o.p = 1;
+  if (playing || touring) o.p = 1;
+  if (mode === "ov") o.md = "o";
+  else { if (tspeed !== 2) o.tv = tspeed; if (withTown) o.tt = 1; if (si < 0) delete o.t; else o.t = ymd(stops[si].d); }
   return Object.keys(o).length ? o : null;
 }
 export async function setState(o, ctx = {}) {
@@ -371,6 +627,10 @@ export async function setState(o, ctx = {}) {
   if (o.w && WINDOWS[o.w] != null) win = o.w;
   if (SPEEDS[o.s]) speed = o.s;
   if (o.f === 0) follow = false;
+  mode = o.md === "o" ? "ov" : "tour";
+  if (DWELL[o.tv]) tspeed = o.tv;
+  withTown = o.tt === 1;
+  const hasT = /^\d{8}$/.test(String(o.t || ""));
   const ts = String(o.t || "");
   if (/^\d{8}$/.test(ts)) { const d = dayOf(`${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}`); if (d != null) t = d; }
   marks();
@@ -381,4 +641,8 @@ export async function setState(o, ctx = {}) {
   if ($("rt-c").querySelector(`option[value="${cat}"]`)) $("rt-c").value = cat;
   else notify("שכבת הפסיקה שבקישור אינה זמינה כאן", { type: "error" });
   await pick($("rt-c").value || cat, true);
+  if (mode === "tour" && active) {
+    if (hasT && stops.length) { let i = stops.findIndex((q) => q.d >= t); if (i < 0) i = stops.length - 1; goStop(i, { still: !!ctx.camera }); }
+    if (o.p === 1) tourPlay();
+  }
 }
