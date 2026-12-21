@@ -1,17 +1,19 @@
 // Weather stations: the latest temperature and humidity of each station, as dots
 // coloured by temperature, with the value written beside them when zoomed in.
-// Two sources: the Israel Meteorological Service's own stations (IMS, larger dots
-// with a dark ring, names) and public Netatmo home stations (small dots).
+// Three sources: the Israel Meteorological Service's own stations (IMS, larger dots
+// with a dark ring, names), the Ministry of Agriculture's agro-meteorological stations
+// (agrometeorology.co.il, a green ring, names; not in embeds) and public Netatmo home
+// stations (small dots). Property `ims`: 0 Netatmo, 1 IMS, 2 agriculture.
 // The server reads IMS every 10 minutes and Netatmo every 20 (server/weather.py);
 // the layer asks again every 5 minutes while it is on. Layers panel checkbox
 // "l-weather", link layer key "w".
-import { $ } from "./util.js";
+import { $, aspectName } from "./util.js";
 
 // in another site's iframe (/embed) only the IMS stations: Netatmo data stays on our own site
 const EMBED = !!window.TOPO_EMBED;
 
 const SRC = "x-wx", OLD = 3 * 3600;   // readings older than 3 hours are left out
-let map, timer = null, popup = null, last = null, count = 0, countIms = 0;
+let map, timer = null, popup = null, last = null, count = 0, countIms = 0, countAgro = 0;
 
 const ago = (s) => {
   const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60));
@@ -24,12 +26,13 @@ function geojson(d) {
   const f = (s, ims) => ({
     type: "Feature",
     geometry: { type: "Point", coordinates: [s[0], s[1]] },
-    properties: { alt: s[2], t: s[3], h: s[4], ts: s[5], ims: ims ? 1 : 0, name: s[6] || "",
+    properties: { alt: s[2], t: s[3], h: s[4], ts: s[5], ims, name: s[6] || "", tag: s[7] || "",
       lbl: Math.round(s[3]) + "°" },
   });
   // IMS last, so they are drawn on top
   return { type: "FeatureCollection",
-    features: [...(d.s || []).filter(ok).map((s) => f(s, false)), ...(d.i || []).filter(ok).map((s) => f(s, true))] };
+    features: [...(d.s || []).filter(ok).map((s) => f(s, 0)), ...(EMBED ? [] : (d.a || []).filter(ok).map((s) => f(s, 2))),
+      ...(d.i || []).filter(ok).map((s) => f(s, 1))] };
 }
 
 function info() {
@@ -37,7 +40,7 @@ function info() {
   if (!el) return;
   if (!last) { el.textContent = "טוען תחנות..."; return; }
   if (!last.t && !last.ti) { el.textContent = "אין עדיין נתונים מהשרת."; return; }
-  el.textContent = EMBED ? `${countIms} תחנות של השירות המטאורולוגי. עודכן ${ago(last.ti)}.` : `${countIms} תחנות של השירות המטאורולוגי (עיגול גדול עם מסגרת) ו-${count - countIms} תחנות ביתיות של Netatmo. עודכן ${ago(Math.max(last.t, last.ti))}.`;
+  el.textContent = EMBED ? `${countIms} תחנות של השירות המטאורולוגי. עודכן ${ago(last.ti)}.` : `${countIms} תחנות של השירות המטאורולוגי (מסגרת כהה), ${countAgro} תחנות של משרד החקלאות (מסגרת ירוקה) ו-${count - countIms - countAgro} תחנות ביתיות של Netatmo. עודכן ${ago(Math.max(last.t, last.ti, last.ta || 0))}.`;
 }
 
 async function load() {
@@ -47,7 +50,8 @@ async function load() {
     last = await r.json();
     const g = geojson(last);
     count = g.features.length;
-    countIms = g.features.filter((f) => f.properties.ims).length;
+    countIms = g.features.filter((f) => f.properties.ims === 1).length;
+    countAgro = g.features.filter((f) => f.properties.ims === 2).length;
     map.getSource(SRC).setData(g);
   } catch (e) {
     console.warn("weather", e);
@@ -84,23 +88,23 @@ export function init(m) {
   map = m;
   map.addSource(SRC, { type: "geojson", data: { type: "FeatureCollection", features: [] },
     attribution: EMBED ? 'מקור: <a href="https://ims.gov.il" target="_blank" rel="noopener">השירות המטאורולוגי</a> (השירות אינו אחראי לפרסום)'
-      : '<a href="https://ims.gov.il" target="_blank" rel="noopener">השירות המטאורולוגי</a> | <a href="https://weathermap.netatmo.com" target="_blank" rel="noopener">Netatmo</a>' });
+      : '<a href="https://ims.gov.il" target="_blank" rel="noopener">השירות המטאורולוגי</a> | <a href="https://www.agrometeorology.co.il/MeasuredStationsScreen" target="_blank" rel="noopener">משרד החקלאות, השירות המטאורולוגי החקלאי</a> | <a href="https://weathermap.netatmo.com" target="_blank" rel="noopener">Netatmo</a>' });
   map.addLayer({
     id: "x-wx-dot", type: "circle", source: SRC, layout: { visibility: "none" },
     paint: {
       "circle-color": TEMP_COLOR,
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, ["case", ["==", ["get", "ims"], 1], 6, 4],
-        11, ["case", ["==", ["get", "ims"], 1], 10, 7], 15, ["case", ["==", ["get", "ims"], 1], 13, 10]],
-      "circle-stroke-color": ["case", ["==", ["get", "ims"], 1], "#1d2420", "rgba(20,25,22,.6)"],
-      "circle-stroke-width": ["case", ["==", ["get", "ims"], 1], 3, 1.2],
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, ["match", ["get", "ims"], 1, 6, 2, 5.5, 4],
+        11, ["match", ["get", "ims"], 1, 10, 2, 9, 7], 15, ["match", ["get", "ims"], 1, 13, 2, 12, 10]],
+      "circle-stroke-color": ["match", ["get", "ims"], 1, "#1d2420", 2, "#2e7d32", "rgba(20,25,22,.6)"],
+      "circle-stroke-width": ["match", ["get", "ims"], 1, 3, 2, 3, 1.2],
       "circle-pitch-alignment": "map",
     },
   });
   map.addLayer({
     id: "x-wx-lbl", type: "symbol", source: SRC, layout: {
-      visibility: "none", "symbol-sort-key": ["-", 1, ["get", "ims"]],
-      "text-field": ["step", ["zoom"], ["case", ["==", ["get", "ims"], 1], ["get", "lbl"], ""],
-        9, ["case", ["==", ["get", "ims"], 1], ["concat", ["get", "lbl"], " ", ["get", "name"]], ["get", "lbl"]]],
+      visibility: "none", "symbol-sort-key": ["match", ["get", "ims"], 1, 0, 2, 1, 2],
+      "text-field": ["step", ["zoom"], ["case", [">=", ["get", "ims"], 1], ["get", "lbl"], ""],
+        9, ["case", [">=", ["get", "ims"], 1], ["concat", ["get", "lbl"], " ", ["get", "name"]], ["get", "lbl"]]],
       "text-size": 13, "text-offset": [0, -1.3], "text-anchor": "bottom",
       "text-font": ["Noto Sans Regular"], "text-allow-overlap": false,
     },
@@ -124,6 +128,7 @@ export function onMapClick(e) {
   const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
   // the station's card is part of the explore panel, under the point (one card for a click)
   popup && popup.remove();
+  if (+p.ims === 2) { agroCard(card, p); return true; }
   card.innerHTML = (`<div dir="rtl">${p.name ? `<b>${String(p.name).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]))}</b>` : ""}<div class="wx-t">${(+p.t).toFixed(1)}°</div><dl>` +
       (p.h !== "null" && p.h != null ? row("לחות", `${Math.round(+p.h)}%`) : "") +
       (p.alt !== "null" && p.alt != null ? row("גובה התחנה", `${Math.round(p.alt)} מ'`) : "") +
@@ -132,4 +137,42 @@ export function onMapClick(e) {
         : "תחנה ביתית ציבורית של Netatmo. המיקום מוצג בקירוב, והדיוק תלוי בהצבת החיישן."}</p></div>`);
   card.hidden = false;
   return true;
+}
+
+const escH = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const n1 = (v, d = 1) => (typeof v === "number" && Number.isFinite(v) ? (Math.round(v * 10 ** d) / 10 ** d || 0).toLocaleString("he-IL") : null);
+
+// A Ministry of Agriculture station: the map has whole numbers, the card asks our server
+// for the station's full latest reading (decimals, wind, rain since midnight)
+let agroReq = 0;
+async function agroCard(card, p) {
+  const row = (k, v) => (v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
+  const head = `<b>${escH(p.name || "")}</b>`;
+  const foot = `<p class="fine">תחנה של השירות המטאורולוגי החקלאי במשרד החקלאות (מדידה כל 10 דקות). ` +
+    `<a href="https://www.agrometeorology.co.il/MeasuredStationsScreen" target="_blank" rel="noopener">באתר המקור ↗</a>. ` +
+    `סיכומים יומיים לאורך זמן יש בשכבה "תחנות מטאורולוגיות חקלאיות" מגרסאות לעם.</p>`;
+  card.innerHTML = `<div dir="rtl">${head}<div class="wx-t">${Math.round(+p.t)}°</div><p class="fine">טוען את המדידה המלאה...</p>${foot}</div>`;
+  card.hidden = false;
+  const my = ++agroReq;
+  let d = null;
+  try {
+    const r = await fetch(`/api/weather/agro/${encodeURIComponent(p.tag)}`);
+    if (r.ok) d = await r.json();
+  } catch { /* the map's own numbers stay */ }
+  if (my !== agroReq || card.hidden) return;
+  if (!d) {
+    card.innerHTML = `<div dir="rtl">${head}<div class="wx-t">${Math.round(+p.t)}°</div><dl>` +
+      row("לחות", p.h !== "null" && p.h != null ? `${Math.round(+p.h)}%` : null) + row("נמדד", ago(+p.ts)) + `</dl>${foot}</div>`;
+    return;
+  }
+  const wind = d.monWS != null ? `${n1(d.monWS)} קמ"ש` + (d.monWD != null ? ` מ${aspectName(d.monWD)}` : "") : null;
+  card.innerHTML = `<div dir="rtl">${head}<div class="wx-t">${n1(d.monT)}°</div><dl>` +
+    row("לחות", d.monRH != null ? `${Math.round(d.monRH)}%` : null) +
+    row("נקודת טל", d.DewPoint != null ? `${n1(d.DewPoint)}°` : null) +
+    row("רוח", wind) +
+    row("גשם מחצות", d.SumPrec != null ? `${n1(d.SumPrec)} מ"מ` : null) +
+    row("גשם ב-10 הדקות האחרונות", d.monPREC10 ? `${n1(d.monPREC10)} מ"מ` : null) +
+    row("קרינה", d.monRAD != null ? `${Math.round(d.monRAD)} וואט למ"ר` : null) +
+    row("גובה התחנה", d.alt != null ? `${Math.round(d.alt)} מ'` : null) +
+    row("נמדד", d.ts ? ago(d.ts) : null) + `</dl>${foot}</div>`;
 }
