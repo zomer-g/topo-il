@@ -38,9 +38,20 @@ function geojson(d) {
 function info() {
   const el = $("wx-info");
   if (!el) return;
-  if (!last) { el.textContent = "טוען תחנות..."; return; }
-  if (!last.t && !last.ti) { el.textContent = "אין עדיין נתונים מהשרת."; return; }
-  el.textContent = EMBED ? `${countIms} תחנות של השירות המטאורולוגי. עודכן ${ago(last.ti)}.` : `${countIms} תחנות של השירות המטאורולוגי (מסגרת כהה), ${countAgro} תחנות של משרד החקלאות (מסגרת ירוקה) ו-${count - countIms - countAgro} תחנות ביתיות של Netatmo. עודכן ${ago(Math.max(last.t, last.ti, last.ta || 0))}.`;
+  if (!last) { el.innerHTML = '<p class="fine">טוען תחנות...</p>'; return; }
+  if (!last.t && !last.ti && !last.ta) { el.innerHTML = '<p class="fine">אין עדיין נתונים מהשרת.</p>'; return; }
+  // the key: what each kind of circle is, in plain words, then the colour scale
+  const kind = (cls, name, what, n) => `<li><i class="wx-k ${cls}"></i><span><b>${name}</b> <small>(${n})</small><br>${what}</span></li>`;
+  const rows = [kind("wx-k-ims", "השירות המטאורולוגי", "תחנות רשמיות ומכוילות של המדינה, מדידה כל 10 דקות", countIms)];
+  if (!EMBED) {
+    rows.push(kind("wx-k-agro", "משרד החקלאות", "תחנות מזג אוויר בשטחים חקלאיים (השירות המטאורולוגי החקלאי), מדידה כל 10 דקות", countAgro));
+    rows.push(kind("wx-k-home", "תחנות ביתיות (Netatmo)", "חיישנים של אנשים פרטיים בחצר או במרפסת. יש הרבה, אבל פחות מדויקים", count - countIms - countAgro));
+  }
+  const stops = [[-5, "#3b4cc0"], [5, "#6f92f3"], [12, "#aac7fd"], [18, "#f7f7f7"], [24, "#f5b294"], [30, "#e7745b"], [38, "#b40426"]];
+  el.innerHTML = `<ul class="wx-kinds">${rows.join("")}</ul>` +
+    `<div class="wx-scale"><span>קר</span><i style="background:linear-gradient(to left,${stops.map((s) => s[1]).join(",")})"></i><span>חם</span></div>` +
+    `<div class="wx-ticks">${stops.filter((_, i) => i % 2 === 0).map((s) => `<span>${s[0]}°</span>`).join("")}</div>` +
+    `<p class="fine">צבע העיגול הוא הטמפרטורה, והמספר לידו במעלות. לחיצה על תחנה (במצב חקירה) פותחת את כל המדידות שלה. עודכן ${ago(Math.max(last.t, last.ti, last.ta || 0))}.</p>`;
 }
 
 async function load() {
