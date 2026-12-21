@@ -59,6 +59,7 @@ export const PROFILES = {
       ["ov:govmap_234055_83286f47_de4fbfe0", "השקיה בקולחין"],
       ["ov:govmap_218398_f64a0606_84c59c3d", "כרמים"],
       ["ov:govmap_227583_b020636f_58dd2d8e", "שטח הצפה (משרד החקלאות)"],
+      ["ov:append_agromet_stations_8a8aad9b_e795ec6f", "תחנות מטאורולוגיות חקלאיות"],
       "sat-s1", "kkl-gz", "kkl-hk"],
   },
   hydro: {
@@ -71,7 +72,8 @@ export const PROFILES = {
       ["ov:govmap_228168_adf3b7b0_02438e4e", "מעיינות"],
       ["ov:govmap_227909_6c9d91fc_8cc57da1", "איכות המים בנחלים"],
       ["ov:govmap_227366_426b62d1_334e6872", "גבולות רשויות הניקוז"],
-      ["ov:govmap_228288_301da1fd_a8f5472b", "מפלס מי תהום"], "kkl-wr", "kkl-wp"],
+      ["ov:govmap_228288_301da1fd_a8f5472b", "מפלס מי תהום"],
+      ["ov:append_agromet_stations_8a8aad9b_e795ec6f", "תחנות מטאורולוגיות חקלאיות"], "kkl-wr", "kkl-wp"],
   },
   hike: {
     page: "/hike",
@@ -133,6 +135,7 @@ export const PROFILES = {
       ["ov:govmap_233418_ad54a03c_33cffa01", "העתקים פעילים"],
       ["ov:govmap_234663_ef6b1cc5_1e794d17", "כמות משקעים שנתית"],
       ["ov:govmap_235080_af2213a7_840fd4c4", "קווי הצחיחות"],
+      ["ov:append_agromet_stations_8a8aad9b_e795ec6f", "תחנות מטאורולוגיות חקלאיות"],
       ["sat-wc", "כיסוי קרקע WorldCover"], "moag-sl", "sat-lst",
       ["ov:append_iaa_survey_sites_d5ab2ea2_e152fa4f", "אתרי הסקר הארכיאולוגי"],
       ["ov:append_iaa_survey_maps_252cbd13_cc91eebf", "גיליונות מפת הסקר הארכיאולוגי"]],

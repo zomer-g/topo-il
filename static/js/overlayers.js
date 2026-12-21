@@ -137,6 +137,14 @@ export const ORGS = [
   // appraisals, Jerusalem licensing files...), drawn by OVER on the parcel polygons: virtual
   // tables parcelref_<8 hex of the dataset id>, kind "parcel_join", from z14
   // (docs/over-request-2026-12-12-parcel-collections.md). New collections are picked up by themselves.
+  // The Ministry of Agriculture's agro-meteorological stations (agrometeorology.co.il):
+  // OVER source agromet, tables append_agromet_stations_* (245 stations, points) and
+  // append_agromet_daily_* (daily readings per station, no geometry, so only the analysis
+  // engine reads it), titles "משרד החקלאות", a dash, the dataset. soon until the stations
+  // reach the catalogue (2026-12-21, still loading).
+  { tag: "מטאורולוגיה חקלאית", name: "התחנות המטאורולוגיות של משרד החקלאות", credit: "משרד החקלאות",
+    test: (l) => /^append_agromet_/.test(l.id || ""),
+    prefix: /^משרד החקלאות\s*[‐-―-]\s*/, soon: true },
   { tag: "לפי גוש וחלקה", name: "מאגרים לפי גוש וחלקה, על החלקות", credit: (l) => l.owner || "גרסאות לעם",
     test: (l) => l.kind === "parcel_join" || /^parcelref_/.test(l.id || l.table || ""),
     prefix: /\s*\(לפי גוש וחלקה\)\s*$/, soon: true },
