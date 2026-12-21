@@ -753,13 +753,25 @@
     <p class="hint">תיקים שנפתחו במשטרה לפי המקום שבו נרשמה העבירה: בערים לפי אזור סטטיסטי, ובכל הארץ לפי יישוב. לחצו על אזור או על יישוב לפרטים.</p>
     <p class="fine" id="cr-status" role="status"></p>
     <label class="field">קבוצת עבירות <select id="cr-g"><option value="0">כל העבירות</option></select></label>
+    <label class="field" id="cr-ty-row" hidden>עבירה <select id="cr-ty"><option value="-1">כל העבירות בקבוצה</option></select></label>
     <div class="seg" id="cr-l"><button type="button" data-l="a" class="on">אזורים סטטיסטיים</button><button type="button" data-l="t">יישובים</button></div>
     <div class="seg small" id="cr-v"><button type="button" data-v="r" class="on">לכל 1,000 תושבים</button><button type="button" data-v="n">מספר תיקים</button></div>
     <label class="field" id="cr-y-row" hidden>שנה <select id="cr-y"></select></label>
+    <div class="seg small" id="cr-m"><button type="button" data-m="s" class="on">שנה אחת</button><button type="button" data-m="t">ציר זמן, 2021 עד 2025</button></div>
+    <div id="cr-time" hidden>
+      <div class="rt-now"><b id="cr-tnow">-</b></div>
+      <p class="fine" id="cr-tsub"></p>
+      <div id="cr-spark" class="cr-spark" title="לאורך הזמן, של המקום שנבחר או של כל הארץ. לחיצה עוברת לתקופה"></div>
+      <div class="rt-hlab fine"><span id="cr-sp0"></span><span id="cr-sp1"></span></div>
+      <input type="range" id="cr-tf" min="0" max="19" step="1" value="19" aria-label="תקופה">
+      <div class="actions rt-play"><button type="button" class="btn ghost" id="cr-tback" aria-label="התקופה הקודמת">◀</button><button type="button" class="btn" id="cr-tplay" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="cr-tfwd" aria-label="התקופה הבאה">▶</button></div>
+      <div class="seg small" id="cr-tu"><button type="button" data-u="q" class="on">לפי רבעון</button><button type="button" data-u="y">לפי שנה</button></div>
+      <div class="seg small" id="cr-tsp"><button type="button" data-sp="1">איטי</button><button type="button" data-sp="2" class="on">רגיל</button><button type="button" data-sp="3">מהיר</button></div>
+    </div>
     <div class="legend cr-legend" id="cr-legend"></div>
     <div id="cr-card" class="ov-pop feat-card" hidden><button class="x" id="cr-x" aria-label="סגירה"></button><div id="cr-card-body" dir="rtl"></div></div>
     <details class="about"><summary>על הנתונים ומה לא להסיק מהם</summary>
-      <p class="fine">המקור: נתוני הפשיעה של משטרת ישראל באתר data.gov.il (כל תיק נספר פעם אחת בכל קבוצת עבירות שיש בו), דרך גרסאות לעם. האזורים הסטטיסטיים הם של הלשכה המרכזית לסטטיסטיקה, חלוקת 2011, עם אוכלוסיית 2019. המשטרה מפרסמת אזורים רק ב-114 ערים ובשנה האחרונה בלבד (2025). את היישובים יש לכל השנים מ-2021, והשיעור מחושב לפי האוכלוסייה של היום.</p>
+      <p class="fine">המקור: נתוני הפשיעה של משטרת ישראל באתר data.gov.il (כל תיק נספר פעם אחת בכל קבוצת עבירות שיש בו), דרך גרסאות לעם. האזורים הסטטיסטיים הם של הלשכה המרכזית לסטטיסטיקה, חלוקת 2011, עם אוכלוסיית 2019. המשטרה מפרסמת אזורים רק ב-114 ערים. בתצוגת "שנה אחת" האזורים הם של 2025 והיישובים של כל שנה מ-2021; בציר הזמן גם האזורים לכל רבעון מ-2021. השיעור מחושב לפי האוכלוסייה של היום (ביישובים) ושל 2019 (באזורים), גם לשנים קודמות.</p>
       <p class="fine">התיקים נרשמים במקום העבירה, לא במקום מגוריו של מי שביצע אותה. לכן אזורי מסחר, תעשייה, בילוי ותחבורה נראים "פשיעתיים" ביחס למספר התושבים המועט בהם. אזור עם פחות מ-500 תושבים (או יישוב עם פחות מ-2,000) לא נצבע לפי שיעור. מספר התיקים משקף גם אכיפה ודיווח, לא רק את היקף הפשיעה. לפני כל מסקנה כדאי לבדוק מול המאגר המקורי.</p>
     </details>
   </section>

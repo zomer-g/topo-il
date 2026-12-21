@@ -1252,3 +1252,4 @@ section[data-panel=rulings] label.field{display:flex;align-items:center;gap:8px;
 .rt-area{margin:2px 0 6px}.rt-area .linkbtn{font-size:13px}
 #rt-tcard{margin-top:10px}.rt-th{display:flex;gap:8px;align-items:baseline;margin-bottom:2px}.rt-th b{font-size:16px}.rt-prec{margin:0 0 6px}#rt-ti{width:100%}#rt-town-row{margin:6px 0;font-size:13px}
 #rt-gap{position:absolute;top:22%;transform:translate(-50%,-50%);background:rgba(17,24,39,.84);color:#fff;padding:10px 20px;border-radius:12px;font-size:18px;font-weight:600;pointer-events:none;opacity:0;transition:opacity .4s;z-index:3;white-space:nowrap}#rt-gap.on{opacity:1}
+.cr-spark{height:34px;cursor:pointer;border-bottom:1px solid var(--line,#ddd);margin-top:4px}#sheet .cr-spark svg{width:100%!important;height:34px!important;display:block;stroke:none!important}.cr-spark rect{fill:#9CA3AF}.cr-spark rect.on{fill:#C93D22}#cr-tf{width:100%}#cr-time .seg{margin:4px 0 8px}.cr-tnowc{margin:0 0 6px;font-size:14px}
