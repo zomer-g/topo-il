@@ -1249,3 +1249,4 @@ section[data-panel=rulings] label.field{display:flex;align-items:center;gap:8px;
 #rt-t{width:100%}.rt-play{justify-content:center;gap:8px}.rt-play .btn{min-width:44px}section[data-panel=rulings] .seg{margin:4px 0 8px;flex-wrap:wrap}
 .rt-list{list-style:none;padding:0;margin:4px 0;font-size:13px}.rt-list li{margin:4px 0}.rt-list .linkbtn{text-align:start}#rt-card{margin-top:10px;position:relative}
 #sheet .rt-hist svg{width:100%!important;height:44px!important;stroke:none!important}#sheet .rt-hist svg g rect{fill:inherit}
+.rt-area{margin:2px 0 6px}.rt-area .linkbtn{font-size:13px}

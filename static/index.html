@@ -713,9 +713,10 @@
 
   <section data-panel="rulings" hidden>
     <h2>ציר זמן של פסיקה</h2>
-    <p class="hint">פסקי דין לפי המקום שהם מזכירים, לאורך הזמן. גוררים את הסרגל או מפעילים, והמפה מראה את המסמכים שניתנו בחלון הזמן עד התאריך: החדשים חזקים, הישנים דוהים, ומה שזה עתה ניתן מוקף טבעת.</p>
+    <p class="hint">פסקי דין לפי המקום שהם מזכירים, לאורך הזמן. ציר הזמן מתייחס לשטח שהוצג במפה כשהכלי נפתח (מסומן במסגרת מקווקוות). גוררים את הסרגל או מפעילים, והמפה מראה את המסמכים שניתנו בחלון הזמן עד התאריך: החדשים חזקים, הישנים דוהים, ומה שזה עתה ניתן מוקף טבעת.</p>
     <label class="field">שכבת פסיקה <select id="rt-c"></select></label>
     <p class="fine" id="rt-st" role="status"></p>
+    <div class="rt-area"><span class="fine" id="rt-area"></span> <button type="button" class="linkbtn" id="rt-here">השטח שמוצג עכשיו</button> <button type="button" class="linkbtn" id="rt-all" hidden>כל הארץ</button></div>
     <div class="rt-now"><b id="rt-date">-</b> <span class="fine" id="rt-span"></span></div>
     <div id="rt-hist" class="rt-hist" title="מספר המסמכים לאורך הזמן. לחיצה עוברת לתאריך"></div>
     <div class="rt-hlab fine"><span id="rt-h0"></span><span id="rt-h1"></span></div>
