@@ -753,7 +753,7 @@
     <p class="hint">תיקים שנפתחו במשטרה לפי המקום שבו נרשמה העבירה: בערים לפי אזור סטטיסטי, ובכל הארץ לפי יישוב. לחצו על אזור או על יישוב לפרטים.</p>
     <p class="fine" id="cr-status" role="status"></p>
     <label class="field">קבוצת עבירות <select id="cr-g"><option value="0">כל העבירות</option></select></label>
-    <label class="field" id="cr-ty-row" hidden>עבירה <select id="cr-ty"><option value="-1">כל העבירות בקבוצה</option></select></label>
+    <div class="field" id="cr-ty-row" hidden><span id="cr-ty-l">עבירה</span><div class="cr-tyw"><button type="button" id="cr-ty" class="cr-tyb" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="cr-ty-l cr-ty">כל העבירות בקבוצה</button><ul id="cr-ty-list" class="cr-tyl" role="listbox" aria-labelledby="cr-ty-l" hidden></ul></div></div>
     <div class="seg" id="cr-l"><button type="button" data-l="a" class="on">אזורים סטטיסטיים</button><button type="button" data-l="t">יישובים</button></div>
     <div class="seg small" id="cr-v"><button type="button" data-v="r" class="on">לכל 1,000 תושבים</button><button type="button" data-v="n">מספר תיקים</button></div>
     <label class="field" id="cr-y-row" hidden>שנה <select id="cr-y"></select></label>
