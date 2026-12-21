@@ -445,6 +445,20 @@ def weather_stations(ims: int = 0):
                     headers={"Cache-Control": "public, max-age=300"})
 
 
+@app.get("/api/weather/agro/{tag}")
+def weather_agro(tag: str):
+    # one Ministry of Agriculture station's latest reading, for its card (server/weather.py)
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,16}", tag):
+        return JSONResponse({"error": "bad tag"}, status_code=400)
+    try:
+        d = weather.agro_station(tag)
+    except Exception:
+        return JSONResponse({"error": "source"}, status_code=502)
+    if d is None:
+        return JSONResponse({"error": "unknown"}, status_code=404)
+    return JSONResponse(d, headers={"Cache-Control": "public, max-age=60"})
+
+
 @app.get("/api/weather/status")
 def weather_status():
     return weather.status()

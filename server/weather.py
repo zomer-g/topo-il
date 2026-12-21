@@ -21,6 +21,16 @@ working, so the latest one is kept in object storage (weather/netatmo-refresh.tx
 and read from there first; the variable is the fallback (and wins again when it
 is changed, since the stored copy remembers which variable value it came from).
 
+The Ministry of Agriculture's agro-meteorological stations (agrometeorology.co.il,
+110 ten-minute stations): the site's own open API (AWS API Gateway, no key, CORS *)
+gives each station's latest reading of one measure per call
+(last_update_data_for_param, whole numbers), so every AGRO_EVERY seconds four calls
+(temperature, humidity, wind speed and direction) make the map; a station's card asks
+all_params_update_data_for_station (decimals, rain since midnight, dew point) through
+/api/weather/agro/<tag>, cached AGRO_CARD_S. Places and names from stations_meta_data
+(read again every 6 hours). Its times are written with a Z but are Israel standard time
+(UTC+2) all year, as the site says ("השעות מוצגות לפי שעון חורף").
+
 Limits (dev.netatmo.com/guideline): 500 requests an hour per user, 50 per 10 s.
 One pass is about 70 to 100 requests, every 20 minutes.
 """
@@ -42,8 +52,16 @@ IMS_EVERY = 10 * 60
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ims_stations.json"), encoding="utf-8") as f:
     IMS_PLACES = json.load(f)
 
+AGRO_API = "https://uny9pigfrl.execute-api.eu-north-1.amazonaws.com/Observation/observations"
+AGRO_EVERY = 10 * 60
+AGRO_CARD_S = 120
+AGRO_COLS = ("monT", "monRH", "monWS", "monWD")
+
 _lock = threading.Lock()
-_data = {"t": 0, "s": [], "ti": 0, "i": []}
+_data = {"t": 0, "s": [], "ti": 0, "i": [], "ta": 0, "a": []}
+_agro_status = {"state": "loading", "error": None, "stations": 0, "t": 0}
+_agro_meta = {"t": 0, "by": {}}
+_agro_card = {}   # tag -> (time, answer)
 _ims_status = {"state": "loading", "error": None, "stations": 0, "unplaced": [], "t": 0}
 _status = {"state": "off", "error": None, "calls": 0, "pass_s": 0, "stations": 0, "t": 0}
 _access = {"token": None, "until": 0}
@@ -255,8 +273,81 @@ def _ims_loop():
         time.sleep(IMS_EVERY)
 
 
+def _agro_get(path):
+    req = urllib.request.Request(AGRO_API + path, headers={"User-Agent": "topo-il (weather layer)",
+                                                           "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=40) as r:
+        return json.loads(r.read())
+
+
+def agro_time(s):
+    """'2026-12-21T22:40:00.000Z' (Israel standard time, mislabelled Z) -> unix seconds."""
+    if not s:
+        return None
+    try:
+        d = datetime.datetime.fromisoformat(str(s).replace("Z", "")[:19])
+    except ValueError:
+        return None
+    return int(d.replace(tzinfo=datetime.timezone(datetime.timedelta(hours=2))).timestamp())
+
+
+def parse_agro(meta, cols):
+    """Stations as [lng, lat, altitude, temperature, humidity, unix time, Hebrew name, tag,
+    wind km/h, wind direction]: those with a place and a recent temperature."""
+    out = []
+    for tag, m in meta.items():
+        t = (cols.get("monT") or {}).get(tag) or {}
+        temp, ts = t.get("monT"), agro_time(t.get("datetime"))
+        if temp is None or ts is None or m.get("latitude") is None or m.get("longitude") is None:
+            continue
+        val = lambda c: ((cols.get(c) or {}).get(tag) or {}).get(c)
+        out.append([round(float(m["longitude"]), 5), round(float(m["latitude"]), 5), m.get("height"),
+                    float(temp), val("monRH"), ts, (m.get("Heb_name") or "").strip(), tag,
+                    val("monWS"), val("monWD")])
+    return out
+
+
+def _agro_loop():
+    while True:
+        try:
+            if time.time() - _agro_meta["t"] > 6 * 3600 or not _agro_meta["by"]:
+                meta = _agro_get("/stations_meta_data")
+                _agro_meta.update(t=time.time(), by={str(m["Enviro_tag"]): m for m in meta if m.get("Enviro_tag") is not None})
+            cols = {c: _agro_get("/last_update_data_for_param?column_name=" + c) for c in AGRO_COLS}
+            st = parse_agro(_agro_meta["by"], cols)
+            with _lock:
+                _data.update(ta=int(time.time()), a=st)
+                _agro_status.update(state="ok", error=None, stations=len(st), t=int(time.time()))
+        except Exception as e:
+            with _lock:
+                _agro_status.update(state="error", error=repr(e)[:300])
+            print("weather: agromet failed", repr(e), flush=True)
+        time.sleep(AGRO_EVERY)
+
+
+def agro_station(tag):
+    """One station's latest full reading (the card), or None for an unknown tag."""
+    tag = str(tag)
+    m = _agro_meta["by"].get(tag)
+    if not m:
+        return None
+    hit = _agro_card.get(tag)
+    if hit and time.time() - hit[0] < AGRO_CARD_S:
+        return hit[1]
+    d = _agro_get("/all_params_update_data_for_station?stationTag=" + urllib.parse.quote(tag))
+    keep_ = ("monT", "monRH", "monWS", "monWSMax", "monWD", "monPREC10", "monRAD", "DewPoint", "SumPrec")
+    ans = {k: d.get(k) for k in keep_ if isinstance(d.get(k), (int, float))}
+    ans.update(ts=agro_time(d.get("datetime")), name=(m.get("Heb_name") or "").strip(), alt=m.get("height"),
+               since=m.get("year_of_establishment"), tag=tag)
+    if len(_agro_card) > 300:
+        _agro_card.clear()
+    _agro_card[tag] = (time.time(), ans)
+    return ans
+
+
 def start():
     threading.Thread(target=_ims_loop, daemon=True, name="weather-ims").start()
+    threading.Thread(target=_agro_loop, daemon=True, name="weather-agro").start()
     if not configured():
         _status["state"] = "off"
         return
@@ -266,9 +357,9 @@ def start():
 
 def stations():
     with _lock:
-        return {"t": _data["t"], "s": _data["s"], "ti": _data["ti"], "i": _data["i"]}
+        return {"t": _data["t"], "s": _data["s"], "ti": _data["ti"], "i": _data["i"], "ta": _data["ta"], "a": _data["a"]}
 
 
 def status():
     with _lock:
-        return {**_status, "ims": dict(_ims_status)}
+        return {**_status, "ims": dict(_ims_status), "agro": dict(_agro_status)}
