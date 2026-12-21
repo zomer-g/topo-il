@@ -497,7 +497,17 @@ function tourCard() {
   $("rt-tcard-body").innerHTML = `<div class="rt-th"><b>${esc(dateTxt(s.d))}</b> <span class="fine">תחנה ${si + 1} מתוך ${stops.length}</span></div>`
     + `<p class="fine rt-prec">המיקום ${esc(PREC_TXT[s.prec] || "")}${placeOf(s.fs[0].properties) ? `: ${esc(placeOf(s.fs[0].properties))}` : ""}</p>` + body;
   c.hidden = false;
+  // phones: the half sheet opens on the tool's intro, so once per tour bring the stop's
+  // controls and card up (later stops leave the viewer's own scrolling alone)
+  if (scrollOnce && matchMedia("(max-width: 760px)").matches) {
+    scrollOnce = false;
+    const sc = $("rt-tst").closest("#sheet") || null, top = $("rt-tst");
+    let el = top.parentElement;
+    while (el && el !== sc && !(el.scrollHeight > el.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+    if (el && el.scrollHeight > el.clientHeight + 4) el.scrollTo({ top: el.scrollTop + top.getBoundingClientRect().top - el.getBoundingClientRect().top - 8, behavior: "smooth" });
+  }
 }
+let scrollOnce = false;
 // a short title between two stops far apart in time ("חודשיים אחר כך"), in the middle of the free part of the map
 function showGap(txt) {
   if (!gapEl) { gapEl = document.createElement("div"); gapEl.id = "rt-gap"; gapEl.setAttribute("aria-live", "polite"); }
@@ -541,7 +551,7 @@ function arrived(my) {
 }
 function tourPlay() {
   if (!stops.length) return;
-  touring = true;
+  touring = true; scrollOnce = true;
   if (si < 0 || si >= stops.length - 1) {
     // a look at all the stops first, then down to the first one
     si = -1; drawTour(); $("rt-tcard").hidden = true;

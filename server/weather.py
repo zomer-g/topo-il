@@ -62,6 +62,45 @@ _data = {"t": 0, "s": [], "ti": 0, "i": [], "ta": 0, "a": []}
 _agro_status = {"state": "loading", "error": None, "stations": 0, "t": 0}
 _agro_meta = {"t": 0, "by": {}}
 _agro_card = {}   # tag -> (time, answer)
+# OVER's copy of the stations (both kinds): a ten-minute station's daily twin, whose
+# daily summaries OVER keeps, so the live card can show its history
+OVER_STATIONS = "https://www.over.org.il/api/tables/append_agromet_stations_8a8aad9b_e795ec6f/features?limit=500"
+_agro_twin = {"t": 0, "by": {}}
+
+
+def twin_map(props):
+    """{ten-minute tag: (daily id, name)}: the daily station '<tag>h24' first (OVER's own
+    twin column is sometimes wrong: Yiftach's daily a176h24 names a159), else the daily
+    station that names the tag as its twin, else the one daily station of the same name."""
+    daily = [p for p in props if p.get("סוג תחנה") == "יומי" and p.get("מזהה תחנה")]
+    ids = {p["מזהה תחנה"]: p for p in daily}
+    by_field, by_name = {}, {}
+    for p in daily:
+        if p.get("מזהה תחנת 10 דקות"):
+            by_field.setdefault(p["מזהה תחנת 10 דקות"], p)
+        by_name.setdefault((p.get("שם תחנה") or "").strip(), []).append(p)
+    out = {}
+    for p in props:
+        if p.get("סוג תחנה") == "יומי" or not p.get("מזהה תחנה"):
+            continue
+        tag, nm = p["מזהה תחנה"], (p.get("שם תחנה") or "").strip()
+        d = ids.get(tag + "h24") or by_field.get(tag) or (by_name[nm][0] if len(by_name.get(nm, [])) == 1 else None)
+        if d:
+            out[tag] = (d["מזהה תחנה"], (d.get("שם תחנה") or "").strip())
+    return out
+
+
+def agro_twins():
+    if time.time() - _agro_twin["t"] > 6 * 3600:
+        _agro_twin["t"] = time.time()   # a failure waits its turn too
+        try:
+            req = urllib.request.Request(OVER_STATIONS, headers={"User-Agent": "topo-il (weather layer)"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                fs = json.loads(r.read()).get("features") or []
+            _agro_twin["by"] = twin_map([f.get("properties") or {} for f in fs])
+        except Exception as e:
+            print("weather: agromet twins failed", repr(e), flush=True)
+    return _agro_twin["by"]
 _ims_status = {"state": "loading", "error": None, "stations": 0, "unplaced": [], "t": 0}
 _status = {"state": "off", "error": None, "calls": 0, "pass_s": 0, "stations": 0, "t": 0}
 _access = {"token": None, "until": 0}
@@ -315,6 +354,7 @@ def _agro_loop():
                 _agro_meta.update(t=time.time(), by={str(m["Enviro_tag"]): m for m in meta if m.get("Enviro_tag") is not None})
             cols = {c: _agro_get("/last_update_data_for_param?column_name=" + c) for c in AGRO_COLS}
             st = parse_agro(_agro_meta["by"], cols)
+            agro_twins()
             with _lock:
                 _data.update(ta=int(time.time()), a=st)
                 _agro_status.update(state="ok", error=None, stations=len(st), t=int(time.time()))
@@ -339,6 +379,9 @@ def agro_station(tag):
     ans = {k: d.get(k) for k in keep_ if isinstance(d.get(k), (int, float))}
     ans.update(ts=agro_time(d.get("datetime")), name=(m.get("Heb_name") or "").strip(), alt=m.get("height"),
                since=m.get("year_of_establishment"), tag=tag)
+    tw = _agro_twin["by"].get(tag)
+    if tw:
+        ans["daily"] = {"id": tw[0], "name": tw[1]}
     if len(_agro_card) > 300:
         _agro_card.clear()
     _agro_card[tag] = (time.time(), ans)

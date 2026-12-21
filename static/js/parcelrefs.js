@@ -95,14 +95,19 @@ export async function load(box, p) {
     return;
   }
   // datasets that are also OVER map layers: table ids end with _<8 hex of the dataset id>
-  let geo = new Map();
-  if (list.some((c) => c.has_geometry !== false)) {
-    try {
-      const cat = await overlayers.loadCatalogue();
-      for (const l of cat || []) { const m = /_([0-9a-f]{8})$/.exec(l.id || ""); if (m && !geo.has(m[1])) geo.set(m[1], l); }
-    } catch (e) { geo = new Map(); }
-  }
-  const res = { cubes: list.map((c) => ({ c, d: null, layer: c.has_geometry === false ? null : geo.get(c.id.slice(4)) || null })) };
+  // (a register without geometry of its own may have OVER's map of it on the parcels,
+  // parcelref_<8 hex>, kind parcel_join, since 2026-12)
+  let geo = new Map(), pj = new Map();
+  try {
+    const cat = await overlayers.loadCatalogue();
+    for (const l of cat || []) {
+      const m = /_([0-9a-f]{8})$/.exec(l.id || "");
+      if (!m) continue;
+      if (l.kind === "parcel_join" || /^parcelref_/.test(l.id)) { if (!pj.has(m[1])) pj.set(m[1], l); }
+      else if (!geo.has(m[1])) geo.set(m[1], l);
+    }
+  } catch (e) { geo = new Map(); pj = new Map(); }
+  const res = { cubes: list.map((c) => ({ c, d: null, layer: (c.has_geometry === false ? null : geo.get(c.id.slice(4))) || pj.get(c.id.slice(4)) || null })) };
   cache.set(id, res);
   if (cache.size > 100) cache.delete(cache.keys().next().value);
   if (alive()) draw(box, res, p);

@@ -141,17 +141,17 @@ export const ORGS = [
   // The Ministry of Agriculture's agro-meteorological stations (agrometeorology.co.il):
   // OVER source agromet, tables append_agromet_stations_* (245 stations, points) and
   // append_agromet_daily_* (daily readings per station, no geometry, so only the analysis
-  // engine reads it), titles "משרד החקלאות", a dash, the dataset. soon until the stations
-  // reach the catalogue (2026-12-21, still loading).
+  // engine reads it), titles "משרד החקלאות", a dash, the dataset. In the catalogue since
+  // 2026-12-21 (52 daily stations have no point there, Yiftach's a176h24 among them).
   { tag: "מטאורולוגיה חקלאית", name: "התחנות המטאורולוגיות של משרד החקלאות", credit: "משרד החקלאות",
     test: (l) => /^append_agromet_/.test(l.id || ""),
-    prefix: /^משרד החקלאות\s*[‐-―-]\s*/, soon: true,
+    prefix: /^משרד החקלאות\s*[‐-―-]\s*/,
     hide: /^(lat|lon|geometry_wkt|first_seen|last_seen)$/,
     // the station's daily readings under its fields (agromet.js)
     after: (el, props) => /^append_agromet_stations_/.test(el.dataset.table || "") && agromet.mount(el, props) },
   { tag: "לפי גוש וחלקה", name: "מאגרים לפי גוש וחלקה, על החלקות", credit: (l) => l.owner || "גרסאות לעם",
     test: (l) => l.kind === "parcel_join" || /^parcelref_/.test(l.id || l.table || ""),
-    prefix: /\s*\(לפי גוש וחלקה\)\s*$/, soon: true },
+    prefix: /\s*\(לפי גוש וחלקה\)\s*$/ },
 ];
 const creditOf = (o, d) => (typeof o.credit === "function" ? o.credit(d) : o.credit);
 export const orgOf = (l) => ORGS.find((o) => o.test(l));

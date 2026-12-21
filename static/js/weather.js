@@ -160,8 +160,7 @@ async function agroCard(card, p) {
   const row = (k, v) => (v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
   const head = `<b>${escH(p.name || "")}</b>`;
   const foot = `<p class="fine">תחנה של השירות המטאורולוגי החקלאי במשרד החקלאות (מדידה כל 10 דקות). ` +
-    `<a href="https://www.agrometeorology.co.il/MeasuredStationsScreen" target="_blank" rel="noopener">באתר המקור ↗</a>. ` +
-    `סיכומים יומיים לאורך זמן יש בשכבה "תחנות מטאורולוגיות חקלאיות" מגרסאות לעם.</p>`;
+    `<a href="https://www.agrometeorology.co.il/MeasuredStationsScreen" target="_blank" rel="noopener">באתר המקור ↗</a>.</p>`;
   card.innerHTML = `<div dir="rtl">${head}<div class="wx-t">${Math.round(+p.t)}°</div><p class="fine">טוען את המדידה המלאה...</p>${foot}</div>`;
   card.hidden = false;
   const my = ++agroReq;
@@ -185,5 +184,16 @@ async function agroCard(card, p) {
     row("גשם ב-10 הדקות האחרונות", d.monPREC10 ? `${n1(d.monPREC10)} מ"מ` : null) +
     row("קרינה", d.monRAD != null ? `${Math.round(d.monRAD)} וואט למ"ר` : null) +
     row("גובה התחנה", d.alt != null ? `${Math.round(d.alt)} מ'` : null) +
-    row("נמדד", d.ts ? ago(d.ts) : null) + `</dl>${foot}</div>`;
+    row("נמדד", d.ts ? ago(d.ts) : null) + `</dl>${foot}<div class="wx-hist"></div></div>`;
+  // its history: the daily summaries OVER keeps, under the station's daily twin
+  const hist = card.querySelector(".wx-hist");
+  if (!d.daily) {
+    hist.innerHTML = '<p class="fine">לתחנה הזאת אין סיכומים יומיים בגרסאות לעם, ולכן אין כאן היסטוריה.</p>';
+    return;
+  }
+  try {
+    const agromet = await import("./agromet.js");
+    if (my !== agroReq || !hist.isConnected) return;
+    agromet.mount(hist, { "מזהה תחנה": d.daily.id, "שם תחנה": d.daily.name, "סוג תחנה": "יומי" });
+  } catch { /* the live reading stays */ }
 }
