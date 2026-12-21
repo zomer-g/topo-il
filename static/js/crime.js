@@ -27,8 +27,10 @@ async function loadIndex() {
 function tyList() {
   const list = (tyIndex && tyIndex.g[String(g)]) || [];
   $("cr-ty-row").hidden = !g || list.length < 2;
-  $("cr-ty").innerHTML = `<option value="-1">כל העבירות בקבוצה</option>` + list.map((x, i) => `<option value="${i}">${esc(x[0])} (${num(x[1])})</option>`).join("");
-  $("cr-ty").value = String(ty);
+  const row = (i, name, n) => `<li role="option" tabindex="-1" data-i="${i}" aria-selected="${i === ty}"${i === ty ? ' class="on"' : ""}><span>${esc(name)}</span>${n != null ? `<span class="n">${num(n)}</span>` : ""}</li>`;
+  $("cr-ty-list").innerHTML = row(-1, "כל העבירות בקבוצה", null) + list.map((x, i) => row(i, x[0], x[1])).join("");
+  $("cr-ty").textContent = ty >= 0 && list[ty] ? list[ty][0] : "כל העבירות בקבוצה";
+  $("cr-ty").title = $("cr-ty").textContent;
 }
 async function setType(i) {
   ty = -1; tyCur = null; tkey = "";
@@ -70,7 +72,25 @@ const gName = (k) => (k === 0 ? "כל העבירות" : data.g[k - 1]);
 export function init(m, o = {}) {
   map = m; before = o.beforeId;
   $("cr-g").onchange = (e) => { g = +e.target.value; ty = -1; tyList(); redraw(); };
-  $("cr-ty").onchange = async (e) => { await setType(+e.target.value); redraw(); };
+  // the offence list: our own, at the panel's width (a native select stretched to its longest name)
+  const tyl = $("cr-ty-list"), tyb = $("cr-ty");
+  const tyOpen = (on, focus) => {
+    tyl.hidden = !on; tyb.setAttribute("aria-expanded", on ? "true" : "false");
+    if (on) { const li = tyl.querySelector("li.on") || tyl.querySelector("li"); if (li) { li.scrollIntoView({ block: "nearest" }); if (focus) li.focus(); } }
+  };
+  const tyPick = async (li) => { tyOpen(false); tyb.focus(); await setType(+li.dataset.i); redraw(); };
+  tyb.onclick = () => tyOpen(tyl.hidden);
+  tyb.onkeydown = (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); tyOpen(true, true); } };
+  tyl.onclick = (e) => { const li = e.target.closest("li[data-i]"); if (li) tyPick(li); };
+  tyl.onkeydown = (e) => {
+    const li = e.target.closest("li[data-i]");
+    if (!li) return;
+    if (e.key === "Escape") { e.preventDefault(); tyOpen(false); tyb.focus(); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tyPick(li); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const n = e.key === "ArrowDown" ? li.nextElementSibling : li.previousElementSibling; if (n) n.focus(); }
+    else if (e.key === "Home" || e.key === "End") { e.preventDefault(); (e.key === "Home" ? tyl.firstElementChild : tyl.lastElementChild)?.focus(); }
+  };
+  document.addEventListener("pointerdown", (e) => { if (!tyl.hidden && !e.target.closest(".cr-tyw")) tyOpen(false); });
   $("cr-v").onclick = (e) => { const b = e.target.closest("button[data-v]"); if (b) { v = b.dataset.v; redraw(); } };
   $("cr-l").onclick = (e) => { const b = e.target.closest("button[data-l]"); if (b) { lvl = b.dataset.l; sel = null; redraw(); } };
   $("cr-y").onchange = (e) => { year = +e.target.value; redraw(); };
