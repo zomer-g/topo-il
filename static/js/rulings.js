@@ -4,14 +4,17 @@
 // are drawn, the newest strongest, and the map either stays put or follows them (fits their middle
 // 90% every step). Data and cards come from plugins.js. Never in an embed.
 import { $, notify } from "./util.js";
-import { touch } from "./state.js";
+import { touch, list } from "./state.js";
 import * as plugins from "./plugins.js";
 
 const SRC = "x-rt", DAY = 86400000;
 const WINDOWS = { m1: 30, m3: 91, y: 365, a: 0 };            // days; a = everything up to the date
 const SPEEDS = { 1: 7, 2: 30, 3: 120, 4: 365 };               // days a second
 const FOLLOW_MS = 1400;
-let map, pad = (x) => x, active = false;
+let map, pad = (x) => x, free = null, active = false;
+// the area the timeline covers: [w, s, e, n], or null for the whole country. By default the part of
+// the map in sight when the tool opens, so someone looking at Tel Aviv gets Tel Aviv's timeline.
+let box = null, all = [], nAll = 0;
 let cat = null, items = [], days = [], t0 = 0, t1 = 0, t = 0; // items sorted by day; days[i] = items[i]._d
 let win = "m3", speed = 2, follow = true, playing = false, raf = 0, last = 0, lastFit = 0, fitTimer = 0;
 let colour = "#7A1F1F", loading = 0, wantPlay = false;
@@ -25,6 +28,9 @@ const ymd = (d) => new Date(d * DAY).toISOString().slice(0, 10).replace(/-/g, ""
 export function init(m, o = {}) {
   map = m;
   if (o.pad) pad = o.pad;
+  if (o.free) free = o.free;
+  $("rt-here").onclick = () => { stop(); box = viewBox(); applyArea(); touch(); };
+  $("rt-all").onclick = () => { stop(); box = null; applyArea(); touch(); };
   $("rt-c").onchange = (e) => pick(e.target.value);
   $("rt-t").oninput = (e) => { stop(); seek(+e.target.value); };
   $("rt-play").onclick = () => (playing ? stop() : play());
@@ -45,6 +51,7 @@ const step = () => Math.max(7, Math.round((WINDOWS[win] || (t1 - t0) / 10) / (WI
 
 export async function activate() {
   active = true;
+  box = viewBox();
   await plugins.whenReady();
   if (!active) return;
   const list = plugins.legal();
@@ -58,8 +65,8 @@ export async function activate() {
 export function deactivate() {
   active = false;
   stop();
-  for (const id of ["x-rt-new", "x-rt-pt"]) if (map.getLayer(id)) map.removeLayer(id);
-  if (map.getSource(SRC)) map.removeSource(SRC);
+  for (const id of ["x-rt-new", "x-rt-pt", "x-rt-box"]) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [SRC, "x-rt-b"]) if (map.getSource(id)) map.removeSource(id);
 }
 
 async function pick(id, keepT) {
@@ -76,33 +83,88 @@ async function pick(id, keepT) {
     return;
   }
   if (my !== loading || !active) return;
-  const all = (fc.features || []).filter((f) => f.geometry && f.geometry.type === "Point");
+  const pts = (fc.features || []).filter((f) => f.geometry && f.geometry.type === "Point");
   const dated = [];
-  for (const f of all) {
+  for (const f of pts) {
     const d = dayOf(f.properties && f.properties.date);
     if (d != null) dated.push({ type: "Feature", geometry: f.geometry, properties: { ...f.properties, _d: d } });
   }
   dated.sort((a, b) => a.properties._d - b.properties._d);
-  items = dated;
-  days = dated.map((f) => f.properties._d);
-  if (!items.length) { $("rt-st").textContent = "אין בשכבה הזו מסמכים עם תאריך."; return; }
+  all = dated;
+  nAll = pts.length - dated.length;
+  $("rt-card").hidden = true;
+  addLayers();
+  applyArea(keepT);
+  if (wantPlay) { wantPlay = false; play(); }
+}
+
+// the visible part of the map (the panel, the top row and the nav bar left out), as [w, s, e, n];
+// null when that is about the whole country (wider than 2.2 degrees), so the timeline covers all
+function viewBox() {
+  const c = map.getContainer();
+  const W = c.clientWidth, H = c.clientHeight, cr = c.getBoundingClientRect();
+  let a = { l: 0, t: 0, r: W, b: H };
+  if (matchMedia("(max-width: 760px)").matches && free) a = free();       // phones: main.js knows the sheet, the top row, the nav
+  else {                                                                  // computers: leave out a side panel that covers the map
+    const sh = document.getElementById("sheet");
+    if (sh && !document.body.classList.contains("sheet-closed")) {
+      const r = sh.getBoundingClientRect();
+      if (r.width && r.height > H * 0.5) {
+        if (r.left - cr.left > W / 2) a.r = Math.max(80, r.left - cr.left);
+        else a.l = Math.min(W - 80, r.right - cr.left);
+      }
+    }
+  }
+  const pts = [[a.l, a.t], [a.r, a.t], [a.r, a.b], [a.l, a.b]].map((p) => map.unproject(p));
+  let w = Math.min(...pts.map((p) => p.lng)), e = Math.max(...pts.map((p) => p.lng));
+  let s = Math.min(...pts.map((p) => p.lat)), n = Math.max(...pts.map((p) => p.lat));
+  if (!(e > w && n > s) || e - w > 2.2 || n - s > 2.2) return null;
+  return [w, s, e, n].map((v) => Math.round(v * 1e5) / 1e5);
+}
+const inBox = (f) => { if (!box) return true; const [x, y] = f.geometry.coordinates; return x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3]; };
+const docKey = (pr) => pr.id || pr.doc || pr.title;
+
+// the documents inside the area, the slider and histogram over their dates
+function applyArea(keepT) {
+  if (!active) return;
+  items = all.filter(inBox);
+  days = items.map((f) => f.properties._d);
+  outline();
+  const docsAll = new Set(all.map((f) => docKey(f.properties))).size;
+  const docs = new Set(items.map((f) => docKey(f.properties))).size;
+  $("rt-area").textContent = box
+    ? `השטח: מה שהוצג במפה (${docs.toLocaleString("he-IL")} מתוך ${docsAll.toLocaleString("he-IL")} המסמכים בכל הארץ).`
+    : "השטח: כל הארץ.";
+  $("rt-all").hidden = !box;
+  map.getSource(SRC).setData({ type: "FeatureCollection", features: items });
+  $("rt-card").hidden = true;
+  if (!items.length) {
+    $("rt-st").textContent = all.length ? "אין בשטח הזה מסמכים עם תאריך. אפשר להזיז את המפה ולבחור \"השטח שמוצג עכשיו\", או לעבור לכל הארץ." : "אין בשכבה הזו מסמכים עם תאריך.";
+    $("rt-hist").innerHTML = ""; $("rt-h0").textContent = ""; $("rt-h1").textContent = "";
+    $("rt-date").textContent = "-"; $("rt-span").textContent = ""; $("rt-n").textContent = ""; $("rt-list").innerHTML = "";
+    return;
+  }
   t0 = days[0]; t1 = days[days.length - 1];
   // a long tail of old documents (sentences go back to 2003, most are recent): start the slider
   // where the first 2% are behind, but keep the whole range reachable
   const startAt = days[Math.floor(days.length * 0.02)];
   if (!keepT || !(t >= t0 && t <= t1)) t = Math.min(t1, startAt + (WINDOWS[win] || 0));
-  const s = $("rt-t");
-  s.min = String(t0); s.max = String(t1); s.step = "1";
-  const docs = new Set(items.map((f) => f.properties.id || f.properties.doc || f.properties.title)).size;
+  const sl = $("rt-t");
+  sl.min = String(t0); sl.max = String(t1); sl.step = "1";
   $("rt-st").textContent = `${docs.toLocaleString("he-IL")} מסמכים מ-${dateTxt(t0)} עד ${dateTxt(t1)}`
-    + (all.length > dated.length ? `, ${(all.length - dated.length).toLocaleString("he-IL")} נקודות בלי תאריך לא מוצגות.` : ".");
-  $("rt-card").hidden = true;
-  addLayers();
-  map.getSource(SRC).setData({ type: "FeatureCollection", features: items });
+    + (nAll ? `. ${nAll.toLocaleString("he-IL")} נקודות בשכבה בלי תאריך לא מוצגות.` : ".");
   hist();
   seek(t, true);
   marks();
-  if (wantPlay) { wantPlay = false; play(); }
+}
+// a dashed frame round the area, so it is clear the timeline covers only it
+function outline() {
+  const fc = { type: "FeatureCollection", features: box ? [{ type: "Feature", properties: {}, geometry: { type: "LineString",
+    coordinates: [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]], [box[0], box[1]]] } }] : [] };
+  if (map.getSource("x-rt-b")) map.getSource("x-rt-b").setData(fc);
+  else map.addSource("x-rt-b", { type: "geojson", data: fc });
+  if (!map.getLayer("x-rt-box")) map.addLayer({ id: "x-rt-box", type: "line", source: "x-rt-b",
+    paint: { "line-color": "#111827", "line-width": 1.6, "line-dasharray": [3, 2], "line-opacity": 0.7 } }, map.getLayer("x-rt-pt") ? "x-rt-pt" : undefined);
 }
 
 function addLayers() {
@@ -285,10 +347,13 @@ function card(fs) {
   $("rt-card").hidden = false;
 }
 
-// ---------- the link: rulings=c:<plugin>;t:<yyyymmdd>;w:<m1|m3|y|a>;s:<1-4>;f:0;p:1 ----------
+// ---------- the link: rulings=c:<plugin>;r:<s,w>;<n,e>|all:1;t:<yyyymmdd>;w:<m1|m3|y|a>;s:<1-4>;f:0;p:1 ----------
+// (no r and no all, as in links made before the area: the view at opening, like a fresh start)
 export function getState() {
   const o = {};
   if (cat && cat !== "tagit-sentences") o.c = cat;
+  if (box) o.r = [{ lng: box[0], lat: box[1] }, { lng: box[2], lat: box[3] }];
+  else o.all = 1;
   if (items.length) o.t = ymd(Math.round(t));
   if (win !== "m3") o.w = win;
   if (speed !== 2) o.s = speed;
@@ -296,7 +361,12 @@ export function getState() {
   if (playing) o.p = 1;
   return Object.keys(o).length ? o : null;
 }
-export async function setState(o) {
+export async function setState(o, ctx = {}) {
+  const r = list(o.r);
+  if (r.length === 2) {
+    box = [Math.min(r[0].lng, r[1].lng), Math.min(r[0].lat, r[1].lat), Math.max(r[0].lng, r[1].lng), Math.max(r[0].lat, r[1].lat)];
+    if (!ctx.camera) map.fitBounds([[box[0], box[1]], [box[2], box[3]]], { padding: padding(), duration: 0 });
+  } else if (o.all === 1) box = null;
   if (typeof o.c === "string" && /^[\w-]{1,60}$/.test(o.c)) cat = o.c;
   if (o.w && WINDOWS[o.w] != null) win = o.w;
   if (SPEEDS[o.s]) speed = o.s;

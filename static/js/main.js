@@ -1228,7 +1228,7 @@ sun.init(map);
 // police data through gov.il: never in an embed, like the welfare frames
 if (EMBED) document.querySelector(".tl-item[data-mode='crime']")?.remove(); else crime.init(map, { beforeId: OVERLAY_BEFORE });
 // the rulings timeline: TAG-IT and gov.il layers, never in an embed
-if (EMBED) document.querySelector(".tl-item[data-mode='rulings']")?.remove(); else rulings.init(map, { pad: freePadding });
+if (EMBED) document.querySelector(".tl-item[data-mode='rulings']")?.remove(); else rulings.init(map, { pad: freePadding, free: freeArea });
 buildings.init(map);
 numedit.init();
 mousemode.init(map);
