@@ -36,6 +36,7 @@
 //   doubling back-off up to 5 minutes
 import { $, toastErr } from "./util.js";
 import { touch } from "./state.js";
+import * as agromet from "./agromet.js";
 
 const API = (localStorage.getItem("ov-api") || "https://www.over.org.il/api").replace(/\/$/, "");
 const PROTO = "over-mvt";
@@ -144,7 +145,10 @@ export const ORGS = [
   // reach the catalogue (2026-12-21, still loading).
   { tag: "מטאורולוגיה חקלאית", name: "התחנות המטאורולוגיות של משרד החקלאות", credit: "משרד החקלאות",
     test: (l) => /^append_agromet_/.test(l.id || ""),
-    prefix: /^משרד החקלאות\s*[‐-―-]\s*/, soon: true },
+    prefix: /^משרד החקלאות\s*[‐-―-]\s*/, soon: true,
+    hide: /^(lat|lon|geometry_wkt|first_seen|last_seen)$/,
+    // the station's daily readings under its fields (agromet.js)
+    after: (el, props) => /^append_agromet_stations_/.test(el.dataset.table || "") && agromet.mount(el, props) },
   { tag: "לפי גוש וחלקה", name: "מאגרים לפי גוש וחלקה, על החלקות", credit: (l) => l.owner || "גרסאות לעם",
     test: (l) => l.kind === "parcel_join" || /^parcelref_/.test(l.id || l.table || ""),
     prefix: /\s*\(לפי גוש וחלקה\)\s*$/, soon: true },
@@ -685,6 +689,7 @@ export function onMapClick(e) {
     if (!per.get(o).has(key)) per.get(o).set(key, f);
   }
   const PER_LAYER = 3;
+  const afters = [];   // a source tag's `after` fills its div once the card is in the page
   const sections = on.filter((o) => per.has(o)).map((o) => {
     const feats = [...per.get(o).values()];
     const labels = o.info.labels || {};
@@ -705,8 +710,9 @@ export function onMapClick(e) {
       const links = (org.links ? org.links(f.properties) : [])
         .filter((l) => /^https:\/\//.test(l.href))
         .map((l) => `<a href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.text)} ↗</a>`).join(" · ");
+      const after = org.after ? `<div class="ov-after" data-i="${afters.push([org, f.properties]) - 1}" data-table="${esc(o.info.id)}"></div>` : "";
       return head + (rows ? `<dl>${rows}</dl>` : '<p class="fine">אין מאפיינים לישות הזו.</p>') +
-        (links ? `<p class="fine">${links}</p>` : "");
+        (links ? `<p class="fine">${links}</p>` : "") + after;
     }).join('<hr class="ov-sep">');
     const more = feats.length > PER_LAYER ? `<p class="fine">ועוד ${feats.length - PER_LAYER} ישויות מהשכבה הזו בנקודה.</p>` : "";
     return `<section class="ov-sec" data-table="${esc(o.info.id)}"><b class="ov-h"><i class="ov-sw" style="background:${swatch(o)}"></i>${esc(shortTitle(o.info))}</b>${cards}${more}</section>`;
@@ -718,6 +724,10 @@ export function onMapClick(e) {
   // under the point's height and slope, on phones and computers alike
   popup && popup.remove();
   $("ov-card-body").innerHTML = html;
+  for (const el of $("ov-card-body").querySelectorAll(".ov-after")) {
+    const [org, props] = afters[+el.dataset.i] || [];
+    try { org && org.after(el, props); } catch (err) { console.warn(err); }
+  }
   $("ov-card").hidden = false;
   return true;
 }
