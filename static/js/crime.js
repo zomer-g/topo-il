@@ -76,7 +76,19 @@ export function init(m, o = {}) {
   const tyl = $("cr-ty-list"), tyb = $("cr-ty");
   const tyOpen = (on, focus) => {
     tyl.hidden = !on; tyb.setAttribute("aria-expanded", on ? "true" : "false");
-    if (on) { const li = tyl.querySelector("li.on") || tyl.querySelector("li"); if (li) { li.scrollIntoView({ block: "nearest" }); if (focus) li.focus(); } }
+    if (on) {
+      // phones: the half sheet left room for three rows, so lift the box to the top of the
+      // panel's scroll area and let the list take the height left under it
+      tyl.style.maxHeight = "";
+      let sc = tyb.parentElement;
+      while (sc && !(sc.scrollHeight > sc.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+      if (sc && matchMedia("(max-width: 760px)").matches) {
+        sc.scrollTop += tyb.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
+        const room = sc.getBoundingClientRect().bottom - tyl.getBoundingClientRect().top - 8;
+        tyl.style.maxHeight = `${Math.max(140, Math.min(320, room))}px`;
+      }
+      const li = tyl.querySelector("li.on") || tyl.querySelector("li"); if (li) { li.scrollIntoView({ block: "nearest" }); if (focus) li.focus(); }
+    }
   };
   const tyPick = async (li) => { tyOpen(false); tyb.focus(); await setType(+li.dataset.i); redraw(); };
   tyb.onclick = () => tyOpen(tyl.hidden);
