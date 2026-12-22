@@ -21,9 +21,10 @@ const RGROUP = { civ: ["אזרח", "צוות רפואי", "כבאי"], pol: ["ש
 const RNAME = { civ: "אזרחים, כבאים וצוותים רפואיים", pol: "משטרה", frc: 'חיילים, שב"כ וכיתות כוננות' };
 const PREC = { e: "מיקום מדויק", a: "מיקום מקורב", n: "השכונה בלבד (כתובות בבתים לא פורסמו)", c: "מקבץ אזורי: המיקום המדויק ידוע למאגר ואינו מוצג" };
 // the war's chapters, as on their map
+// (7 to 10 October have their own tour of the sites, so the timeline starts on the 11th)
 const CHAPTERS = [
+  { n: "מ-11 באוקטובר", a: "2023-10-11" },
   { n: "כל המלחמה" },
-  { n: "7 עד 9 באוקטובר", a: "2023-10-07", z: "2023-10-09" },
   { n: "התמרון בעזה", a: "2023-10-27", z: "2025-10-10", f: ["עזה"] },
   { n: "עם כלביא (איראן)", a: "2025-06-13", z: "2025-06-24" },
   { n: "שאגת הארי", a: "2026-02-28", z: "2026-06-17", f: ["צפון", "איראן"] },
@@ -36,6 +37,10 @@ let a0 = 0, z0 = 0, a = 0, z = 0, t = 0;          // data range; the chosen rang
 let playing = false, speed = 2, raf = 0, last = 0, lastDrawn = -1, lastDrawAt = 0;
 let sel = null, q = "", qTimer = 0, bins = [], binW = 1;
 let wantPlay = false;
+// the tour of 7 to 10 October (tab "s"): stops are a day and a site, north to south within a day
+const TOUR_A = "2023-10-07", TOUR_Z = "2023-10-10";
+const TSPEED = { 1: 1.6, 2: 1, 3: 0.55 };   // dwell factor
+let tab = "s", stops = [], stopOf = new Map(), ti = -1, tpos = -1, tspeed = 2, tStart = 0, tDwell = 0, tourWanted = null;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = (n) => Number(n).toLocaleString("he-IL");
@@ -46,6 +51,11 @@ const ymd = (d) => new Date(d * DAY).toISOString().slice(0, 10).replace(/-/g, ""
 const fromYmd = (s) => { const m = String(s).match(/^(\d{4})(\d{2})(\d{2})$/); return m ? dayOf(`${m[1]}-${m[2]}-${m[3]}`) : null; };
 const fold = (s) => String(s || "").replace(/[֑-ׇ"'`׳״\-–,;.()]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
 const when = (p) => (basis === "x" && p.x != null ? p.x : p.d);
+const inTour = (p) => { const d = p.d; return d != null && d >= dayOf(TOUR_A) && d <= dayOf(TOUR_Z); };
+// the axis the map moves along: the date on the timeline, the stop's number on the tour
+const key = (p) => (tab === "s" ? stopOf.get(p.i) : when(p));
+const lo = () => (tab === "s" ? 0 : a), hi = () => (tab === "s" ? stops.length - 1 : z);
+const cur = () => (tab === "s" ? ti : Math.min(t, z));
 const roleGroup = (r) => Object.keys(RGROUP).find((g) => RGROUP[g].includes(data.ro[r])) || "civ";
 
 async function load() {
@@ -75,6 +85,15 @@ export function init(m, o = {}) {
   $("o7-fwd").onclick = () => { stop(); seek(t + step()); };
   $("o7-sp").onclick = (e) => { const b = e.target.closest("button[data-sp]"); if (b) { speed = +b.dataset.sp; marks(); touch(); } };
   $("o7-fit").onclick = () => fitVisible();
+  $("o7-tab").onclick = (e) => { const b = e.target.closest("button[data-tab]"); if (b) setTab(b.dataset.tab); };
+  $("o7-tplay").onclick = () => (playing ? stop() : tourPlay());
+  $("o7-tback").onclick = () => { stop(); goStop(ti - 1); touch(); };
+  $("o7-tfwd").onclick = () => { stop(); goStop(ti + 1); touch(); };
+  $("o7-ts").oninput = (e) => { stop(); goStop(+e.target.value); touch(); };
+  $("o7-tsp").onclick = (e) => { const b = e.target.closest("button[data-tsp]"); if (b) { tspeed = +b.dataset.tsp; if (playing && stops[ti]) tDwell = dwell(stops[ti]); marks(); touch(); } };
+  $("o7-tcard").onclick = (e) => { const b = e.target.closest("button[data-p]"); if (b) { stop(); pickPerson(+b.dataset.p, true); } };
+  // a drag or a wheel on the map pauses the tour, so the viewer can look around
+  map.on("movestart", (e) => { if (active && playing && tab === "s" && e.originalEvent) stop(); });
   $("o7-hist").onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     stop(); seek(a + ((r.right - e.clientX) / r.width) * (z - a));   // right to left, like the slider in RTL
@@ -104,6 +123,7 @@ export async function activate() {
   $("o7-status").textContent = "";
   $("o7-upd").textContent = `הנתונים נקראו מהמאגר ב-${dateTxt(dayOf(data.u))}.`;
   addLayers();
+  marks();
   redraw();
   if (wantPlay) { wantPlay = false; play(); }
 }
@@ -165,7 +185,7 @@ function passes(p) {
   if (roles.size && !roles.has(p._g)) return false;
   return show.has(data.sg[p.s]);
 }
-const inRange = (d) => d != null && d >= a && d <= Math.min(t, z);
+const inRange = (d) => d != null && d >= lo() && d <= cur();
 
 // a blue place on the very same point as a red one (a neighbourhood's middle) moves a little east, so both show
 let redAt = new Set(), glowShown = null;
@@ -175,25 +195,26 @@ const blueOf = (p) => (data.sg[p.s] === "h" ? 1 : 0);
 // everyone in the range who passes the filters, for the bright "just now" marks
 function people() {
   if (!data || !map.getSource(NSRC)) return;
-  const ps = data.p.filter((p) => { if (!passes(p)) return false; const d = when(p); return d != null && d >= a && d <= z; });
+  const ps = data.p.filter((p) => { if (!passes(p)) return false; const d = key(p); return d != null && d >= lo() && d <= hi(); });
   redAt = new Set(ps.filter((p) => !blueOf(p)).map((p) => p.c.join(",")));
   map.getSource(NSRC).setData({ type: "FeatureCollection", features: ps.map((p) => ({ type: "Feature",
-    geometry: { type: "Point", coordinates: at(p.c, blueOf(p)) }, properties: { d: when(p), b: blueOf(p), n: p.n } })) });
+    geometry: { type: "Point", coordinates: at(p.c, blueOf(p)) }, properties: { d: key(p), b: blueOf(p), n: p.n } })) });
 }
 
 // how long (in days of the timeline) a new mark stays bright: about a second and a half of playing
-const glowDays = () => Math.max(1, 1.6 * (t < a0 + 3 && speed > 1 ? 1.5 : SPEEDS[speed]));
+const glowDays = () => (tab === "s" ? 1.6 : Math.max(1, 1.6 * (t < a0 + 3 && speed > 1 ? 1.5 : SPEEDS[speed])));
 function paintTime() {
   if (!map.getLayer("x-o7-glow")) return;
-  const on = playing || t < z;
+  const on = tab === "s" ? ti >= 0 : playing || t < z;
   if (on !== glowShown) {
     glowShown = on;
     for (const id of ["x-o7-glow", "x-o7-ring", "x-o7-nm"]) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   }
   if (!on) return;
-  const W = glowDays(), T = Math.min(t, z) + (playing ? 0 : 1);   // paused on a day: that whole day is new
+  // paused on a day: that whole day is new; on the tour the stop's marks fade over the next stop
+  const W = glowDays(), T = tab === "s" ? tpos : Math.min(t, z) + (playing ? 0 : 1);
   const age = ["-", T, ["get", "d"]];
-  const live = ["all", [">=", ["get", "d"], a], [">=", age, 0], ["<=", age, W]];
+  const live = ["all", [">=", ["get", "d"], lo()], [">=", age, 0], ["<=", age, W]];
   const fade = (from, to) => ["case", live, ["interpolate", ["linear"], age, 0, from, W, to], 0];
   map.setPaintProperty("x-o7-glow", "circle-opacity", fade(1, 0));
   map.setPaintProperty("x-o7-glow", "circle-stroke-opacity", fade(1, 0));
@@ -211,29 +232,33 @@ function draw() {
   const areas = new Set();
   for (const p of data.p) {
     if (!passes(p)) continue;
-    const d = when(p);
-    if (d != null && d >= a && d <= z) total++;
+    const d = key(p);
+    if (d != null && d >= lo() && d <= hi()) total++;
     if (!inRange(d)) continue;
     n++;
     const blue = blueOf(p);
-    const key = p.c.join(",") + "," + blue;
-    let g = groups.get(key);
-    if (!g) groups.set(key, (g = { c: p.c, k: p.k, b: blue, n: 0, ids: [], t: d }));
+    const gk = p.c.join(",") + "," + blue;
+    let g = groups.get(gk);
+    if (!g) groups.set(gk, (g = { c: p.c, k: p.k, b: blue, n: 0, ids: [], t: d }));
     g.n++; g.ids.push(p.i); if (d > g.t) g.t = d;
     if (p.a != null) areas.add(p.a);
   }
   map.getSource(SRC).setData({ type: "FeatureCollection", features: [...groups.values()].map((g) => ({ type: "Feature", geometry: { type: "Point", coordinates: at(g.c, g.b) }, properties: { n: g.n, k: g.k, b: g.b, ids: g.ids.join(","), t: g.t } })) });
   map.getSource(ASRC).setData({ type: "FeatureCollection", features: [...areas].map((i) => ({ type: "Feature", geometry: { type: "Polygon", coordinates: [data.ar[i].g] }, properties: { n: data.ar[i].n } })) });
-  $("o7-t").min = String(a); $("o7-t").max = String(z); $("o7-t").value = String(Math.round(Math.min(t, z)));
-  $("o7-date").textContent = t >= z ? `${dateTxt(a)} עד ${dateTxt(z)}` : `${dateTxt(a)} עד ${dateTxt(Math.floor(t))}`;
-  $("o7-n").textContent = `מוצגים ${num(n)} מתוך ${num(total)} אנשים בטווח.`;
+  if (tab === "s") tourText(n, total);
+  else {
+    $("o7-t").min = String(a); $("o7-t").max = String(z); $("o7-t").value = String(Math.round(Math.min(t, z)));
+    $("o7-date").textContent = t >= z ? `${dateTxt(a)} עד ${dateTxt(z)}` : `${dateTxt(a)} עד ${dateTxt(Math.floor(t))}`;
+    $("o7-n").textContent = `מוצגים ${num(n)} מתוך ${num(total)} אנשים בטווח.`;
+  }
   histCursor();
   paintTime();
 }
 function redraw(user) {
   if (!data) return;
+  if (tab === "s") buildTour();
   marksFilters();
-  hist();
+  if (tab === "t") hist();
   people();
   draw();
   if (user) touch();
@@ -241,7 +266,7 @@ function redraw(user) {
 
 // ---------- filters ----------
 function marksFilters() {
-  const base = data.p.filter((p) => { const d = when(p); return d != null && d >= a && d <= z; });
+  const base = data.p.filter((p) => { if (tab === "s") return inTour(p); const d = when(p); return d != null && d >= a && d <= z; });
   const cnt = (f) => base.filter(f).length;
   const frs = [...new Set(data.fr)];
   const frN = frs.map((f) => [f, cnt((p) => data.fr[p.f] === f && passesExcept(p, "f"))]).filter(([, c]) => c).sort((x, y) => y[1] - x[1]);
@@ -301,6 +326,7 @@ const step = () => Math.max(1, Math.round((z - a) / 20));
 function seek(d) { t = Math.max(a, Math.min(z, Math.round(d))); draw(); touch(); }
 function play() {
   if (!data) { wantPlay = true; return; }
+  if (tab === "s") { tourPlay(); return; }
   if (t >= z) t = a;
   playing = true; last = performance.now();
   marks();
@@ -322,11 +348,17 @@ function play() {
 function stop() {
   if (!playing) return;
   playing = false; cancelAnimationFrame(raf);
+  if (tab === "s") { tpos = ti; }
   draw(); marks(); touch();
 }
 function marks() {
   $("o7-play").textContent = playing ? "השהיה" : "הפעלה";
   $("o7-play").setAttribute("aria-pressed", String(playing));
+  $("o7-tplay").textContent = playing ? "השהיה" : ti >= 0 && ti < stops.length - 1 ? "המשך הסיור" : "הפעלת הסיור";
+  $("o7-tplay").setAttribute("aria-pressed", String(playing));
+  for (const b of $("o7-tsp").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.tsp === tspeed);
+  for (const b of $("o7-tab").querySelectorAll("button")) { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", String(b.dataset.tab === tab)); }
+  $("o7-tour").hidden = tab !== "s"; $("o7-time").hidden = tab !== "t";
   for (const b of $("o7-sp").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.sp === speed);
 }
 
@@ -353,8 +385,85 @@ function fitTo(pts, maxZoom = 13, duration = 900) {
 }
 function fitVisible(duration) {
   if (!data) return;
-  const pts = data.p.filter((p) => passes(p) && inRange(when(p))).map((p) => p.c);
+  const pts = data.p.filter((p) => passes(p) && (tab === "s" ? stopOf.has(p.i) && (ti < 0 || stopOf.get(p.i) <= ti) : inRange(when(p)))).map((p) => p.c);
   fitTo(pts, 12, duration);
+}
+
+// ---------- the tour of 7 to 10 October ----------
+function buildTour() {
+  const groups = new Map();
+  for (const p of data.p) {
+    if (!inTour(p) || !passes(p)) continue;
+    const name = String(p.l || "").split(";")[0].trim() || "מקום לא ידוע";
+    const k = p.d + "|" + name;
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = { day: p.d, name, ids: [], pts: [] }));
+    g.ids.push(p.i); g.pts.push(p.c);
+  }
+  const med = (v) => v.slice().sort((x, y) => x - y)[v.length >> 1];
+  const prev = stops[ti] && stops[ti].day + "|" + stops[ti].name;
+  stops = [...groups.values()].map((g) => ({ ...g, c: [med(g.pts.map((c) => c[0])), med(g.pts.map((c) => c[1]))] }))
+    .sort((x, y) => x.day - y.day || y.c[1] - x.c[1]);   // north to south within a day
+  stopOf = new Map();
+  stops.forEach((g, i) => g.ids.forEach((id) => stopOf.set(id, i)));
+  if (tourWanted != null) { ti = Math.min(tourWanted, stops.length - 1); tourWanted = null; }
+  else if (prev) { const j = stops.findIndex((g) => g.day + "|" + g.name === prev); ti = j >= 0 ? j : Math.min(ti, stops.length - 1); }
+  else ti = Math.min(ti, stops.length - 1);
+  tpos = ti;
+  $("o7-ts").max = String(Math.max(0, stops.length - 1));
+}
+function tourText(n, total) {
+  const g = stops[ti];
+  $("o7-ts").value = String(Math.max(0, ti));
+  $("o7-stop").textContent = g ? `${dateTxt(g.day)}: ${g.name}` : `${dateTxt(dayOf(TOUR_A))} עד ${dateTxt(dayOf(TOUR_Z))}`;
+  $("o7-tn").textContent = g ? `אתר ${num(ti + 1)} מתוך ${num(stops.length)}. עד כאן ${num(n)} מתוך ${num(total)} אנשים.`
+    : `${num(total)} אנשים ב-${num(stops.length)} אתרים. "הפעלת הסיור" עוברת עליהם אחד אחד.`;
+  const box = $("o7-tcard");
+  if (!g) { box.hidden = true; box.dataset.i = ""; return; }
+  if (box.dataset.i === String(ti)) return;
+  box.dataset.i = String(ti);
+  const ps = g.ids.map((id) => data.p.find((p) => p.i === id)).sort((x, y) => x.n.localeCompare(y.n, "he"));
+  box.innerHTML = `<b>${esc(g.name)}</b> <span class="fine">${dateTxt(g.day)}, ${num(ps.length)} ${ps.length === 1 ? "אדם" : "אנשים"}</span>`
+    + `<ul>${ps.map((p) => `<li><button type="button" class="linkbtn" data-p="${p.i}"><span class="o7-dot" style="background:${blueOf(p) ? BLUE : RED}"></span>${esc(p.n)}</button></li>`).join("")}</ul>`;
+  box.hidden = false;
+}
+const dwell = (g) => (1800 + Math.min(5000, 380 * Math.sqrt(g.ids.length))) * TSPEED[tspeed];
+function goStop(i, fly = true) {
+  if (!stops.length) return;
+  ti = Math.max(0, Math.min(stops.length - 1, i)); tpos = ti;
+  const g = stops[ti];
+  if (fly) {
+    const ext = g.pts.reduce((m, c) => Math.max(m, Math.abs(c[0] - g.c[0]) + Math.abs(c[1] - g.c[1])), 0);
+    if (ext < 0.004) map.flyTo({ center: g.c, zoom: 14.2, padding: padding(), speed: 0.9, curve: 1.3, essential: true });
+    else fitTo(g.pts, 14, 1500);
+  }
+  tStart = performance.now(); tDwell = dwell(g);
+  draw();
+}
+function tourPlay() {
+  if (!stops.length) return;
+  if (ti >= stops.length - 1) ti = -1;
+  playing = true; marks();
+  goStop(ti + 1);
+  const tick = (now) => {
+    if (!playing) return;
+    const el = now - tStart;
+    if (el >= tDwell) {
+      if (ti >= stops.length - 1) { playing = false; tpos = ti; draw(); marks(); touch(); return; }
+      goStop(ti + 1);
+    } else { tpos = ti + 0.6 * (el / tDwell); paintTime(); }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  touch();
+}
+function setTab(k) {
+  if (k === tab) return;
+  stop();
+  tab = k;
+  if (tab === "t" && a === a0 && z === z0 && t >= z) { const c = CHAPTERS[0]; a = dayOf(c.a); z = z0; t = z; }
+  sel = null; drawSel(); $("o7-card").hidden = true;
+  marks(); redraw(true); fitVisible();
 }
 
 // ---------- search ----------
@@ -453,6 +562,9 @@ export function getState() {
   if (fronts.size) o.f = [...fronts].map((f) => data ? data.fr.indexOf(f) : f).join("_");
   if (roles.size) o.r = [...roles].join("_");
   if (show.size !== 3) o.s = [...show].join("");
+  if (tab === "t") o.md = "t";
+  else if (ti >= 0) o.ts = ti;
+  if (tspeed !== 2) o.tsp = tspeed;
   if (basis === "x") o.b = "x";
   if (data && a !== a0) o.a = ymd(a);
   if (data && z !== z0) o.z = ymd(z);
@@ -468,14 +580,20 @@ export async function setState(o, ctx = {}) {
   if (o.r) roles = new Set(String(o.r).split("_").filter((g) => RGROUP[g]));
   if (o.s) { const s = new Set(String(o.s).split("").filter((k) => "kch".includes(k))); if (s.size) show = s; }
   basis = o.b === "x" ? "x" : "d";
+  // links from before the tour (any date key) open the timeline
+  tab = o.md === "t" || (o.md == null && (o.a || o.z || o.t)) ? "t" : "s";
+  if (o.tsp && TSPEED[o.tsp]) tspeed = +o.tsp;
+  if (o.ts != null) tourWanted = Math.max(0, +o.ts);
   a = (o.a && fromYmd(o.a)) ?? a0; z = (o.z && fromYmd(o.z)) ?? z0;
   if (z < a) { a = a0; z = z0; }
   t = (o.t && fromYmd(o.t)) ?? z;
   t = Math.max(a, Math.min(z, t));
   if (o.sp && SPEEDS[o.sp]) speed = +o.sp;
   if (!map.getSource(SRC)) addLayers();
+  marks();
   redraw();
   if (o.id != null) pickPerson(+o.id, !ctx.camera);
+  else if (tab === "s" && ti >= 0 && !ctx.camera) goStop(ti);
   else if (!ctx.camera) fitVisible(0);
   if (o.p) play();
 }
