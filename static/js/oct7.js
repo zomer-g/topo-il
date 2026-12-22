@@ -25,10 +25,10 @@ const PREC = { e: "מיקום מדויק", a: "מיקום מקורב", n: "הש�
 const CHAPTERS = [
   { n: "מ-11 באוקטובר", a: "2023-10-11" },
   { n: "כל המלחמה" },
-  { n: "התמרון בעזה", a: "2023-10-27", z: "2025-10-10", f: ["עזה"] },
-  { n: "עם כלביא (איראן)", a: "2025-06-13", z: "2025-06-24" },
-  { n: "שאגת הארי", a: "2026-02-28", z: "2026-06-17", f: ["צפון", "איראן"] },
-  { n: "הצפון", f: ["צפון", "עיראק"] },
+  { n: "התמרון בעזה", a: "2023-10-27", z: "2025-10-10", zn: "g" },
+  { n: "עם כלביא (איראן)", a: "2025-06-13", z: "2025-06-24", zn: "i" },
+  { n: "שאגת הארי", a: "2026-02-28", z: "2026-06-17", f: ["צפון", "איראן"], zn: "i" },
+  { n: "הצפון", f: ["צפון", "עיראק"], zn: "i" },
 ];
 
 let map, pad = (x) => x, data = null, loading = null, active = false;
@@ -40,7 +40,21 @@ let wantPlay = false;
 // the tour of 7 to 10 October (tab "s"): stops are a day and a site, north to south within a day
 const TOUR_A = "2023-10-07", TOUR_Z = "2023-10-10";
 const TSPEED = { 1: 1.6, 2: 1, 3: 0.55 };   // dwell factor
+// the timeline keeps the Gaza Strip apart from Israel and the other fronts (Guy): separate events
+// the Strip, roughly (the fence and the coast); a point inside it is "g", anywhere else "i"
+const GAZA = [[34.2195, 31.3233], [34.4905, 31.596], [34.5675, 31.5455], [34.505, 31.492], [34.456, 31.433], [34.385, 31.37], [34.363, 31.309], [34.267, 31.22]];
+const ZNAME = { g: "רצועת עזה", i: "ישראל ושאר הזירות" };
+let zone = "g";
+function inGaza([x, y]) {
+  let c = false;
+  for (let i = 0, j = GAZA.length - 1; i < GAZA.length; j = i++) {
+    const [x1, y1] = GAZA[i], [x2, y2] = GAZA[j];
+    if ((y1 > y) !== (y2 > y) && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) c = !c;
+  }
+  return c;
+}
 let tab = "s", stops = [], stopOf = new Map(), ti = -1, tpos = -1, tspeed = 2, tStart = 0, tDwell = 0, tourWanted = null;
+let tok = 0, arrive = true;   // a camera move under way; the stop's time starts once it has landed and the map is drawn
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = (n) => Number(n).toLocaleString("he-IL");
@@ -55,14 +69,14 @@ const inTour = (p) => { const d = p.d; return d != null && d >= dayOf(TOUR_A) &&
 // the axis the map moves along: the date on the timeline, the stop's number on the tour
 const key = (p) => (tab === "s" ? stopOf.get(p.i) : when(p));
 const lo = () => (tab === "s" ? 0 : a), hi = () => (tab === "s" ? stops.length - 1 : z);
-const cur = () => (tab === "s" ? ti : Math.min(t, z));
+const cur = () => (tab === "s" ? hi() : Math.min(t, z));   // the tour shows every site from the start
 const roleGroup = (r) => Object.keys(RGROUP).find((g) => RGROUP[g].includes(data.ro[r])) || "civ";
 
 async function load() {
   if (data) return data;
   if (!loading) loading = fetch("/static/data/oct7.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
   try { data = await loading; } catch (e) { loading = null; throw e; }
-  for (const p of data.p) { p._g = roleGroup(p.r); p._f = fold(`${p.n} ${p.l} ${p.dl || ""} ${p.re || ""}`); }
+  for (const p of data.p) { p._z = inGaza(p.c) ? "g" : "i"; p._g = roleGroup(p.r); p._f = fold(`${p.n} ${p.l} ${p.dl || ""} ${p.re || ""}`); }
   const ds = data.p.map((p) => p.d).concat(data.p.map((p) => p.x).filter((x) => x != null)).filter((x) => x != null);
   a0 = Math.min(...ds); z0 = Math.max(...ds);
   if (!a) { a = a0; z = z0; t = z0; }
@@ -85,6 +99,7 @@ export function init(m, o = {}) {
   $("o7-fwd").onclick = () => { stop(); seek(t + step()); };
   $("o7-sp").onclick = (e) => { const b = e.target.closest("button[data-sp]"); if (b) { speed = +b.dataset.sp; marks(); touch(); } };
   $("o7-fit").onclick = () => fitVisible();
+  $("o7-zn").onclick = (e) => { const b = e.target.closest("button[data-zn]"); if (b && b.dataset.zn !== zone) { stop(); zone = b.dataset.zn; redraw(true); fitVisible(); } };
   $("o7-tab").onclick = (e) => { const b = e.target.closest("button[data-tab]"); if (b) setTab(b.dataset.tab); };
   $("o7-tplay").onclick = () => (playing ? stop() : tourPlay());
   $("o7-tback").onclick = () => { stop(); goStop(ti - 1); touch(); };
@@ -181,6 +196,7 @@ const credit = () => `<a href="${SITE}" target="_blank" rel="noopener">oct7datab
 
 // who passes the filters, regardless of the date
 function passes(p) {
+  if (tab === "t" && p._z !== zone) return false;
   if (fronts.size && !fronts.has(data.fr[p.f])) return false;
   if (roles.size && !roles.has(p._g)) return false;
   return show.has(data.sg[p.s]);
@@ -276,9 +292,11 @@ function marksFilters() {
   $("o7-st").innerHTML = [["k", "נרצחו או נפלו במקום", gN("k"), RED], ["c", "מתו בשבי או שגופתם נחטפה", gN("c"), RED], ["h", "שרדו את השבי", gN("h"), BLUE]]
     .map(([k, l, c, col]) => `<button type="button" data-s="${k}"${show.has(k) ? ' class="on"' : ""}><i style="background:${col}"></i>${l} <span class="n">${num(c)}</span></button>`).join("");
   for (const b of $("o7-b").querySelectorAll("button")) b.classList.toggle("on", b.dataset.b === basis);
+  if (tab === "t") $("o7-zn").innerHTML = ["g", "i"].map((k) => `<button type="button" data-zn="${k}"${zone === k ? ' class="on"' : ""}>${ZNAME[k]} <span class="n">${num(cnt((p) => p._z === k && passesExcept(p, "z")))}</span></button>`).join("");
   marks();
 }
 function passesExcept(p, skip) {
+  if (skip !== "z" && tab === "t" && p._z !== zone) return false;
   if (skip !== "f" && fronts.size && !fronts.has(data.fr[p.f])) return false;
   if (skip !== "r" && roles.size && !roles.has(p._g)) return false;
   if (skip !== "s" && !show.has(data.sg[p.s])) return false;
@@ -289,6 +307,7 @@ function chapter(i) {
   const c = CHAPTERS[i];
   a = c.a ? dayOf(c.a) : a0; z = c.z ? dayOf(c.z) : z0; t = z;
   fronts = new Set(c.f || []); roles.clear();
+  if (c.zn) zone = c.zn;
   for (const b of $("o7-ch").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.c === i);
   redraw(true);
   fitVisible();
@@ -348,7 +367,7 @@ function play() {
 function stop() {
   if (!playing) return;
   playing = false; cancelAnimationFrame(raf);
-  if (tab === "s") { tpos = ti; }
+  if (tab === "s") { tpos = ti; tok++; arrive = true; }
   draw(); marks(); touch();
 }
 function marks() {
@@ -403,7 +422,7 @@ function buildTour() {
   const med = (v) => v.slice().sort((x, y) => x - y)[v.length >> 1];
   const prev = stops[ti] && stops[ti].day + "|" + stops[ti].name;
   stops = [...groups.values()].map((g) => ({ ...g, c: [med(g.pts.map((c) => c[0])), med(g.pts.map((c) => c[1]))] }))
-    .sort((x, y) => x.day - y.day || y.c[1] - x.c[1]);   // north to south within a day
+    .sort((x, y) => y.ids.length - x.ids.length || x.day - y.day || y.c[1] - x.c[1]);   // the largest sites first
   stopOf = new Map();
   stops.forEach((g, i) => g.ids.forEach((id) => stopOf.set(id, i)));
   if (tourWanted != null) { ti = Math.min(tourWanted, stops.length - 1); tourWanted = null; }
@@ -416,7 +435,8 @@ function tourText(n, total) {
   const g = stops[ti];
   $("o7-ts").value = String(Math.max(0, ti));
   $("o7-stop").textContent = g ? `${dateTxt(g.day)}: ${g.name}` : `${dateTxt(dayOf(TOUR_A))} עד ${dateTxt(dayOf(TOUR_Z))}`;
-  $("o7-tn").textContent = g ? `אתר ${num(ti + 1)} מתוך ${num(stops.length)}. עד כאן ${num(n)} מתוך ${num(total)} אנשים.`
+  const seen = stops.slice(0, ti + 1).reduce((s, x) => s + x.ids.length, 0);
+  $("o7-tn").textContent = g ? `אתר ${num(ti + 1)} מתוך ${num(stops.length)}. עד כאן ${num(seen)} מתוך ${num(total)} אנשים.`
     : `${num(total)} אנשים ב-${num(stops.length)} אתרים. "הפעלת הסיור" עוברת עליהם אחד אחד.`;
   const box = $("o7-tcard");
   if (!g) { box.hidden = true; box.dataset.i = ""; return; }
@@ -428,30 +448,58 @@ function tourText(n, total) {
   box.hidden = false;
 }
 const dwell = (g) => (1800 + Math.min(5000, 380 * Math.sqrt(g.ids.length))) * TSPEED[tspeed];
+// once the camera has landed and the map has drawn its tiles (at most 3 s more), after a hold, run cb;
+// a newer move or a stop cancels it
+function settle(cb, hold = 0) {
+  const my = ++tok;
+  arrive = false;
+  const landed = () => {
+    if (my !== tok) return;
+    let done = false;
+    const fin = () => { if (done || my !== tok) return; done = true; setTimeout(() => { if (my === tok) cb(); }, hold); };
+    if (map.areTilesLoaded()) fin();
+    else { setTimeout(fin, 3000); map.once("idle", fin); }
+  };
+  if (map.isMoving()) map.once("moveend", landed); else landed();
+}
+// a slow flight with little zooming out on the way; big sites framed whole, small ones not too close
+function flyStop(g) {
+  const pts = g.pts, maxZoom = g.ids.length >= 20 ? 13 : 13.5;
+  const xs = pts.map((c) => c[0]).sort((x, y) => x - y), ys = pts.map((c) => c[1]).sort((x, y) => x - y);
+  const k = Math.floor(pts.length * 0.04), h = pts.length - 1 - k;
+  const pad = 0.0015;
+  map.fitBounds([[xs[k] - pad, ys[k] - pad], [xs[h] + pad, ys[h] + pad]], { padding: padding(), maxZoom, speed: 0.45, curve: 1.1, maxDuration: 5000, essential: true });
+}
 function goStop(i, fly = true) {
   if (!stops.length) return;
   ti = Math.max(0, Math.min(stops.length - 1, i)); tpos = ti;
   const g = stops[ti];
-  if (fly) {
-    const ext = g.pts.reduce((m, c) => Math.max(m, Math.abs(c[0] - g.c[0]) + Math.abs(c[1] - g.c[1])), 0);
-    if (ext < 0.004) map.flyTo({ center: g.c, zoom: 14.2, padding: padding(), speed: 0.9, curve: 1.3, essential: true });
-    else fitTo(g.pts, 14, 1500);
-  }
-  tStart = performance.now(); tDwell = dwell(g);
+  if (fly) flyStop(g);
+  tDwell = dwell(g);
   draw();
+  settle(() => { arrive = true; tStart = performance.now(); });
+}
+// the start: the whole area with every site, held until the map is loaded, then the first site
+function tourIntro() {
+  ti = -1; tpos = -1;
+  draw();
+  fitTo(stops.flatMap((g) => g.pts), 11, 2500);
+  $("o7-tn").textContent = `${num(stops.length)} אתרים. המפה נטענת, והסיור מתחיל מהאתרים הגדולים...`;
+  settle(() => goStop(0), 1800);
 }
 function tourPlay() {
   if (!stops.length) return;
-  if (ti >= stops.length - 1) ti = -1;
   playing = true; marks();
-  goStop(ti + 1);
+  if (ti < 0 || ti >= stops.length - 1) tourIntro(); else goStop(ti + 1);
   const tick = (now) => {
     if (!playing) return;
-    const el = now - tStart;
-    if (el >= tDwell) {
-      if (ti >= stops.length - 1) { playing = false; tpos = ti; draw(); marks(); touch(); return; }
-      goStop(ti + 1);
-    } else { tpos = ti + 0.6 * (el / tDwell); paintTime(); }
+    if (arrive && ti >= 0) {
+      const el = now - tStart;
+      if (el >= tDwell) {
+        if (ti >= stops.length - 1) { playing = false; tpos = ti; draw(); marks(); touch(); return; }
+        goStop(ti + 1);
+      } else { tpos = ti + 0.6 * (el / tDwell); paintTime(); }
+    }
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
@@ -567,7 +615,7 @@ export function getState() {
   if (fronts.size) o.f = [...fronts].map((f) => data ? data.fr.indexOf(f) : f).join("_");
   if (roles.size) o.r = [...roles].join("_");
   if (show.size !== 3) o.s = [...show].join("");
-  if (tab === "t") o.md = "t";
+  if (tab === "t") { o.md = "t"; if (zone !== "g") o.zn = zone; }
   else if (ti >= 0) o.ts = ti;
   if (tspeed !== 2) o.tsp = tspeed;
   if (basis === "x") o.b = "x";
@@ -588,6 +636,7 @@ export async function setState(o, ctx = {}) {
   // links from before the tour (any date key) open the timeline
   tab = o.md === "t" || (o.md == null && (o.a || o.z || o.t)) ? "t" : "s";
   if (o.tsp && TSPEED[o.tsp]) tspeed = +o.tsp;
+  zone = o.zn === "i" ? "i" : "g";
   if (o.ts != null) tourWanted = Math.max(0, +o.ts);
   a = (o.a && fromYmd(o.a)) ?? a0; z = (o.z && fromYmd(o.z)) ?? z0;
   if (z < a) { a = a0; z = z0; }
