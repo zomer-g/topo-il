@@ -10,6 +10,10 @@ there is no feedback yet; other failures show the last answer we had, else an er
 
 A sender is named only when they asked to be: OVER sends reporter_name only then, and the page
 prints a fixed line otherwise. Nothing here tries to tell who a sender is.
+
+Records Guy handles for מפה לעם alone may also sit in feedback-omap.json beside this file (same
+fields, ids "omap-<n>"); they are shown with OVER's, and one OVER also has (same day and topic)
+is shown once, from OVER.
 """
 import datetime
 import html
@@ -33,6 +37,8 @@ STATUS = {"received": "התקבל", "in_progress": "בטיפול", "done": "טו
 PRODUCT = {"omap": "מפה לעם", "both": "מפה לעם וגרסאות לעם"}
 FIELDS = ("id", "received_on", "product", "topic", "summary", "verdict", "status",
           "response", "link", "updated_at", "reporter_name")
+
+LOCAL = os.path.join(os.path.dirname(__file__), "feedback-omap.json")
 
 _lock = threading.Lock()
 _cache = {"t": 0.0, "items": None, "err": None, "busy": False}
@@ -157,6 +163,28 @@ def body(recs, err):
     return f'<p class="muted" role="status">{count}, החדשות קודם.</p>' + "".join(card(r) for r in recs)
 
 
+def local():
+    """Our own records (feedback-omap.json), cleaned like OVER's; [] when the file is missing or bad."""
+    try:
+        with open(LOCAL, encoding="utf-8") as f:
+            return clean(json.load(f).get("items"))
+    except (OSError, ValueError, AttributeError) as e:
+        print(f"feedback: {LOCAL}: {e}", flush=True)
+        return []
+
+
+def merge(over, mine):
+    """OVER's records and ours, newest first; ours drops out when OVER has the same day and topic."""
+    key = lambda r: (r.get("received_on", "")[:10], r.get("topic", "").strip())
+    seen = {key(r) for r in over}
+    out = list(over) + [r for r in mine if key(r) not in seen]
+    out.sort(key=lambda r: r.get("received_on", ""), reverse=True)
+    return out
+
+
 def render(template):
     recs, err = items()
+    mine = local()
+    if recs is not None or mine:
+        recs = merge(recs or [], mine)
     return template.replace("<!-- items -->", body(recs, err))

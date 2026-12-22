@@ -56,12 +56,34 @@ class Feedback(unittest.TestCase):
 
     def test_render_with_cache(self):
         feedback._cache.update(t=0.0, items=None, err=None, busy=False)
-        with mock.patch.object(feedback, "_fetch", return_value=feedback.clean(SAMPLE)) as f:
+        with mock.patch.object(feedback, "_fetch", return_value=feedback.clean(SAMPLE)) as f, \
+                mock.patch.object(feedback, "local", return_value=[]):
             page = feedback.render("<main><!-- items --></main>")
             feedback.render("<!-- items -->")
             self.assertEqual(f.call_count, 1)  # the second visit is served from the cache
         self.assertIn("2 רשומות", page)
         self.assertIn("פונה שביקש לא להיות מזוהה", page)
+
+
+    def test_local_records_anonymous(self):
+        mine = feedback.local()
+        self.assertTrue(mine)
+        for r in mine:
+            self.assertTrue(r["id"].startswith("omap-"))
+            self.assertNotIn("reporter_name", r)
+            self.assertIn(feedback.ANON, feedback.card(r))
+
+    def test_merge_with_over(self):
+        mine = [{"id": "omap-1", "received_on": "2026-12-20", "topic": "שכבת הקרקע", "product": "omap"},
+                {"id": "omap-2", "received_on": "2026-12-21", "topic": "אחר", "product": "omap"}]
+        out = feedback.merge(feedback.clean(SAMPLE), mine)
+        # OVER's record of the same day and topic wins; ours of another topic stays, newest first
+        self.assertEqual([r["id"] for r in out], ["omap-2", "3", "2"])
+        feedback._cache.update(t=0.0, items=None, err=None, busy=False)
+        with mock.patch.object(feedback, "_fetch", side_effect=OSError("down")), \
+                mock.patch.object(feedback, "local", return_value=mine):
+            page = feedback.render("<!-- items -->")
+        self.assertIn("2 רשומות", page)  # OVER down: our own records still show
 
 
 if __name__ == "__main__":
