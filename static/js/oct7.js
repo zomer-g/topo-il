@@ -72,7 +72,7 @@ async function load() {
 export function init(m, o = {}) {
   map = m;
   if (o.pad) pad = o.pad;
-  $("o7-note").textContent = NOTE;
+  $("o7-note").innerHTML = noteLinks();
   $("o7-ch").innerHTML = CHAPTERS.map((c, i) => `<button type="button" data-c="${i}"${i ? "" : ' class="on"'}>${esc(c.n)}</button>`).join("");
   $("o7-ch").onclick = (e) => { const b = e.target.closest("button[data-c]"); if (b) chapter(+b.dataset.c); };
   $("o7-fr").onclick = (e) => { const b = e.target.closest("button[data-f]"); if (b) { toggle(fronts, b.dataset.f, b.dataset.f === ""); redraw(true); } };
@@ -506,7 +506,12 @@ function drawSel() {
 }
 
 // ---------- cards ----------
-const noteHtml = () => `<p class="o7-note">${esc(NOTE)}</p>`;
+// the note with the database's name as a link to their site and the address as a mail link
+function noteLinks() {
+  return esc(NOTE).replace("oct7database.com,", `<a href="${SITE}" target="_blank" rel="noopener">oct7database.com</a>,`)
+    .replace("info@oct7database.com", `<a href="mailto:info@oct7database.com">info@oct7database.com</a>`);
+}
+const noteHtml = () => `<p class="o7-note">${noteLinks()}</p>`;
 const creditHtml = () => `<p class="fine">מקור: <a href="${SITE}" target="_blank" rel="noopener">oct7database.com</a> (לא רשמי, באישור המאגר). למפה המקורית: <a href="https://info.oct7database.com/locations.html" target="_blank" rel="noopener">מפת המיקומים שלהם ↗</a>.</p>`;
 function row(k, v) { return v == null || v === "" ? "" : `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`; }
 function one(p) {
