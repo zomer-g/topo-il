@@ -28,7 +28,8 @@
   :root{--fg:#111827;--muted:#464F5E;--line:#E5E7EB;--accent:#065B76;--accent-2:#E8F5F9;--brand:#044E66;
     font-family:"Rubik",system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif}
   *{box-sizing:border-box}
-  html{scroll-behavior:smooth;scroll-padding-top:12px}
+  html{scroll-padding-top:12px}
+  html.smooth{scroll-behavior:smooth}
   body{margin:0;color:var(--fg);background:#F6F6F6;line-height:1.65}
   header{background:var(--brand);color:#fff}
   header .in{max-width:860px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;gap:12px}
@@ -630,5 +631,42 @@
 </main>
 
 <footer><a href="#dem">מודל הגבהים</a> · <a href="#sources">מקורות</a> · <a href="/about">אודות, פרטיות ונגישות</a> · <a href="/feedback">פידבק משתמשים</a> · <a href="/">חזרה למפה</a> · <a href="https://xhostd.com" target="_blank" rel="noopener">מתארח בגאווה ב-xhostd ↗</a></footer>
+<script>
+// A link to a section (omap.org.il/help#soil) lands on its heading.
+// Rubik arrives after the first layout (font-display:swap), and with the
+// fallback font every section above is taller: #soil sits 255px lower. Chrome
+// scrolls to the anchor smoothly, toward the spot it measured before the
+// swap, so the page stopped a section low, at its bottom. So: no smooth
+// scrolling until the page has landed (in-page links stay smooth after), and
+// land again once the fonts and the page are ready, and when a tab opened in
+// the background is shown, unless the reader has scrolled meanwhile.
+(function () {
+  var html = document.documentElement;
+  function smooth() { html.classList.add("smooth"); }
+  var id = decodeURIComponent(location.hash.slice(1));
+  if (!id || !document.getElementById(id)) { smooth(); return; }
+  // On a reload or Back the browser restores the old offset, also measured
+  // before the swap. Correct it only when the reader was at the section; a
+  // reader who had scrolled far away keeps their own place.
+  var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+  var restored = nav && (nav.type === "reload" || nav.type === "back_forward");
+  var moved = false;
+  ["wheel", "touchstart", "keydown", "mousedown"].forEach(function (e) {
+    addEventListener(e, function () { moved = true; }, { once: true, passive: true });
+  });
+  function land() {
+    var el = document.getElementById(id);
+    if (moved || !el) return;
+    if (restored && Math.abs(el.getBoundingClientRect().top) > innerHeight) return;
+    el.scrollIntoView({ block: "start" });
+  }
+  land();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(land);
+  addEventListener("load", function () { land(); setTimeout(function () { land(); smooth(); }, 300); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") land();
+  });
+})();
+</script>
 </body>
 </html>
