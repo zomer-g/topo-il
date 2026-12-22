@@ -7,8 +7,8 @@ road graph of pipeline/10_bike_graph.py (OSM roads and tracks), with costs for a
 vehicle: roads and graded tracks alike, footpaths and steps avoided, no climb weight.
 The result is an assumption, not a recorded route; the tool says so.
 
-Usage: python -I pipeline/32_p53_legs.py <bike-graph.npz> [static/data/pluga-53.json] [out]
-Output: static/data/pluga-53-legs.json, {"<place>><place>": [[lng, lat], ...]}, thinned
+Usage: python -I pipeline/32_p53_legs.py <bike-graph.npz> [server/private/pluga-53.json] [out]
+Output: server/private/pluga-53-legs.json, {"<place>><place>": [[lng, lat], ...]}, thinned
 to about 15 m, 5 decimals. Rerun when places change.
 """
 import json, math, os, sys
@@ -44,8 +44,8 @@ def thin(pts, tol):
 
 def main():
     graph = sys.argv[1]
-    src = sys.argv[2] if len(sys.argv) > 2 else "static/data/pluga-53.json"
-    out = sys.argv[3] if len(sys.argv) > 3 else "static/data/pluga-53-legs.json"
+    src = sys.argv[2] if len(sys.argv) > 2 else "server/private/pluga-53.json"
+    out = sys.argv[3] if len(sys.argv) > 3 else "server/private/pluga-53-legs.json"
     d = json.load(open(src, encoding="utf-8"))
     g = router.Graph(graph)
     f = np.array([TANK.get(n, 1.0) for n in g.cls_names])

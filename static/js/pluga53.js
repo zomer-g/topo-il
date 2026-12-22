@@ -3,11 +3,11 @@
 // their movements and engagements in time order: a tour by scenes (part of the day and area) with the
 // debrief's own words in every card, and a timeline by hour and minute with play. One time bar serves both.
 // Search by person, tank or place; filters by tank.
-// Data: static/data/pluga-53.json, written by hand from the debrief, every item citing its section. People are
+// Data: server/private/pluga-53.json, written by hand from the debrief, every item citing its section. People are
 // tokens ({id}) in the texts, so one switch ("names" in the data) shows names or only roles. An event's
 // `tanks` are whose story it is; `at` (default `tanks`) the tanks standing at its place; `ppl` crew members
 // there without their tank; `st` a tank's state from then on (down, stuck, swap, ok). Tanks drive along
-// static/data/pluga-53-legs.json (roads, an assumption) so they reach each place at the event's time.
+// server/private/pluga-53-legs.json (roads, an assumption) so they reach each place at the event's time.
 // Never in an embed. Nothing is sent anywhere.
 import { $ } from "./util.js";
 import { touch } from "./state.js";
@@ -35,9 +35,9 @@ const CLOSE = new Set(["בארי", "שדרות וכפר עזה"]);   // scenes i
 const SUNSET = 17 * 60 + 55, SUNRISE = 6 * 60 + 20;
 
 let map, pad = (x) => x, fold = null, active = false, data = null, loading = null;
-let ev = [], tanks = {}, tab = "s", picked = new Set(), si = -1, t = 0, t0 = 0, t1 = 0, zoomDay = 0;
+let ev = [], tanks = {}, tab = "t", picked = new Set(), si = -1, t = 0, t0 = 0, t1 = 0, zoomDay = 0;
 let playing = false, timer = 0, raf = 0, last = 0, tspeed = 2, speed = 2, wantStop = null, wantT = null, cardId = null;
-let NAMES = true, tok = 0, anim = 0, shownK = -1, lastIdx = -2, holdUntil = 0;
+let NAMES = true, run = 0, tok = 0, anim = 0, shownK = -1, lastIdx = -2, holdUntil = 0;
 let legs = {};          // "<place>><place>": the road between them, an assumption (the debrief names places only)
 let tracks = {};        // tank -> [{k, place, ll}] its places in time order (from `at`)
 let routes = {};        // "<a>><b>" -> {c: coords, d: cumulative metres}
@@ -65,9 +65,10 @@ const areaOf = (place) => (AREAS.find(([re]) => re.test(place)) || [0, ""])[1];
 
 function load() {
   if (!loading) loading = Promise.all([
-    fetch("/static/data/pluga-53.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+    // behind sign-in: only the people in P53_EMAILS get the data (app.py /p53, /api/p53/*)
+    fetch("/api/p53/data", { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
     // road routes between a tank's places (pipeline/32_p53_legs.py); straight lines without them
-    fetch("/static/data/pluga-53-legs.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+    fetch("/api/p53/legs", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
   ]).then(([d, lg]) => {
     data = d; legs = lg;
     NAMES = d.names !== false;
@@ -136,13 +137,20 @@ export function init(m, o = {}) {
 export async function activate() {
   active = true;
   status("טוען...");
-  try { await load(); } catch { status("לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר."); return; }
+  try { await load(); } catch (e) {
+    loading = null;
+    if (e.message === "401") {
+      $("p53-st").innerHTML = 'הכלי פתוח רק למורשים, אחרי כניסה. <a href="/p53">כניסה</a>';
+      return;
+    }
+    status("לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר."); return;
+  }
   if (!active) return;
   status("");
   chips(); about(); addLayers();
   setTab(tab, true);
   if (wantStop != null) { const i = wantStop; wantStop = null; goStop(Math.min(i, tour.L.length - 1), { quick: true }); }
-  else if (tab === "s" && si < 0) overview();
+  else if (tab === "s" ? si < 0 : wantT == null) overview();
   if (wantT != null && tab === "t") { const k = wantT; wantT = null; seek(k, true); }
   if (phone.matches) requestAnimationFrame(foldBar);
 }
@@ -612,14 +620,15 @@ async function tourPlay() {
   $("p53-card").classList.remove("p53-end");
   if (si >= tour.L.length - 1) si = -1;
   playing = true; marks(); status(""); foldBar();
-  const my = ++tok;
-  while (playing && my === tok) {
+  // `run` is this play's own count (stop() ends it); `tok` changes with every goStop, so it cannot tell
+  // the loop to end (it did, and the tour stopped after one event: Guy, 2026-12-22)
+  const my = ++run;
+  while (playing && my === run) {
     if (si >= tour.L.length - 1) { stop(); tourEnd(); return; }
-    const ok = await goStop(si + 1);
-    if (!ok || !playing) return;
-    const my2 = tok, e = tour.L[si];
+    await goStop(si + 1);
+    if (!playing || my !== run) return;
+    const e = tour.L[si];
     await sleep(DWELL[tspeed] + Math.min(6000, (e.x || "").length * 12));
-    if (my2 !== tok) return;
   }
 }
 // the end of the tour: every way, a summary and where to go next
@@ -635,7 +644,7 @@ function tourEnd() {
   bar(t1);
 }
 function stop() {
-  playing = false; tok++;
+  playing = false; tok++; run++;
   clearTimeout(timer); cancelAnimationFrame(raf);
   if ($("p53-tplay")) marks();
 }
@@ -827,14 +836,15 @@ export function getState() {
   const o = {};
   if (picked.size) o.f = [...picked].join("_");
   if (zoomDay) o.z = zoomDay;
-  if (tab === "t") { o.md = "t"; if (data && t !== t0) o.t = Math.round(t); if (speed !== 2) o.sp = speed; }
-  else { if (si >= 0) o.s = si; if (tspeed !== 2) o.tsp = tspeed; }
+  if (tab === "t") { if (data && t !== t0) o.t = Math.round(t); if (speed !== 2) o.sp = speed; }
+  else { o.md = "s"; if (si >= 0) o.s = si; if (tspeed !== 2) o.tsp = tspeed; }
   return Object.keys(o).length ? o : null;
 }
 export async function setState(o) {
   try { await load(); } catch { return; }
   if (o.f != null) picked = new Set(String(o.f).split("_").filter((k) => tanks[k]));
-  tab = o.md === "t" ? "t" : "s";
+  // the timeline is the default (Guy, 2026-12-22); older links (md:t for the timeline, s alone for the tour) still open as they did
+  tab = o.md === "s" || (o.md == null && o.s != null) ? "s" : "t";
   if (o.z && DAYS[o.z]) zoomDay = +o.z;
   if (o.sp && SPEEDS[o.sp]) speed = +o.sp;
   if (o.tsp && DWELL[o.tsp]) tspeed = +o.tsp;

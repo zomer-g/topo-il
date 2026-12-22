@@ -265,9 +265,8 @@ export const PROFILES = {
   war: {
     page: "/ironswords",
     name: "חרבות ברזל",
-    // the October 7 database (unofficial, shown with its owners' approval): tool and layer;
-    // company A of battalion 53 from its own debrief (p53)
-    tools: ["oct7", "p53"],
+    // the October 7 database (unofficial, shown with its owners' approval): tool and layer
+    tools: ["oct7"],
     layers: [["ly-o7", "מאגר 7 באוקטובר"]],
     sets: [
       { name: "המאגר על צילום אוויר", q: "b=sat&o7l=on:1", title: "המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, על צילום אוויר. מקור לא רשמי: oct7database.com, באישור המאגר" },

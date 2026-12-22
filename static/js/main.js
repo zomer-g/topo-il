@@ -53,6 +53,8 @@ const ISRAEL = [[33.6, 29.3], [36.3, 33.5]];
 // the map in another site's iframe (/embed, static/js/embed.js): no Esri photo at all,
 // not even under the 2015 photo, and the credits never fold
 const EMBED = !!window.TOPO_EMBED;
+// company A of battalion 53: only after the /p53 sign-in, which sets this cookie (the data is checked on the server)
+const P53 = !EMBED && /(?:^|;\s*)omap_p53=1/.test(document.cookie);
 // Credits. Esri asks for "Powered by Esri" plus the service's own source line,
 // read from the service since it changes (Nominatim's OSM credit is in search.js).
 // The map does not wait for it (it took 0.2 to 0.5 s, up to its 3 s timeout, before the
@@ -611,7 +613,7 @@ $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
 
 // ---------- modes ----------
-const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim, flt: air.tool, ...(EMBED ? {} : { crime, rulings, oct7, p53 }) };
+const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim, flt: air.tool, ...(EMBED ? {} : { crime, rulings, oct7 }), ...(P53 ? { p53 } : {}) };
 // Real estate, building heights and aircraft now are layers, not modes (docs/ux-research.md phase 3):
 // a toggle in the layers panel turns them on in any mode, their settings sit under the
 // toggle, and in explore a click adds their card under the point's card.
@@ -1236,7 +1238,8 @@ if (EMBED) document.querySelector(".tl-item[data-mode='rulings']")?.remove(); el
 if (EMBED) { document.querySelector(".tl-item[data-mode='oct7']")?.remove(); $("lg-war").remove(); }
 else { oct7.init(map, { pad: freePadding, fold: sheetMin, setMode }); oct7.layerInit(map, { addLayerIds: layerpanel.addLayerIds }); }
 // the company debrief "קרבות בלימה" (פלוגה א', גדוד 53): never in an embed, in no profile
-if (EMBED) document.querySelector(".tl-item[data-mode='p53']")?.remove(); else p53.init(map, { pad: freePadding, fold: sheetMin });
+if (!P53) { document.querySelector(".tl-item[data-mode='p53']")?.remove(); document.querySelector("section[data-panel='p53']")?.remove(); }
+else p53.init(map, { pad: freePadding, fold: sheetMin });
 buildings.init(map);
 numedit.init();
 mousemode.init(map);

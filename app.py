@@ -81,7 +81,7 @@ _O7 = ("m=oct7", "oct7database", "מאגר 7 באוקטובר במפה | מפה 
        "איפה נרצחו, נפלו ונחטפו אנשים מאז 7 באוקטובר 2023: סיור באתרים של הימים הראשונים וציר זמן של כל המלחמה, לפי oct7database.com (מקור לא רשמי, באישור המאגר).")
 # path -> (query of the map; the page's own name, for its address and preview image static/og/<name>.jpg; title; description)
 SHORT = {"/oct7database": _O7, "/oct7database/": _O7, "/oct7": _O7, "/oct7/": _O7}
-PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS, *SHORT}
+PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS, *SHORT, "/p53"}
 
 
 @app.middleware("http")
@@ -441,6 +441,51 @@ for _p in SHORT:
     app.add_api_route(_p, _short, methods=["GET", "HEAD"], include_in_schema=False)
 
 
+# Company A of battalion 53 (static/js/pluga53.js): not ready for the public (Guy, 2026-12-22), so only the
+# people in P53_EMAILS (and ASK_ADMINS) see it, after xhostd's sign-in. /p53 is the entry link: it signs in,
+# checks the list, sets the hint cookie omap_p53 (the map shows the tool only with it) and opens the tool. The
+# data itself (server/private/pluga-53*.json, never under static/) is served only to a listed, signed-in person.
+P53_COOKIE = "omap_p53"
+P53_FILES = {"data": "pluga-53.json", "legs": "pluga-53-legs.json"}
+
+
+def _p53_list():
+    raw = (os.environ.get("P53_EMAILS", "") + " " + os.environ.get("ASK_ADMINS", "")).lower().replace(",", " ")
+    return {x for x in raw.split() if "@" in x}
+
+
+def _p53_user(request):
+    u = xauth.user(request)      # denied there means not allowed to analyse, which does not matter here
+    return u if u and u["email"] in _p53_list() else None
+
+
+@app.get("/p53")
+def p53_entry(request: Request):
+    u = xauth.user(request)
+    if not u:
+        return RedirectResponse(xauth.login_url("/p53"), status_code=303, headers=NOSTORE)
+    if u["email"] not in _p53_list():
+        r = HTMLResponse(mcp.page("אין הרשאה", "<h1>אין הרשאה לכלי הזה</h1><p>הכלי עדיין בעבודה ופתוח רק לרשימת אנשים מצומצמת, "
+                                  f"והכתובת שבה נכנסתם לא ברשימה. <a href=\"{escape(xauth.logout_url('/p53'), quote=True)}\">כניסה בחשבון אחר</a> "
+                                  "או <a href=\"/\">חזרה למפה</a>.</p>"), status_code=403, headers=NOSTORE)
+        r.delete_cookie(P53_COOKIE, path="/")
+        return r
+    r = RedirectResponse("/?m=p53", status_code=303, headers=NOSTORE)
+    r.set_cookie(P53_COOKIE, "1", max_age=90 * 86400, samesite="lax", path="/",
+                 secure=request.url.scheme == "https" or bool(os.environ.get("XHOSTD_HOSTNAME")))
+    return r
+
+
+@app.get("/api/p53/{what}")
+def p53_data(what: str, request: Request):
+    if what not in P53_FILES:
+        raise HTTPException(404)
+    if not _p53_user(request):
+        return JSONResponse({"error": "sign_in", "login": "/p53"}, status_code=401, headers=NOSTORE)
+    return FileResponse(os.path.join(os.path.dirname(os.path.abspath(__file__)), "server", "private", P53_FILES[what]),
+                        media_type="application/json", headers={"Cache-Control": "private, no-cache"})
+
+
 @app.get("/about")
 def about():
     return FileResponse(os.path.join(BASE, "static", "about.html"), headers={"Cache-Control": "no-cache"})
@@ -476,7 +521,7 @@ def robots():
     body = ("User-agent: *\n"
             "Disallow: /api/\nDisallow: /dem/\nDisallow: /ortho/\nDisallow: /trails/\n"
             "Disallow: /radar/\nDisallow: /download/\nDisallow: /tiles/\nDisallow: /upload/\n"
-            "Disallow: /embed\nDisallow: /analysis\nDisallow: /mcp\n")
+            "Disallow: /embed\nDisallow: /analysis\nDisallow: /mcp\nDisallow: /p53\n")
     return Response(content=body, media_type="text/plain", headers={"Cache-Control": "public, max-age=86400"})
 
 
