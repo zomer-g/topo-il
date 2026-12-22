@@ -77,7 +77,10 @@ async def static_revalidate(request, call_next):
 CANONICAL = os.environ.get("CANONICAL_HOST", "omap.org.il")
 OLD_HOSTS = {h.strip() for h in os.environ.get("REDIRECT_HOSTS", "topo-il-zomerg.xhostd.app,www.omap.org.il").split(",") if h.strip()}
 # short addresses that open a tool on the map (Guy, 2026-12-22: omap.org.il/oct7database)
-SHORT = {"/oct7database": "m=oct7", "/oct7database/": "m=oct7", "/oct7": "m=oct7", "/oct7/": "m=oct7"}
+_O7 = ("m=oct7", "oct7database", "מאגר 7 באוקטובר במפה | מפה לעם",
+       "איפה נרצחו, נפלו ונחטפו אנשים מאז 7 באוקטובר 2023: סיור באתרים של הימים הראשונים וציר זמן של כל המלחמה, לפי oct7database.com (מקור לא רשמי, באישור המאגר).")
+# path -> (query of the map; the page's own name, for its address and preview image static/og/<name>.jpg; title; description)
+SHORT = {"/oct7database": _O7, "/oct7database/": _O7, "/oct7": _O7, "/oct7/": _O7}
 PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS, *SHORT}
 
 
@@ -399,11 +402,39 @@ def embed_stats(request: Request):
 
 
 def _short(request: Request):
-    """A short address: the map with its tool open; any query of its own goes along."""
-    q = SHORT[request.url.path]
+    """A short address: a page with its own link preview (WhatsApp and the like read the og tags and run no
+    script) that moves the browser on to the map with its tool open; any query of its own goes along."""
+    q, name, title, desc = SHORT[request.url.path]
     if request.url.query:
         q += "&" + request.url.query
-    return RedirectResponse("/?" + q, status_code=302, headers={"Cache-Control": "no-cache"})
+    to = "/?" + q
+    url = f"https://{CANONICAL}/{name}"
+    img = f"https://{CANONICAL}/static/og/{name}.jpg"
+    t, d = escape(title), escape(desc)
+    js = json.dumps(to).replace("<", "\\u003c")
+    page = f"""<!doctype html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8">
+<title>{t}</title>
+<meta name="description" content="{d}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="canonical" href="{url}">
+<meta property="og:site_name" content="מפה לעם">
+<meta property="og:title" content="{t}">
+<meta property="og:description" content="{d}">
+<meta property="og:locale" content="he_IL">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{url}">
+<meta property="og:image" content="{img}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{t}">
+<meta name="twitter:description" content="{d}">
+<meta name="twitter:image" content="{img}">
+<script>location.replace({js});</script>
+</head><body style="font-family:sans-serif"><p><a href="{escape(to)}">{t}</a></p></body></html>"""
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
 for _p in SHORT:

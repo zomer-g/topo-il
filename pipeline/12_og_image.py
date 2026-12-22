@@ -32,6 +32,7 @@ URL = "omap.org.il"
 # the lines (they are reversed for Pillow), centres where the page's area reads well (the map shows about
 # 0.4 degrees west of the centre; the panel covers the east).
 PAGES = {
+    "oct7database": ((34.85, 31.42), "מאגר 7 באוקטובר", ["סיור באתרים של הימים הראשונים", "וציר זמן של כל המלחמה"]),   # a short address, app.py SHORT
     "ride":   ((35.30, 31.78), "לרוכבי אופניים", ["מסלולים עם מעט עליות,", "פרופיל גובה וקובצי מסלול"]),
     "trees":  ((35.24, 32.70), "לעצים ויער", ["עצי מורשת, שמורות יער", "וצמחייה מהלוויין"]),
     "farm":   ((35.52, 32.58), "לחקלאים", ["חלקות, גידולים ומצבם מהלוויין,", "קרקעות, ניקוז ושיפוע"]),
