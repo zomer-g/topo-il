@@ -26,6 +26,11 @@ const AG_COLORS = [
   ["ירקות בכיסוי", "#4fc3f7"], ["מטעים והדרים בכיסוי", "#0277bd"], ["פרחים", "#e91e63"],
   ["לא מעובד", "#9e9e9e"], ["שונות", "#8d6e63"],
 ];
+// Finer cells and less thinning as one zooms in ([from map zoom, cell zoom, thin]): one z8 cell
+// thinned to its 768th is about 170 m, so narrow soils along streams turned into spikes and
+// neighbours, thinned each on its own, overlapped (Guy, 2026-12-22, Jezreel valley vs GovMap).
+// About a screen pixel or less at every zoom: z10 cells 1/1024 (about 32 m), z12 cells (8 m).
+const DETAIL = [[10, 10, 1024], [12, 12, 1024]];
 const SOIL_COLORS = [
   ["טרה רוסות רנדזינות חומות ורנדזינות בה", "#a1452b"], ["קרקעות רג ואלוביום מדברי גס", "#e0c48a"], ["גרומוסולים", "#4e342e"],
   ["מחשופי סלע וליתוסולים מדבריים", "#bcaaa4"], ["רנדזינות חומות ובהירות", "#c8a27a"], ["קרקעות חמרה", "#e57373"],
@@ -53,13 +58,13 @@ const match = (prop, pairs, other) => ["match", ["get", prop], ...pairs.flat(), 
 const LAYERS = [
   // 10,468 polygons. A z8 cell is about 300 KB gzipped and 3 s, a z7 cell about 14 s, and the
   // lighter IsraelSoilTaxonomySubOrder service has the same 10,468 polygons, so: z8 cells from z8.
-  { id: "tx", name: "טקסונומיית קרקעות", svc: "IsraelSoilTaxonomy", tz: 8, minz: 8, kind: "fill", thin: 768,
+  { id: "tx", name: "טקסונומיית קרקעות", svc: "IsraelSoilTaxonomy", tz: 8, minz: 8, kind: "fill", thin: 768, lv: DETAIL,
     color: match("OrderHeb", ORDER_COLORS.map(([n, c]) => [n, c]), "#cfd8dc"), op: 0.45,
     title: "SoilDescHeb", fields: [["OrderHeb", "סדר"], ["SuborderHeb", "תת-סדר"], ["GreatGroupHeb", "קבוצה גדולה"],
       ["SoilAssoHeb", "חבורת קרקע"], ["SoilAssoSymHeb", "סמל החבורה"], ["SoilTypeHeb", "טיפוס קרקע"], ["SMR_Heb", "משטר לחות הקרקע"]],
     legend: ORDER_COLORS.map(([n, c, d]) => [`${n}: ${d}`, c]),
     link: [TAXONOMY_PAGE, "טקסונומיית קרקעות ישראל: הסבר והורדה באתר המשרד"] },
-  { id: "sl", name: "חבורות קרקע (מפה היסטורית, דן וראז 1970)", svc: "SoilGroups_1_250_000", tz: 8, minz: 8, kind: "fill", thin: 768,
+  { id: "sl", name: "חבורות קרקע (מפה היסטורית, דן וראז 1970)", svc: "SoilGroups_1_250_000", tz: 8, minz: 8, kind: "fill", thin: 768, lv: DETAIL,
     color: match("HK_GeneralDescription", SOIL_COLORS, "#cfd8dc"), op: 0.45,
     title: "HK_Description", fields: [["HK_GeneralDescription", "קבוצה"], ["HK_Type", "סמל"]],
     legend: SOIL_COLORS.slice(0, 8) },
@@ -108,7 +113,9 @@ const x2lng = (x, z) => x / 2 ** z * 360 - 180;
 const y2lat = (y, z) => { const n = Math.PI - 2 * Math.PI * y / 2 ** z; return 180 / Math.PI * Math.atan(Math.sinh(n)); };
 function wanted(L) {
   if (map.getZoom() < L.minz) return [];
-  const b = map.getBounds(), z = L.tz;
+  const b = map.getBounds(), mz = map.getZoom();
+  let z = L.tz;
+  for (const [from, cz] of L.lv || []) if (mz >= from) z = cz;
   // in a tilted view the bounds reach the horizon: keep the cells nearest the centre
   const x0 = lng2x(Math.max(b.getWest(), 33.5), z), x1 = lng2x(Math.min(b.getEast(), 36.5), z);
   const y0 = lat2y(Math.min(b.getNorth(), 33.6), z), y1 = lat2y(Math.max(b.getSouth(), 29.3), z);
@@ -116,6 +123,10 @@ function wanted(L) {
   const out = [];
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push([x, y, (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2]);
   return out.sort((a, b) => a[2] - b[2]).slice(0, MAX_CELLS).map(([x, y]) => `${L.id}/${z}/${x}/${y}`);
+}
+function thinAt(L, z) {
+  const d = (L.lv || []).find((v) => v[1] === z);
+  return d ? d[2] : L.thin || 2048;
 }
 function cellUrl(L, z, x, y, offset) {
   const w = x2lng(x, z), e = x2lng(x + 1, z), n = y2lat(y, z), s = y2lat(y + 1, z);
@@ -125,7 +136,7 @@ function cellUrl(L, z, x, y, offset) {
     outSR: "4326", f: "geojson", orderByFields: "OBJECTID",
     resultOffset: String(offset),
   });
-  if (L.kind !== "point") { p.set("maxAllowableOffset", String((e - w) / (L.thin || 2048))); p.set("geometryPrecision", "6"); }
+  if (L.kind !== "point") { p.set("maxAllowableOffset", String((e - w) / thinAt(L, z))); p.set("geometryPrecision", "6"); }
   return `${SVC}${encodeURIComponent(L.svc)}/FeatureServer/0/query?${p}`;
 }
 async function fetchCell(key) {
