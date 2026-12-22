@@ -279,7 +279,7 @@ export function openGroupOf(id) { const i = $(id); if (i) { const g = i.closest(
 // ---------- saved layer sets (Gaia's "map packs"): per viewer, in this browser ----------
 // A set keeps the link keys that describe the map's look, not the place or the mode;
 // choosing one rewrites those keys in the link and reloads, since the link holds the view.
-const SET_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "realestate", "buildings", "wf", "aq"];
+const SET_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "realestate", "buildings", "wf", "aq", "o7l"];
 const SETS = "topo-layer-sets";
 function setsGet() { try { return JSON.parse(localStorage.getItem(SETS)) || []; } catch { return []; } }
 function setsPut(a) { try { localStorage.setItem(SETS, JSON.stringify(a)); } catch {} drawSets(); }

@@ -262,6 +262,16 @@ export const PROFILES = {
       { name: "עומס חום", q: "b=streets&ov=i:append_climate_risks_layer_16eb4d35_8a368bc4.append_climate_risks_layer_084db05d_2ed35d0b.append_climate_risks_layer_a6a7f307_d27917bc", title: "עומס החום הממוצע בכל אזור סטטיסטי, ופגיעות המבוגרים והילדים הקטנים לעומס חום" },
     ],
   },
+  war: {
+    page: "/ironswords",
+    name: "חרבות ברזל",
+    // the October 7 database (unofficial, shown with its owners' approval): tool and layer
+    tools: ["oct7"],
+    layers: [["ly-o7", "מאגר 7 באוקטובר"]],
+    sets: [
+      { name: "המאגר על צילום אוויר", q: "b=sat&o7l=on:1", title: "המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, על צילום אוויר. מקור לא רשמי: oct7database.com, באישור המאגר" },
+    ],
+  },
 };
 
 let cur = "";
@@ -386,7 +396,7 @@ function layersSync() {
 }
 // the subject group (static/index.html, .ly-grp) a profile's OVER layers join
 const OV_GROUP = { ride: "hike", hike: "hike", tree: "agri", agri: "agri", hydro: "water", plan: "city", edu: "city",
-  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci" };
+  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci", war: "war" };
 // a toggle moves with what follows it up to the next toggle (its option block, notes)
 const unit = (lab) => {
   const u = [lab];
@@ -494,7 +504,7 @@ function setChip(name, title, q, cls) {
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l"];
 function applyStart(q) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);

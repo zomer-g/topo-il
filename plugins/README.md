@@ -60,7 +60,7 @@
 | `embed` | | `true` כדי להופיע גם במפות מוטמעות (ראו למעלה). |
 | `updated` | | תאריך הנתונים, `YYYY-MM` או `YYYY-MM-DD`. |
 | `group` | | הנושא בחלונית השכבות שהתוסף יופיע תחתיו: terrain (שטח ותבליט), hike (טיולים ורכיבה), live (מזג אוויר ועכשיו), city (עיר, בנייה ונדל"ן), agri (חקלאות, יער וקרקע), water (מים וניקוז), sat (צילומי לוויין), law (משפט ופסיקה), sci (מדע וסביבה). בלי השדה: מדע וסביבה. |
-| `profiles` | | תחומים שהתוסף יופיע אצלם ב"השכבות שלכם": ride, tree, agri, hydro, hike, plan, edu, geo, eco, avi, law, welfare, env. |
+| `profiles` | | תחומים שהתוסף יופיע אצלם ב"השכבות שלכם": ride, tree, agri, hydro, hike, plan, edu, geo, eco, avi, law, welfare, env, war. |
 | `data` | כן | `type`; `url` (תבנית אריחים, או קובץ); ולפי הצורך `minzoom`, `maxzoom`, `bounds` [מערב, דרום, מזרח, צפון], `tile_size` (256 או 512, ב-raster), `source_layer` (ב-vector). |
 | `layers` | | שכבות MapLibre בלי `id` ובלי `source`. ב-raster אפשר לוותר: תצויר שכבה אחת. |
 | `legend` | | עד 20 שורות `{color, label, kind}`, כש-kind הוא fill, line או circle. |

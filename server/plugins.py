@@ -45,7 +45,7 @@ TOP_KEYS = {"id", "name", "description", "tags", "author", "source", "license", 
 # a number rounded to 0-2 decimals
 FORMATS = {"date", "datetime", "round0", "round1", "round2"}
 GROUPS = {"terrain", "hike", "live", "city", "agri", "water", "sat", "law", "sci"}   # the layers pane subject a plugin sits under
-PROFILES = {"ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco", "avi", "law", "welfare", "env"}
+PROFILES = {"ride", "tree", "agri", "hydro", "hike", "plan", "edu", "geo", "eco", "avi", "law", "welfare", "env", "war"}
 SECRET = re.compile(r"[?&](key|apikey|api_key|token|access_token|secret|sig|signature)=", re.I)
 
 
