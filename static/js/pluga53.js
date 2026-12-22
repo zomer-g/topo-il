@@ -16,7 +16,7 @@ const FONT = ["Noto Sans Regular"];
 const PSRC = "x-p53-path", ESRC = "x-p53-ev", TSRC = "x-p53-tk", CSRC = "x-p53-cur", MSRC = "x-p53-ppl";
 const LAYERS = ["x-p53-lbl", "x-p53-pplt", "x-p53-ppli", "x-p53-tkn", "x-p53-tkc", "x-p53-ring", "x-p53-evc", "x-p53-path"];
 const DWELL = { 1: 13000, 2: 8000, 3: 4500 };      // ms an event in the tour, after the camera has landed
-const HOLD = { 1: 6000, 2: 4000, 3: 2200 };        // ms the timeline stops on a new event while playing
+const HOLD = { 1: 3500, 2: 2500, 3: 1500 };        // ms the timeline slows to a crawl on a new event while playing
 const SPEEDS = { 1: 5, 2: 15, 3: 60 };             // minutes of the day a second in the timeline
 const KMH = 20;                                    // a tank's assumed speed between two places
 const DAYS = { 7: "שבת, 7 באוקטובר", 8: "ראשון, 8 באוקטובר", 9: "שני, 9 באוקטובר" };
@@ -792,7 +792,8 @@ function list(past) {
   const n = past.length, all = ev.filter(visible).length;
   $("p53-n").textContent = `${n} מתוך ${all} אירועים עד השעה הזו. השעות משוערות.`;
 }
-// play: the clock runs (quiet hours four times as fast) and stops a moment on every new event
+// play: the clock runs (quiet hours four times as fast) and slows to a minute a second for a moment on
+// every new event, so the card can be read, but it never stops (Guy, 2026-12-22: it kept getting stuck)
 function timePlay() {
   if (playing) return;
   if (t >= t1) t = t0;
@@ -800,16 +801,15 @@ function timePlay() {
   const step = (now) => {
     if (!playing) return;
     const dt = Math.min(0.25, (now - last) / 1000); last = now;
-    if (now < holdUntil) { raf = requestAnimationFrame(step); return; }
     const next = ev.find((e) => e.k > t && visible(e));
-    const fast = !next || next.k - t > 120 ? 4 : 1;
-    let k = t + dt * SPEEDS[speed] * fast;
+    const rate = now < holdUntil ? 1 : SPEEDS[speed] * (!next || next.k - t > 120 ? 4 : 1);
+    let k = t + dt * rate;
     if (next && k >= next.k) k = next.k;           // never skip past an event
     const cur = seek(k);
     if (cur) {
       showCard(cur);
       if (cur.ll && !inView(cur.ll)) map.easeTo({ center: cur.ll, padding: padding(), duration: 900 });
-      holdUntil = now + HOLD[speed] + Math.min(3000, (cur.x || "").length * 6);
+      holdUntil = now + HOLD[speed] + Math.min(1500, (cur.x || "").length * 3);
     }
     if (t >= t1) { stop(); seek(t1); return; }
     raf = requestAnimationFrame(step);
