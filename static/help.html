@@ -630,5 +630,38 @@
 </main>
 
 <footer><a href="#dem">מודל הגבהים</a> · <a href="#sources">מקורות</a> · <a href="/about">אודות, פרטיות ונגישות</a> · <a href="/feedback">פידבק משתמשים</a> · <a href="/">חזרה למפה</a> · <a href="https://xhostd.com" target="_blank" rel="noopener">מתארח בגאווה ב-xhostd ↗</a></footer>
+<script>
+// A link from outside (omap.org.il/help#soil) lands on its section's heading.
+// The browser scrolls to the anchor before Rubik arrives (font-display:swap),
+// and the swap changes the height of every section above, so the page could
+// stop a few hundred pixels low, at the section's bottom. Land again once
+// fonts and the page are ready, without smooth scrolling, unless the reader
+// has scrolled.
+(function () {
+  var id = decodeURIComponent(location.hash.slice(1));
+  if (!id || !document.getElementById(id)) return;
+  // On a reload or Back the browser restores the old offset, also before the
+  // swap, and lands short of it the same way. Correct that only when the
+  // reader was at the section; a reader who had scrolled far away keeps
+  // their own place.
+  var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+  var restored = nav && (nav.type === "reload" || nav.type === "back_forward");
+  var moved = false;
+  ["wheel", "touchstart", "keydown", "mousedown"].forEach(function (e) {
+    addEventListener(e, function () { moved = true; }, { once: true, passive: true });
+  });
+  function land() {
+    var el = document.getElementById(id);
+    if (moved || !el) return;
+    if (restored && Math.abs(el.getBoundingClientRect().top) > innerHeight) return;
+    var html = document.documentElement, prev = html.style.scrollBehavior;
+    html.style.scrollBehavior = "auto";
+    el.scrollIntoView({ block: "start" });
+    html.style.scrollBehavior = prev;
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(land);
+  addEventListener("load", function () { land(); setTimeout(land, 300); });
+})();
+</script>
 </body>
 </html>
