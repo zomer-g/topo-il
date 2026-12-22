@@ -475,6 +475,7 @@
     <h3 class="sub">מלחמה וזיכרון</h3>
     <div class="tl-grid">
       <button class="tl-item" data-mode="oct7" title="מאגר 7 באוקטובר ומלחמת חרבות ברזל: מקומות שבהם נרצחו, נפלו או נחטפו, חיפוש לפי שם או מקום, סינון וציר זמן של כל המלחמה. מקור לא רשמי: oct7database.com, מאגר מתנדבים, באישור המאגר"><svg viewBox="0 0 24 24"><path d="M12 21c4-3 7-6.5 7-11a7 7 0 0 0-14 0c0 4.5 3 8 7 11z"/><path d="M12 6.5c-.5 1.5-2 2-2 3.5a2 2 0 0 0 4 0c0-1.5-1.5-2-2-3.5z"/></svg>מאגר 7 באוקטובר</button>
+      <button class="tl-item" data-mode="p53" title="קרבות בלימה: פלוגה א' של גדוד 53 (חטיבה 188) ב-7 עד 9 באוקטובר 2023, טנק אחר טנק, לפי תחקיר הפלוגה. סיור בתחנות וציר זמן לפי שעות, חיפוש לפי שם, טנק או מקום"><svg viewBox="0 0 24 24"><path d="M3 16h18l-2 4H5z"/><path d="M6 16v-3h10v3"/><path d="M9 13v-2h5l6-2"/></svg>קרבות בלימה, פלוגה א'</button>
     </div>
     <h3 class="sub">עיר ונדל"ן</h3>
     <div class="tl-grid">
@@ -831,6 +832,47 @@
       <p class="fine">המקור: <a href="https://www.oct7database.com" target="_blank" rel="noopener">oct7database.com</a>, מאגר שהקימו ומתחזקים מתנדבים אזרחיים (ד"ר יובל הרפז ושותפים). הוא מבוסס על הצלבה של מידע רשמי, תחקירים תקשורתיים, עדויות, משפחות וגיאולוקציה של פרסומים גלויים. זה לא מקור רשמי, והוא מוצג כאן באישור המאגר. תיקונים ותוספות: <a href="mailto:info@oct7database.com">info@oct7database.com</a>.</p>
       <p class="fine">הנקודה היא המקום שבו האדם נפגע או נחטף, לא בהכרח המקום שבו נקבע מותו. חלק מהמיקומים מקורבים. בבתים ביישובי העוטף מוצגת השכונה בלבד, וחלק מהאנשים מוצגים במקבץ אזורי (למשל מתחם הנובה), כפי שהמאגר עצמו מציג אותם. כמה אנשים שהמאגר לא איתר את מקומם אינם במפה.</p>
       <p class="fine">לא מוצגים תמונות, קשרי משפחה והערות על השבי. הנתונים נקראים מהמאגר ומתעדכנים כאן בערך פעם בחודש, ולכן ייתכן פער מהמאגר עצמו.</p>
+    </details>
+  </section>
+
+  <section data-panel="p53" hidden>
+    <h2>קרבות בלימה: פלוגה א', גדוד 53</h2>
+    <p class="o7-ctx" id="p53-sub"></p>
+    <p class="fine o7-srcl">לפי תחקיר הפלוגה, מתוך הסיפורים של אנשי הצוותים. <button type="button" class="linkbtn" id="p53-about-go">על התחקיר</button></p>
+    <p class="p53-warn" id="p53-warn">כל השעות והמקומות הם הערכות גסות מתוך עדויות שנאספו מאנשי הפלוגה, ולא נתונים של גורם מוסמך.</p>
+    <p class="fine" id="p53-st" role="status"></p>
+    <input type="search" id="p53-q" class="p53-q" placeholder="חיפוש לפי שם, טנק או מקום" aria-label="חיפוש בתחקיר לפי שם, טנק או מקום" autocomplete="off">
+    <div id="p53-res" aria-live="polite"></div>
+    <div class="seg o7-tabs" id="p53-tab" role="tablist"><button type="button" data-tab="s" role="tab">סיור בתחנות</button><button type="button" data-tab="t" role="tab">ציר זמן לפי שעות</button></div>
+    <div class="chips o7-chips p53-tk" id="p53-tk" aria-label="סינון לפי טנק"></div>
+    <div id="p53-crew" class="p53-crew" hidden></div>
+    <div id="p53-tour">
+      <div class="o7-bar">
+        <div class="rt-now"><b id="p53-stop">-</b></div>
+        <div class="actions rt-play"><button type="button" class="btn ghost" id="p53-tback" aria-label="התחנה הקודמת">◀</button><button type="button" class="btn" id="p53-tplay" aria-pressed="false">הפעלת הסיור</button><button type="button" class="btn ghost" id="p53-tfwd" aria-label="התחנה הבאה">▶</button></div>
+      </div>
+      <input type="range" id="p53-ts" min="0" max="1" step="1" value="0" aria-label="תחנה בסיור">
+      <div class="seg small" id="p53-tsp"><button type="button" data-tsp="1">לאט</button><button type="button" data-tsp="2" class="on">רגיל</button><button type="button" data-tsp="3">מהר</button></div>
+    </div>
+    <div id="p53-time" hidden>
+      <div class="o7-bar">
+        <div class="o7-now"><b id="p53-now">-</b></div>
+        <p class="fine p53-tnote">השעה משוערת בלבד.</p>
+        <p class="fine" id="p53-n"></p>
+        <div class="actions rt-play"><button type="button" class="btn ghost" id="p53-back" aria-label="חצי שעה אחורה">◀</button><button type="button" class="btn" id="p53-play" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="p53-fwd" aria-label="חצי שעה קדימה">▶</button></div>
+      </div>
+      <input type="range" id="p53-t" min="0" max="1" step="5" value="0" aria-label="השעה">
+      <div class="seg small" id="p53-days"><button type="button" data-day="7">שבת 7.10</button><button type="button" data-day="8">ראשון 8.10</button><button type="button" data-day="9">שני 9.10</button></div>
+      <div class="seg small" id="p53-sp"><button type="button" data-sp="1">לאט</button><button type="button" data-sp="2" class="on">רגיל</button><button type="button" data-sp="3">מהר</button></div>
+      <h4 class="sub">האירועים האחרונים</h4>
+      <div id="p53-list"></div>
+    </div>
+    <div id="p53-card" class="p53-card" hidden></div>
+    <details class="about" id="p53-about"><summary>על התחקיר</summary>
+      <p class="fine">התחקיר נערך מתוך הסיפורים של אנשי פלוגה א' שהשתתפו בקרבות, רובם בטנקים יחד עם אנשים מחוץ לפלוגה. הוא מבוסס על ראיונות עם הצוותים שנערכו בינואר 2024 ועל עדויות כתובות של אנשי הצוותים.</p>
+      <p class="fine" id="p53-notes"></p>
+      <p class="fine" id="p53-names"></p>
+      <p class="fine">כל נקודה במפה היא מקום שהתחקיר מזכיר, בצבע הטנק. הקו המקווקו הוא סדר המקומות של הטנק לאורך הזמן, לא המסלול המדויק שבו נסע. העיגול עם המספר הוא המקום האחרון של הטנק לפי התחקיר, עד השעה או התחנה שמוצגת.</p>
     </details>
   </section>
 
