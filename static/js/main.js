@@ -1231,7 +1231,7 @@ if (EMBED) document.querySelector(".tl-item[data-mode='crime']")?.remove(); else
 // the rulings timeline: TAG-IT and gov.il layers, never in an embed
 if (EMBED) document.querySelector(".tl-item[data-mode='rulings']")?.remove(); else rulings.init(map, { pad: freePadding, free: freeArea });
 // oct7database (unofficial, shown with its owners' approval): never in an embed
-if (EMBED) document.querySelector(".tl-item[data-mode='oct7']")?.remove(); else oct7.init(map, { pad: freePadding });
+if (EMBED) document.querySelector(".tl-item[data-mode='oct7']")?.remove(); else oct7.init(map, { pad: freePadding, fold: sheetMin });
 buildings.init(map);
 numedit.init();
 mousemode.init(map);

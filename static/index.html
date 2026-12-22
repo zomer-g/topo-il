@@ -758,36 +758,45 @@
   <section data-panel="oct7" hidden>
     <h2>מאגר 7 באוקטובר וחרבות ברזל</h2>
     <p class="o7-note" id="o7-note"></p>
-    <p class="hint">המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, לפי המאגר. לחצו על נקודה כדי לראות מי, או חפשו לפי שם או מקום.</p>
+    <p class="hint o7-intro">המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, לפי המאגר. לחצו על נקודה כדי לראות מי, או חפשו לפי שם או מקום.</p>
     <p class="fine" id="o7-status" role="status"></p>
-    <label class="field">חיפוש לפי שם או מקום <input type="search" id="o7-q" autocomplete="off" placeholder="שם, יישוב או מקום"></label>
-    <p class="fine" id="o7-qn" role="status" aria-live="polite"></p>
-    <ul class="rt-list" id="o7-res"></ul>
-    <div id="o7-card" class="ov-pop feat-card" hidden><button class="x" id="o7-x" aria-label="סגירה"></button><div id="o7-card-body" dir="rtl"></div></div>
-    <div class="seg o7-tabs" id="o7-tab" role="tablist"><button type="button" data-tab="s" role="tab">7 עד 10 באוקטובר: סיור באתרים</button><button type="button" data-tab="t" role="tab">מ-11 באוקטובר: ציר זמן</button></div>
+    <div class="seg o7-tabs" id="o7-tab" role="tablist"><button type="button" data-tab="s" role="tab">7 עד 10 באוקטובר: סיור באתרים</button><button type="button" data-tab="t" role="tab">ציר הזמן של המלחמה</button></div>
     <div id="o7-tour">
-      <p class="fine">ארבעת הימים הראשונים, אתר אחר אתר: המצלמה עוברת מאתר לאתר ומדליקה את מי שנרצחו, נפלו או נחטפו בו. הסיור מתחיל במבט על כל האתרים, ואז עובר מהאתרים הגדולים אל הקטנים. במאגר אין שעות, ולכן הסדר לא מספר מה קרה קודם.</p>
-      <div class="rt-now"><b id="o7-stop">-</b></div>
-      <p class="fine" id="o7-tn"></p>
-      <input type="range" id="o7-ts" min="0" max="1" step="1" value="0" aria-label="אתר בסיור">
-      <div class="actions rt-play"><button type="button" class="btn ghost" id="o7-tback" aria-label="האתר הקודם">◀</button><button type="button" class="btn" id="o7-tplay" aria-pressed="false">הפעלת הסיור</button><button type="button" class="btn ghost" id="o7-tfwd" aria-label="האתר הבא">▶</button></div>
+      <div class="o7-bar">
+        <div class="rt-now"><button type="button" class="o7-stopb" id="o7-stop">-</button></div>
+        <p class="fine" id="o7-tn"></p>
+        <div class="actions rt-play"><button type="button" class="btn ghost" id="o7-tback" aria-label="התחנה הקודמת">◀</button><button type="button" class="btn" id="o7-tplay" aria-pressed="false">הפעלת הסיור</button><button type="button" class="btn ghost" id="o7-tfwd" aria-label="התחנה הבאה">▶</button></div>
+      </div>
+      <input type="range" id="o7-ts" min="0" max="1" step="1" value="0" aria-label="תחנה בסיור">
       <div class="seg small" id="o7-tsp"><button type="button" data-tsp="1">לאט</button><button type="button" data-tsp="2" class="on">רגיל</button><button type="button" data-tsp="3">מהר</button></div>
+      <p class="fine">ארבעת הימים הראשונים, תחנה אחר תחנה: יום אחר יום, ובכל יום מצפון לדרום. מקומות סמוכים של אותו אירוע (מיגוניות, צמתים) מאוחדים לתחנה אחת. במאגר אין שעות, ולכן הסדר לא מספר מה קרה קודם.</p>
+      <div id="o7-card-s"></div>
       <div id="o7-tcard" class="o7-tcard" hidden></div>
     </div>
     <div id="o7-time" hidden>
-    <p class="fine">רצועת עזה מוצגת בנפרד מישראל ומשאר הזירות, כי אלה אירועים נפרדים.</p>
-    <div class="seg" id="o7-zn"></div>
-    <h4 class="sub">פרקי המלחמה</h4>
-    <div class="chips o7-chips" id="o7-ch"></div>
-    <div class="rt-now"><b id="o7-date">-</b></div>
-    <p class="fine" id="o7-n"></p>
-    <div id="o7-hist" class="rt-hist" title="מספר ההרוגים לאורך הזמן (בסולם שורש, כי הימים הראשונים גדולים פי מאות). לחיצה עוברת לתאריך"></div>
-    <div class="rt-hlab fine"><span id="o7-h0"></span><span id="o7-h1"></span></div>
-    <input type="range" id="o7-t" min="0" max="1" step="1" value="0" aria-label="עד תאריך">
-    <div class="actions rt-play"><button type="button" class="btn ghost" id="o7-back" aria-label="אחורה">◀</button><button type="button" class="btn" id="o7-play" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="o7-fwd" aria-label="קדימה">▶</button></div>
-    <div class="seg small" id="o7-sp"><button type="button" data-sp="1">יום בשנייה</button><button type="button" data-sp="2" class="on">שבוע בשנייה</button><button type="button" data-sp="3">חודש בשנייה</button></div>
-    <div class="seg small" id="o7-b"><button type="button" data-b="d" class="on">לפי תאריך האירוע</button><button type="button" data-b="x">לפי תאריך המוות</button></div>
+      <p class="fine">עזה מוצגת בנפרד מישראל ומהזירות האחרות, כי אלה אירועים נפרדים.</p>
+      <div class="seg" id="o7-zn"></div>
+      <h4 class="sub">פרקי המלחמה</h4>
+      <div class="chips o7-chips" id="o7-ch"></div>
+      <div class="o7-bar">
+        <div class="o7-now"><b id="o7-date">-</b><span class="fine" id="o7-range"></span></div>
+        <p class="fine" id="o7-n"></p>
+        <div class="actions rt-play"><button type="button" class="btn ghost" id="o7-back" aria-label="אחורה">◀</button><button type="button" class="btn" id="o7-play" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="o7-fwd" aria-label="קדימה">▶</button></div>
+      </div>
+      <div id="o7-hist" class="rt-hist o7-hist" title="מספר ההרוגים לאורך הזמן. עמודה גבוהה מהשאר בהרבה נחתכת, והמספר שלה כתוב עליה. לחיצה עוברת לתאריך"></div>
+      <div class="o7-chap" id="o7-chap" hidden></div>
+      <div class="rt-hlab fine"><span id="o7-h0"></span><span id="o7-htip" class="o7-htip"></span><span id="o7-h1"></span></div>
+      <input type="range" id="o7-t" min="0" max="1" step="1" value="0" aria-label="עד תאריך">
+      <div class="seg small" id="o7-sp"><button type="button" data-sp="1">יום בשנייה</button><button type="button" data-sp="2" class="on">שבוע בשנייה</button><button type="button" data-sp="3">חודש בשנייה</button></div>
+      <div class="seg small" id="o7-b"><button type="button" data-b="d" class="on">לפי תאריך האירוע</button><button type="button" data-b="x">לפי תאריך המוות</button></div>
+      <div id="o7-recent" class="o7-recent" hidden></div>
+      <div id="o7-card-t"></div>
     </div>
+    <div id="o7-card" class="ov-pop feat-card" hidden><button class="x" id="o7-x" aria-label="סגירה"></button><div id="o7-card-body" dir="rtl"></div></div>
+    <h4 class="sub">חיפוש לפי שם או מקום</h4>
+    <input type="search" id="o7-q" class="o7-q" autocomplete="off" placeholder="שם, יישוב או מקום" aria-label="חיפוש לפי שם או מקום">
+    <p class="fine" id="o7-qn" role="status" aria-live="polite"></p>
+    <ul class="rt-list o7-res" id="o7-res"></ul>
     <h4 class="sub">מה מוצג</h4>
     <div class="chips o7-chips" id="o7-st"></div>
     <h4 class="sub">זירה</h4>
@@ -797,7 +806,7 @@
     <div class="actions"><button type="button" class="btn ghost" id="o7-fit">כל המוצגים במפה</button></div>
     <div class="legend o7-legend">
       <p class="o7-lnote">מקור לא רשמי (<a href="https://www.oct7database.com" target="_blank" rel="noopener">oct7database.com</a>), עלול להכיל טעויות</p>
-      <div><i class="o7-sw" style="background:#FF2A1A"></i> בציר הזמן: מי שעלה זה עתה, בצבע בוהק שדוהה אל הגוון ההיסטורי</div>
+      <div><i class="o7-sw o7-new"></i> מי שעלה זה עתה (בסיור: התחנה שמוצגת), באור רך שדועך אל הגוון ההיסטורי</div>
       <div><i class="o7-sw" style="background:#A35B54"></i> מקום רצח, נפילה או חטיפה של מי שמתו, מדויק (מספר: כמה אנשים באותה נקודה)</div>
       <div><i class="o7-sw o7-pale"></i> מקורב, שכונה או מקבץ אזורי</div>
       <div><i class="o7-sw" style="background:#6F82A6"></i> מקום חטיפה של מי ששרדו את השבי</div>

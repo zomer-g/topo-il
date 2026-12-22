@@ -1258,7 +1258,9 @@ section[data-panel=rulings] label.field{display:flex;align-items:center;gap:8px;
 .wx-leg{margin:4px 0 8px}.wx-kinds{list-style:none;margin:0;padding:0;display:grid;gap:6px}.wx-kinds li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.35;color:var(--muted)}.wx-kinds b{color:var(--fg);font-weight:600}.wx-kinds small{color:var(--muted)}.wx-k{flex:none;width:16px;height:16px;border-radius:50%;background:#aac7fd;margin-top:2px;box-sizing:border-box}.wx-k-ims{border:3px solid #1d2420}.wx-k-agro{border:3px solid #2e7d32;width:15px;height:15px}.wx-k-home{width:10px;height:10px;border:1.2px solid rgba(20,25,22,.6);margin:5px 3px 0}.wx-scale{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--muted)}.wx-scale i{flex:1;height:8px;border-radius:4px;border:1px solid var(--line)}.wx-ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);padding:0 24px}
 /* oct7database tool (oct7.js): the unofficial-source note in the panel, the legend and every card */
 .o7-note{background:#FFF4E5;border:1px solid #F0C27A;border-radius:8px;padding:6px 9px;font-size:12.5px;line-height:1.45;margin:6px 0 8px}
-.o7-chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.o7-chips button.on,section[data-panel=oct7] .seg button.on{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:none}
+.o7-chips button.on::before{content:"✓ "}.o7-chips button.zero{opacity:.45}
+section[data-panel=oct7] .seg button.on .n{color:#fff;opacity:.85}
 .o7-chips button .n{opacity:.7;font-size:11px;margin-inline-start:2px}
 .o7-chips button i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:5px;vertical-align:middle}
 .o7-legend{font-size:12.5px;margin:10px 0 4px}.o7-legend div{margin:3px 0}
@@ -1268,7 +1270,29 @@ section[data-panel=rulings] label.field{display:flex;align-items:center;gap:8px;
 .o7-area{border-radius:2px;background:rgba(194,24,91,.08);border:1.5px dashed #C2185B}
 .o7-death{background:#fff;border:2px solid #111827}
 .o7-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:5px}
-#o7-hw{fill:rgba(179,38,30,.13)}#o7-hc{fill:#111827}
+#o7-hw{fill:rgba(179,38,30,.13)}
+.o7-hist{position:relative}.o7-hist .o7-ty{stroke:#9CA3AF;stroke-width:1;vector-effect:non-scaling-stroke}.o7-hist .o7-tm{stroke:#CBD5E1;stroke-width:1;vector-effect:non-scaling-stroke}
+#o7-hc{position:absolute;top:-3px;bottom:-3px;width:3px;margin-right:-1.5px;background:#111827;border-radius:2px;pointer-events:none}
+.o7-hcut{position:absolute;top:1px;transform:translateX(50%);font-size:10.5px;font-weight:700;color:#fff;background:#B3261E;border-radius:4px;padding:0 3px;pointer-events:none}
+.o7-hyr{position:absolute;bottom:1px;transform:translateX(-3px);font-size:10px;color:#6B7280;pointer-events:none}
+.o7-chap{position:relative;height:20px;margin:3px 0 0}.o7-chap button{position:absolute;top:0;height:18px;font-size:10.5px;line-height:18px;padding:0 3px;border:0;border-radius:4px;background:#E5E7EB;color:#374151;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:pointer}.o7-chap button:hover{background:#D1D5DB}
+.o7-htip{flex:1;text-align:center;color:var(--fg)}
+.o7-now{display:flex;flex-direction:column;gap:1px;margin:8px 0 2px}.o7-now b{font-size:22px;line-height:1.2}
+.o7-recent{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:6px 10px;margin:8px 0;font-size:13px}.o7-recent ul{margin:4px 0 2px;padding:0;list-style:none}.o7-recent li{margin:2px 0}
+.o7-stopb{border:0;background:none;padding:0;font:inherit;font-weight:700;font-size:16px;color:var(--fg);text-align:start;cursor:default}
+.o7-q{width:100%;box-sizing:border-box;min-height:36px;font:inherit;font-size:14px;padding:5px 10px;border:1px solid var(--line);border-radius:9px;margin:2px 0}
+.o7-res .o7-rh{font-size:12px;color:var(--muted);margin:8px 0 2px;font-weight:600}.o7-more{margin:6px 0}
+.o7-pin{display:inline-block;width:9px;height:9px;border-radius:2px;background:#111827;margin-inline-end:5px;transform:rotate(45deg)}
+.o7-src{margin-top:8px;border-top:1px solid var(--line,#e5e7eb);padding-top:6px}
+.o7-new{background:#FFFDF6;border:1.3px solid #6B3A1F;box-shadow:0 0 0 3px rgba(242,178,92,.55)}
+@media (max-width:760px){
+  section[data-panel=oct7] .o7-intro{display:none}
+  section[data-panel=oct7] .o7-bar{position:sticky;top:24px;z-index:1;background:var(--bg);padding:2px 0 4px;box-shadow:0 6px 6px -6px rgba(0,0,0,.18)}
+  section[data-panel=oct7] .o7-bar .fine{margin:2px 0}
+  body.o7-fold #sheet.min{max-height:calc(34px + var(--o7-bh,96px))}
+  .o7-stopb{cursor:pointer}
+  .o7-tcard ul{columns:1}
+}
 #o7-card{margin-top:10px;position:relative}
 #o7-card .o7-note{margin-inline-end:22px}
 .o7-tabs{margin:10px 0 6px;flex-wrap:wrap}.o7-tabs button{flex:1 1 auto}

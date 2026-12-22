@@ -8,11 +8,13 @@
 import { $ } from "./util.js";
 import { touch } from "./state.js";
 
-const SRC = "x-o7", NSRC = "x-o7-new", ASRC = "x-o7-ar", SSRC = "x-o7-sel", DAY = 86400000;
+const SRC = "x-o7", NSRC = "x-o7-new", ASRC = "x-o7-ar", SSRC = "x-o7-sel", LSRC = "x-o7-lb", DAY = 86400000;
 const FONT = ["Noto Sans Regular"];
 const RED = "#B3261E", BLUE = "#2456A6", PINK = "#C2185B";
-// history in one quiet shade each; a person who just came up on the timeline flashes bright and fades into it
-const OLD_RED = "#A35B54", OLD_BLUE = "#6F82A6", NEW_RED = "#FF2A1A", NEW_BLUE = "#1F7BFF";
+// history in one quiet shade each; a person who just came up gets a soft light, like a candle (a pale core
+// with a thin dark edge in a warm glow, cool for those who survived), that fades slowly into the history
+const OLD_RED = "#A35B54", OLD_BLUE = "#6F82A6";
+const HALO_RED = "#F2B25C", HALO_BLUE = "#93B6EC", CORE = "#FFFDF6", EDGE_RED = "#6B3A1F", EDGE_BLUE = "#1F3F7A";
 const SPEEDS = { 1: 1, 2: 7, 3: 30 };   // days a second
 export const NOTE = "מקור לא רשמי: oct7database.com, מאגר מתנדבים אזרחי, מוצג באישור המאגר. המידע לא אומת על ידינו ועלול להכיל טעויות. תיקונים: info@oct7database.com.";
 const SITE = "https://www.oct7database.com";
@@ -20,8 +22,7 @@ const SITE = "https://www.oct7database.com";
 const RGROUP = { civ: ["אזרח", "צוות רפואי", "כבאי"], pol: ["שוטר"], frc: ["חייל", "כיתת כוננות", 'שב"כ'] };
 const RNAME = { civ: "אזרחים, כבאים וצוותים רפואיים", pol: "משטרה", frc: 'חיילים, שב"כ וכיתות כוננות' };
 const PREC = { e: "מיקום מדויק", a: "מיקום מקורב", n: "השכונה בלבד (כתובות בבתים לא פורסמו)", c: "מקבץ אזורי: המיקום המדויק ידוע למאגר ואינו מוצג" };
-// the war's chapters, as on their map
-// (7 to 10 October have their own tour of the sites, so the timeline starts on the 11th)
+// the war's chapters, as on their map (7 to 10 October have their own tour of the sites, a chip leads there)
 const CHAPTERS = [
   { n: "מ-11 באוקטובר", a: "2023-10-11" },
   { n: "כל המלחמה" },
@@ -36,15 +37,16 @@ let fronts = new Set(), roles = new Set(), show = new Set(["k", "c", "h"]), basi
 let a0 = 0, z0 = 0, a = 0, z = 0, t = 0;          // data range; the chosen range; the slider's date
 let playing = false, speed = 2, raf = 0, last = 0, lastDrawn = -1, lastDrawAt = 0;
 let sel = null, q = "", qTimer = 0, bins = [], binW = 1;
-let wantPlay = false;
-// the tour of 7 to 10 October (tab "s"): stops are a day and a site, north to south within a day
+let wantPlay = false, foldSheet = null, selAt = null, qMax = 30, recentKey = "", tGo = 0, painted = "";
+const phone = matchMedia("(max-width: 760px)");
+// the tour of 7 to 10 October (tab "s"): day by day, north to south; nearby places of one event are one stop
 const TOUR_A = "2023-10-07", TOUR_Z = "2023-10-10";
 const TSPEED = { 1: 1.6, 2: 1, 3: 0.55 };   // dwell factor
 // the timeline keeps the Gaza Strip apart from Israel and the other fronts (Guy): separate events
 // the Strip, roughly (the fence and the coast); a point inside it is "g", anywhere else "i"
 const GAZA = [[34.2195, 31.3233], [34.4905, 31.596], [34.5675, 31.5455], [34.505, 31.492], [34.456, 31.433], [34.385, 31.37], [34.363, 31.309], [34.267, 31.22]];
-const ZNAME = { g: "רצועת עזה", i: "ישראל ושאר הזירות" };
-let zone = "g";
+const ZNAME = { i: "ישראל וזירות אחרות", g: "עזה" };
+let zone = "i";
 function inGaza([x, y]) {
   let c = false;
   for (let i = 0, j = GAZA.length - 1; i < GAZA.length; j = i++) {
@@ -86,12 +88,22 @@ async function load() {
 export function init(m, o = {}) {
   map = m;
   if (o.pad) pad = o.pad;
+  if (o.fold) foldSheet = o.fold;
   $("o7-note").innerHTML = noteLinks();
-  $("o7-ch").innerHTML = CHAPTERS.map((c, i) => `<button type="button" data-c="${i}"${i ? "" : ' class="on"'}>${esc(c.n)}</button>`).join("");
-  $("o7-ch").onclick = (e) => { const b = e.target.closest("button[data-c]"); if (b) chapter(+b.dataset.c); };
+  $("o7-ch").innerHTML = `<button type="button" data-c="tour">7 עד 10 באוקטובר: לסיור</button>` + CHAPTERS.map((c, i) => `<button type="button" data-c="${i}"${i ? "" : ' class="on"'}>${esc(c.n)}</button>`).join("");
+  $("o7-ch").onclick = (e) => { const b = e.target.closest("button[data-c]"); if (!b) return; if (b.dataset.c === "tour") setTab("s"); else chapter(+b.dataset.c); };
   $("o7-fr").onclick = (e) => { const b = e.target.closest("button[data-f]"); if (b) { toggle(fronts, b.dataset.f, b.dataset.f === ""); redraw(true); } };
   $("o7-ro").onclick = (e) => { const b = e.target.closest("button[data-r]"); if (b) { toggle(roles, b.dataset.r, b.dataset.r === ""); redraw(true); } };
-  $("o7-st").onclick = (e) => { const b = e.target.closest("button[data-s]"); if (!b) return; const k = b.dataset.s; if (show.has(k)) { if (show.size > 1) show.delete(k); } else show.add(k); redraw(true); };
+  // every chip row works alike: "all" is on when nothing is picked, the first press shows only that one
+  $("o7-st").onclick = (e) => {
+    const b = e.target.closest("button[data-s]"); if (!b) return;
+    const k = b.dataset.s, all = show.size === 3;
+    if (!k || (show.has(k) && show.size === 1)) show = new Set(["k", "c", "h"]);
+    else if (all) show = new Set([k]);
+    else if (show.has(k)) show.delete(k);
+    else show.add(k);
+    redraw(true);
+  };
   $("o7-b").onclick = (e) => { const b = e.target.closest("button[data-b]"); if (b) { basis = b.dataset.b; redraw(true); } };
   $("o7-t").oninput = (e) => { stop(); t = +e.target.value; draw(); };
   $("o7-play").onclick = () => (playing ? stop() : play());
@@ -99,7 +111,7 @@ export function init(m, o = {}) {
   $("o7-fwd").onclick = () => { stop(); seek(t + step()); };
   $("o7-sp").onclick = (e) => { const b = e.target.closest("button[data-sp]"); if (b) { speed = +b.dataset.sp; marks(); touch(); } };
   $("o7-fit").onclick = () => fitVisible();
-  $("o7-zn").onclick = (e) => { const b = e.target.closest("button[data-zn]"); if (b && b.dataset.zn !== zone) { stop(); zone = b.dataset.zn; redraw(true); fitVisible(); } };
+  $("o7-zn").onclick = (e) => { const b = e.target.closest("button[data-zn]"); if (b && b.dataset.zn !== zone) { stop(); zone = b.dataset.zn; redraw(true); fitVisible(undefined, true); } };
   $("o7-tab").onclick = (e) => { const b = e.target.closest("button[data-tab]"); if (b) setTab(b.dataset.tab); };
   $("o7-tplay").onclick = () => (playing ? stop() : tourPlay());
   $("o7-tback").onclick = () => { stop(); goStop(ti - 1); touch(); };
@@ -107,19 +119,28 @@ export function init(m, o = {}) {
   $("o7-ts").oninput = (e) => { stop(); goStop(+e.target.value); touch(); };
   $("o7-tsp").onclick = (e) => { const b = e.target.closest("button[data-tsp]"); if (b) { tspeed = +b.dataset.tsp; if (playing && stops[ti]) tDwell = dwell(stops[ti]); marks(); touch(); } };
   $("o7-tcard").onclick = (e) => { const b = e.target.closest("button[data-p]"); if (b) { stop(); pickPerson(+b.dataset.p, true); } };
+  $("o7-recent").onclick = (e) => { const b = e.target.closest("button[data-p]"); if (b) { stop(); pickPerson(+b.dataset.p, true); } };
+  $("o7-chap").onclick = (e) => { const b = e.target.closest("[data-c]"); if (b) chapter(+b.dataset.c); };
+  $("o7-hist").onmousemove = (e) => histTip(e);
+  $("o7-hist").onmouseleave = () => { $("o7-htip").textContent = ""; };
+  $("o7-stop").onclick = () => { if (phone.matches && foldSheet) foldSheet(false); };
   // a drag or a wheel on the map pauses the tour, so the viewer can look around
   map.on("movestart", (e) => { if (active && playing && tab === "s" && e.originalEvent) stop(); });
   $("o7-hist").onclick = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     stop(); seek(a + ((r.right - e.clientX) / r.width) * (z - a));   // right to left, like the slider in RTL
   };
-  $("o7-q").oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(() => { q = $("o7-q").value; results(); }, 150); };
+  $("o7-q").oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(() => { q = $("o7-q").value; qMax = 30; results(); }, 150); };
+  $("o7-q").addEventListener("search", () => { q = $("o7-q").value; qMax = 30; results(); });
   $("o7-q").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("o7-res").querySelector("button")?.click(); } };
   $("o7-res").onclick = (e) => {
-    const b = e.target.closest("button[data-p]");
-    if (b) pickPerson(+b.dataset.p, true);
+    const b = e.target.closest("button[data-p], button[data-site], button[data-more]");
+    if (!b) return;
+    if (b.dataset.more) { qMax += 50; results(); }
+    else if (b.dataset.site != null) pickSite(+b.dataset.site);
+    else pickPerson(+b.dataset.p, true);
   };
-  $("o7-x").onclick = () => { sel = null; $("o7-card").hidden = true; drawSel(); touch(); };
+  $("o7-x").onclick = () => { sel = null; selAt = null; $("o7-card").hidden = true; drawSel(); touch(); };
   $("o7-card").onclick = (e) => {
     const b = e.target.closest("button[data-p]");
     if (b) pickPerson(+b.dataset.p, true);
@@ -145,8 +166,9 @@ export async function activate() {
 export function deactivate() {
   active = false;
   stop();
-  for (const id of ["x-o7-sl", "x-o7-sd", "x-o7-sr", "x-o7-nm", "x-o7-ring", "x-o7-glow", "x-o7-sn", "x-o7-pt", "x-o7-al", "x-o7-af"]) if (map.getLayer(id)) map.removeLayer(id);
-  for (const id of [SRC, NSRC, ASRC, SSRC]) if (map.getSource(id)) map.removeSource(id);
+  document.body.classList.remove("o7-fold");
+  for (const id of ["x-o7-sl", "x-o7-sd", "x-o7-sr", "x-o7-sq", "x-o7-stl", "x-o7-nm", "x-o7-ring", "x-o7-glow", "x-o7-sn", "x-o7-pt", "x-o7-al", "x-o7-af"]) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [SRC, NSRC, ASRC, SSRC, LSRC]) if (map.getSource(id)) map.removeSource(id);
 }
 
 // ---------- the map ----------
@@ -175,17 +197,26 @@ function addLayers() {
   map.addLayer({ id: "x-o7-sn", type: "symbol", source: SRC, filter: [">", ["get", "n"], 1], minzoom: 8,
     layout: { "text-field": ["to-string", ["get", "n"]], "text-font": FONT, "text-size": 11, "symbol-sort-key": ["get", "t"] },
     paint: { "text-color": "#fff", "text-halo-color": old, "text-halo-width": 1 } });
-  // the people who just came up: a bright dot that shrinks and fades into the place under it, a ring
-  // spreading out from it, and close in their name; always above every older mark
-  const now = ["case", ["==", ["get", "b"], 1], NEW_BLUE, NEW_RED];
+  // the people who just came up: a soft light in a glow that fades slowly into the place under it, and
+  // close in their name; always above every older mark (paint set by paintTime)
+  const halo = ["case", ["==", ["get", "b"], 1], HALO_BLUE, HALO_RED], edge = ["case", ["==", ["get", "b"], 1], EDGE_BLUE, EDGE_RED];
   map.addLayer({ id: "x-o7-ring", type: "circle", source: NSRC, layout: { "circle-sort-key": ["get", "d"] },
-    paint: { "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": now, "circle-stroke-width": 2, "circle-opacity": 0, "circle-stroke-opacity": 0, "circle-radius": 6 } });
+    paint: { "circle-color": halo, "circle-blur": 1, "circle-opacity": 0, "circle-radius": 14 } });
   map.addLayer({ id: "x-o7-glow", type: "circle", source: NSRC, layout: { "circle-sort-key": ["get", "d"] },
-    paint: { "circle-color": now, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5, "circle-opacity": 0, "circle-stroke-opacity": 0, "circle-radius": 6 } });
-  map.addLayer({ id: "x-o7-nm", type: "symbol", source: NSRC, minzoom: 11,
-    layout: { "text-field": ["get", "n"], "text-font": FONT, "text-size": 12, "text-offset": [0, -1.4], "text-anchor": "bottom", "symbol-sort-key": ["-", 0, ["get", "d"]] },
+    paint: { "circle-color": CORE, "circle-stroke-color": edge, "circle-stroke-width": 1.3, "circle-opacity": 0, "circle-stroke-opacity": 0, "circle-radius": 5 } });
+  map.addLayer({ id: "x-o7-nm", type: "symbol", source: NSRC, minzoom: 9,
+    layout: { "text-field": ["get", "n"], "text-font": FONT, "text-size": 12, "text-offset": [0, -1.2], "text-anchor": "bottom", "symbol-sort-key": ["-", 0, ["get", "d"]] },
     paint: { "text-color": "#111827", "text-halo-color": "#fff", "text-halo-width": 1.5, "text-opacity": 0 } });
-  // the picked person: a ring on the event place, the death place (when different) and a line between
+  // the tour's stop: its name, day and count on the map, beside the place itself
+  map.addSource(LSRC, { type: "geojson", data: empty() });
+  map.addLayer({ id: "x-o7-stl", type: "symbol", source: LSRC,
+    layout: { "text-field": ["format", ["get", "n"], { "font-scale": 1.25 }, "\n", {}, ["get", "s"], { "font-scale": 0.9 }],
+      "text-font": FONT, "text-size": 14, "text-anchor": "bottom", "text-offset": [0, -1.1], "text-allow-overlap": true, "text-ignore-placement": true, "text-max-width": 14 },
+    paint: { "text-color": "#111827", "text-halo-color": "rgba(255,255,255,.95)", "text-halo-width": 2.2 } });
+  // the picked person (or place): a ring on the event place, the death place (when different) and a line between;
+  // small rings on what the search found
+  map.addLayer({ id: "x-o7-sq", type: "circle", source: SSRC, filter: ["==", ["get", "w"], "q"],
+    paint: { "circle-radius": 7, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#111827", "circle-stroke-width": 1.5, "circle-stroke-opacity": 0.8 } });
   map.addLayer({ id: "x-o7-sl", type: "line", source: SSRC, filter: ["==", ["geometry-type"], "LineString"], paint: { "line-color": "#111827", "line-width": 1.5, "line-dasharray": [2, 2] } });
   map.addLayer({ id: "x-o7-sr", type: "circle", source: SSRC, filter: ["==", ["get", "w"], "e"],
     paint: { "circle-radius": 13, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#111827", "circle-stroke-width": 2.5 } });
@@ -217,8 +248,16 @@ function people() {
     geometry: { type: "Point", coordinates: at(p.c, blueOf(p)) }, properties: { d: key(p), b: blueOf(p), n: p.n } })) });
 }
 
-// how long (in days of the timeline) a new mark stays bright: about a second and a half of playing
-const glowDays = () => (tab === "s" ? 1.6 : Math.max(1, 1.6 * (t < a0 + 3 && speed > 1 ? 1.5 : SPEEDS[speed])));
+// the window (in days) a new mark stays lit on the timeline: about two and a half seconds of playing
+const WIN = { 1: 1, 2: 7, 3: 30 }, WNAME = { 1: "ביום הזה", 2: "בשבוע האחרון", 3: "בחודש האחרון" };
+const glowDays = () => Math.max(1, 2.4 * (t < a0 + 3 && speed > 1 ? 1.5 : SPEEDS[speed]));
+const clamp = (v) => Math.max(0, Math.min(1, v));
+function setPaint(pv) {
+  const k = JSON.stringify(pv);
+  if (k === painted) return;   // the same as last frame
+  painted = k;
+  for (const [id, prop, v] of pv) map.setPaintProperty(id, prop, v);
+}
 function paintTime() {
   if (!map.getLayer("x-o7-glow")) return;
   const on = tab === "s" ? ti >= 0 : playing || t < z;
@@ -227,17 +266,32 @@ function paintTime() {
     for (const id of ["x-o7-glow", "x-o7-ring", "x-o7-nm"]) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
   }
   if (!on) return;
-  // paused on a day: that whole day is new; on the tour the stop's marks fade over the next stop
-  const W = glowDays(), T = tab === "s" ? tpos : Math.min(t, z) + (playing ? 0 : 1);
+  if (tab === "s") {
+    // the tour: only the stop shown is lit; it comes up gently, and the stop before fades within a second
+    const el = performance.now() - tGo;
+    const cur = playing ? clamp(el / 900) : 1, prev = playing ? clamp(1 - el / 1100) : 0;
+    const r2 = (x) => Math.round(x * 50) / 50;
+    const m = (c, p) => ["match", ["get", "d"], Math.max(0, ti), r2(c), Math.max(0, ti) - 1, r2(p), 0];
+    setPaint([
+      ["x-o7-glow", "circle-opacity", m(cur, prev)], ["x-o7-glow", "circle-stroke-opacity", m(cur, prev)],
+      ["x-o7-glow", "circle-radius", 5],
+      ["x-o7-ring", "circle-opacity", m(0.6 * cur, 0.6 * prev)], ["x-o7-ring", "circle-radius", 15],
+      ["x-o7-nm", "text-opacity", 0],   // the stop's names are listed in the panel; on the map only its label
+    ]);
+    return;
+  }
+  // the timeline: paused on a day, that whole day is lit
+  const W = glowDays(), T = Math.min(t, z) + (playing ? 0 : 1);
   const age = ["-", T, ["get", "d"]];
   const live = ["all", [">=", ["get", "d"], lo()], [">=", age, 0], ["<=", age, W]];
-  const fade = (from, to) => ["case", live, ["interpolate", ["linear"], age, 0, from, W, to], 0];
+  const fade = (from, to) => ["case", live, ["interpolate", ["linear"], age, 0, from * 0.55, W * 0.12, from, W, to], 0];
   map.setPaintProperty("x-o7-glow", "circle-opacity", fade(1, 0));
   map.setPaintProperty("x-o7-glow", "circle-stroke-opacity", fade(1, 0));
-  map.setPaintProperty("x-o7-glow", "circle-radius", ["case", live, ["interpolate", ["linear"], age, 0, 11, W, 5], 5]);
-  map.setPaintProperty("x-o7-ring", "circle-stroke-opacity", playing ? fade(0.9, 0) : 0);   // the ring only while moving
-  map.setPaintProperty("x-o7-ring", "circle-radius", ["case", live, ["interpolate", ["linear"], age, 0, 8, W, 34], 8]);
+  map.setPaintProperty("x-o7-glow", "circle-radius", ["case", live, ["interpolate", ["linear"], age, 0, 6, W, 4], 4]);
+  map.setPaintProperty("x-o7-ring", "circle-opacity", fade(0.75, 0));
+  map.setPaintProperty("x-o7-ring", "circle-radius", ["case", live, ["interpolate", ["linear"], age, 0, 18, W, 9], 9]);
   map.setPaintProperty("x-o7-nm", "text-opacity", ["case", live, ["interpolate", ["linear"], age, 0, 1, W * 0.6, 1, W, 0], 0]);
+  painted = "";
 }
 
 function draw() {
@@ -264,8 +318,11 @@ function draw() {
   if (tab === "s") tourText(n, total);
   else {
     $("o7-t").min = String(a); $("o7-t").max = String(z); $("o7-t").value = String(Math.round(Math.min(t, z)));
-    $("o7-date").textContent = t >= z ? `${dateTxt(a)} עד ${dateTxt(z)}` : `${dateTxt(a)} עד ${dateTxt(Math.floor(t))}`;
+    const tt = Math.floor(Math.min(t, z));
+    $("o7-date").textContent = t >= z ? `עד ${dateTxt(z)}` : dateTxt(tt);
+    $("o7-range").textContent = `טווח: ${dateTxt(a)} עד ${dateTxt(z)}`;
     $("o7-n").textContent = `מוצגים ${num(n)} מתוך ${num(total)} אנשים בטווח.`;
+    recent(tt);
   }
   histCursor();
   paintTime();
@@ -280,19 +337,40 @@ function redraw(user) {
   if (user) touch();
 }
 
+// the people who came up lately on the timeline, newest first, while it moves or stands before the end
+function recent(tt) {
+  const box = $("o7-recent");
+  if (!(playing || t < z)) { if (recentKey) { recentKey = ""; box.hidden = true; } return; }
+  const w = WIN[speed];
+  const ps = data.p.filter((p) => { if (!passes(p)) return false; const d = when(p); return d != null && d <= tt && d > tt - w && d >= a; })
+    .sort((x, y) => when(y) - when(x) || x.n.localeCompare(y.n, "he"));
+  const k = tt + "|" + ps.length + "|" + w;
+  if (k === recentKey) return;
+  recentKey = k;
+  const MAX = 8;
+  box.innerHTML = `<b>${WNAME[speed]}: ${num(ps.length)} ${ps.length === 1 ? "אדם" : "אנשים"}</b>`
+    + (ps.length ? `<ul>${ps.slice(0, MAX).map((p) => `<li><button type="button" class="linkbtn" data-p="${p.i}">${esc(p.n)}</button> <span class="fine">${esc(String(p.l || "").split(";")[0])}, ${dateTxt(when(p))}</span></li>`).join("")}</ul>${ps.length > MAX ? `<span class="fine">ועוד ${num(ps.length - MAX)}</span>` : ""}` : "");
+  box.hidden = false;
+}
+
 // ---------- filters ----------
+// one look for every chip row: ✓ on what is picked, "הכול" on when nothing is, grey when it has nobody
+function chip(attr, v, label, c, on, dot) {
+  return `<button type="button" ${attr}="${esc(v)}" aria-pressed="${on}" class="${on ? "on" : ""}${c === 0 && !on ? " zero" : ""}">${dot ? `<i style="background:${dot}"></i>` : ""}${esc(label)}${c != null ? ` <span class="n">${num(c)}</span>` : ""}</button>`;
+}
 function marksFilters() {
   const base = data.p.filter((p) => { if (tab === "s") return inTour(p); const d = when(p); return d != null && d >= a && d <= z; });
   const cnt = (f) => base.filter(f).length;
   const frs = [...new Set(data.fr)];
-  const frN = frs.map((f) => [f, cnt((p) => data.fr[p.f] === f && passesExcept(p, "f"))]).filter(([, c]) => c).sort((x, y) => y[1] - x[1]);
-  $("o7-fr").innerHTML = `<button type="button" data-f=""${fronts.size ? "" : ' class="on"'}>כל הזירות</button>` + frN.map(([f, c]) => `<button type="button" data-f="${esc(f)}"${fronts.has(f) ? ' class="on"' : ""}>${esc(f)} <span class="n">${num(c)}</span></button>`).join("");
-  $("o7-ro").innerHTML = `<button type="button" data-r=""${roles.size ? "" : ' class="on"'}>כולם</button>` + Object.keys(RNAME).map((g) => `<button type="button" data-r="${g}"${roles.has(g) ? ' class="on"' : ""}>${esc(RNAME[g])} <span class="n">${num(cnt((p) => p._g === g && passesExcept(p, "r")))}</span></button>`).join("");
+  const frN = frs.map((f) => [f, cnt((p) => data.fr[p.f] === f && passesExcept(p, "f"))]).filter(([f, c]) => c || fronts.has(f)).sort((x, y) => y[1] - x[1]);
+  $("o7-fr").innerHTML = chip("data-f", "", "הכול", null, !fronts.size) + frN.map(([f, c]) => chip("data-f", f, f, c, fronts.has(f))).join("");
+  $("o7-ro").innerHTML = chip("data-r", "", "הכול", null, !roles.size) + Object.keys(RNAME).map((g) => chip("data-r", g, RNAME[g], cnt((p) => p._g === g && passesExcept(p, "r")), roles.has(g))).join("");
   const gN = (k) => cnt((p) => data.sg[p.s] === k && passesExcept(p, "s"));
-  $("o7-st").innerHTML = [["k", "נרצחו או נפלו במקום", gN("k"), RED], ["c", "מתו בשבי או שגופתם נחטפה", gN("c"), RED], ["h", "שרדו את השבי", gN("h"), BLUE]]
-    .map(([k, l, c, col]) => `<button type="button" data-s="${k}"${show.has(k) ? ' class="on"' : ""}><i style="background:${col}"></i>${l} <span class="n">${num(c)}</span></button>`).join("");
+  const all = show.size === 3;
+  $("o7-st").innerHTML = chip("data-s", "", "הכול", null, all) + [["k", "נרצחו או נפלו במקום", RED], ["c", "מתו בשבי או שגופתם נחטפה", RED], ["h", "שרדו את השבי", BLUE]]
+    .map(([k, l, col]) => chip("data-s", k, l, gN(k), !all && show.has(k), col)).join("");
   for (const b of $("o7-b").querySelectorAll("button")) b.classList.toggle("on", b.dataset.b === basis);
-  if (tab === "t") $("o7-zn").innerHTML = ["g", "i"].map((k) => `<button type="button" data-zn="${k}"${zone === k ? ' class="on"' : ""}>${ZNAME[k]} <span class="n">${num(cnt((p) => p._z === k && passesExcept(p, "z")))}</span></button>`).join("");
+  if (tab === "t") $("o7-zn").innerHTML = ["i", "g"].map((k) => `<button type="button" data-zn="${k}"${zone === k ? ' class="on"' : ""}>${ZNAME[k]} <span class="n">${num(cnt((p) => p._z === k && passesExcept(p, "z")))}</span></button>`).join("");
   marks();
 }
 function passesExcept(p, skip) {
@@ -310,7 +388,7 @@ function chapter(i) {
   if (c.zn) zone = c.zn;
   for (const b of $("o7-ch").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.c === i);
   redraw(true);
-  fitVisible();
+  fitVisible(undefined, true);
 }
 function chapterMark() {
   const i = CHAPTERS.findIndex((c) => (c.a ? dayOf(c.a) : a0) === a && (c.z ? dayOf(c.z) : z0) === z && [...fronts].sort().join() === [...(c.f || [])].sort().join());
@@ -318,28 +396,70 @@ function chapterMark() {
 }
 
 // ---------- the timeline ----------
+// right to left, like the slider in RTL: the share of the width from the right edge for a day
+const rightOf = (d) => (100 * (d - a)) / Math.max(1, z - a + 1);
 function hist() {
   const span = z - a + 1;
   binW = span > 365 * 2 ? 30 : span > 120 ? 7 : 1;
   const n = Math.max(1, Math.ceil(span / binW));
   bins = new Array(n).fill(0);
   for (const p of data.p) { if (!passes(p)) continue; const d = when(p); if (d != null && d >= a && d <= z) bins[Math.min(n - 1, Math.floor((d - a) / binW))]++; }
-  // the first days of the war are hundreds of times the rest: a square root scale keeps the rest visible
-  const max = Math.sqrt(Math.max(1, ...bins));
-  const h = (c) => (40 * Math.sqrt(c)) / max;
-  const bars = bins.map((c, i) => (c ? `<rect x="${n - i - 1}" y="${(40 - h(c)).toFixed(2)}" width="0.86" height="${h(c).toFixed(2)}"/>` : "")).join("");
-  $("o7-hist").innerHTML = `<svg viewBox="0 0 ${n} 40" preserveAspectRatio="none" aria-hidden="true"><rect id="o7-hw" y="0" height="40" x="0" width="0"/><g fill="${RED}">${bars}</g><rect id="o7-hc" y="0" height="40" width="${Math.min(0.6, Math.max(n / 300, 0.03))}" x="0"/></svg>`;
+  // the first days of the war are hundreds of times the rest: a bar far above the others is cut,
+  // its real number written on it, and the rest are drawn to scale
+  const sorted = bins.slice().sort((x, y) => y - x);
+  const cap = sorted[0] > 3 * Math.max(1, sorted[1]) ? Math.max(1, sorted[1]) * 1.25 : Math.max(1, sorted[0]);
+  const H = 40, h = (c) => (H * Math.min(c, cap)) / cap;
+  let bars = "", cuts = "";
+  bins.forEach((c, i) => {
+    if (!c) return;
+    const x = n - i - 1;
+    bars += `<rect x="${x}" y="${(H - h(c)).toFixed(2)}" width="0.86" height="${h(c).toFixed(2)}"/>`;
+    // (at the right edge the number stays inside the graph)
+    const r = (100 * (i + 0.5)) / n;
+    if (c > cap) cuts += `<span class="o7-hcut" style="${r < 8 ? "right:0;transform:none" : `right:${r.toFixed(2)}%`}">${num(c)}</span>`;
+  });
+  // year lines (and month marks over a short range)
+  let ticks = "", labels = "";
+  const y0 = new Date(a * DAY).getUTCFullYear(), y1 = new Date(z * DAY).getUTCFullYear();
+  const xOf = (d) => (n - (d - a) / binW).toFixed(2);
+  if (span <= 500) for (let y = y0; y <= y1; y++) for (let m = 0; m < 12; m++) {
+    const d = Math.floor(Date.UTC(y, m, 1) / DAY);
+    if (d > a && d <= z) ticks += `<line x1="${xOf(d)}" x2="${xOf(d)}" y1="${H - 4}" y2="${H}" class="o7-tm"/>`;
+  }
+  for (let y = y0 + 1; y <= y1; y++) {
+    const d = Math.floor(Date.UTC(y, 0, 1) / DAY);
+    if (d <= a || d > z) continue;
+    ticks += `<line x1="${xOf(d)}" x2="${xOf(d)}" y1="0" y2="${H}" class="o7-ty"/>`;
+    labels += `<span class="o7-hyr" style="right:${rightOf(d).toFixed(2)}%">${y}</span>`;
+  }
+  $("o7-hist").innerHTML = `<svg viewBox="0 0 ${n} ${H}" preserveAspectRatio="none" aria-hidden="true"><rect id="o7-hw" y="0" height="${H}" x="0" width="0"/>${ticks}<g fill="${RED}">${bars}</g></svg>${cuts}${labels}<span id="o7-hc"></span>`;
+  // the war's chapters as bands under the graph, when the range holds more than one
+  const bands = CHAPTERS.map((c, i) => ({ c, i, s: c.a ? dayOf(c.a) : null, e: c.z ? dayOf(c.z) : null }))
+    .filter((b) => b.s != null && b.e != null && b.s < z && b.e > a && (b.e - b.s) < (z - a) * 0.9);
+  $("o7-chap").innerHTML = bands.map((b) => {
+    const s = Math.max(a, b.s), e = Math.min(z, b.e);
+    return `<button type="button" data-c="${b.i}" title="${esc(b.c.n)}: ${dateTxt(b.s)} עד ${dateTxt(b.e)}" style="right:${rightOf(s).toFixed(2)}%;width:${Math.max(1.5, rightOf(e + 1) - rightOf(s)).toFixed(2)}%">${esc(b.c.n)}</button>`;
+  }).join("");
+  $("o7-chap").hidden = !bands.length;
   $("o7-h0").textContent = span > 60 ? monthTxt(a) : dateTxt(a);
   $("o7-h1").textContent = span > 60 ? monthTxt(z) : dateTxt(z);
   chapterMark();
+}
+function histTip(e) {
+  if (!bins.length) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  const i = Math.max(0, Math.min(bins.length - 1, Math.floor(((r.right - e.clientX) / r.width) * bins.length)));
+  const d = a + i * binW;
+  const what = binW === 1 ? dateTxt(d) : binW === 7 ? `השבוע של ${dateTxt(d)}` : monthTxt(d + 3);
+  $("o7-htip").textContent = `${what}: ${num(bins[i])} ${bins[i] === 1 ? "אדם" : "אנשים"}`;
 }
 function histCursor() {
   const n = bins.length, w = $("o7-hw"), c = $("o7-hc");
   if (!w || !c) return;
   const x = (d) => n - (d - a + 1) / binW;   // the end of the day shown
   const tt = Math.min(Math.floor(t), z);
-  c.setAttribute("x", String(Math.max(0, x(tt) - +c.getAttribute("width") / 2)));
   w.setAttribute("x", String(x(tt))); w.setAttribute("width", String(Math.max(0, n - x(tt))));
+  c.style.right = `${Math.min(100, rightOf(tt + 1)).toFixed(2)}%`;
 }
 const step = () => Math.max(1, Math.round((z - a) / 20));
 function seek(d) { t = Math.max(a, Math.min(z, Math.round(d))); draw(); touch(); }
@@ -348,7 +468,7 @@ function play() {
   if (tab === "s") { tourPlay(); return; }
   if (t >= z) t = a;
   playing = true; last = performance.now();
-  marks();
+  marks(); foldBar();
   const tick = (now) => {
     if (!playing) return;
     const dt = Math.min(0.25, (now - last) / 1000);
@@ -368,7 +488,7 @@ function stop() {
   if (!playing) return;
   playing = false; cancelAnimationFrame(raf);
   if (tab === "s") { tpos = ti; tok++; arrive = true; }
-  draw(); marks(); touch();
+  draw(); marks(); paintTime(); touch();
 }
 function marks() {
   $("o7-play").textContent = playing ? "השהיה" : "הפעלה";
@@ -379,6 +499,19 @@ function marks() {
   for (const b of $("o7-tab").querySelectorAll("button")) { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-selected", String(b.dataset.tab === tab)); }
   $("o7-tour").hidden = tab !== "s"; $("o7-time").hidden = tab !== "t";
   for (const b of $("o7-sp").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.sp === speed);
+}
+
+// phones: while playing, the panel folds to its play bar, so the map has the screen
+function foldBar() {
+  if (!phone.matches || !foldSheet) return;
+  document.body.classList.add("o7-fold");
+  foldSheet(true);
+  requestAnimationFrame(() => {
+    const sh = $("sheet"), bar = document.querySelector(tab === "s" ? "#o7-tour .o7-bar" : "#o7-time .o7-bar");
+    if (!sh || !bar) return;
+    sh.style.setProperty("--o7-bh", `${bar.offsetHeight}px`);
+    sh.scrollTop += bar.getBoundingClientRect().top - sh.getBoundingClientRect().top - 26;
+  });
 }
 
 // ---------- the camera ----------
@@ -402,27 +535,51 @@ function fitTo(pts, maxZoom = 13, duration = 900) {
   if (e - w < 0.005 && n - s < 0.005) map.easeTo({ center: [(w + e) / 2, (s + n) / 2], zoom: Math.min(maxZoom, 14), padding: padding(), duration });
   else map.fitBounds([[w, s], [e, n]], { padding: padding(), maxZoom, duration });
 }
-function fitVisible(duration) {
+// all: the whole range of the timeline, not only up to the date shown
+function fitVisible(duration, all) {
   if (!data) return;
-  const pts = data.p.filter((p) => passes(p) && (tab === "s" ? stopOf.has(p.i) && (ti < 0 || stopOf.get(p.i) <= ti) : inRange(when(p)))).map((p) => p.c);
+  const pts = data.p.filter((p) => { if (!passes(p)) return false; if (tab === "s") return stopOf.has(p.i); const d = when(p); return all ? d != null && d >= a && d <= z : inRange(d); }).map((p) => p.c);
   fitTo(pts, 12, duration);
 }
 
 // ---------- the tour of 7 to 10 October ----------
+// a place named by where it lies ("a shelter at", "near", "the junction of"...) belongs to the event nearby
+const DESC = /^(מיגונית|סמוך|צומת|כביש|בין|מזרחית|מערבית|צפונית|דרומית|מדרום|מצפון|בכניסה|עיקול|מטע|יער|אנטנה|שדות|ליד|בדרך|שער|עוטף)/;
+const km = (p, q) => Math.hypot((p[0] - q[0]) * 95, (p[1] - q[1]) * 111);
+const MID = [34.48, 31.42];   // the Gaza envelope; places far from it come last in their day
 function buildTour() {
-  const groups = new Map();
+  const med = (v) => v.slice().sort((x, y) => x - y)[v.length >> 1];
+  const places = new Map();
   for (const p of data.p) {
     if (!inTour(p) || !passes(p)) continue;
     const name = String(p.l || "").split(";")[0].trim() || "מקום לא ידוע";
     const k = p.d + "|" + name;
-    let g = groups.get(k);
-    if (!g) groups.set(k, (g = { day: p.d, name, ids: [], pts: [] }));
+    let g = places.get(k);
+    if (!g) places.set(k, (g = { day: p.d, name, ids: [], pts: [] }));
     g.ids.push(p.i); g.pts.push(p.c);
   }
-  const med = (v) => v.slice().sort((x, y) => x - y)[v.length >> 1];
+  const list = [...places.values()].map((g) => ({ ...g, c: [med(g.pts.map((c) => c[0])), med(g.pts.map((c) => c[1]))] }));
+  const out = [];
+  for (const day of [...new Set(list.map((g) => g.day))].sort((x, y) => x - y)) {
+    const ps = list.filter((g) => g.day === day).sort((x, y) => y.ids.length - x.ids.length);
+    // stops: places named for themselves with 3 people or more, and big named-by-location ones (25 or more)
+    const st = ps.filter((g) => (!DESC.test(g.name) && g.ids.length >= 3) || g.ids.length >= 25).map((g) => ({ ...g, ids: g.ids.slice(), pts: g.pts.slice(), main: g.pts, subs: [] }));
+    for (const g of ps) {
+      if (st.some((s) => s.name === g.name)) continue;
+      // the rest join the nearest stop: within 2 km for a place named by location, 10 km for one or two people
+      const lim = g.ids.length <= 2 ? 10 : DESC.test(g.name) ? 2 : 0;
+      let best = null, bd = lim;
+      for (const s of st) { const d = km(s.c, g.c); if (d <= bd) { bd = d; best = s; } }
+      if (best) { best.ids.push(...g.ids); best.pts.push(...g.pts); best.subs.push({ name: g.name, n: g.ids.length }); }
+      else st.push({ ...g, ids: g.ids.slice(), pts: g.pts.slice(), main: g.pts, subs: [] });
+    }
+    // north to south, the places far from the envelope after the rest
+    const far = (s) => km(s.c, MID) > 30;
+    st.sort((x, y) => far(x) - far(y) || y.c[1] - x.c[1]);
+    out.push(...st);
+  }
   const prev = stops[ti] && stops[ti].day + "|" + stops[ti].name;
-  stops = [...groups.values()].map((g) => ({ ...g, c: [med(g.pts.map((c) => c[0])), med(g.pts.map((c) => c[1]))] }))
-    .sort((x, y) => y.ids.length - x.ids.length || x.day - y.day || y.c[1] - x.c[1]);   // the largest sites first
+  stops = out;
   stopOf = new Map();
   stops.forEach((g, i) => g.ids.forEach((id) => stopOf.set(id, i)));
   if (tourWanted != null) { ti = Math.min(tourWanted, stops.length - 1); tourWanted = null; }
@@ -431,19 +588,34 @@ function buildTour() {
   tpos = ti;
   $("o7-ts").max = String(Math.max(0, stops.length - 1));
 }
+const tourDays = () => [...new Set(stops.map((g) => g.day))];
+// the stop's name on the map, by its place
+function stopLabel() {
+  if (!map.getSource(LSRC)) return;
+  const g = tab === "s" && stops[ti];
+  // above the stop's northmost mark; the count and the date on lines of their own (mixed digits and Hebrew
+  // on one line come out in the wrong order on the map)
+  const top = g && Math.max(...(g.main || g.pts).map((c) => c[1]));
+  map.getSource(LSRC).setData(g ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [g.c[0], top] },
+    properties: { n: g.name, s: `${num(g.ids.length)} ${g.ids.length === 1 ? "אדם" : "אנשים"}\n${dateTxt(g.day)}` } }] } : empty());
+}
 function tourText(n, total) {
   const g = stops[ti];
   $("o7-ts").value = String(Math.max(0, ti));
-  $("o7-stop").textContent = g ? `${dateTxt(g.day)}: ${g.name}` : `${dateTxt(dayOf(TOUR_A))} עד ${dateTxt(dayOf(TOUR_Z))}`;
+  stopLabel();
+  $("o7-stop").textContent = g ? `${g.name}, ${dateTxt(g.day)}` : `${dateTxt(dayOf(TOUR_A))} עד ${dateTxt(dayOf(TOUR_Z))}`;
   const seen = stops.slice(0, ti + 1).reduce((s, x) => s + x.ids.length, 0);
-  $("o7-tn").textContent = g ? `אתר ${num(ti + 1)} מתוך ${num(stops.length)}. עד כאן ${num(seen)} מתוך ${num(total)} אנשים.`
-    : `${num(total)} אנשים ב-${num(stops.length)} אתרים. "הפעלת הסיור" עוברת עליהם אחד אחד.`;
+  const days = tourDays();
+  const mins = Math.round(stops.reduce((s, x) => s + dwell(x) + 3500, 0) / 60000);
+  $("o7-tn").textContent = g ? `יום ${num(days.indexOf(g.day) + 1)} מתוך ${num(days.length)}, תחנה ${num(ti + 1)} מתוך ${num(stops.length)}. עד כאן ${num(seen)} מתוך ${num(total)} אנשים.`
+    : `${num(total)} אנשים ב-${num(stops.length)} תחנות, בערך ${num(mins)} דקות. "הפעלת הסיור" עוברת עליהן אחת אחת.`;
   const box = $("o7-tcard");
   if (!g) { box.hidden = true; box.dataset.i = ""; return; }
   if (box.dataset.i === String(ti)) return;
   box.dataset.i = String(ti);
   const ps = g.ids.map((id) => data.p.find((p) => p.i === id)).sort((x, y) => x.n.localeCompare(y.n, "he"));
-  box.innerHTML = `<b>${esc(g.name)}</b> <span class="fine">${dateTxt(g.day)}, ${num(ps.length)} ${ps.length === 1 ? "אדם" : "אנשים"}</span>`
+  const subs = g.subs.length ? `<p class="fine">כולל גם: ${g.subs.slice().sort((x, y) => y.n - x.n).map((s) => `${esc(s.name)} (${num(s.n)})`).join(", ")}</p>` : "";
+  box.innerHTML = `<b>${esc(g.name)}</b> <span class="fine">${dateTxt(g.day)}, ${num(ps.length)} ${ps.length === 1 ? "אדם" : "אנשים"}</span>${subs}`
     + `<ul>${ps.map((p) => `<li><button type="button" class="linkbtn" data-p="${p.i}"><span class="o7-dot" style="background:${blueOf(p) ? BLUE : RED}"></span>${esc(p.n)}</button></li>`).join("")}</ul>`;
   box.hidden = false;
 }
@@ -464,7 +636,7 @@ function settle(cb, hold = 0) {
 }
 // a slow flight with little zooming out on the way; big sites framed whole, small ones not too close
 function flyStop(g) {
-  const pts = g.pts, maxZoom = g.ids.length >= 20 ? 13 : 13.5;
+  const pts = g.main || g.pts, maxZoom = g.ids.length >= 20 ? 13 : 13.5;
   const xs = pts.map((c) => c[0]).sort((x, y) => x - y), ys = pts.map((c) => c[1]).sort((x, y) => x - y);
   const k = Math.floor(pts.length * 0.04), h = pts.length - 1 - k;
   const pad = 0.0015;
@@ -475,7 +647,7 @@ function goStop(i, fly = true) {
   ti = Math.max(0, Math.min(stops.length - 1, i)); tpos = ti;
   const g = stops[ti];
   if (fly) flyStop(g);
-  tDwell = dwell(g);
+  tDwell = dwell(g); tGo = performance.now();
   draw();
   settle(() => { arrive = true; tStart = performance.now(); });
 }
@@ -484,21 +656,22 @@ function tourIntro() {
   ti = -1; tpos = -1;
   draw();
   fitTo(stops.flatMap((g) => g.pts), 11, 2500);
-  $("o7-tn").textContent = `${num(stops.length)} אתרים. המפה נטענת, והסיור מתחיל מהאתרים הגדולים...`;
+  $("o7-tn").textContent = `${num(stops.length)} תחנות. המפה נטענת, והסיור מתחיל ב-7 באוקטובר, מצפון לדרום...`;
   settle(() => goStop(0), 1800);
 }
 function tourPlay() {
   if (!stops.length) return;
-  playing = true; marks();
+  playing = true; marks(); foldBar();
   if (ti < 0 || ti >= stops.length - 1) tourIntro(); else goStop(ti + 1);
   const tick = (now) => {
     if (!playing) return;
+    if (ti >= 0) paintTime();
     if (arrive && ti >= 0) {
       const el = now - tStart;
       if (el >= tDwell) {
         if (ti >= stops.length - 1) { playing = false; tpos = ti; draw(); marks(); touch(); return; }
         goStop(ti + 1);
-      } else { tpos = ti + 0.6 * (el / tDwell); paintTime(); }
+      } else tpos = ti + 0.6 * (el / tDwell);
     }
     raf = requestAnimationFrame(tick);
   };
@@ -510,26 +683,60 @@ function setTab(k) {
   stop();
   tab = k;
   if (tab === "t" && a === a0 && z === z0 && t >= z) { const c = CHAPTERS[0]; a = dayOf(c.a); z = z0; t = z; }
-  sel = null; drawSel(); $("o7-card").hidden = true;
-  marks(); redraw(true); fitVisible();
+  sel = null; selAt = null; drawSel(); $("o7-card").hidden = true;
+  marks(); redraw(true); stopLabel(); fitVisible(undefined, true);
 }
 
 // ---------- search ----------
+// places: the first part of a place name, with its people and where they are
+let sites = null;
+function siteList() {
+  if (sites) return sites;
+  const m = new Map();
+  for (const p of data.p) {
+    const name = String(p.l || "").split(";")[0].trim();
+    if (!name) continue;
+    let s = m.get(name);
+    if (!s) m.set(name, (s = { name, f: fold(name), ids: [], pts: [], d: p.d }));
+    s.ids.push(p.i); s.pts.push(p.c); if (p.d < s.d) s.d = p.d;
+  }
+  return (sites = [...m.values()].sort((x, y) => y.ids.length - x.ids.length));
+}
 function results() {
   const box = $("o7-res");
   const words = fold(q).split(" ").filter((w) => w.length > 1 || /\d/.test(w));
-  if (!data || !words.length) { box.innerHTML = ""; $("o7-qn").textContent = ""; return; }
+  if (!data || !words.length) { box.innerHTML = ""; $("o7-qn").textContent = ""; marksQ([]); return; }
   const hit = (f) => words.every((w) => f.includes(w));
+  const ss = siteList().filter((s) => hit(s.f)).slice(0, 5);
   const ps = data.p.filter((p) => hit(p._f));
   ps.sort((x, y) => (fold(x.n).startsWith(words[0]) ? 0 : 1) - (fold(y.n).startsWith(words[0]) ? 0 : 1) || x.d - y.d);
-  const MAX = 30;
-  $("o7-qn").textContent = ps.length ? `נמצאו ${num(ps.length)} אנשים${ps.length > MAX ? `, מוצגים ${MAX}` : ""}.` : "לא נמצאו התאמות.";
-  box.innerHTML = ps.slice(0, MAX).map((p) => `<li><button type="button" class="linkbtn" data-p="${p.i}"><span class="o7-dot" style="background:${data.sg[p.s] === "h" ? BLUE : RED}"></span><b>${esc(p.n)}</b> <span class="fine">${esc(p.l)}, ${dateTxt(p.d)}</span></button></li>`).join("");
+  $("o7-qn").textContent = ps.length || ss.length ? `${ss.length ? `${num(ss.length)} מקומות, ` : ""}${num(ps.length)} אנשים.` : "לא נמצאו התאמות.";
+  const siteRows = ss.map((s) => `<li><button type="button" class="linkbtn o7-site" data-site="${siteList().indexOf(s)}"><span class="o7-pin" aria-hidden="true"></span><b>${esc(s.name)}</b> <span class="fine">${num(s.ids.length)} ${s.ids.length === 1 ? "אדם" : "אנשים"}, מ-${dateTxt(s.d)}</span></button></li>`).join("");
+  box.innerHTML = (siteRows ? `<li class="o7-rh">מקומות</li>${siteRows}` : "") + (ps.length ? `<li class="o7-rh">אנשים</li>` : "")
+    + ps.slice(0, qMax).map((p) => `<li><button type="button" class="linkbtn" data-p="${p.i}"><span class="o7-dot" style="background:${data.sg[p.s] === "h" ? BLUE : RED}"></span><b>${esc(p.n)}</b> <span class="fine">${esc(p.l)}, ${dateTxt(p.d)}</span></button></li>`).join("")
+    + (ps.length > qMax ? `<li><button type="button" class="btn ghost o7-more" data-more="1">עוד ${num(Math.min(50, ps.length - qMax))} (נותרו ${num(ps.length - qMax)})</button></li>` : "");
+  marksQ(ps.length < 200 ? ps.map((p) => p.c) : []);
+}
+// small rings on the map on what the search found
+let qPts = [];
+function marksQ(pts) { qPts = pts; drawSel(); }
+function pickSite(i) {
+  const s = siteList()[i];
+  if (!s) return;
+  // in the tour, the stop that holds the place; otherwise fly there and list its people
+  const st = stopOf.get(s.ids[0]);
+  stop();
+  if (tab === "s" && st != null) { goStop(st); touch(); return; }
+  sel = null; selAt = s.pts[0];
+  drawSel();
+  personCard(s.ids.map((id) => data.p.find((p) => p.i === id)));
+  fitTo(s.pts, 14);
+  touch();
 }
 function pickPerson(id, fly) {
   const p = data && data.p.find((x) => x.i === id);
   if (!p) return;
-  sel = id;
+  sel = id; selAt = null;
   drawSel();
   personCard([p]);
   if (fly) {
@@ -542,6 +749,8 @@ function pickPerson(id, fly) {
 function drawSel() {
   if (!map.getSource(SSRC)) return;
   const fs = [];
+  for (const c of qPts) fs.push({ type: "Feature", geometry: { type: "Point", coordinates: c }, properties: { w: "q" } });
+  if (selAt) fs.push({ type: "Feature", geometry: { type: "Point", coordinates: selAt }, properties: { w: "e" } });
   const p = sel != null && data.p.find((x) => x.i === sel);
   if (p) {
     fs.push({ type: "Feature", geometry: { type: "Point", coordinates: p.c }, properties: { w: "e" } });
@@ -559,8 +768,8 @@ function noteLinks() {
   return esc(NOTE).replace("oct7database.com,", `<a href="${SITE}" target="_blank" rel="noopener">oct7database.com</a>,`)
     .replace("info@oct7database.com", `<a href="mailto:info@oct7database.com">info@oct7database.com</a>`);
 }
-const noteHtml = () => `<p class="o7-note">${noteLinks()}</p>`;
-const creditHtml = () => `<p class="fine">מקור: <a href="${SITE}" target="_blank" rel="noopener">oct7database.com</a> (לא רשמי, באישור המאגר). למפה המקורית: <a href="https://info.oct7database.com/locations.html" target="_blank" rel="noopener">מפת המיקומים שלהם ↗</a>.</p>`;
+// in the card one short source line; the full note stays once at the top of the tool
+const creditHtml = () => `<p class="fine o7-src">מקור: <a href="${SITE}" target="_blank" rel="noopener">oct7database.com</a>, לא רשמי, באישור המאגר. <a href="mailto:info@oct7database.com">תיקונים</a> · <a href="https://info.oct7database.com/locations.html" target="_blank" rel="noopener">המפה שלהם ↗</a></p>`;
 function row(k, v) { return v == null || v === "" ? "" : `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`; }
 function one(p) {
   const link = p.u ? `<a href="${esc(p.u)}" target="_blank" rel="noopener">${esc(p.us || "פרסום")} ↗</a>` : "";
@@ -591,8 +800,13 @@ function personCard(ps) {
   show_(body);
 }
 function show_(body) {
-  $("o7-card-body").innerHTML = noteHtml() + body + creditHtml();
-  $("o7-card").hidden = false;
+  const card = $("o7-card");
+  $("o7-card-body").innerHTML = body + creditHtml();
+  // under the controls of the tab shown, so play and its list stay where they are
+  const slot = $(tab === "s" ? "o7-card-s" : "o7-card-t");
+  if (card.parentNode !== slot) slot.appendChild(card);
+  card.hidden = false;
+  card.scrollIntoView({ block: "nearest" });
 }
 
 export function onClick(e) {
@@ -604,7 +818,7 @@ export function onClick(e) {
   const ids = new Set(String(f.properties.ids).split(",").map(Number));
   const ps = data.p.filter((p) => ids.has(p.i));
   if (ps.length === 1) { pickPerson(ps[0].i, false); return; }
-  sel = null; drawSel();
+  sel = null; selAt = f.geometry.coordinates; drawSel();
   personCard(ps);
   touch();
 }
@@ -615,7 +829,7 @@ export function getState() {
   if (fronts.size) o.f = [...fronts].map((f) => data ? data.fr.indexOf(f) : f).join("_");
   if (roles.size) o.r = [...roles].join("_");
   if (show.size !== 3) o.s = [...show].join("");
-  if (tab === "t") { o.md = "t"; if (zone !== "g") o.zn = zone; }
+  if (tab === "t") { o.md = "t"; if (zone !== "i") o.zn = zone; }
   else if (ti >= 0) o.ts = ti;
   if (tspeed !== 2) o.tsp = tspeed;
   if (basis === "x") o.b = "x";
@@ -636,7 +850,7 @@ export async function setState(o, ctx = {}) {
   // links from before the tour (any date key) open the timeline
   tab = o.md === "t" || (o.md == null && (o.a || o.z || o.t)) ? "t" : "s";
   if (o.tsp && TSPEED[o.tsp]) tspeed = +o.tsp;
-  zone = o.zn === "i" ? "i" : "g";
+  zone = o.zn === "g" ? "g" : "i";
   if (o.ts != null) tourWanted = Math.max(0, +o.ts);
   a = (o.a && fromYmd(o.a)) ?? a0; z = (o.z && fromYmd(o.z)) ?? z0;
   if (z < a) { a = a0; z = z0; }
