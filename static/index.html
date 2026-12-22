@@ -836,46 +836,47 @@
   </section>
 
   <section data-panel="p53" hidden>
-    <h2>קרבות בלימה: פלוגה א', גדוד 53</h2>
+    <h2>קרבות בלימה, פלוגה א'</h2>
     <p class="o7-ctx" id="p53-sub"></p>
-    <p class="fine o7-srcl">לפי תחקיר הפלוגה, מתוך הסיפורים של אנשי הצוותים. <button type="button" class="linkbtn" id="p53-about-go">על התחקיר</button></p>
-    <p class="p53-warn" id="p53-warn">כל השעות והמקומות הם הערכות גסות מתוך עדויות שנאספו מאנשי הפלוגה, ולא נתונים של גורם מוסמך.</p>
+    <p class="fine p53-warn" id="p53-warn">השעות והמקומות משוערים, לפי עדויות של אנשי הפלוגה. <button type="button" class="linkbtn" id="p53-about-go">על התחקיר</button></p>
     <p class="fine" id="p53-st" role="status"></p>
-    <input type="search" id="p53-q" class="p53-q" placeholder="חיפוש לפי שם, טנק או מקום" aria-label="חיפוש בתחקיר לפי שם, טנק או מקום" autocomplete="off">
-    <div id="p53-res" aria-live="polite"></div>
-    <div class="seg o7-tabs" id="p53-tab" role="tablist"><button type="button" data-tab="s" role="tab">סיור בתחנות</button><button type="button" data-tab="t" role="tab">ציר זמן לפי שעות</button></div>
-    <div class="chips o7-chips p53-tk" id="p53-tk" aria-label="סינון לפי טנק"></div>
-    <div id="p53-crew" class="p53-crew" hidden></div>
+    <div class="seg o7-tabs" id="p53-tab" role="tablist"><button type="button" data-tab="s" role="tab">סיור לפי מקום וזמן</button><button type="button" data-tab="t" role="tab">ציר זמן לפי שעות</button></div>
     <div id="p53-tour">
       <div class="o7-bar">
-        <div class="rt-now"><b id="p53-stop">-</b></div>
-        <div class="actions rt-play"><button type="button" class="btn ghost" id="p53-tback" aria-label="התחנה הקודמת">◀</button><button type="button" class="btn" id="p53-tplay" aria-pressed="false">הפעלת הסיור</button><button type="button" class="btn ghost" id="p53-tfwd" aria-label="התחנה הבאה">▶</button></div>
+        <button type="button" class="o7-stopb" id="p53-stop">-</button>
+        <p class="fine" id="p53-scene"></p>
+        <div class="actions rt-play"><button type="button" class="btn ghost" id="p53-tback" aria-label="האירוע הקודם">◀</button><button type="button" class="btn" id="p53-tplay" aria-pressed="false">הפעלת הסיור</button><button type="button" class="btn ghost" id="p53-tfwd" aria-label="האירוע הבא">▶</button></div>
       </div>
-      <input type="range" id="p53-ts" class="p53-full" min="0" max="1" step="1" value="0" aria-label="תחנה בסיור">
-      <div class="seg small" id="p53-tsp"><button type="button" data-tsp="1">לאט</button><button type="button" data-tsp="2" class="on">רגיל</button><button type="button" data-tsp="3">מהר</button></div>
     </div>
     <div id="p53-time" hidden>
       <div class="o7-bar">
-        <div class="o7-now"><b id="p53-now">-</b></div>
-        <p class="fine p53-tnote">השעה משוערת בלבד.</p>
+        <button type="button" class="o7-stopb" id="p53-now">-</button>
         <p class="fine" id="p53-n"></p>
         <div class="actions rt-play"><button type="button" class="btn ghost" id="p53-back" aria-label="חצי שעה אחורה">◀</button><button type="button" class="btn" id="p53-play" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="p53-fwd" aria-label="חצי שעה קדימה">▶</button></div>
       </div>
-      <div class="p53-axis" id="p53-axis">
-        <input type="range" id="p53-t" min="0" max="1" step="5" value="0" aria-label="השעה">
-        <div class="p53-ticks" id="p53-ticks" aria-hidden="true"></div>
-      </div>
-      <div class="seg small" id="p53-days"><button type="button" data-day="7">שבת 7.10</button><button type="button" data-day="8">ראשון 8.10</button><button type="button" data-day="9">שני 9.10</button></div>
-      <div class="seg small" id="p53-sp"><button type="button" data-sp="1">לאט</button><button type="button" data-sp="2" class="on">רגיל</button><button type="button" data-sp="3">מהר</button></div>
-      <h4 class="sub">האירועים האחרונים</h4>
-      <div id="p53-list"></div>
+    </div>
+    <div class="p53-tb" id="p53-tb" role="slider" tabindex="0" aria-label="הזמן"></div>
+    <div class="p53-ctl">
+      <div class="seg small" id="p53-days" aria-label="תקריב ליום אחד"><button type="button" data-day="0">הכול</button><button type="button" data-day="7">שבת 7.10</button><button type="button" data-day="8">ראשון 8.10</button><button type="button" data-day="9">שני 9.10</button></div>
+      <div class="seg small" id="p53-tsp"><button type="button" data-tsp="1">לאט</button><button type="button" data-tsp="2" class="on">רגיל</button><button type="button" data-tsp="3">מהר</button></div>
+      <div class="seg small" id="p53-sp" hidden><button type="button" data-sp="1">לאט</button><button type="button" data-sp="2" class="on">רגיל</button><button type="button" data-sp="3">מהר</button></div>
     </div>
     <div id="p53-card" class="p53-card" hidden></div>
-    <details class="about" id="p53-about"><summary>על התחקיר</summary>
+    <details class="p53-fold" id="p53-listbox" hidden><summary>האירועים האחרונים</summary><div id="p53-list"></div></details>
+    <details class="p53-fold" id="p53-tkbox"><summary>טנקים וצוותים <span class="fine" id="p53-tkst"></span></summary>
+      <div class="chips o7-chips p53-tk" id="p53-tk" aria-label="סינון לפי טנק"></div>
+      <div id="p53-crew" class="p53-crew" hidden></div>
+    </details>
+    <details class="p53-fold" id="p53-qbox"><summary>חיפוש בתחקיר</summary>
+      <input type="search" id="p53-q" class="p53-q" placeholder="חיפוש לפי שם, טנק או מקום" aria-label="חיפוש בתחקיר לפי שם, טנק או מקום" autocomplete="off">
+      <div id="p53-res" aria-live="polite"></div>
+    </details>
+    <details class="about p53-fold" id="p53-about"><summary>על התחקיר</summary>
       <p class="fine">התחקיר נערך מתוך הסיפורים של אנשי פלוגה א' שהשתתפו בקרבות, רובם בטנקים יחד עם אנשים מחוץ לפלוגה. הוא מבוסס על ראיונות עם הצוותים שנערכו בינואר 2024 ועל עדויות כתובות של אנשי הצוותים.</p>
       <p class="fine" id="p53-notes"></p>
       <p class="fine" id="p53-names"></p>
-      <p class="fine">כל נקודה במפה היא מקום שהתחקיר מזכיר, בצבע הטנק. הקו הדהוי מחבר את המקומות של הטנק לפי סדר הזמן, לאורך הכבישים והדרכים בהנחה שבהם נסע: התחקיר לא מתאר את הדרך עצמה. סמל הטנק עם המספר הוא המקום האחרון של הטנק לפי התחקיר, עד השעה או התחנה שמוצגת.</p>
+      <p class="fine">על המפה: סמל טנק בצבע שלו עם המספר הוא המקום שבו הטנק היה בשעה שמוצגת; טנק אפור מושבת או תקוע. הקו הדהוי הוא הדרך שעבר עד אז, לאורך הכבישים והדרכים בהנחה שבהם נסע, והטנק נע לאורכו כך שיגיע בשעת האירוע: התחקיר מתאר מקומות ולא את הדרך עצמה. נקודה היא מקום שבו קרה אירוע. סמל של אדם מראה איש צוות שהיה באירוע בלי הטנק שלו.</p>
+      <p class="fine">בסיור האירועים מקובצים לפי חלק היום והאזור, כדי שהמפה לא תקפוץ בין אזורים רחוקים בכל אירוע.</p>
     </details>
   </section>
 

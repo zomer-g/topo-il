@@ -1236,7 +1236,7 @@ if (EMBED) document.querySelector(".tl-item[data-mode='rulings']")?.remove(); el
 if (EMBED) { document.querySelector(".tl-item[data-mode='oct7']")?.remove(); $("lg-war").remove(); }
 else { oct7.init(map, { pad: freePadding, fold: sheetMin, setMode }); oct7.layerInit(map, { addLayerIds: layerpanel.addLayerIds }); }
 // the company debrief "קרבות בלימה" (פלוגה א', גדוד 53): never in an embed, in no profile
-if (EMBED) document.querySelector(".tl-item[data-mode='p53']")?.remove(); else p53.init(map, { pad: freePadding });
+if (EMBED) document.querySelector(".tl-item[data-mode='p53']")?.remove(); else p53.init(map, { pad: freePadding, fold: sheetMin });
 buildings.init(map);
 numedit.init();
 mousemode.init(map);

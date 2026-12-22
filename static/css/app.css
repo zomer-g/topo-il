@@ -1329,18 +1329,35 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
   section[data-panel=p53] .o7-bar{position:sticky;top:24px;z-index:1;background:var(--bg);padding:2px 0 4px;box-shadow:0 6px 6px -6px rgba(0,0,0,.18)}
 }
 
-#p53-warn.p53-warn { margin: 6px 0; padding: 6px 8px; border-inline-start: 3px solid #9A7B2C; background: #faf6ea; font-size: 13px; }
-.p53-tnote { margin: 0; }
+#p53-warn.p53-warn { margin: 4px 0 2px; }
+.p53-ctl { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px; }
+.p53-ctl .seg { margin: 0; }
+.p53-card.p53-in { animation: p53in .22s ease-out; }
+@keyframes p53in { from { opacity: .25; } to { opacity: 1; } }
+.p53-note { margin: 2px 0; padding: 2px 6px; border-inline-start: 3px solid #9a9a9a; background: #f4f4f4; }
+.p53-fold { margin: 6px 0; border-top: 1px solid var(--line,#e5e7eb); padding-top: 4px; }
+.p53-fold > summary { cursor: pointer; font-size: 14px; font-weight: 600; padding: 6px 0; min-height: 32px; }
+@media (max-width:760px){ body.p53-fold #sheet.min{max-height:calc(34px + var(--p53-bh,96px))} section[data-panel=p53] .o7-stopb{cursor:pointer} }
 
-/* p53 time slider: full width, with a scale under it */
-#p53-ts.p53-full, .p53-axis input[type=range] { width: 100%; display: block; margin: 6px 0 0; accent-color: var(--accent); }
-.p53-axis { margin: 4px 0 8px; }
-.p53-ticks { position: relative; height: 38px; border-top: 1px solid #c9c9c9; }
-.p53-prog { position: absolute; top: 0; inset-inline-start: 0; height: 9px; background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
-.p53-tick { position: absolute; top: 0; width: 1px; height: 4px; background: #a7a7a7; transform: translateX(50%); }
-.p53-tick-6 { height: 8px; background: #6f6f6f; }
-.p53-tick-6 i { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 10px; color: #6f6f6f; }
-.p53-tick-d { width: 2px; height: 36px; background: #1B1B1B; }
-.p53-tick-d b { position: absolute; top: 22px; inset-inline-end: 4px; font-size: 11px; white-space: nowrap; color: #1B1B1B; }
-.p53-tick-e { position: absolute; top: 1px; width: 2px; height: 7px; border-radius: 1px; transform: translateX(50%); opacity: 0.9; }
-.p53-tick-0 { background: transparent; }
+/* p53 time bar: day bands, night, hours, a row per tank, the cursor with its time */
+.p53-tb { position: relative; margin: 6px 0 6px; padding-top: 22px; user-select: none; touch-action: none; cursor: pointer; outline-offset: 2px; }
+.p53-tb-body { position: relative; height: calc(48px + var(--rows, 9) * 6px); border-radius: 6px; background: #fbfbf8; border: 1px solid #d8d8d0; overflow: hidden; }
+.p53-tb-night { position: absolute; top: 0; bottom: 0; background: rgba(40, 52, 80, .13); }
+.p53-tb-day { position: absolute; top: 0; height: 18px; border-bottom: 1px solid #d8d8d0; text-align: center; overflow: hidden; }
+.p53-tb-day b { font-size: 12px; line-height: 18px; color: #1B1B1B; white-space: nowrap; }
+.p53-tb-mid { position: absolute; top: 0; bottom: 0; width: 2px; background: #1B1B1B; transform: translateX(50%); }
+.p53-tb-h { position: absolute; top: 18px; width: 1px; height: 5px; background: #8a8a8a; transform: translateX(50%); }
+.p53-tb-hl { height: 8px; background: #444; }
+.p53-tb-hl i { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 11px; line-height: 13px; color: #333; }
+.p53-tb-prog { position: absolute; top: 18px; bottom: 0; inset-inline-start: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; }
+.p53-tb-row { position: absolute; inset-inline: 0; height: 5px; }
+.p53-tb-row.dim { opacity: .22; }
+.p53-tb-dot { position: absolute; top: 0; width: 6px; height: 6px; min-height: 0; padding: 0; border: 0; border-radius: 50%; transform: translateX(50%); cursor: pointer; }
+.p53-tb-dot.on { width: 10px; height: 10px; top: -2px; box-shadow: 0 0 0 2px #1B1B1B; z-index: 2; }
+.p53-tb-cur { position: absolute; top: 0; bottom: 0; width: 3px; background: #1B1B1B; transform: translateX(50%); pointer-events: none; z-index: 3; }
+.p53-tb-bub { position: absolute; top: 0; height: 19px; line-height: 19px; padding: 0 7px; border-radius: 9px; background: #1B1B1B; color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; }
+.p53-ctl .seg button { white-space: nowrap; }
+.p53-ctl { flex-direction: column; align-items: stretch; }
+#p53-days { display: flex; }
+#p53-days button { flex: 1 1 auto; padding-inline: 6px; }
+#p53-tsp, #p53-sp { align-self: flex-start; }

@@ -52,8 +52,9 @@ def main():
     g.cls_factor = f
     g.base_len = (g.e_len * f[g.e_cls]).astype(np.float64)[g.d_eid] + 0.01
     pairs = set()
-    for tk in {k for e in d["events"] for k in e["tanks"]}:
-        pl = sorted({e["place"] for e in d["events"] if tk in e["tanks"] and e.get("place")})
+    at = lambda e: e.get("at", e["tanks"])   # the tanks standing at the event's place
+    for tk in {k for e in d["events"] for k in at(e)}:
+        pl = sorted({e["place"] for e in d["events"] if tk in at(e) and e.get("place")})
         pairs |= {(a, b) for a in pl for b in pl if a < b}
     legs = {}
     for a, b in sorted(pairs):
