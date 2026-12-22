@@ -1,17 +1,4 @@
 {
   "_doc": "Feedback records kept by מפה לעם itself, shown on /feedback with OVER's (product omap or both). Same fields as OVER's /api/feedback. Never put a sender's name or any detail that could identify them here unless they asked to be named (then reporter_name).",
-  "items": [
-    {
-      "id": "omap-1",
-      "received_on": "2026-12-22",
-      "product": "omap",
-      "topic": "שכבת הקרקעות",
-      "summary": "שכבת הקרקע הראשית במפה הציגה את מפת חבורות הקרקע של דן וראז מ-1970. אבל מאז 2024 שיטת המיון הרשמית בישראל היא טקסונומיית הקרקע (Soil Taxonomy), ומפות הקרקע של משרד החקלאות וביטחון המזון עודכנו בהתאם.",
-      "verdict": "correct",
-      "status": "done",
-      "response": "הוספנו שכבה ראשית חדשה, \"טקסונומיית קרקעות\", שנקראת ישירות משירות המפה של משרד החקלאות וביטחון המזון (עדכון נובמבר 2026). היא צבועה לפי שבעת סדרי הקרקע ויש לה מקרא. בכרטיס של כל נקודה מופיעים הסדר, תת-הסדר, הקבוצה הגדולה, החבורה, טיפוס הקרקע ומשטר הלחות, וקישור לדף ההסבר וההורדה של המשרד. מפת חבורות הקרקע נשארה כשכבה היסטורית, עם הסבר שמאז 2024 השיטה הרשמית היא הטקסונומיה. בפרופילים חקלאות וגיאוגרפיה הטקסונומיה החליפה את חבורות הקרקע, ובדף העזרה נוסף סעיף על קרקעות.",
-      "link": "https://omap.org.il/?moag=on:tx",
-      "updated_at": "2026-12-22"
-    }
-  ]
+  "items": []
 }
