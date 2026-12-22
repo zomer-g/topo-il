@@ -48,6 +48,7 @@ class Feedback(unittest.TestCase):
     def test_empty_and_error(self):
         self.assertIn("עדיין אין כאן פידבק", feedback.body([], None))
         self.assertIn("לא הצלחנו לטעון", feedback.body(None, "boom"))
+        self.assertIn('href="/about#contact"', feedback.body([], None))
 
     def test_404_is_empty(self):
         err = urllib.error.HTTPError(feedback.URL, 404, "Not Found", {}, io.BytesIO(b""))

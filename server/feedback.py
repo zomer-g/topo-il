@@ -157,7 +157,10 @@ def body(recs, err):
                 '<p>השרת שמחזיק את הרשומות לא ענה כרגע. נסו לרענן את הדף בעוד כמה דקות, '
                 'או לקרוא את הדף המלא ב<a href="https://www.over.org.il/feedback">גרסאות לעם</a>.</p></section>')
     if not recs:
-        return '<section class="state" role="status"><h2>עדיין אין כאן פידבק</h2><p>כשנקבל ונטפל בהערות על מפה לעם, הן יופיעו כאן.</p></section>'
+        return ('<section class="state" role="status"><h2>עדיין אין כאן פידבק</h2>'
+                '<p>כשנקבל ונטפל בהערות על מפה לעם, הן יופיעו כאן.</p>'
+                '<p>מצאתם טעות בשכבה, או שחסר לכם משהו? כתבו לנו (הפרטים ב<a href="/about#contact">יצירת קשר</a>). '
+                'בינתיים אפשר לראות את ההערות שהתקבלו על <a href="https://www.over.org.il/feedback">גרסאות לעם</a>.</p></section>')
     n = len(recs)
     count = "רשומה אחת" if n == 1 else f"{n:,} רשומות"
     return f'<p class="muted" role="status">{count}, החדשות קודם.</p>' + "".join(card(r) for r in recs)
