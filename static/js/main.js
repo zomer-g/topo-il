@@ -598,7 +598,7 @@ $("pt-clear").onclick = () => {
   if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
   $("pt-name").hidden = true;
   placefacts.clear();
-  for (const id of ["wx-card", "rr-card", "aq-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   air.select(null);
   parcelsearch.clear();
   sheetClose(); state.touch();
@@ -839,6 +839,7 @@ map.on("click", (e) => {
     weather.onMapClick(e);
     radar.onMapClick(e);
     airq.onMapClick(e);
+    if (!EMBED) oct7.layerClick(e);
     welfare.onMapClick(e);
     overlayers.onMapClick(e);
     trails.onMapClick(e);
@@ -1231,7 +1232,8 @@ if (EMBED) document.querySelector(".tl-item[data-mode='crime']")?.remove(); else
 // the rulings timeline: TAG-IT and gov.il layers, never in an embed
 if (EMBED) document.querySelector(".tl-item[data-mode='rulings']")?.remove(); else rulings.init(map, { pad: freePadding, free: freeArea });
 // oct7database (unofficial, shown with its owners' approval): never in an embed
-if (EMBED) document.querySelector(".tl-item[data-mode='oct7']")?.remove(); else oct7.init(map, { pad: freePadding, fold: sheetMin });
+if (EMBED) { document.querySelector(".tl-item[data-mode='oct7']")?.remove(); $("lg-war").remove(); }
+else { oct7.init(map, { pad: freePadding, fold: sheetMin, setMode }); oct7.layerInit(map, { addLayerIds: layerpanel.addLayerIds }); }
 buildings.init(map);
 numedit.init();
 mousemode.init(map);
@@ -1258,7 +1260,7 @@ air.init(map, {
     if (mode !== "explore") setMode("explore");
     ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
     placefacts.clear();
-    for (const id of ["wx-card", "rr-card", "aq-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     showPane("mode");
     requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
   },
@@ -1350,6 +1352,7 @@ if (!EMBED) state.register("kkl", kkl, { mode: false });
 state.register("mt", trails, { mode: false });
 if (!EMBED) state.register("rr", radar, { mode: false });
 if (!EMBED) state.register("aq", airq, { mode: false });
+if (!EMBED) state.register("o7l", oct7.layer, { mode: false });
 if (!EMBED) state.register("wf", welfare, { mode: false });
 state.register("pl", plugins.pl, { mode: false });
 state.register("ext", plugins.extState, { mode: false });
@@ -1409,7 +1412,7 @@ search.init(map, {
   parcel(p) {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
-    for (const id of ["wx-card", "rr-card", "aq-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     explorePoint({ lng: p.lng, lat: p.lat }, { fly: true });
     parcelcard.openParcel(p.id);
   },

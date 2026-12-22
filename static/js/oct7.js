@@ -37,7 +37,7 @@ let fronts = new Set(), roles = new Set(), show = new Set(["k", "c", "h"]), basi
 let a0 = 0, z0 = 0, a = 0, z = 0, t = 0;          // data range; the chosen range; the slider's date
 let playing = false, speed = 2, raf = 0, last = 0, lastDrawn = -1, lastDrawAt = 0;
 let sel = null, q = "", qTimer = 0, bins = [], binW = 1;
-let wantPlay = false, foldSheet = null, selAt = null, qMax = 30, recentKey = "", tGo = 0, painted = "";
+let wantPlay = false, wantPerson = null, toMode = null, foldSheet = null, selAt = null, qMax = 30, recentKey = "", tGo = 0, painted = "";
 const phone = matchMedia("(max-width: 760px)");
 // the tour of 7 to 10 October (tab "s"): day by day, north to south; nearby places of one event are one stop
 const TOUR_A = "2023-10-07", TOUR_Z = "2023-10-10";
@@ -56,6 +56,9 @@ function inGaza([x, y]) {
   return c;
 }
 let tab = "s", stops = [], stopOf = new Map(), ti = -1, tpos = -1, tspeed = 2, tStart = 0, tDwell = 0, tourWanted = null;
+// no motion: the reader asked the system for less motion, or ticked it here (kept in this browser)
+const RM = matchMedia("(prefers-reduced-motion: reduce)");
+let still = localStorage.getItem("topo-o7-still") != null ? localStorage.getItem("topo-o7-still") === "1" : RM.matches;
 let tok = 0, arrive = true;   // a camera move under way; the stop's time starts once it has landed and the map is drawn
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -89,7 +92,12 @@ export function init(m, o = {}) {
   map = m;
   if (o.pad) pad = o.pad;
   if (o.fold) foldSheet = o.fold;
+  if (o.setMode) toMode = o.setMode;
   $("o7-note").innerHTML = noteLinks();
+  $("o7-still").checked = still;
+  $("o7-about-go").onclick = () => { const d = $("o7-about"); d.open = true; d.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" }); };
+  $("o7-still").onchange = (e) => { still = e.target.checked; localStorage.setItem("topo-o7-still", still ? "1" : "0"); painted = ""; paintTime(); };
+  $("o7-end").onclick = (e) => { const b = e.target.closest("button[data-end]"); if (!b) return; if (b.dataset.end === "t") setTab("t"); else { ti = -1; tourPlay(); } };
   $("o7-ch").innerHTML = `<button type="button" data-c="tour">7 עד 10 באוקטובר: לסיור</button>` + CHAPTERS.map((c, i) => `<button type="button" data-c="${i}"${i ? "" : ' class="on"'}>${esc(c.n)}</button>`).join("");
   $("o7-ch").onclick = (e) => { const b = e.target.closest("button[data-c]"); if (!b) return; if (b.dataset.c === "tour") setTab("s"); else chapter(+b.dataset.c); };
   $("o7-fr").onclick = (e) => { const b = e.target.closest("button[data-f]"); if (b) { toggle(fronts, b.dataset.f, b.dataset.f === ""); redraw(true); } };
@@ -161,14 +169,30 @@ export async function activate() {
   addLayers();
   marks();
   redraw();
+  context();
+  // the marks are drawn at once; say so while the base map is still loading
+  if (!map.areTilesLoaded()) {
+    $("o7-status").textContent = "מפת הרקע נטענת...";
+    const done = () => { if ($("o7-status").textContent === "מפת הרקע נטענת...") $("o7-status").textContent = ""; };
+    map.once("idle", done); setTimeout(done, 15000);
+  }
+  layerVis();
+  if (wantPerson != null) { const id = wantPerson; wantPerson = null; const p = data.p.find((x) => x.i === id); if (p && !inTour(p) && tab === "s") setTab("t"); pickPerson(id, true); }
   if (wantPlay) { wantPlay = false; play(); }
+}
+// one quiet sentence of context at the top
+function context() {
+  const last = Math.max(...data.p.map((p) => p.d).filter((d) => d != null));
+  $("o7-ctx").textContent = `${num(data.p.length)} אנשים, מ-7 באוקטובר 2023 עד ${dateTxt(last)}. כל נקודה היא המקום שבו אדם נרצח, נפל או נחטף. לחצו על נקודה, או חפשו לפי שם או מקום.`;
 }
 export function deactivate() {
   active = false;
   stop();
   document.body.classList.remove("o7-fold");
+  $("o7-end").hidden = true;
   for (const id of ["x-o7-sl", "x-o7-sd", "x-o7-sr", "x-o7-sq", "x-o7-stl", "x-o7-nm", "x-o7-ring", "x-o7-glow", "x-o7-sn", "x-o7-pt", "x-o7-al", "x-o7-af"]) if (map.getLayer(id)) map.removeLayer(id);
   for (const id of [SRC, NSRC, ASRC, SSRC, LSRC]) if (map.getSource(id)) map.removeSource(id);
+  layerVis();
 }
 
 // ---------- the map ----------
@@ -269,7 +293,7 @@ function paintTime() {
   if (tab === "s") {
     // the tour: only the stop shown is lit; it comes up gently, and the stop before fades within a second
     const el = performance.now() - tGo;
-    const cur = playing ? clamp(el / 900) : 1, prev = playing ? clamp(1 - el / 1100) : 0;
+    const cur = playing && !still ? clamp(el / 900) : 1, prev = playing && !still ? clamp(1 - el / 1100) : 0;
     const r2 = (x) => Math.round(x * 50) / 50;
     const m = (c, p) => ["match", ["get", "d"], Math.max(0, ti), r2(c), Math.max(0, ti) - 1, r2(p), 0];
     setPaint([
@@ -616,7 +640,7 @@ function tourText(n, total) {
   const ps = g.ids.map((id) => data.p.find((p) => p.i === id)).sort((x, y) => x.n.localeCompare(y.n, "he"));
   const subs = g.subs.length ? `<p class="fine">כולל גם: ${g.subs.slice().sort((x, y) => y.n - x.n).map((s) => `${esc(s.name)} (${num(s.n)})`).join(", ")}</p>` : "";
   box.innerHTML = `<b>${esc(g.name)}</b> <span class="fine">${dateTxt(g.day)}, ${num(ps.length)} ${ps.length === 1 ? "אדם" : "אנשים"}</span>${subs}`
-    + `<ul>${ps.map((p) => `<li><button type="button" class="linkbtn" data-p="${p.i}"><span class="o7-dot" style="background:${blueOf(p) ? BLUE : RED}"></span>${esc(p.n)}</button></li>`).join("")}</ul>`;
+    + `<ul class="o7-names">${ps.map(nameLi).join("")}</ul>`;
   box.hidden = false;
 }
 const dwell = (g) => (1800 + Math.min(5000, 380 * Math.sqrt(g.ids.length))) * TSPEED[tspeed];
@@ -640,7 +664,9 @@ function flyStop(g) {
   const xs = pts.map((c) => c[0]).sort((x, y) => x - y), ys = pts.map((c) => c[1]).sort((x, y) => x - y);
   const k = Math.floor(pts.length * 0.04), h = pts.length - 1 - k;
   const pad = 0.0015;
-  map.fitBounds([[xs[k] - pad, ys[k] - pad], [xs[h] + pad, ys[h] + pad]], { padding: padding(), maxZoom, speed: 0.45, curve: 1.1, maxDuration: 5000, essential: true });
+  const box = [[xs[k] - pad, ys[k] - pad], [xs[h] + pad, ys[h] + pad]];
+  if (still) map.fitBounds(box, { padding: padding(), maxZoom, animate: false });
+  else map.fitBounds(box, { padding: padding(), maxZoom, speed: 0.45, curve: 1.1, maxDuration: 5000, essential: true });
 }
 function goStop(i, fly = true) {
   if (!stops.length) return;
@@ -648,6 +674,7 @@ function goStop(i, fly = true) {
   const g = stops[ti];
   if (fly) flyStop(g);
   tDwell = dwell(g); tGo = performance.now();
+  $("o7-end").hidden = true;
   draw();
   settle(() => { arrive = true; tStart = performance.now(); });
 }
@@ -655,9 +682,20 @@ function goStop(i, fly = true) {
 function tourIntro() {
   ti = -1; tpos = -1;
   draw();
-  fitTo(stops.flatMap((g) => g.pts), 11, 2500);
+  $("o7-end").hidden = true;
+  fitTo(stops.flatMap((g) => g.pts), 11, still ? 0 : 2500);
   $("o7-tn").textContent = `${num(stops.length)} תחנות. המפה נטענת, והסיור מתחיל ב-7 באוקטובר, מצפון לדרום...`;
-  settle(() => goStop(0), 1800);
+  settle(() => goStop(0), still ? 600 : 1800);
+}
+// the end of the tour: every site again, what it covered, and a way on
+function tourEnd() {
+  playing = false; tpos = ti; draw(); marks(); touch();
+  const n = stops.reduce((s, g) => s + g.ids.length, 0);
+  $("o7-end").innerHTML = `<p><b>הסיור הסתיים.</b> ${num(n)} אנשים, ${num(tourDays().length)} ימים, ${num(stops.length)} תחנות.</p>`
+    + `<p class="o7-mem">לזכר מי שנרצחו ונפלו.</p>`
+    + `<div class="actions"><button type="button" class="btn" data-end="t">לציר הזמן של המלחמה</button><button type="button" class="btn ghost" data-end="s">מההתחלה</button></div>`;
+  $("o7-end").hidden = false;
+  settle(() => fitTo(stops.flatMap((g) => g.pts), 11, still ? 0 : 2500), 2500);
 }
 function tourPlay() {
   if (!stops.length) return;
@@ -669,7 +707,7 @@ function tourPlay() {
     if (arrive && ti >= 0) {
       const el = now - tStart;
       if (el >= tDwell) {
-        if (ti >= stops.length - 1) { playing = false; tpos = ti; draw(); marks(); touch(); return; }
+        if (ti >= stops.length - 1) { tourEnd(); return; }
         goStop(ti + 1);
       } else tpos = ti + 0.6 * (el / tDwell);
     }
@@ -683,7 +721,7 @@ function setTab(k) {
   stop();
   tab = k;
   if (tab === "t" && a === a0 && z === z0 && t >= z) { const c = CHAPTERS[0]; a = dayOf(c.a); z = z0; t = z; }
-  sel = null; selAt = null; drawSel(); $("o7-card").hidden = true;
+  sel = null; selAt = null; drawSel(); $("o7-card").hidden = true; $("o7-end").hidden = true;
   marks(); redraw(true); stopLabel(); fitVisible(undefined, true);
 }
 
@@ -770,22 +808,21 @@ function noteLinks() {
 }
 // in the card one short source line; the full note stays once at the top of the tool
 const creditHtml = () => `<p class="fine o7-src">מקור: <a href="${SITE}" target="_blank" rel="noopener">oct7database.com</a>, לא רשמי, באישור המאגר. <a href="mailto:info@oct7database.com">תיקונים</a> · <a href="https://info.oct7database.com/locations.html" target="_blank" rel="noopener">המפה שלהם ↗</a></p>`;
-function row(k, v) { return v == null || v === "" ? "" : `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`; }
+// a person: the name first, then what happened, where and when, in a sentence; the details small at the end
+const ageRes = (p) => [p.ag != null && p.ag !== "" ? `גיל ${p.ag}` : "", p.re || ""].filter(Boolean).join(", ");
 function one(p) {
   const link = p.u ? `<a href="${esc(p.u)}" target="_blank" rel="noopener">${esc(p.us || "פרסום")} ↗</a>` : "";
-  return `<b class="ov-h">${esc(p.n)}</b><dl>`
-    + row("מה קרה", data.st[p.s])
-    + row("תפקיד", data.ro[p.r])
-    + row("זירה", data.fr[p.f])
-    + row("גיל", p.ag)
-    + row("מקום מגורים", p.re)
-    + row("תאריך האירוע", p.d != null ? dateTxt(p.d) : "")
-    + row("תאריך המוות", p.x != null && p.x !== p.d ? dateTxt(p.x) : "")
-    + row("מקום האירוע", p.l)
-    + row("דיוק המיקום", PREC[p.k])
-    + row("מקום המוות", p.dl ? `${p.dl}${p.dk === "c" ? " (מקורב)" : ""}` : "")
-    + `</dl>${link ? `<p class="fine">פרסום על המקרה: ${link}</p>` : ""}`;
+  const sub = ageRes(p);
+  const died = p.x != null && p.x !== p.d ? ` תאריך המוות: ${dateTxt(p.x)}${p.dl ? `, ${p.dl}${p.dk === "c" ? " (מקורב)" : ""}` : ""}.` : p.dl ? ` מקום המוות: ${p.dl}.` : "";
+  const who = [data.ro[p.r], data.fr[p.f] ? `זירה: ${data.fr[p.f]}` : ""].filter(Boolean).join(", ");
+  return `<div class="o7-who"><b class="o7-name">${esc(p.n)}</b>${sub ? `<span class="o7-sub">${esc(sub)}</span>` : ""}</div>`
+    + `<p class="o7-what">${esc(data.st[p.s])}: ${esc(p.l)}${p.d != null ? `, ${dateTxt(p.d)}` : ""}.${esc(died)}</p>`
+    + (who ? `<p class="fine">${esc(who)}</p>` : "")
+    + (link ? `<p class="fine">פרסום על המקרה: ${link}</p>` : "")
+    + `<p class="fine o7-prec">${esc(PREC[p.k] || "")}</p>`;
 }
+// a name in a list: a plain link, with the age and the home in grey
+const nameLi = (p) => `<li><button type="button" class="linkbtn o7-nm" data-p="${p.i}">${esc(p.n)}</button>${ageRes(p) ? ` <span class="fine">${esc(ageRes(p))}</span>` : ""}</li>`;
 function personCard(ps) {
   ps = ps.slice().sort((x, y) => x.d - y.d || x.n.localeCompare(y.n, "he"));
   let body;
@@ -794,8 +831,7 @@ function personCard(ps) {
     const p0 = ps[0];
     const head = `<p class="fine"><b>${num(ps.length)} אנשים במקום הזה</b>: ${esc(p0.l)}. ${esc(PREC[p0.k])}.</p>`;
     const MAX = 60;
-    const li = (p) => `<li><button type="button" class="linkbtn" data-p="${p.i}">${esc(p.n)}</button> <span class="fine">${esc(data.ro[p.r])}, ${dateTxt(p.d)}</span></li>`;
-    body = head + `<ul class="rt-list">${ps.slice(0, MAX).map(li).join("")}</ul>` + (ps.length > MAX ? `<details><summary>עוד ${num(ps.length - MAX)}</summary><ul class="rt-list">${ps.slice(MAX).map(li).join("")}</ul></details>` : "");
+    body = head + `<ul class="o7-names">${ps.slice(0, MAX).map(nameLi).join("")}</ul>` + (ps.length > MAX ? `<details><summary>עוד ${num(ps.length - MAX)}</summary><ul class="o7-names">${ps.slice(MAX).map(nameLi).join("")}</ul></details>` : "");
   }
   show_(body);
 }
@@ -836,7 +872,6 @@ export function getState() {
   if (data && a !== a0) o.a = ymd(a);
   if (data && z !== z0) o.z = ymd(z);
   if (data && Math.floor(t) < z) o.t = ymd(Math.floor(t));
-  if (playing) o.p = 1;
   if (speed !== 2) o.sp = speed;
   if (sel != null) o.id = sel;
   return Object.keys(o).length ? o : null;
@@ -863,5 +898,119 @@ export async function setState(o, ctx = {}) {
   if (o.id != null) pickPerson(+o.id, !ctx.camera);
   else if (tab === "s" && ti >= 0 && !ctx.camera) goStop(ti);
   else if (!ctx.camera) fitVisible(0);
-  if (o.p) play();
+  // a shared link opens paused, at its stop or date ("המשך הסיור" picks it up)
 }
+
+
+// ---------- the layer (layers panel "מאגר 7 באוקטובר", key o7l) ----------
+// Everyone at once, without time: one quiet mark per place and colour, a count from z8, a card in explore
+// that lists the people there and opens the tool on one of them. Hidden while the tool itself runs.
+const LS = "x-o7l", LPT = "x-o7l-pt", LSN = "x-o7l-sn", LSEL = "x-o7l-sel";
+let lOn = false, lList = null;
+function layerDraw() {
+  if (!lOn || !data) return;
+  const groups = new Map();
+  for (const p of data.p) {
+    const b = blueOf(p), k = p.c.join(",") + "," + b;
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = { c: p.c, k: p.k, b, n: 0, ids: [] }));
+    g.n++; g.ids.push(p.i);
+  }
+  const reds = new Set([...groups.values()].filter((g) => !g.b).map((g) => g.c.join(",")));
+  const fc = { type: "FeatureCollection", features: [...groups.values()].map((g) => ({ type: "Feature",
+    geometry: { type: "Point", coordinates: g.b && reds.has(g.c.join(",")) ? [g.c[0] + 0.0002, g.c[1]] : g.c },
+    properties: { n: g.n, k: g.k, b: g.b, ids: g.ids.join(",") } })) };
+  if (map.getSource(LS)) { map.getSource(LS).setData(fc); return; }
+  map.addSource(LS, { type: "geojson", data: fc, attribution: credit() });
+  const col = ["case", ["==", ["get", "b"], 1], OLD_BLUE, OLD_RED];
+  map.addLayer({ id: LPT, type: "circle", source: LS, paint: { "circle-color": col,
+    "circle-opacity": ["case", ["==", ["get", "k"], "e"], 0.75, 0.4],
+    "circle-stroke-color": ["case", ["==", ["get", "k"], "e"], "#fff", col], "circle-stroke-width": 1.2,
+    "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 3, 5, 9, 30, 22],
+      12, ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 5, 4, 11, 20, 26]] } });
+  map.addLayer({ id: LSN, type: "symbol", source: LS, filter: [">", ["get", "n"], 1], minzoom: 8,
+    layout: { "text-field": ["to-string", ["get", "n"]], "text-font": FONT, "text-size": 11 },
+    paint: { "text-color": "#fff", "text-halo-color": col, "text-halo-width": 1 } });
+  map.addSource(LSEL, { type: "geojson", data: empty() });
+  map.addLayer({ id: LSEL, type: "circle", source: LSEL, paint: { "circle-radius": 13, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#111827", "circle-stroke-width": 2.5 } });
+  if (layerIds) layerIds("ly-o7", [LPT, LSN]);
+  layerVis();
+}
+function layerRemove() {
+  for (const id of [LSEL, LSN, LPT]) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [LSEL, LS]) if (map.getSource(id)) map.removeSource(id);
+}
+// the tool draws the same people; the layer steps aside while it runs
+function layerVis() {
+  if (!map || !map.getLayer(LPT)) return;
+  for (const id of [LPT, LSN, LSEL]) map.setLayoutProperty(id, "visibility", active ? "none" : "visible");
+}
+function layerInfo() {
+  const el = $("o7l-info");
+  if (!el) return;
+  if (!data) { el.textContent = "טוען..."; return; }
+  const h = data.p.filter((p) => blueOf(p)).length;
+  el.innerHTML = `${num(data.p.length)} אנשים, מ-7 באוקטובר 2023. כל נקודה היא המקום שבו נרצחו, נפלו או נחטפו (מספר: כמה אנשים באותה נקודה). `
+    + `<span class="o7-leg3"><span><i class="o7-sw" style="background:${OLD_RED}"></i>מתו (${num(data.p.length - h)})</span><span><i class="o7-sw" style="background:${OLD_BLUE}"></i>שרדו את השבי (${num(h)})</span><span><i class="o7-sw o7-pale"></i>מיקום מקורב</span></span>`
+    + `<span class="o7-srcl">מקור לא רשמי: <a href="${SITE}" target="_blank" rel="noopener">oct7database.com</a>, באישור המאגר, עלול להכיל טעויות.</span>`;
+}
+async function layerSet(v) {
+  lOn = !!v;
+  $("ly-o7").checked = lOn;
+  $("ly-o7-opts").hidden = !lOn;
+  if (!lOn) { layerRemove(); layerHide(); return; }
+  layerInfo();
+  try { await load(); } catch { $("o7l-info").textContent = "לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר."; return; }
+  if (!lOn) return;
+  layerInfo();
+  layerDraw();
+}
+export function layerHide() {
+  const c = $("o7l-card"); if (c) c.hidden = true;
+  if (map && map.getSource(LSEL)) map.getSource(LSEL).setData(empty());
+}
+function layerCard(ps, at) {
+  lList = ps.length > 1 ? { ps, at } : lList;
+  const c = $("o7l-card");
+  let body;
+  if (ps.length === 1) {
+    const back = lList && lList.ps.length > 1 && lList.ps.includes(ps[0]) ? `<button type="button" class="linkbtn o7-back" data-back="1">‹ כל ${num(lList.ps.length)} האנשים במקום</button>` : "";
+    body = back + one(ps[0]) + `<div class="actions"><button type="button" class="btn ghost" data-tool="${ps[0].i}">בכלי: סיור וציר זמן ›</button></div>`;
+  } else {
+    const p0 = ps[0];
+    body = `<p class="fine"><b>${num(ps.length)} אנשים במקום הזה</b>: ${esc(p0.l)}. ${esc(PREC[p0.k])}.</p><ul class="o7-names">${ps.map(nameLi).join("")}</ul>`;
+  }
+  c.innerHTML = `<div dir="rtl">${body}${creditHtml()}</div>`;
+  c.hidden = false;
+  if (at && map.getSource(LSEL)) map.getSource(LSEL).setData({ type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: at }, properties: {} }] });
+}
+export function layerClick(e) {
+  if (!lOn || active || !data || !map.getLayer(LPT)) { layerHide(); return false; }
+  const r = 5, fs = map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: [LPT] });
+  if (!fs.length) { layerHide(); return false; }
+  const ids = new Set(fs.flatMap((f) => String(f.properties.ids).split(",").map(Number)));
+  const ps = data.p.filter((p) => ids.has(p.i)).sort((x, y) => x.d - y.d || x.n.localeCompare(y.n, "he"));
+  lList = null;
+  layerCard(ps, fs[0].geometry.coordinates);
+  return true;
+}
+let layerIds = null;
+export function layerInit(m, o = {}) {
+  map = m;
+  layerIds = o.addLayerIds || null;
+  $("ly-o7").onchange = (e) => { layerSet(e.target.checked); touch(); };
+  $("o7l-tool").onclick = () => { if (toMode) toMode("oct7"); };
+  $("o7l-card").onclick = (e) => {
+    const b = e.target.closest("button[data-p], button[data-back], button[data-tool]");
+    if (!b) return;
+    if (b.dataset.back) { layerCard(lList.ps, lList.at); return; }
+    if (b.dataset.tool) { wantPerson = +b.dataset.tool; layerHide(); if (toMode) toMode("oct7"); if (active && data && wantPerson != null) { const id = wantPerson; wantPerson = null; pickPerson(id, true); } return; }
+    const p = data.p.find((x) => x.i === +b.dataset.p);
+    if (p) { layerCard([p], p.c); map.easeTo({ center: p.c, zoom: Math.max(map.getZoom(), p.k === "e" ? 15 : 13), padding: padding(), duration: still ? 0 : 900 }); }
+  };
+  map.on("styledata", () => { if (lOn && data && !map.getSource(LS)) layerDraw(); });
+}
+export const layer = {
+  getState: () => (lOn ? { on: 1 } : null),
+  setState: () => layerSet(true),
+};

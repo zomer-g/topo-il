@@ -1257,7 +1257,15 @@ section[data-panel=rulings] label.field{display:flex;align-items:center;gap:8px;
 .agm-retry{font:inherit;font-size:12.5px;padding:3px 10px;border:1px solid var(--accent);border-radius:999px;background:#fff;color:var(--accent);cursor:pointer;margin-inline-start:6px}
 .wx-leg{margin:4px 0 8px}.wx-kinds{list-style:none;margin:0;padding:0;display:grid;gap:6px}.wx-kinds li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.35;color:var(--muted)}.wx-kinds b{color:var(--fg);font-weight:600}.wx-kinds small{color:var(--muted)}.wx-k{flex:none;width:16px;height:16px;border-radius:50%;background:#aac7fd;margin-top:2px;box-sizing:border-box}.wx-k-ims{border:3px solid #1d2420}.wx-k-agro{border:3px solid #2e7d32;width:15px;height:15px}.wx-k-home{width:10px;height:10px;border:1.2px solid rgba(20,25,22,.6);margin:5px 3px 0}.wx-scale{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--muted)}.wx-scale i{flex:1;height:8px;border-radius:4px;border:1px solid var(--line)}.wx-ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);padding:0 24px}
 /* oct7database tool (oct7.js): the unofficial-source note in the panel, the legend and every card */
-.o7-note{background:#FFF4E5;border:1px solid #F0C27A;border-radius:8px;padding:6px 9px;font-size:12.5px;line-height:1.45;margin:6px 0 8px}
+.o7-note{font-size:12.5px;line-height:1.45;margin:4px 0 8px}
+.o7-ctx{font-size:13.5px;line-height:1.45;margin:4px 0 2px;color:var(--fg)}.o7-srcl{display:block;color:var(--muted);margin:2px 0 4px}
+.o7-leg3{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);margin:2px 0 6px}.o7-leg3 .o7-sw{width:9px;height:9px;margin-inline-end:4px}
+.o7-who{display:flex;flex-direction:column;gap:1px;margin:0 0 4px}.o7-name{font-size:17px;line-height:1.25}.o7-sub{color:var(--muted);font-size:13px}
+.o7-what{margin:4px 0;font-size:14px;line-height:1.45}.o7-prec{margin-top:2px}
+.o7-names{margin:4px 0 0;padding:0;list-style:none}.o7-names li{margin:2px 0;font-size:13.5px}.o7-names .o7-nm{font-weight:600;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.o7-back{font-size:12.5px;margin-bottom:4px}
+.o7-end{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:13.5px}.o7-end p{margin:2px 0}.o7-mem{color:var(--muted)}
+.o7-still{font-size:12.5px;margin:4px 0}
 .o7-chips button.on,section[data-panel=oct7] .seg button.on{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:none}
 .o7-chips button.on::before{content:"✓ "}.o7-chips button.zero{opacity:.45}
 section[data-panel=oct7] .seg button.on .n{color:#fff;opacity:.85}
@@ -1291,10 +1299,9 @@ section[data-panel=oct7] .seg button.on .n{color:#fff;opacity:.85}
   section[data-panel=oct7] .o7-bar .fine{margin:2px 0}
   body.o7-fold #sheet.min{max-height:calc(34px + var(--o7-bh,96px))}
   .o7-stopb{cursor:pointer}
-  .o7-tcard ul{columns:1}
 }
 #o7-card{margin-top:10px;position:relative}
 #o7-card .o7-note{margin-inline-end:22px}
 .o7-tabs{margin:10px 0 6px;flex-wrap:wrap}.o7-tabs button{flex:1 1 auto}
 .o7-tcard{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:8px 10px;margin-top:8px;max-height:260px;overflow:auto}
-.o7-tcard ul{margin:4px 0 0;padding:0;list-style:none;columns:2;column-gap:12px}.o7-tcard li{break-inside:avoid;font-size:13px}
+.o7-tcard ul{margin:4px 0 0;padding:0;list-style:none}.o7-tcard li{font-size:13px}
