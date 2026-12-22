@@ -90,6 +90,7 @@
     <div id="menu" hidden>
       <a href="/help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.3a2.8 2.8 0 1 1 3.8 2.6c-.7.3-1.1.9-1.1 1.6v.6"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></svg>מדריך לכל הכלים</a>
       <a href="/about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>אודות, פרטיות ונגישות</a>
+      <a href="/feedback" id="menu-feedback"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>פידבק משתמשים: מה כתבו ומה עשינו</a>
       <a href="/about#embed" id="menu-embed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>הטמעת המפה באתר שלכם</a>
       <a href="/analysis" id="menu-analysis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>ניתוח נתונים (בכניסה)</a>
       <a href="/plugins" id="menu-plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>פיתוח תוספים למפה</a>
@@ -352,8 +353,10 @@
     <label class="chk" title="רצועות בין יישובים לשטחים פתוחים, צבועות לפי רמת הסיכון לשריפה, מזום 9"><input type="checkbox" id="moag-fb" data-name="חיץ שריפות"> אזורי חיץ למניעת שריפות</label>
     <div id="moag-fb-opts" class="sat-opts" hidden><div id="moag-fb-legend" class="sat-ramp"></div></div>
     <label class="chk" title="כ-2,500 עצים ותיקים, עם מין, גיל משוער, גובה וסיפור"><input type="checkbox" id="moag-ht" data-name="עצי מורשת"> עצי מורשת</label>
-    <label class="chk" title="מפת חבורות הקרקע 1:250,000 (דן וראז, 1970)"><input type="checkbox" id="moag-sl" data-name="חבורות קרקע"> חבורות קרקע</label>
-    <div id="moag-sl-opts" class="sat-opts" hidden><div id="moag-sl-legend" class="sat-classes"></div><p class="fine">8 החבורות הנפוצות. לחיצה על המפה מראה את החבורה במקום.</p></div>
+    <label class="chk" title="טקסונומיית קרקעות ישראל (Soil Taxonomy), שיטת המיון הרשמית של קרקעות ישראל מאז 2024: כ-10,500 שטחים לפי סדר, תת-סדר, קבוצה גדולה וחבורה, מזום 8"><input type="checkbox" id="moag-tx" data-name="טקסונומיית קרקעות"> טקסונומיית קרקעות</label>
+    <div id="moag-tx-opts" class="sat-opts" hidden><div id="moag-tx-legend" class="sat-classes"></div><p class="fine">שבעת הסדרים שבישראל. לחיצה על המפה מראה את תת-הסדר, הקבוצה, החבורה, טיפוס הקרקע ומשטר הלחות במקום. <a href="https://data1-moag.opendata.arcgis.com/datasets/1d2ae42d37ac4947bedb41d28bd5eca9_0" target="_blank" rel="noopener">הסבר והורדה באתר המשרד ↗</a></p></div>
+    <label class="chk" title="מפת חבורות הקרקע 1:250,000 (דן וראז, 1970). מאז 2024 שיטת המיון הרשמית היא טקסונומיית הקרקעות"><input type="checkbox" id="moag-sl" data-name="חבורות קרקע (היסטורית)"> חבורות קרקע (מפה היסטורית, דן וראז 1970)</label>
+    <div id="moag-sl-opts" class="sat-opts" hidden><div id="moag-sl-legend" class="sat-classes"></div><p class="fine" id="moag-sl-now">מאז 2024 שיטת המיון הרשמית היא טקסונומיית הקרקעות (השכבה שלמעלה).</p><p class="fine">המפה הזו נשארת כמפה היסטורית. 8 החבורות הנפוצות; לחיצה על המפה מראה את החבורה במקום.</p></div>
     <p class="fine" id="moag-zoom" hidden></p>
     <label class="chk" title="כ-270 יערות שקק&quot;ל מנהלת, עם הגוש היערני, האזור והמרחב, מזום 7"><input type="checkbox" id="kkl-yr" data-name="יערות קק&quot;ל"> יערות בניהול קק&quot;ל</label>
     <label class="chk" title="כ-15 אלף עומדי יער: תצורת הצומח, כיסוי הצמרות, שנת ההקמה והסקר האחרון, מזום 13"><input type="checkbox" id="kkl-st" data-name="עומדי יער"> עומדי יער: סוג הצומח (קק&quot;ל)</label>

@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import acdb, aircraft, analysis, ask, ask_bench, landing, mcp, overtab, places, plugins, radar, router, tagit, terms, weather, xauth
+from server import acdb, aircraft, analysis, ask, ask_bench, feedback, landing, mcp, overtab, places, plugins, radar, router, tagit, terms, weather, xauth
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -76,7 +76,7 @@ async def static_revalidate(request, call_next):
 
 CANONICAL = os.environ.get("CANONICAL_HOST", "omap.org.il")
 OLD_HOSTS = {h.strip() for h in os.environ.get("REDIRECT_HOSTS", "topo-il-zomerg.xhostd.app,www.omap.org.il").split(",") if h.strip()}
-PAGES = {"/", "/about", "/help", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS}
+PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS}
 
 
 @app.middleware("http")
@@ -404,6 +404,14 @@ def about():
 @app.get("/help")
 def help_page():
     return FileResponse(os.path.join(BASE, "static", "help.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/feedback")
+def feedback_page():
+    # records live in OVER (product omap or both); feedback.py caches them a few minutes
+    with open(os.path.join(BASE, "static", "feedback.html"), encoding="utf-8") as f:
+        page = feedback.render(f.read())
+    return Response(page, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
 def _landing(slug):

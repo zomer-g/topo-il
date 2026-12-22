@@ -33,12 +33,33 @@ const SOIL_COLORS = [
   ["קרקעות חומות כהות", "#795548"], ["פרוטוגרומוסולים בזלתיים גרומוסולים ח", "#37474f"], ["רנדזינות בהירות", "#efebe9"],
   ["קרקעות חומות בהירות לסיות", "#d4a373"], ["חולות נודדים", "#fff59d"],
 ];
+// Israel's soil taxonomy (Soil Taxonomy, the official system since 2024): the seven orders found
+// in Israel, in the ministry's own colours (the service's renderer), with the item's short
+// explanation of each order.
+const ORDER_COLORS = [
+  ["ורטיסולס", "#005ce6", "חרסיתיות, נסדקות ביובש ותופחות ברטיבות"],
+  ["מוליסולס", "#267300", "כהות ופוריות"],
+  ["אלפיסולס", "#52ff00", "עם אופק חרסית בתת הקרקע"],
+  ["אינספטיסולס", "#c2c28f", "מפותחות מעט, לא באקלים צחיח"],
+  ["ארידיסולס", "#ffebaf", "קרקעות מדבר יבשות ומפותחות יחסית"],
+  ["אנטיסולס", "#ffaa00", "מפותחות מעט או בכלל לא: חולות, דיונות, אפר געשי"],
+  ["היסטוסולס", "#895a44", "התפתחו בחומר אורגני (כבול)"],
+];
+export const TAXONOMY_PAGE = "https://data1-moag.opendata.arcgis.com/datasets/1d2ae42d37ac4947bedb41d28bd5eca9_0";
 const match = (prop, pairs, other) => ["match", ["get", prop], ...pairs.flat(), other];
 
 // The layers, bottom to top. fields: [field, Hebrew label, kind] in the card's order ("d" a date).
 // The services' own Hebrew field aliases are used where they read well.
 const LAYERS = [
-  { id: "sl", name: "חבורות קרקע", svc: "SoilGroups_1_250_000", tz: 8, minz: 8, kind: "fill", thin: 768,
+  // 10,468 polygons. A z8 cell is about 300 KB gzipped and 3 s, a z7 cell about 14 s, and the
+  // lighter IsraelSoilTaxonomySubOrder service has the same 10,468 polygons, so: z8 cells from z8.
+  { id: "tx", name: "טקסונומיית קרקעות", svc: "IsraelSoilTaxonomy", tz: 8, minz: 8, kind: "fill", thin: 768,
+    color: match("OrderHeb", ORDER_COLORS.map(([n, c]) => [n, c]), "#cfd8dc"), op: 0.45,
+    title: "SoilDescHeb", fields: [["OrderHeb", "סדר"], ["SuborderHeb", "תת-סדר"], ["GreatGroupHeb", "קבוצה גדולה"],
+      ["SoilAssoHeb", "חבורת קרקע"], ["SoilAssoSymHeb", "סמל החבורה"], ["SoilTypeHeb", "טיפוס קרקע"], ["SMR_Heb", "משטר לחות הקרקע"]],
+    legend: ORDER_COLORS.map(([n, c, d]) => [`${n}: ${d}`, c]),
+    link: [TAXONOMY_PAGE, "טקסונומיית קרקעות ישראל: הסבר והורדה באתר המשרד"] },
+  { id: "sl", name: "חבורות קרקע (מפה היסטורית, דן וראז 1970)", svc: "SoilGroups_1_250_000", tz: 8, minz: 8, kind: "fill", thin: 768,
     color: match("HK_GeneralDescription", SOIL_COLORS, "#cfd8dc"), op: 0.45,
     title: "HK_Description", fields: [["HK_GeneralDescription", "קבוצה"], ["HK_Type", "סמל"]],
     legend: SOIL_COLORS.slice(0, 8) },
@@ -281,7 +302,8 @@ export function onMapClick(e) {
       const rows = L.fields.filter(([k]) => p[k] != null && String(p[k]).trim() !== "")
         .map(([k, lab, kind]) => `<dt>${esc(lab)}</dt><dd>${esc(val(p[k], kind))}</dd>`).join("");
       return head + (rows ? `<dl>${rows}</dl>` : "");
-    }).join('<hr class="ov-sep">') + "</section>";
+    }).join('<hr class="ov-sep">')
+      + (L.link ? `<p class="fine"><a href="${L.link[0]}" target="_blank" rel="noopener">${esc(L.link[1])} ↗</a></p>` : "") + "</section>";
   });
   if (!secs.length) { hide(); return false; }
   $("moag-card-body").innerHTML = `<div dir="rtl">${secs.join("")}<p class="fine">מקור: ${CREDIT}. אינו מהווה אסמכתא לכל עניין.</p></div>`;
