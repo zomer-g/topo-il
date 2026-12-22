@@ -463,6 +463,10 @@
       <button class="tl-item" data-mode="rulings" title="ציר זמן של פסיקה: פסקי דין וגזרי דין לפי מקום לאורך הזמן, הנפשה במהירות משתנה, המפה קבועה או עוקבת אחרי המסמכים. TAG-IT, המפקחים על רישום מקרקעין, תכנון ובנייה"><svg viewBox="0 0 24 24"><path d="M12 3v3M5 6h14M7 6l-3 7h6zM17 6l-3 7h6z"/><path d="M4 13a3 3 0 0 0 6 0M14 13a3 3 0 0 0 6 0"/><path d="M3 21h18M12 6v15"/></svg>ציר זמן של פסיקה</button>
       <button class="tl-item" data-mode="crime" title="פשיעה, עבירות, תיקי משטרה, אלימות, רכוש, מרמה, סמים, לפי אזור סטטיסטי או יישוב, לכל 1,000 תושבים (משטרת ישראל, 2021 עד 2025)"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6z"/><path d="M9 12h6M12 9v6"/></svg>פשיעה במרחב</button>
     </div>
+    <h3 class="sub">מלחמה וזיכרון</h3>
+    <div class="tl-grid">
+      <button class="tl-item" data-mode="oct7" title="מאגר 7 באוקטובר ומלחמת חרבות ברזל: מקומות שבהם נרצחו, נפלו או נחטפו, חיפוש לפי שם או מקום, סינון וציר זמן של כל המלחמה. מקור לא רשמי: oct7database.com, מאגר מתנדבים, באישור המאגר"><svg viewBox="0 0 24 24"><path d="M12 21c4-3 7-6.5 7-11a7 7 0 0 0-14 0c0 4.5 3 8 7 11z"/><path d="M12 6.5c-.5 1.5-2 2-2 3.5a2 2 0 0 0 4 0c0-1.5-1.5-2-2-3.5z"/></svg>מאגר 7 באוקטובר</button>
+    </div>
     <h3 class="sub">עיר ונדל"ן</h3>
     <div class="tl-grid">
       <button class="tl-item" data-act="re" title="מחירי דיור: שכבה בחלונית השכבות"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>נדל"ן</button>
@@ -748,6 +752,48 @@
     </div>
     <details class="about"><summary>על הנתונים</summary>
       <p class="fine">השכבות הן שכבות הפסיקה שבחלונית השכבות: פסקי הדין של המפקחים על רישום מקרקעין, פסקי דין בתכנון ובנייה, וכל תחום משפטי מ-TAG-IT. כל מסמך מוצג בתאריך שלו, בכל המקומות שהוא מזכיר. לא כל מקום שמוזכר הוא מקום התיק, ומסמך שמוקם רק לפי היישוב מוצג במרכז היישוב. השכבות מתעדכנות כל כמה שעות, ומספר המסמכים בכל תקופה תלוי גם במה שפורסם ונאסף, לא רק במה שנפסק.</p>
+    </details>
+  </section>
+
+  <section data-panel="oct7" hidden>
+    <h2>מאגר 7 באוקטובר וחרבות ברזל</h2>
+    <p class="o7-note" id="o7-note"></p>
+    <p class="hint">המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, לפי המאגר. לחצו על נקודה כדי לראות מי, או חפשו לפי שם או מקום.</p>
+    <p class="fine" id="o7-status" role="status"></p>
+    <label class="field">חיפוש לפי שם או מקום <input type="search" id="o7-q" autocomplete="off" placeholder="שם, יישוב או מקום"></label>
+    <p class="fine" id="o7-qn" role="status" aria-live="polite"></p>
+    <ul class="rt-list" id="o7-res"></ul>
+    <div id="o7-card" class="ov-pop feat-card" hidden><button class="x" id="o7-x" aria-label="סגירה"></button><div id="o7-card-body" dir="rtl"></div></div>
+    <h4 class="sub">פרקי המלחמה</h4>
+    <div class="chips o7-chips" id="o7-ch"></div>
+    <div class="rt-now"><b id="o7-date">-</b></div>
+    <p class="fine" id="o7-n"></p>
+    <div id="o7-hist" class="rt-hist" title="מספר ההרוגים לאורך הזמן (בסולם שורש, כי הימים הראשונים גדולים פי מאות). לחיצה עוברת לתאריך"></div>
+    <div class="rt-hlab fine"><span id="o7-h0"></span><span id="o7-h1"></span></div>
+    <input type="range" id="o7-t" min="0" max="1" step="1" value="0" aria-label="עד תאריך">
+    <div class="actions rt-play"><button type="button" class="btn ghost" id="o7-back" aria-label="אחורה">◀</button><button type="button" class="btn" id="o7-play" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="o7-fwd" aria-label="קדימה">▶</button></div>
+    <div class="seg small" id="o7-sp"><button type="button" data-sp="1">יום בשנייה</button><button type="button" data-sp="2" class="on">שבוע בשנייה</button><button type="button" data-sp="3">חודש בשנייה</button></div>
+    <div class="seg small" id="o7-b"><button type="button" data-b="d" class="on">לפי תאריך האירוע</button><button type="button" data-b="x">לפי תאריך המוות</button></div>
+    <h4 class="sub">מה מוצג</h4>
+    <div class="chips o7-chips" id="o7-st"></div>
+    <h4 class="sub">זירה</h4>
+    <div class="chips o7-chips" id="o7-fr"></div>
+    <h4 class="sub">תפקיד</h4>
+    <div class="chips o7-chips" id="o7-ro"></div>
+    <div class="actions"><button type="button" class="btn ghost" id="o7-fit">כל המוצגים במפה</button></div>
+    <div class="legend o7-legend">
+      <p class="o7-lnote">מקור לא רשמי (oct7database.com), עלול להכיל טעויות</p>
+      <div><i class="o7-sw" style="background:#B3261E"></i> מקום רצח או נפילה, מדויק (מספר: כמה אנשים באותה נקודה)</div>
+      <div><i class="o7-sw o7-pale"></i> מקורב, שכונה או מקבץ אזורי</div>
+      <div><i class="o7-sw" style="background:#2456A6"></i> מקום חטיפה של מי ששרדו את השבי (מספר בלבד)</div>
+      <div><i class="o7-sw o7-area"></i> שכונה: כתובות בבתים לא פורסמו, ולכן מוצגת השכונה</div>
+      <div><i class="o7-sw o7-death"></i> מקום המוות, כשהוא שונה ממקום האירוע (לאדם שנבחר)</div>
+    </div>
+    <p class="fine" id="o7-upd"></p>
+    <details class="about"><summary>על הנתונים ומה כדאי לדעת</summary>
+      <p class="fine">המקור: <a href="https://www.oct7database.com" target="_blank" rel="noopener">oct7database.com</a>, מאגר שהקימו ומתחזקים מתנדבים אזרחיים (ד"ר יובל הרפז ושותפים). הוא מבוסס על הצלבה של מידע רשמי, תחקירים תקשורתיים, עדויות, משפחות וגיאולוקציה של פרסומים גלויים. זה לא מקור רשמי, והוא מוצג כאן באישור המאגר. תיקונים ותוספות: <a href="mailto:info@oct7database.com">info@oct7database.com</a>.</p>
+      <p class="fine">הנקודה היא המקום שבו האדם נפגע או נחטף, לא בהכרח המקום שבו נקבע מותו. חלק מהמיקומים מקורבים. בבתים ביישובי העוטף מוצגת השכונה בלבד, וחלק מהאנשים מוצגים במקבץ אזורי (למשל מתחם הנובה), כפי שהמאגר עצמו מציג אותם. כמה אנשים שהמאגר לא איתר את מקומם אינם במפה.</p>
+      <p class="fine">חטופים ששרדו את השבי לא מוצגים כאן בשמם: רק מספרם לפי מקום החטיפה. לא מוצגים תמונות, קשרי משפחה והערות על השבי. הנתונים נקראים מהמאגר ומתעדכנים כאן בערך פעם בחודש, ולכן ייתכן פער מהמאגר עצמו.</p>
     </details>
   </section>
 
