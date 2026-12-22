@@ -76,7 +76,9 @@ async def static_revalidate(request, call_next):
 
 CANONICAL = os.environ.get("CANONICAL_HOST", "omap.org.il")
 OLD_HOSTS = {h.strip() for h in os.environ.get("REDIRECT_HOSTS", "topo-il-zomerg.xhostd.app,www.omap.org.il").split(",") if h.strip()}
-PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS}
+# short addresses that open a tool on the map (Guy, 2026-12-22: omap.org.il/oct7database)
+SHORT = {"/oct7database": "m=oct7", "/oct7database/": "m=oct7", "/oct7": "m=oct7", "/oct7/": "m=oct7"}
+PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS, *SHORT}
 
 
 @app.middleware("http")
@@ -394,6 +396,18 @@ def embed_stats(request: Request):
     # loads of /embed per host site and day (UTC), since the server started
     _ops(request)
     return EMBED_HITS
+
+
+def _short(request: Request):
+    """A short address: the map with its tool open; any query of its own goes along."""
+    q = SHORT[request.url.path]
+    if request.url.query:
+        q += "&" + request.url.query
+    return RedirectResponse("/?" + q, status_code=302, headers={"Cache-Control": "no-cache"})
+
+
+for _p in SHORT:
+    app.add_api_route(_p, _short, methods=["GET", "HEAD"], include_in_schema=False)
 
 
 @app.get("/about")
