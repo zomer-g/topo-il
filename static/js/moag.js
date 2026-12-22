@@ -50,7 +50,8 @@ const ORDER_COLORS = [
   ["אנטיסולס", "#ffaa00", "מפותחות מעט או בכלל לא: חולות, דיונות, אפר געשי"],
   ["היסטוסולס", "#895a44", "התפתחו בחומר אורגני (כבול)"],
 ];
-export const TAXONOMY_PAGE = "https://data1-moag.opendata.arcgis.com/datasets/1d2ae42d37ac4947bedb41d28bd5eca9_0";
+// the ministry's own map and explanation (Guy, 2026-12-22: "this is the source"); the Hub page downloads
+export const TAXONOMY_PAGE = "https://experience.arcgis.com/experience/a3e2530b0f474f43bb5c7b14e7d27010";
 const match = (prop, pairs, other) => ["match", ["get", prop], ...pairs.flat(), other];
 
 // The layers, bottom to top. fields: [field, Hebrew label, kind] in the card's order ("d" a date).
@@ -63,7 +64,7 @@ const LAYERS = [
     title: "SoilDescHeb", fields: [["OrderHeb", "סדר"], ["SuborderHeb", "תת-סדר"], ["GreatGroupHeb", "קבוצה גדולה"],
       ["SoilAssoHeb", "חבורת קרקע"], ["SoilAssoSymHeb", "סמל החבורה"], ["SoilTypeHeb", "טיפוס קרקע"], ["SMR_Heb", "משטר לחות הקרקע"]],
     legend: ORDER_COLORS.map(([n, c, d]) => [`${n}: ${d}`, c]),
-    link: [TAXONOMY_PAGE, "טקסונומיית קרקעות ישראל: הסבר והורדה באתר המשרד"] },
+    link: [TAXONOMY_PAGE, "טקסונומיית קרקעות ישראל: המפה וההסבר של המשרד"] },
   { id: "sl", name: "חבורות קרקע (מפה היסטורית, דן וראז 1970)", svc: "SoilGroups_1_250_000", tz: 8, minz: 8, kind: "fill", thin: 768, lv: DETAIL,
     color: match("HK_GeneralDescription", SOIL_COLORS, "#cfd8dc"), op: 0.45,
     title: "HK_Description", fields: [["HK_GeneralDescription", "קבוצה"], ["HK_Type", "סמל"]],
