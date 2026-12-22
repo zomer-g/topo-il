@@ -475,7 +475,7 @@
     <h3 class="sub">מלחמה וזיכרון</h3>
     <div class="tl-grid">
       <button class="tl-item" data-mode="oct7" title="מאגר 7 באוקטובר ומלחמת חרבות ברזל: מקומות שבהם נרצחו, נפלו או נחטפו, חיפוש לפי שם או מקום, סינון וציר זמן של כל המלחמה. מקור לא רשמי: oct7database.com, מאגר מתנדבים, באישור המאגר"><svg viewBox="0 0 24 24"><path d="M12 21c4-3 7-6.5 7-11a7 7 0 0 0-14 0c0 4.5 3 8 7 11z"/><path d="M12 6.5c-.5 1.5-2 2-2 3.5a2 2 0 0 0 4 0c0-1.5-1.5-2-2-3.5z"/></svg>מאגר 7 באוקטובר</button>
-      <button class="tl-item" data-mode="p53" title="קרבות בלימה: פלוגה א' של גדוד 53 (חטיבה 188) ב-7 עד 9 באוקטובר 2023, טנק אחר טנק, לפי תחקיר הפלוגה. סיור בתחנות וציר זמן לפי שעות, חיפוש לפי שם, טנק או מקום"><svg viewBox="0 0 24 24"><path d="M3 16h18l-2 4H5z"/><path d="M6 16v-3h10v3"/><path d="M9 13v-2h5l6-2"/></svg>קרבות בלימה, פלוגה א'</button>
+      <button class="tl-item" data-mode="p53" title="קרבות בלימה: פלוגה א' של גדוד 53 (חטיבה 188) ב-7 עד 9 באוקטובר 2023, טנק אחר טנק, לפי תחקיר הפלוגה. ציר זמן לפי שעות וסיור לפי טנק, חיפוש לפי שם, טנק או מקום"><svg viewBox="0 0 24 24"><path d="M3 16h18l-2 4H5z"/><path d="M6 16v-3h10v3"/><path d="M9 13v-2h5l6-2"/></svg>קרבות בלימה, פלוגה א'</button>
     </div>
     <h3 class="sub">עיר ונדל"ן</h3>
     <div class="tl-grid">
@@ -840,13 +840,10 @@
     <p class="o7-ctx" id="p53-sub"></p>
     <p class="fine p53-warn" id="p53-warn">השעות והמקומות משוערים, לפי עדויות של אנשי הפלוגה. <button type="button" class="linkbtn" id="p53-about-go">על התחקיר</button></p>
     <p class="fine" id="p53-st" role="status"></p>
-    <div class="seg o7-tabs" id="p53-tab" role="tablist"><button type="button" data-tab="t" role="tab">ציר זמן לפי שעות</button><button type="button" data-tab="s" role="tab">סיור לפי מקום וזמן</button></div>
-    <div id="p53-tour" hidden>
-      <div class="o7-bar">
-        <button type="button" class="o7-stopb" id="p53-stop">-</button>
-        <p class="fine" id="p53-scene"></p>
-        <div class="actions rt-play"><button type="button" class="btn ghost" id="p53-tback" aria-label="האירוע הקודם">▶</button><button type="button" class="btn" id="p53-tplay" aria-pressed="false">הפעלת הסיור</button><button type="button" class="btn ghost" id="p53-tfwd" aria-label="האירוע הבא">◀</button></div>
-      </div>
+    <div class="seg o7-tabs" id="p53-tab" role="tablist"><button type="button" data-tab="t" role="tab">ציר זמן לפי שעות</button><button type="button" data-tab="k" role="tab">סיור לפי טנק</button></div>
+    <div id="p53-kbox" hidden>
+      <div class="chips o7-chips p53-tk" id="p53-kpick" aria-label="בחירת טנק"></div>
+      <p class="fine" id="p53-kinfo"></p>
     </div>
     <div id="p53-time">
       <div class="o7-bar">
@@ -858,8 +855,7 @@
     <div class="p53-tb" id="p53-tb" role="slider" tabindex="0" aria-label="הזמן"></div>
     <div class="p53-ctl">
       <div class="seg small" id="p53-days" aria-label="תקריב ליום אחד"><button type="button" data-day="0">הכול</button><button type="button" data-day="7">שבת 7.10</button><button type="button" data-day="8">ראשון 8.10</button><button type="button" data-day="9">שני 9.10</button></div>
-      <div class="seg small" id="p53-tsp"><button type="button" data-tsp="1">לאט</button><button type="button" data-tsp="2" class="on">רגיל</button><button type="button" data-tsp="3">מהר</button></div>
-      <div class="seg small" id="p53-sp" hidden><button type="button" data-sp="1">לאט</button><button type="button" data-sp="2" class="on">רגיל</button><button type="button" data-sp="3">מהר</button></div>
+      <div class="seg small" id="p53-sp"><button type="button" data-sp="1">לאט</button><button type="button" data-sp="2" class="on">רגיל</button><button type="button" data-sp="3">מהר</button></div>
     </div>
     <div id="p53-card" class="p53-card" hidden></div>
     <details class="p53-fold" id="p53-listbox" hidden><summary>האירועים האחרונים</summary><div id="p53-list"></div></details>

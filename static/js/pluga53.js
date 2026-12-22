@@ -1,7 +1,8 @@
 // "קרבות בלימה" (mode "p53", tools list group "מלחמה וזיכרון"): the story of פלוגה א', reserve battalion 53
 // (brigade 188), on 7 to 9 October 2023, from the company's own debrief (Guy Zomer). Each tank and its crew,
-// their movements and engagements in time order: a tour by scenes (part of the day and area) with the
-// debrief's own words in every card, and a timeline by hour and minute with play. One time bar serves both.
+// their movements and engagements in time order: a timeline by hour and minute with play, and a tour by
+// tank (the same clock, but only that tank's events get a card and the camera follows it; the other tanks
+// still move on the map), the debrief's own words in every card. One time bar serves both.
 // Search by person, tank or place; filters by tank.
 // Data: server/private/pluga-53.json, written by hand from the debrief, every item citing its section. People are
 // tokens ({id}) in the texts, so one switch ("names" in the data) shows names or only roles. An event's
@@ -15,7 +16,6 @@ import { touch } from "./state.js";
 const FONT = ["Noto Sans Regular"];
 const PSRC = "x-p53-path", ESRC = "x-p53-ev", TSRC = "x-p53-tk", CSRC = "x-p53-cur", MSRC = "x-p53-ppl";
 const LAYERS = ["x-p53-lbl", "x-p53-pplt", "x-p53-ppli", "x-p53-tkn", "x-p53-tkc", "x-p53-ring", "x-p53-evc", "x-p53-path"];
-const DWELL = { 1: 13000, 2: 8000, 3: 4500 };      // ms an event in the tour, after the camera has landed
 const HOLD = { 1: 3500, 2: 2500, 3: 1500 };        // ms the timeline slows to a crawl on a new event while playing
 const SPEEDS = { 1: 5, 2: 15, 3: 60 };             // minutes of the day a second in the timeline
 const KMH = 20;                                    // a tank's assumed speed between two places
@@ -24,24 +24,16 @@ const DAYS_SHORT = { 7: "7.10", 8: "8.10", 9: "9.10" };
 const DAY_NAME = { 7: "שבת 7.10", 8: "ראשון 8.10", 9: "שני 9.10" };
 const DAY_ABBR = { 7: "ש'", 8: "א'", 9: "ב'" };
 const STATE = { down: "מושבת", stuck: "תקוע", swap: "הצוות עבר לטנק אחר", ok: "חוזר לנוע" };
-// areas for the tour's scenes, by place id
-const AREAS = [
-  [/^beeri|^reim/, "בארי"], [/^kfar_aza|^sderot|^mefalsim/, "שדרות וכפר עזה"],
-  [/^kissufim|^nir_oz|^nirim|^maon|^magen/, "כיסופים, ניר עוז ונירים"],
-  [/^gvulot|^tzeelim|^urim/, "צאלים וצומת גבולות"], [/./, "ניר יצחק, סופה וחולית"],
-];
-const CLOSE = new Set(["בארי", "שדרות וכפר עזה"]);   // scenes inside a kibbutz or town: closer in
 // sun in the Gaza envelope in early October: shaded on the time bar
 const SUNSET = 17 * 60 + 55, SUNRISE = 6 * 60 + 20;
 
 let map, pad = (x) => x, fold = null, active = false, data = null, loading = null;
-let ev = [], tanks = {}, tab = "t", picked = new Set(), si = -1, t = 0, t0 = 0, t1 = 0, zoomDay = 0;
-let playing = false, timer = 0, raf = 0, last = 0, tspeed = 2, speed = 2, wantStop = null, wantT = null, cardId = null;
-let NAMES = true, run = 0, tok = 0, anim = 0, shownK = -1, lastIdx = -2, holdUntil = 0;
+let ev = [], tanks = {}, tab = "t", picked = new Set(), focus = null, t = 0, t0 = 0, t1 = 0, zoomDay = 0;
+let playing = false, raf = 0, last = 0, speed = 2, wantT = null, cardId = null;
+let NAMES = true, lastIdx = -2, holdUntil = 0, follow = 0;
 let legs = {};          // "<place>><place>": the road between them, an assumption (the debrief names places only)
 let tracks = {};        // tank -> [{k, place, ll}] its places in time order (from `at`)
 let routes = {};        // "<a>><b>" -> {c: coords, d: cumulative metres}
-let tour = { L: [], S: [] };
 const phone = matchMedia("(max-width: 760px)");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -49,8 +41,6 @@ const fold1 = (s) => String(s || "").replace(/[֑-ׇ"'׳״()\-.,]/g, "").replace
 const mins = (e) => (e.d - 7) * 1440 + (+e.t.slice(0, 2)) * 60 + (+e.t.slice(3, 5));
 const hm = (k) => { const m = ((Math.round(k) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 const dayOfK = (k) => 7 + Math.floor(k / 1440);
-const sleep = (ms) => new Promise((r) => { timer = setTimeout(r, ms); });
-const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // a person by id: the name (with ז"ל where the debrief has it), or only the role when names are off
 function who(id) {
@@ -61,7 +51,6 @@ function who(id) {
 const fill = (s) => String(s || "").replace(/\{(\w+)\}/g, (_, id) => who(id));
 const fillHtml = (s) => esc(fill(s));
 const tankName = (k) => `צ' ${tanks[k].label || k}`;
-const areaOf = (place) => (AREAS.find(([re]) => re.test(place)) || [0, ""])[1];
 
 function load() {
   if (!loading) loading = Promise.all([
@@ -103,35 +92,30 @@ export function init(m, o = {}) {
     else if (picked.has(k)) picked.delete(k); else picked.add(k);
     filtersChanged();
   };
-  $("p53-tplay").onclick = () => (playing ? stop() : tourPlay());
-  $("p53-tback").onclick = () => { stop(); goStop(si - 1); };
-  $("p53-tfwd").onclick = () => { stop(); goStop(si + 1); };
-  $("p53-tsp").onclick = (e) => { const b = e.target.closest("button[data-tsp]"); if (b) { tspeed = +b.dataset.tsp; marks(); touch(); } };
+  $("p53-kpick").onclick = (e) => { const b = e.target.closest("button[data-k]"); if (b) setFocus(b.dataset.k); };
   $("p53-play").onclick = () => (playing ? stop() : timePlay());
   $("p53-back").onclick = () => { stop(); seek(t - 30, true); };
   $("p53-fwd").onclick = () => { stop(); seek(t + 30, true); };
   $("p53-sp").onclick = (e) => { const b = e.target.closest("button[data-sp]"); if (b) { speed = +b.dataset.sp; marks(); touch(); } };
   $("p53-days").onclick = (e) => { const b = e.target.closest("button[data-day]"); if (b) dayZoom(+b.dataset.day); };
-  for (const id of ["p53-stop", "p53-now"]) $(id).onclick = () => { if (phone.matches && fold) { document.body.classList.remove("p53-fold"); fold(false); } };
+  $("p53-now").onclick = () => { if (phone.matches && fold) { document.body.classList.remove("p53-fold"); fold(false); } };
   $("p53-about-go").onclick = () => { const d = $("p53-about"); d.open = true; d.scrollIntoView({ block: "start", behavior: "smooth" }); };
   $("p53-q").oninput = () => results();
   $("p53-q").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("p53-res").querySelector("button")?.click(); } };
   $("p53-res").onclick = (e) => {
     const b = e.target.closest("button[data-r]"); if (!b) return;
     const [kind, id] = b.dataset.r.split(":");
-    if (kind === "t") { picked = new Set([id]); $("p53-tkbox").open = true; filtersChanged(); }
+    if (kind === "t") pickTank(id);
     else if (kind === "e") showEvent(id, true);
     $("p53-q").value = ""; results();
   };
   $("p53-list").onclick = (e) => { const b = e.target.closest("button[data-e]"); if (b) showEvent(b.dataset.e, true); };
   $("p53-card").onclick = (e) => {
     const b = e.target.closest("button[data-k]");
-    if (b) { picked = new Set([b.dataset.k]); $("p53-tkbox").open = true; filtersChanged(); return; }
-    const g = e.target.closest("button[data-go]");
-    if (g) { if (g.dataset.go === "t") setTab("t"); else { si = -1; tourPlay(); } }
+    if (b) pickTank(b.dataset.k);
   };
   barInit();
-  map.on("movestart", (e) => { if (active && playing && e.originalEvent) { stop(); status(tab === "s" ? "הסיור הושהה כי הזזתם את המפה." : "ההפעלה הושהתה כי הזזתם את המפה."); } });
+  map.on("movestart", (e) => { if (active && playing && e.originalEvent) { stop(); status("ההפעלה הושהתה כי הזזתם את המפה."); } });
 }
 
 export async function activate() {
@@ -149,9 +133,8 @@ export async function activate() {
   status("");
   chips(); about(); addLayers();
   setTab(tab, true);
-  if (wantStop != null) { const i = wantStop; wantStop = null; goStop(Math.min(i, tour.L.length - 1), { quick: true }); }
-  else if (tab === "s" ? si < 0 : wantT == null) overview();
-  if (wantT != null && tab === "t") { const k = wantT; wantT = null; seek(k, true); }
+  if (wantT == null) overview();
+  else { const k = wantT; wantT = null; seek(k, true); }
   if (phone.matches) requestAnimationFrame(foldBar);
 }
 export function deactivate() {
@@ -169,7 +152,7 @@ function foldBar() {
   document.body.classList.add("p53-fold");
   fold(true);
   requestAnimationFrame(() => {
-    const sh = $("sheet"), bar = document.querySelector(tab === "s" ? "#p53-tour .o7-bar" : "#p53-time .o7-bar");
+    const sh = $("sheet"), bar = document.querySelector("#p53-time .o7-bar");
     if (!sh || !bar) return;
     sh.style.setProperty("--p53-bh", `${bar.offsetHeight}px`);
     sh.scrollTop += bar.getBoundingClientRect().top - sh.getBoundingClientRect().top - 26;
@@ -181,6 +164,7 @@ function chips() {
   const n = (k) => ev.filter((e) => e.tanks.includes(k)).length;
   $("p53-tk").innerHTML = `<button type="button" data-k="">כל הטנקים</button>` +
     data.tanks.map((x) => `<button type="button" data-k="${esc(x.id)}" title="${esc(x.role)}"><i class="p53-sw" style="background:${x.c}"></i>${esc(tankName(x.id))} <span class="n">${n(x.id)}</span></button>`).join("");
+  $("p53-kpick").innerHTML = data.tanks.map((x) => `<button type="button" data-k="${esc(x.id)}" title="${esc(x.role)}"><i class="p53-sw" style="background:${x.c}"></i>${esc(tankName(x.id))}</button>`).join("");
   marks();
 }
 function marks() {
@@ -189,15 +173,14 @@ function marks() {
     b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
   }
   $("p53-tkst").textContent = picked.size ? `(מוצג: ${[...picked].map(tankName).join(", ")})` : "";
-  for (const b of $("p53-tsp").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.tsp === tspeed);
+  for (const b of $("p53-kpick").querySelectorAll("button")) { const on = b.dataset.k === focus; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
+  $("p53-kinfo").textContent = focus ? `${tanks[focus].role}. אזורי הלחימה: ${tanks[focus].areas}` : "";
   for (const b of $("p53-sp").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.sp === speed);
   for (const b of $("p53-days").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.day === zoomDay);
   for (const b of $("p53-tab").querySelectorAll("button")) { const on = b.dataset.tab === tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); }
-  $("p53-tplay").textContent = playing && tab === "s" ? "השהיה" : (si < 0 ? "הפעלת הסיור" : "המשך");
-  $("p53-play").textContent = playing && tab === "t" ? "השהיה" : "הפעלה";
-  $("p53-tplay").setAttribute("aria-pressed", playing && tab === "s");
-  $("p53-play").setAttribute("aria-pressed", playing && tab === "t");
-  $("p53-tsp").hidden = tab !== "s"; $("p53-sp").hidden = tab !== "t"; $("p53-listbox").hidden = tab !== "t";
+  $("p53-play").textContent = playing ? "השהיה" : "הפעלה";
+  $("p53-play").setAttribute("aria-pressed", playing);
+  $("p53-kbox").hidden = tab !== "k"; $("p53-tkbox").hidden = tab === "k";
   crew();
 }
 // the picked tanks' crews, as the debrief's table names them
@@ -221,22 +204,38 @@ function about() {
 }
 function setTab(x, quiet) {
   stop();
-  tab = x === "t" ? "t" : "s";
-  $("p53-tour").hidden = tab !== "s"; $("p53-time").hidden = tab !== "t";
+  tab = x === "k" ? "k" : "t";
+  if (tab === "k" && !focus) focus = data.tanks[0].id;
   $("p53-card").hidden = true; cardId = null; lastIdx = -2;
-  buildTour(); barDraw();
-  if (tab === "t") { if (!t) t = t0; seek(t, !quiet); }
-  else drawTour();
+  if (tab === "k" && !quiet) { setFocus(focus); return; }
+  barDraw();
+  if (!t) t = t0;
+  seek(t, !quiet);
   marks();
   if (!quiet) touch();
 }
 function filtersChanged() {
   stop();
-  buildTour(); barDraw();
+  barDraw();
   marks(); lastIdx = -2;
-  if (tab === "s") { si = -1; $("p53-card").hidden = true; drawTour(); overview(); }
+  seek(t, true);
+  touch();
+}
+// the tour by tank: that tank's story on the same clock, from its first event
+function setFocus(k, quiet) {
+  if (!tanks[k]) return;
+  stop();
+  focus = k; cardId = null; lastIdx = -2;
+  barDraw(); marks();
+  const first = ev.find(visible);
+  if (first && !quiet) { zoomDay = 0; barDraw(); seek(first.k, true); }
   else seek(t, true);
   touch();
+}
+// a tank picked in a card or the search: the tour's tank, or the timeline's filter
+function pickTank(k) {
+  if (tab === "k") { setFocus(k); return; }
+  picked = new Set([k]); $("p53-tkbox").open = true; filtersChanged();
 }
 
 // search: people (the events that name them), tanks, places
@@ -256,7 +255,8 @@ function results() {
 }
 
 // ---------- events and cards ----------
-const visible = (e) => !picked.size || e.tanks.some((k) => picked.has(k));
+// the events of this tab: in the tour by tank, that tank's story and the events where it stands
+const visible = (e) => (tab === "k" ? e.tanks.includes(focus) || e.atk.includes(focus) : !picked.size || e.tanks.some((k) => picked.has(k)));
 function timeTxt(e) {
   return (e.est ? "בערך " : e.tq ? "בסביבות " : "") + e.t;
 }
@@ -292,11 +292,8 @@ function showEvent(id, move) {
   const e = ev.find((x) => x.id === id);
   if (!e) return;
   stop();
-  if (tab === "s") {
-    let i = tour.L.indexOf(e);
-    if (i < 0) { picked.clear(); buildTour(); marks(); i = tour.L.indexOf(e); }
-    goStop(i, { quick: !move });
-  } else { seek(e.k); showCard(e); if (move && e.ll) map.easeTo({ center: e.ll, zoom: Math.max(map.getZoom(), 12.5), padding: padding(), duration: 900 }); }
+  seek(e.k); showCard(e);
+  if (move && e.ll) map.easeTo({ center: e.ll, zoom: Math.max(map.getZoom(), 12.5), padding: padding(), duration: 900 });
   touch();
 }
 
@@ -391,7 +388,7 @@ function addLayers() {
   if (map.getSource(PSRC)) return;
   for (const id of [PSRC, ESRC, TSRC, CSRC, MSRC]) map.addSource(id, { type: "geojson", data: empty(), attribution: "תחקיר פלוגה א', גדוד 53" });
   map.addLayer({ id: "x-p53-path", type: "line", source: PSRC, layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.6, 13, 3.5], "line-opacity": 0.38 } });
+    paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.6, 13, 3.5], "line-opacity": ["get", "o"] } });
   map.addLayer({ id: "x-p53-evc", type: "circle", source: ESRC,
     paint: { "circle-color": ["get", "c"], "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 3, 13, 5], "circle-opacity": ["case", ["get", "past"], 0.85, 0.3], "circle-stroke-color": "#fff", "circle-stroke-width": 1 } });
   map.addLayer({ id: "x-p53-ring", type: "circle", source: CSRC,
@@ -414,7 +411,8 @@ function addLayers() {
     layout: { "text-field": ["get", "n"], "text-font": FONT, "text-size": 13, "text-anchor": "bottom", "text-offset": [0, -2.3], "text-allow-overlap": true, "text-ignore-placement": true, "text-max-width": 16 },
     paint: { "text-color": "#1B1B1B", "text-halo-color": "#fff", "text-halo-width": 2 } });
 }
-const showTanks = () => (picked.size ? [...picked] : data.tanks.map((x) => x.id));
+// in the tour by tank every tank moves, the followed one stands out
+const showTanks = () => (picked.size && tab !== "k" ? [...picked] : data.tanks.map((x) => x.id));
 // the tanks and their ways at minute k (every frame while playing: small); the event marks only when
 // the latest event changes (`full`). `cur` is the event shown: its tanks are larger, its people drawn.
 function drawUpTo(k, cur, full = true) {
@@ -425,7 +423,7 @@ function drawUpTo(k, cur, full = true) {
   for (const id of shown) {
     const p = posAt(id, k);
     if (!p) continue;
-    if (p.path.length > 1) lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: p.path }, properties: { c: tanks[id].c } });
+    if (p.path.length > 1) lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: p.path }, properties: { c: tanks[id].c, o: tab !== "k" ? 0.38 : id === focus ? 0.85 : 0.16 } });
     const key = p.ll.map((x) => x.toFixed(4)).join(",");
     (spots[key] ||= []).push([id, p]);
   }
@@ -443,7 +441,7 @@ function drawUpTo(k, cur, full = true) {
       // side by side on screen, a tank's width apart (icon pixels; the label in ems of 11 px)
       const dx = (i - (list.length - 1) / 2) * 52;
       const s = p.ghost ? "down" : stateAt(id, k), grey = s === "down" || s === "stuck";
-      const now = !p.ghost && nowTanks.includes(id);
+      const now = !p.ghost && (nowTanks.includes(id) || (tab === "k" && id === focus));
       const num = tanks[id].label || id;
       tk.push({ type: "Feature", geometry: { type: "Point", coordinates: p.ll },
         properties: { k: id, img: grey || p.ghost ? `p53-tank-grey${now ? "-on" : ""}` : `p53-tank-${id}${now ? "-on" : ""}`,
@@ -470,7 +468,7 @@ function drawUpTo(k, cur, full = true) {
     if (!e.ll || !visible(e)) continue;
     const past = e.k <= k;
     if (!past && k >= 0) continue;
-    const c = e.tanks.length ? tanks[e.tanks.find((x) => !picked.size || picked.has(x)) || e.tanks[0]].c : "#6b6b6b";
+    const c = tab === "k" ? tanks[focus].c : e.tanks.length ? tanks[e.tanks.find((x) => !picked.size || picked.has(x)) || e.tanks[0]].c : "#6b6b6b";
     pts.push({ type: "Feature", geometry: { type: "Point", coordinates: e.ll }, properties: { c, past, id: e.id } });
   }
   map.getSource(ESRC).setData({ type: "FeatureCollection", features: pts });
@@ -493,13 +491,6 @@ function padding() {
   return { top: p, bottom: p, left, right };
 }
 const bbox = (pts) => { const xs = pts.map((c) => c[0]), ys = pts.map((c) => c[1]); return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]]; };
-// fly to bounds slowly (or jump when the viewer asked for less motion)
-function flyBounds(b, maxZoom) {
-  const cam = map.cameraForBounds(b, { padding: padding(), maxZoom });
-  if (!cam) return;
-  if (still()) map.jumpTo(cam);
-  else map.flyTo({ ...cam, speed: 0.6, curve: 1.2, essential: true });
-}
 // is a point inside the part of the map not covered by the panel, with a margin
 function inView(ll) {
   const p = map.project(ll), c = map.getContainer(), pd = padding(), m = 40;
@@ -507,152 +498,32 @@ function inView(ll) {
   return p.x > P.left - 20 + m && p.x < c.clientWidth - P.right + 20 - m && p.y > m && p.y < c.clientHeight - m;
 }
 function overview() {
-  const pts = tour.L.filter((e) => e.ll).map((e) => e.ll);
+  const pts = ev.filter((e) => e.ll && visible(e)).map((e) => e.ll);
   if (!pts.length) return;
   map.fitBounds(bbox(pts), { padding: padding(), maxZoom: 12, duration: 900 });
 }
 // fit what is on the map at minute k: the tanks shown, else the latest events
 function fitNow(k) {
+  if (tab === "k") {
+    const p = posAt(focus, k);
+    if (p) map.easeTo({ center: p.ll, zoom: Math.max(map.getZoom(), 12.5), padding: padding(), duration: 900 });
+    return;
+  }
   const pts = showTanks().map((id) => posAt(id, k)).filter(Boolean).map((p) => p.ll);
   if (!pts.length) return;
   const cam = map.cameraForBounds(bbox(pts), { padding: padding(), maxZoom: 13 });
   if (cam) map.easeTo({ ...cam, duration: 900 });
 }
-// once the camera has landed and the tiles are drawn (at most 3 s more)
-function settle(my) {
-  return new Promise((res) => {
-    let done = false;
-    const fin = () => { if (!done) { done = true; res(my === tok); } };
-    const idle = () => { map.once("idle", fin); setTimeout(fin, 3000); };
-    if (map.isMoving()) map.once("moveend", idle); else idle();
-    setTimeout(fin, 15000);
-  });
-}
-// the tanks driving from minute a to b over ms (the tour, while the camera moves)
-function animate(a, b, cur, ms) {
-  cancelAnimationFrame(anim);
-  if (still() || ms <= 0 || a < 0 || b <= a) { shownK = b; drawUpTo(b, cur); return Promise.resolve(); }
-  drawUpTo(a, cur);
-  return new Promise((res) => {
-    const s = performance.now();
-    const step = (now) => {
-      const f = Math.min(1, (now - s) / ms), e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
-      shownK = a + (b - a) * e;
-      drawUpTo(shownK, cur, f >= 1);
-      bar(shownK);
-      if (f < 1) anim = requestAnimationFrame(step); else res();
-    };
-    anim = requestAnimationFrame(step);
-  });
-}
-
-// ---------- the tour: scenes by part of the day and area ----------
-// day (06:00 to 18:00) and night, the night named for its two days: about 23 parts in all
-function partOf(k) {
-  const d = dayOfK(k), m = k - (d - 7) * 1440;
-  if (m < 360) return { id: `n${d - 1}`, name: `הלילה שבין ${d - 1} ל-${d} באוקטובר` };
-  if (m < 1080) return { id: `d${d}`, name: `${DAYS[d]}, ביום` };
-  return { id: `n${d}`, name: `הלילה שבין ${d} ל-${d + 1} באוקטובר` };
-}
-function buildTour() {
-  const E = ev.filter(visible), groups = new Map();
-  const first = E.find((e) => e.ll && e.atk.length);       // the call-up: everything before the first tank moves
-  for (const e of E) {
-    let key, title, area;
-    if (first && e.k < first.k) { key = "open"; title = "בוקר 7.10: ההקפצה"; area = ""; }
-    else {
-      const p = partOf(e.k);
-      area = e.place ? areaOf(e.place) : "";
-      key = `${p.id}|${area}`; title = area ? `${p.name}: ${area}` : p.name;
-    }
-    if (!groups.has(key)) groups.set(key, { title, area, events: [] });
-    groups.get(key).events.push(e);
-  }
-  // an event without a place joins the scene before it in time
-  const S = [...groups.values()].sort((a, b) => a.events[0].k - b.events[0].k);
-  const L = [];
-  S.forEach((s, n) => {
-    s.i0 = L.length; s.n = n;
-    const pts = s.events.filter((e) => e.ll).map((e) => e.ll);
-    if (!s.area) pts.push(data.places.tzeelim.p);
-    s.b = pts.length ? bbox(pts) : null;
-    for (const e of s.events) { e.scene = n; L.push(e); }
-  });
-  tour = { L, S };
-}
-function drawTour() {
-  const { L, S } = tour, e = L[si];
-  if (e) {
-    const s = S[e.scene];
-    $("p53-stop").textContent = fill(e.h);
-    $("p53-scene").textContent = `${s.title} · אירוע ${si - s.i0 + 1} מתוך ${s.events.length} · חלק ${s.n + 1} מתוך ${S.length}`;
-  } else {
-    $("p53-stop").textContent = `${L.length} אירועים ב-${S.length} חלקים`;
-    $("p53-scene").textContent = "לפי חלק היום והאזור, כמו בתחקיר.";
-  }
-  if (!e) { cancelAnimationFrame(anim); shownK = -1; drawUpTo(-1, null); paintCurrent(null); $("p53-card").hidden = true; }
-  bar(e ? e.k : t0);
-  marks();
-}
-// one event of the tour: a new scene flies to the scene's places, an event in the same scene moves only
-// when it is out of sight; the tanks drive meanwhile. Resolves once the camera has landed.
-function goStop(i, o = {}) {
-  const { L, S } = tour;
-  if (!L.length) return Promise.resolve(false);
-  const before = L[si];
-  si = Math.max(0, Math.min(L.length - 1, i));
-  const e = L[si], my = ++tok;
-  drawTour();
-  showCard(e);
-  const s = S[e.scene], newScene = !before || before.scene !== e.scene;
-  if (o.quick) { if (s.b) map.fitBounds(s.b, { padding: padding(), maxZoom: CLOSE.has(s.area) ? 14 : 12.5, duration: 0 }); }
-  else if (newScene && s.b) flyBounds(s.b, !s.area ? 10.5 : CLOSE.has(s.area) ? 14 : 12.5);
-  else if (e.ll && !inView(e.ll)) map.easeTo({ center: e.ll, padding: padding(), duration: 900 });
-  const from = o.quick || !before ? e.k : (shownK >= 0 ? shownK : before.k);
-  const moving = animate(from, e.k, e, o.quick ? 0 : Math.min(2200, Math.max(900, (e.k - from) * 12)));
-  touch();
-  // a scene's bounds can leave its event at the edge (or behind the panel on phones): bring it in
-  const landed = settle(my).then((ok) => { if (ok && e.ll && !inView(e.ll)) { map.easeTo({ center: e.ll, padding: padding(), duration: 600 }); return settle(my); } return ok; });
-  return Promise.all([moving, landed]).then(([, ok]) => ok);
-}
-async function tourPlay() {
-  if (playing) return;
-  $("p53-card").classList.remove("p53-end");
-  if (si >= tour.L.length - 1) si = -1;
-  playing = true; marks(); status(""); foldBar();
-  // `run` is this play's own count (stop() ends it); `tok` changes with every goStop, so it cannot tell
-  // the loop to end (it did, and the tour stopped after one event: Guy, 2026-12-22)
-  const my = ++run;
-  while (playing && my === run) {
-    if (si >= tour.L.length - 1) { stop(); tourEnd(); return; }
-    await goStop(si + 1);
-    if (!playing || my !== run) return;
-    const e = tour.L[si];
-    await sleep(DWELL[tspeed] + Math.min(6000, (e.x || "").length * 12));
-  }
-}
-// the end of the tour: every way, a summary and where to go next
-function tourEnd() {
-  cancelAnimationFrame(anim);
-  shownK = t1; drawUpTo(t1, null); paintCurrent(null);
-  overview();
-  const c = $("p53-card");
-  cardId = null;
-  c.innerHTML = `<h4 class="p53-h">סוף הסיור</h4><p class="p53-x">${tour.L.length} אירועים מהתחקיר, ${showTanks().length} טנקים, 7 עד 9 באוקטובר 2023. בלילה של 9.10 חזרו הטנקים לצומת גבולות.</p>
-    <div class="actions"><button type="button" class="btn" data-go="t">לציר הזמן</button><button type="button" class="btn ghost" data-go="s">הסיור מההתחלה</button></div>`;
-  c.hidden = false;
-  bar(t1);
-}
 function stop() {
-  playing = false; tok++; run++;
-  clearTimeout(timer); cancelAnimationFrame(raf);
-  if ($("p53-tplay")) marks();
+  playing = false;
+  cancelAnimationFrame(raf);
+  if ($("p53-play")) marks();
 }
 
 // ---------- the time bar (both tabs) ----------
 // day bands with their names, night shaded, hours every 3 (each hour and labels every 2 when one day is
 // zoomed in), a row per tank with a dot per event, the stretch passed, a bubble with the time over the
-// cursor. Right to left, as the panel. Dragging moves the time (the timeline) or the event (the tour).
+// cursor. Right to left, as the panel. Dragging moves the time.
 const win = () => {
   if (!zoomDay) return [t0, t1];
   const a = (zoomDay - 7) * 1440;
@@ -683,7 +554,7 @@ function barDraw() {
   // rows: events without a tank first (grey), then each tank
   const rows = [["", "#6b6b6b"], ...data.tanks.map((x) => [x.id, x.c])];
   rows.forEach(([id, c], r) => {
-    const dim = picked.size && (id ? !picked.has(id) : true);
+    const dim = tab === "k" ? id !== focus : picked.size && (id ? !picked.has(id) : true);
     out.push(`<div class="p53-tb-row${dim ? " dim" : ""}" style="top:${44 + r * 6}px" title="${id ? esc(tankName(id)) : "כללי"}">`);
     for (const e of ev) {
       if (!inW(e.k) || (id ? !e.tanks.includes(id) : e.tanks.length)) continue;
@@ -695,7 +566,7 @@ function barDraw() {
   box.innerHTML = out.join("");
   box.style.setProperty("--rows", rows.length);
   box.setAttribute("aria-valuemin", a); box.setAttribute("aria-valuemax", b);
-  bar(tab === "t" ? t : (tour.L[si] ? tour.L[si].k : t0));
+  bar(t);
 }
 // move the cursor, the shading and the bubble to minute k
 function bar(k) {
@@ -708,7 +579,7 @@ function bar(k) {
   u.style.insetInlineStart = `clamp(0px, calc(${x}% - ${u.offsetWidth / 2}px), calc(100% - ${u.offsetWidth}px))`;
   $("p53-tb").setAttribute("aria-valuenow", Math.round(kk));
   $("p53-tb").setAttribute("aria-valuetext", `${DAYS[d] || ""}, ${hm(kk)}`);
-  const on = tab === "t" ? cardId : (tour.L[si] || {}).id;
+  const on = cardId;
   for (const el of $("p53-tb").querySelectorAll(".p53-tb-dot.on")) el.classList.remove("on");
   if (on) for (const el of $("p53-tb").querySelectorAll(`.p53-tb-dot[data-e="${on}"]`)) el.classList.add("on");
 }
@@ -716,12 +587,6 @@ function kAt(x) {
   const r = $("p53-tbbody").getBoundingClientRect(), [a, b] = win();
   const f = Math.max(0, Math.min(1, (r.right - x) / r.width));
   return a + f * (b - a);
-}
-// the tour's event nearest minute k
-function nearStop(k) {
-  let best = 0, bd = Infinity;
-  tour.L.forEach((e, i) => { const d = Math.abs(e.k - k); if (d < bd) { bd = d; best = i; } });
-  return best;
 }
 function barInit() {
   const box = $("p53-tb");
@@ -737,8 +602,7 @@ function barInit() {
     if (Math.abs(e.clientX - x0) > 4) moved = true;
     if (!moved) return;
     const k = kAt(e.clientX);
-    if (tab === "t") seek(k);
-    else bar(tour.L[nearStop(k)].k);
+    seek(k);
   });
   const end = (e) => {
     if (!drag) return;
@@ -746,8 +610,7 @@ function barInit() {
     const dot = !moved && document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".p53-tb-dot");
     if (dot) { showEvent(dot.dataset.e, true); return; }
     const k = kAt(e.clientX);
-    if (tab === "t") seek(k, true);
-    else goStop(nearStop(k));
+    seek(k, true);
   };
   box.addEventListener("pointerup", end);
   box.addEventListener("pointercancel", () => { drag = false; });
@@ -756,8 +619,7 @@ function barInit() {
     const dir = { ArrowLeft: 1, ArrowRight: -1, ArrowDown: -1, ArrowUp: 1 }[e.key];
     if (!dir && e.key !== "Home" && e.key !== "End") return;
     e.preventDefault(); stop();
-    if (tab === "t") seek(e.key === "Home" ? t0 : e.key === "End" ? t1 : t + dir * (e.shiftKey ? 30 : 5), true);
-    else goStop(e.key === "Home" ? 0 : e.key === "End" ? tour.L.length - 1 : si + dir);
+    seek(e.key === "Home" ? t0 : e.key === "End" ? t1 : t + dir * (e.shiftKey ? 30 : 5), true);
   });
 }
 // the day buttons zoom the bar into one day (0: all three) and go to that day
@@ -766,8 +628,7 @@ function dayZoom(d) {
   barDraw(); marks();
   if (d) {
     const a = (d - 7) * 1440, b = a + 1440;
-    if (tab === "t" && (t < a || t >= b)) { stop(); const e = ev.find((x) => x.k >= a && visible(x)); seek(e && e.k < b ? e.k : a + 360, true); }
-    if (tab === "s") { const e = tour.L[si]; if (!e || e.k < a || e.k >= b) { const i = tour.L.findIndex((x) => x.k >= a && x.k < b); if (i >= 0) { stop(); goStop(i); } } }
+    if (t < a || t >= b) { stop(); const e = ev.find((x) => x.k >= a && visible(x)); seek(e && e.k < b ? e.k : a + 360, true); }
   }
   touch();
 }
@@ -820,6 +681,12 @@ function timePlay() {
       if (cur.ll && !inView(cur.ll)) map.easeTo({ center: cur.ll, padding: padding(), duration: 900 });
       holdUntil = now + HOLD[speed] + Math.min(1500, (cur.x || "").length * 3);
     }
+    // the tour by tank: the camera keeps the followed tank in sight while it drives
+    else if (tab === "k" && now > follow && !map.isMoving()) {
+      follow = now + 700;
+      const p = posAt(focus, t);
+      if (p && !inView(p.ll)) map.easeTo({ center: p.ll, padding: padding(), duration: 800 });
+    }
     if (t >= t1) { stop(); seek(t1); return; }
     raf = requestAnimationFrame(step);
   };
@@ -836,23 +703,23 @@ export function getState() {
   const o = {};
   if (picked.size) o.f = [...picked].join("_");
   if (zoomDay) o.z = zoomDay;
-  if (tab === "t") { if (data && t !== t0) o.t = Math.round(t); if (speed !== 2) o.sp = speed; }
-  else { o.md = "s"; if (si >= 0) o.s = si; if (tspeed !== 2) o.tsp = tspeed; }
+  if (tab === "k") { o.md = "k"; o.k = focus; }
+  if (data && t !== t0) o.t = Math.round(t);
+  if (speed !== 2) o.sp = speed;
   return Object.keys(o).length ? o : null;
 }
 export async function setState(o) {
   try { await load(); } catch { return; }
   if (o.f != null) picked = new Set(String(o.f).split("_").filter((k) => tanks[k]));
-  // the timeline is the default (Guy, 2026-12-22); older links (md:t for the timeline, s alone for the tour) still open as they did
-  tab = o.md === "s" || (o.md == null && o.s != null) ? "s" : "t";
+  // the timeline is the default (Guy, 2026-12-22); md:k the tour by tank. The tour by scenes is gone, so
+  // its old links (md:s, s) open the timeline
+  tab = o.md === "k" ? "k" : "t";
+  if (o.k != null && tanks[o.k]) focus = String(o.k);
   if (o.z && DAYS[o.z]) zoomDay = +o.z;
   if (o.sp && SPEEDS[o.sp]) speed = +o.sp;
-  if (o.tsp && DWELL[o.tsp]) tspeed = +o.tsp;
-  if (tab === "t" && o.t != null) { t = +o.t; wantT = +o.t; }
-  if (tab === "s" && o.s != null) wantStop = Math.max(0, +o.s);
+  if (o.t != null) { t = +o.t; wantT = +o.t; }
   if (active) {
     chips(); setTab(tab, true); barDraw();
-    if (wantStop != null) { const i = wantStop; wantStop = null; goStop(Math.min(i, tour.L.length - 1), { quick: true }); }
     if (wantT != null) { const k = wantT; wantT = null; seek(k, true); }
   }
 }
