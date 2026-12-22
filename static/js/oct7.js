@@ -8,9 +8,11 @@
 import { $ } from "./util.js";
 import { touch } from "./state.js";
 
-const SRC = "x-o7", ASRC = "x-o7-ar", SSRC = "x-o7-sel", DAY = 86400000;
+const SRC = "x-o7", NSRC = "x-o7-new", ASRC = "x-o7-ar", SSRC = "x-o7-sel", DAY = 86400000;
 const FONT = ["Noto Sans Regular"];
 const RED = "#B3261E", BLUE = "#2456A6", PINK = "#C2185B";
+// history in one quiet shade each; a person who just came up on the timeline flashes bright and fades into it
+const OLD_RED = "#A35B54", OLD_BLUE = "#6F82A6", NEW_RED = "#FF2A1A", NEW_BLUE = "#1F7BFF";
 const SPEEDS = { 1: 1, 2: 7, 3: 30 };   // days a second
 export const NOTE = "מקור לא רשמי: oct7database.com, מאגר מתנדבים אזרחי, מוצג באישור המאגר. המידע לא אומת על ידינו ועלול להכיל טעויות. תיקונים: info@oct7database.com.";
 const SITE = "https://www.oct7database.com";
@@ -31,7 +33,7 @@ const CHAPTERS = [
 let map, pad = (x) => x, data = null, loading = null, active = false;
 let fronts = new Set(), roles = new Set(), show = new Set(["k", "c", "h"]), basis = "d";
 let a0 = 0, z0 = 0, a = 0, z = 0, t = 0;          // data range; the chosen range; the slider's date
-let playing = false, speed = 2, raf = 0, last = 0, lastDrawn = -1;
+let playing = false, speed = 2, raf = 0, last = 0, lastDrawn = -1, lastDrawAt = 0;
 let sel = null, q = "", qTimer = 0, bins = [], binW = 1;
 let wantPlay = false;
 
@@ -108,37 +110,46 @@ export async function activate() {
 export function deactivate() {
   active = false;
   stop();
-  for (const id of ["x-o7-sl", "x-o7-sd", "x-o7-sr", "x-o7-sn", "x-o7-pt", "x-o7-cn", "x-o7-cl", "x-o7-al", "x-o7-af"]) if (map.getLayer(id)) map.removeLayer(id);
-  for (const id of [SRC, ASRC, SSRC]) if (map.getSource(id)) map.removeSource(id);
+  for (const id of ["x-o7-sl", "x-o7-sd", "x-o7-sr", "x-o7-nm", "x-o7-ring", "x-o7-glow", "x-o7-sn", "x-o7-pt", "x-o7-al", "x-o7-af"]) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [SRC, NSRC, ASRC, SSRC]) if (map.getSource(id)) map.removeSource(id);
 }
 
 // ---------- the map ----------
 const empty = () => ({ type: "FeatureCollection", features: [] });
 function addLayers() {
   if (map.getSource(SRC)) return;
+  glowShown = null;
   map.addSource(ASRC, { type: "geojson", data: empty(), attribution: credit() });
-  map.addSource(SRC, { type: "geojson", data: empty(), cluster: true, clusterMaxZoom: 10, clusterRadius: 42, clusterProperties: { sum: ["+", ["get", "n"]] } });
+  // the places as of the date shown: one circle per place and colour, set again when the day changes
+  // (no clustering: clusters regrouping every day made the map flicker instead of moving through time)
+  map.addSource(SRC, { type: "geojson", data: empty() });
+  // every person in the range, set only when the filters change; the timeline moves them by paint alone
+  map.addSource(NSRC, { type: "geojson", data: empty() });
   map.addSource(SSRC, { type: "geojson", data: empty() });
   map.addLayer({ id: "x-o7-af", type: "fill", source: ASRC, paint: { "fill-color": PINK, "fill-opacity": 0.08 } });
   map.addLayer({ id: "x-o7-al", type: "line", source: ASRC, paint: { "line-color": PINK, "line-width": 1.6, "line-dasharray": [2, 1.5] } });
-  map.addLayer({ id: "x-o7-cl", type: "circle", source: SRC, filter: ["has", "point_count"],
-    paint: { "circle-color": RED, "circle-opacity": 0.85, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
-      "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "sum"]], 1, 9, 10, 18, 40, 34] } });
-  map.addLayer({ id: "x-o7-cn", type: "symbol", source: SRC, filter: ["has", "point_count"],
-    layout: { "text-field": ["to-string", ["get", "sum"]], "text-font": FONT, "text-size": 12, "text-allow-overlap": true },
-    paint: { "text-color": "#fff" } });
-  // one circle per place and colour (red died, blue survived captivity); exact places solid,
-  // approximate / neighbourhood / cluster places pale with a ring
-  const col = ["case", ["==", ["get", "b"], 1], BLUE, RED];
-  map.addLayer({ id: "x-o7-pt", type: "circle", source: SRC, filter: ["!", ["has", "point_count"]],
-    paint: { "circle-color": col,
-      "circle-opacity": ["case", ["==", ["get", "k"], "e"], ["case", ["==", ["get", "nw"], 1], 0.95, 0.75], 0.35],
-      "circle-stroke-color": ["case", ["==", ["get", "nw"], 1], "#111827", ["==", ["get", "k"], "e"], "#fff", col],
-      "circle-stroke-width": ["case", ["==", ["get", "nw"], 1], 2.2, 1.4],
-      "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 5, 4, 10, 20, 26] } });
-  map.addLayer({ id: "x-o7-sn", type: "symbol", source: SRC, filter: ["all", ["!", ["has", "point_count"]], [">", ["get", "n"], 1]],
-    layout: { "text-field": ["to-string", ["get", "n"]], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
-    paint: { "text-color": "#fff", "text-halo-color": col, "text-halo-width": 1 } });
+  const old = ["case", ["==", ["get", "b"], 1], OLD_BLUE, OLD_RED];
+  // newer places drawn over older ones
+  map.addLayer({ id: "x-o7-pt", type: "circle", source: SRC, layout: { "circle-sort-key": ["get", "t"] },
+    paint: { "circle-color": old,
+      "circle-opacity": ["case", ["==", ["get", "k"], "e"], 0.75, 0.4],
+      "circle-stroke-color": ["case", ["==", ["get", "k"], "e"], "#fff", old],
+      "circle-stroke-width": 1.2,
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 3, 5, 9, 30, 22],
+        12, ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 5, 4, 11, 20, 26]] } });
+  map.addLayer({ id: "x-o7-sn", type: "symbol", source: SRC, filter: [">", ["get", "n"], 1], minzoom: 8,
+    layout: { "text-field": ["to-string", ["get", "n"]], "text-font": FONT, "text-size": 11, "symbol-sort-key": ["get", "t"] },
+    paint: { "text-color": "#fff", "text-halo-color": old, "text-halo-width": 1 } });
+  // the people who just came up: a bright dot that shrinks and fades into the place under it, a ring
+  // spreading out from it, and close in their name; always above every older mark
+  const now = ["case", ["==", ["get", "b"], 1], NEW_BLUE, NEW_RED];
+  map.addLayer({ id: "x-o7-ring", type: "circle", source: NSRC, layout: { "circle-sort-key": ["get", "d"] },
+    paint: { "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": now, "circle-stroke-width": 2, "circle-opacity": 0, "circle-stroke-opacity": 0, "circle-radius": 6 } });
+  map.addLayer({ id: "x-o7-glow", type: "circle", source: NSRC, layout: { "circle-sort-key": ["get", "d"] },
+    paint: { "circle-color": now, "circle-stroke-color": "#fff", "circle-stroke-width": 1.5, "circle-opacity": 0, "circle-stroke-opacity": 0, "circle-radius": 6 } });
+  map.addLayer({ id: "x-o7-nm", type: "symbol", source: NSRC, minzoom: 11,
+    layout: { "text-field": ["get", "n"], "text-font": FONT, "text-size": 12, "text-offset": [0, -1.4], "text-anchor": "bottom", "symbol-sort-key": ["-", 0, ["get", "d"]] },
+    paint: { "text-color": "#111827", "text-halo-color": "#fff", "text-halo-width": 1.5, "text-opacity": 0 } });
   // the picked person: a ring on the event place, the death place (when different) and a line between
   map.addLayer({ id: "x-o7-sl", type: "line", source: SSRC, filter: ["==", ["geometry-type"], "LineString"], paint: { "line-color": "#111827", "line-width": 1.5, "line-dasharray": [2, 2] } });
   map.addLayer({ id: "x-o7-sr", type: "circle", source: SSRC, filter: ["==", ["get", "w"], "e"],
@@ -156,11 +167,47 @@ function passes(p) {
 }
 const inRange = (d) => d != null && d >= a && d <= Math.min(t, z);
 
+// a blue place on the very same point as a red one (a neighbourhood's middle) moves a little east, so both show
+let redAt = new Set(), glowShown = null;
+const at = (c, blue) => (blue && redAt.has(c.join(",")) ? [c[0] + 0.0002, c[1]] : c);
+const blueOf = (p) => (data.sg[p.s] === "h" ? 1 : 0);
+
+// everyone in the range who passes the filters, for the bright "just now" marks
+function people() {
+  if (!data || !map.getSource(NSRC)) return;
+  const ps = data.p.filter((p) => { if (!passes(p)) return false; const d = when(p); return d != null && d >= a && d <= z; });
+  redAt = new Set(ps.filter((p) => !blueOf(p)).map((p) => p.c.join(",")));
+  map.getSource(NSRC).setData({ type: "FeatureCollection", features: ps.map((p) => ({ type: "Feature",
+    geometry: { type: "Point", coordinates: at(p.c, blueOf(p)) }, properties: { d: when(p), b: blueOf(p), n: p.n } })) });
+}
+
+// how long (in days of the timeline) a new mark stays bright: about a second and a half of playing
+const glowDays = () => Math.max(1, 1.6 * (t < a0 + 3 && speed > 1 ? 1.5 : SPEEDS[speed]));
+function paintTime() {
+  if (!map.getLayer("x-o7-glow")) return;
+  const on = playing || t < z;
+  if (on !== glowShown) {
+    glowShown = on;
+    for (const id of ["x-o7-glow", "x-o7-ring", "x-o7-nm"]) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  }
+  if (!on) return;
+  const W = glowDays(), T = Math.min(t, z) + (playing ? 0 : 1);   // paused on a day: that whole day is new
+  const age = ["-", T, ["get", "d"]];
+  const live = ["all", [">=", ["get", "d"], a], [">=", age, 0], ["<=", age, W]];
+  const fade = (from, to) => ["case", live, ["interpolate", ["linear"], age, 0, from, W, to], 0];
+  map.setPaintProperty("x-o7-glow", "circle-opacity", fade(1, 0));
+  map.setPaintProperty("x-o7-glow", "circle-stroke-opacity", fade(1, 0));
+  map.setPaintProperty("x-o7-glow", "circle-radius", ["case", live, ["interpolate", ["linear"], age, 0, 11, W, 5], 5]);
+  map.setPaintProperty("x-o7-ring", "circle-stroke-opacity", playing ? fade(0.9, 0) : 0);   // the ring only while moving
+  map.setPaintProperty("x-o7-ring", "circle-radius", ["case", live, ["interpolate", ["linear"], age, 0, 8, W, 34], 8]);
+  map.setPaintProperty("x-o7-nm", "text-opacity", ["case", live, ["interpolate", ["linear"], age, 0, 1, W * 0.6, 1, W, 0], 0]);
+}
+
 function draw() {
   if (!data || !map.getSource(SRC)) return;
+  lastDrawAt = performance.now();
   const groups = new Map();
   let n = 0, total = 0;
-  const fresh = t - Math.max(3, (Math.min(t, z) - a) / 10);   // the last tenth of the time shown is ringed
   const areas = new Set();
   for (const p of data.p) {
     if (!passes(p)) continue;
@@ -168,27 +215,26 @@ function draw() {
     if (d != null && d >= a && d <= z) total++;
     if (!inRange(d)) continue;
     n++;
-    const blue = data.sg[p.s] === "h" ? 1 : 0;
+    const blue = blueOf(p);
     const key = p.c.join(",") + "," + blue;
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { c: p.c, k: p.k, b: blue, n: 0, ids: [], nw: 0 }));
-    g.n++; g.ids.push(p.i);
-    if (playing && d > fresh) g.nw = 1;
+    if (!g) groups.set(key, (g = { c: p.c, k: p.k, b: blue, n: 0, ids: [], t: d }));
+    g.n++; g.ids.push(p.i); if (d > g.t) g.t = d;
     if (p.a != null) areas.add(p.a);
   }
-  // a blue place on the very same point as a red one (a neighbourhood's middle) moves a little east, so both show
-  const at = (g) => (g.b && groups.has(g.c.join(",") + ",0") ? [g.c[0] + 0.0002, g.c[1]] : g.c);
-  map.getSource(SRC).setData({ type: "FeatureCollection", features: [...groups.values()].map((g) => ({ type: "Feature", geometry: { type: "Point", coordinates: at(g) }, properties: { n: g.n, k: g.k, b: g.b, ids: g.ids.join(","), nw: g.nw } })) });
+  map.getSource(SRC).setData({ type: "FeatureCollection", features: [...groups.values()].map((g) => ({ type: "Feature", geometry: { type: "Point", coordinates: at(g.c, g.b) }, properties: { n: g.n, k: g.k, b: g.b, ids: g.ids.join(","), t: g.t } })) });
   map.getSource(ASRC).setData({ type: "FeatureCollection", features: [...areas].map((i) => ({ type: "Feature", geometry: { type: "Polygon", coordinates: [data.ar[i].g] }, properties: { n: data.ar[i].n } })) });
   $("o7-t").min = String(a); $("o7-t").max = String(z); $("o7-t").value = String(Math.round(Math.min(t, z)));
   $("o7-date").textContent = t >= z ? `${dateTxt(a)} עד ${dateTxt(z)}` : `${dateTxt(a)} עד ${dateTxt(Math.floor(t))}`;
   $("o7-n").textContent = `מוצגים ${num(n)} מתוך ${num(total)} אנשים בטווח.`;
   histCursor();
+  paintTime();
 }
 function redraw(user) {
   if (!data) return;
   marksFilters();
   hist();
+  people();
   draw();
   if (user) touch();
 }
@@ -267,7 +313,8 @@ function play() {
     const nt = t + sp * dt;
     if (nt >= z) { t = z; playing = false; draw(); marks(); touch(); return; }
     t = nt;
-    if (Math.floor(t) !== lastDrawn) { lastDrawn = Math.floor(t); draw(); }
+    if (Math.floor(t) !== lastDrawn && now - lastDrawAt > 80) { lastDrawn = Math.floor(t); draw(); }
+    else paintTime();
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
@@ -389,13 +436,9 @@ function show_(body) {
 export function onClick(e) {
   if (!data || !map.getSource(SRC)) return;
   const r = 5, bb = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
-  const f = map.queryRenderedFeatures(bb, { layers: ["x-o7-cl", "x-o7-pt"] })[0];
-  if (!f) return;
-  if (f.layer.id === "x-o7-cl") {
-    Promise.resolve(map.getSource(SRC).getClusterExpansionZoom(f.properties.cluster_id))
-      .then((zm) => map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(zm + 0.3, 16), duration: 600 })).catch(() => {});
-    return;
-  }
+  const fs = map.queryRenderedFeatures(bb, { layers: ["x-o7-pt"] });
+  if (!fs.length) return;
+  const f = fs.reduce((x, y) => (y.properties.t > x.properties.t ? y : x));   // the newest, drawn on top
   const ids = new Set(String(f.properties.ids).split(",").map(Number));
   const ps = data.p.filter((p) => ids.has(p.i));
   if (ps.length === 1) { pickPerson(ps[0].i, false); return; }
