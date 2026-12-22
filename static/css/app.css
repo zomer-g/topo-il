@@ -1331,3 +1331,16 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 
 #p53-warn.p53-warn { margin: 6px 0; padding: 6px 8px; border-inline-start: 3px solid #9A7B2C; background: #faf6ea; font-size: 13px; }
 .p53-tnote { margin: 0; }
+
+/* p53 time slider: full width, with a scale under it */
+#p53-ts.p53-full, .p53-axis input[type=range] { width: 100%; display: block; margin: 6px 0 0; accent-color: var(--accent); }
+.p53-axis { margin: 4px 0 8px; }
+.p53-ticks { position: relative; height: 38px; border-top: 1px solid #c9c9c9; }
+.p53-prog { position: absolute; top: 0; inset-inline-start: 0; height: 9px; background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
+.p53-tick { position: absolute; top: 0; width: 1px; height: 4px; background: #a7a7a7; transform: translateX(50%); }
+.p53-tick-6 { height: 8px; background: #6f6f6f; }
+.p53-tick-6 i { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 10px; color: #6f6f6f; }
+.p53-tick-d { width: 2px; height: 36px; background: #1B1B1B; }
+.p53-tick-d b { position: absolute; top: 22px; inset-inline-end: 4px; font-size: 11px; white-space: nowrap; color: #1B1B1B; }
+.p53-tick-e { position: absolute; top: 1px; width: 2px; height: 7px; border-radius: 1px; transform: translateX(50%); opacity: 0.9; }
+.p53-tick-0 { background: transparent; }

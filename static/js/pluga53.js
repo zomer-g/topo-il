@@ -20,6 +20,7 @@ let map, pad = (x) => x, active = false, data = null, loading = null;
 let ev = [], tanks = {}, tab = "s", picked = new Set(), si = -1, t = 0, t0 = 0, t1 = 0;
 let playing = false, timer = 0, raf = 0, last = 0, tspeed = 2, speed = 2, wantStop = null, wantT = null, cardId = null;
 let NAMES = true;
+let legs = {};          // "<place>><place>": the road between them, an assumption (the debrief names places only)
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fold = (s) => String(s || "").replace(/[֑-ׇ"'׳״()\-.,]/g, "").replace(/\s+/g, " ").trim();
@@ -38,8 +39,12 @@ const fillHtml = (s) => esc(fill(s));
 const tankName = (k) => `צ' ${tanks[k].label || k}`;
 
 function load() {
-  if (!loading) loading = fetch("/static/data/pluga-53.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => {
-    data = d;
+  if (!loading) loading = Promise.all([
+    fetch("/static/data/pluga-53.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+    // road routes between a tank's places (pipeline/32_p53_legs.py); straight lines without them
+    fetch("/static/data/pluga-53-legs.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+  ]).then(([d, lg]) => {
+    data = d; legs = lg;
     NAMES = d.names !== false;
     for (const x of d.tanks) tanks[x.id] = x;
     ev = d.events.map((e) => ({ ...e, k: mins(e), ll: e.place ? d.places[e.place].p : null })).sort((a, b) => a.k - b.k);
@@ -96,6 +101,7 @@ export async function activate() {
   status("");
   chips(); about(); addLayers();
   $("p53-t").min = t0; $("p53-t").max = t1; $("p53-t").step = 5;
+  axis();
   setTab(tab, true);
   if (wantStop != null) { const i = wantStop; wantStop = null; goStop(Math.min(i, stopList().length - 1), { quick: true }); }
   else if (tab === "s" && si < 0) overview();
@@ -166,7 +172,7 @@ function filtersChanged() {
     const L = stopList();
     $("p53-ts").max = Math.max(0, L.length - 1);
     si = -1; $("p53-card").hidden = true; drawTour(); overview();
-  } else seek(t);
+  } else { axis(); seek(t); }
   touch();
 }
 
@@ -225,43 +231,89 @@ function showEvent(id, move) {
 
 // ---------- the map ----------
 const empty = () => ({ type: "FeatureCollection", features: [] });
+// a tank seen from the side, in its tank's colour: tracks with road wheels, hull, turret
+// and gun; "-on" (the tank of the event shown) is larger with a dark outline
+function tankIcon(c, on) {
+  const r = 2, w = on ? 58 : 46, h = on ? 34 : 27, k = w / 46;
+  const cv = document.createElement("canvas");
+  cv.width = w * r; cv.height = h * r;
+  const g = cv.getContext("2d");
+  g.scale(r * k, r * k);
+  g.lineJoin = "round";
+  const edge = on ? "#1B1B1B" : "#fff", lw = on ? 2.2 : 1.6;
+  const shape = (f) => { g.beginPath(); f(); g.fillStyle = shape.fill; g.fill(); g.strokeStyle = edge; g.lineWidth = lw; g.stroke(); };
+  // gun
+  shape.fill = "#3a3a3a"; shape(() => g.rect(26, 6.2, 18, 2.6));
+  // tracks
+  shape.fill = "#2b2b2b"; shape(() => { g.moveTo(5, 16); g.lineTo(39, 16); g.arc(36.5, 20.5, 4.5, -Math.PI / 2, Math.PI / 2); g.lineTo(9.5, 25); g.arc(9.5, 20.5, 4.5, Math.PI / 2, Math.PI * 1.5); g.closePath(); });
+  g.fillStyle = "#8a8a8a";
+  for (const x of [11, 17.5, 24, 30.5, 36]) { g.beginPath(); g.arc(x, 21, 2.1, 0, Math.PI * 2); g.fill(); }
+  // hull and turret
+  shape.fill = c; shape(() => { g.moveTo(3, 16.5); g.lineTo(7, 11); g.lineTo(41, 11); g.lineTo(43, 16.5); g.closePath(); });
+  shape.fill = c; shape(() => { g.moveTo(13, 11); g.lineTo(15.5, 4); g.lineTo(28, 4); g.lineTo(30.5, 11); g.closePath(); });
+  const d = g.getImageData(0, 0, cv.width, cv.height);
+  return { width: cv.width, height: cv.height, data: d.data };
+}
+function icons() {
+  for (const x of data.tanks) for (const on of [false, true]) {
+    const id = `p53-tank-${x.id}${on ? "-on" : ""}`;
+    if (!map.hasImage(id)) map.addImage(id, tankIcon(x.c, on), { pixelRatio: 2 });
+  }
+}
 function addLayers() {
   if (map.getSource(PSRC)) return;
   for (const id of [PSRC, ESRC, TSRC, CSRC]) map.addSource(id, { type: "geojson", data: empty(), attribution: "תחקיר פלוגה א', גדוד 53" });
   map.addLayer({ id: "x-p53-path", type: "line", source: PSRC, layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 8, 2, 13, 4], "line-opacity": 0.75, "line-dasharray": [2, 1.2] } });
+    paint: { "line-color": ["get", "c"], "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.6, 13, 3.5], "line-opacity": 0.38 } });
   map.addLayer({ id: "x-p53-evc", type: "circle", source: ESRC,
     paint: { "circle-color": ["get", "c"], "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 3, 13, 5], "circle-opacity": ["case", ["get", "past"], 0.85, 0.25], "circle-stroke-color": "#fff", "circle-stroke-width": 1 } });
   map.addLayer({ id: "x-p53-ring", type: "circle", source: CSRC,
-    paint: { "circle-color": "rgba(0,0,0,0)", "circle-radius": 22, "circle-stroke-color": "#1B1B1B", "circle-stroke-width": 2.5 } });
-  map.addLayer({ id: "x-p53-tkc", type: "circle", source: TSRC,
-    paint: { "circle-color": ["get", "c"], "circle-radius": ["case", ["get", "now"], 14, 11], "circle-stroke-color": ["case", ["get", "now"], "#1B1B1B", "#fff"], "circle-stroke-width": ["case", ["get", "now"], 3, 2] } });
+    paint: { "circle-color": "rgba(0,0,0,0)", "circle-radius": 26, "circle-stroke-color": "#1B1B1B", "circle-stroke-width": 2.5 } });
+  icons();
+  map.addLayer({ id: "x-p53-tkc", type: "symbol", source: TSRC,
+    layout: { "icon-image": ["concat", "p53-tank-", ["get", "k"], ["case", ["get", "now"], "-on", ""]], "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.8, 13, 1],
+      "icon-offset": ["array", "number", 2, ["get", "io"]], "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": ["case", ["get", "now"], 1, 0] } });
   map.addLayer({ id: "x-p53-tkn", type: "symbol", source: TSRC,
-    layout: { "text-field": ["get", "n"], "text-font": FONT, "text-size": 10.5, "text-allow-overlap": true, "text-ignore-placement": true },
-    paint: { "text-color": "#fff" } });
+    layout: { "text-field": ["get", "n"], "text-font": FONT, "text-size": ["case", ["get", "now"], 12, 11], "text-anchor": "top", "text-offset": ["array", "number", 2, ["get", "to"]],
+      "text-allow-overlap": true, "text-ignore-placement": true },
+    paint: { "text-color": ["get", "c"], "text-halo-color": "#fff", "text-halo-width": 2 } });
   map.addLayer({ id: "x-p53-lbl", type: "symbol", source: CSRC,
     layout: { "text-field": ["get", "n"], "text-font": FONT, "text-size": 13, "text-anchor": "bottom", "text-offset": [0, -2.3], "text-allow-overlap": true, "text-ignore-placement": true, "text-max-width": 16 },
     paint: { "text-color": "#1B1B1B", "text-halo-color": "#fff", "text-halo-width": 2 } });
 }
 const showTanks = () => (picked.size ? [...picked] : data.tanks.map((x) => x.id));
 // everything up to the moment k: each tank's path through its places, each tank where it last was
+// the way between two places along roads and tracks, as an assumption; else straight
+function road(a, b) {
+  const f = legs[`${a}>${b}`]; if (f) return f;
+  const r = legs[`${b}>${a}`]; if (r) return [...r].reverse();
+  return [data.places[a].p, data.places[b].p];
+}
 function drawUpTo(k, cur) {
+  icons();
   if (!map.getSource(PSRC)) return;
   const lines = [], tk = [], pts = [];
   const at = {};       // place -> tanks standing there, so marks on one spot sit side by side
   for (const id of showTanks()) {
     const mine = ev.filter((e) => e.ll && e.tanks.includes(id));
     const past = mine.filter((e) => e.k <= k);
-    const coords = []; for (const e of past) { const c = e.ll; const l = coords[coords.length - 1]; if (!l || l[0] !== c[0] || l[1] !== c[1]) coords.push(c); }
+    const coords = []; let prev = null;
+    for (const e of past) {
+      if (e.place === prev) continue;
+      if (prev == null) coords.push(e.ll);
+      else coords.push(...road(prev, e.place).slice(1));
+      prev = e.place;
+    }
     if (coords.length > 1) lines.push({ type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: { c: tanks[id].c } });
     for (const e of mine) pts.push({ type: "Feature", geometry: { type: "Point", coordinates: e.ll }, properties: { c: tanks[id].c, past: e.k <= k, id: e.id } });
     if (past.length) { const e = past[past.length - 1]; (at[e.place] ||= []).push([id, e]); }
   }
   for (const list of Object.values(at)) {
     list.forEach(([id, e], i) => {
-      const n = list.length, a = (i / n) * Math.PI * 2, r = n > 1 ? 0.0016 : 0;
-      tk.push({ type: "Feature", geometry: { type: "Point", coordinates: [e.ll[0] + r * Math.cos(a) * 1.2, e.ll[1] + r * Math.sin(a)] },
-        properties: { c: tanks[id].c, n: tanks[id].label || id, now: !!(cur && cur.tanks.includes(id)) } });
+      // side by side on screen, a tank's width apart (icon pixels; the label in ems of 11 px)
+      const dx = (i - (list.length - 1) / 2) * 52;
+      tk.push({ type: "Feature", geometry: { type: "Point", coordinates: e.ll },
+        properties: { k: id, c: tanks[id].c, n: tanks[id].label || id, now: !!(cur && cur.tanks.includes(id)), io: [dx, 0], to: [dx / 11, 1.3] } });
     });
   }
   map.getSource(PSRC).setData({ type: "FeatureCollection", features: lines });
@@ -339,9 +391,38 @@ function stop() {
 }
 
 // ---------- the timeline ----------
+// the scale under the time slider: a mark per hour, longer every 6 hours with its time,
+// the start of each day with its date, a short line in the tank's colour per event, and
+// the stretch already passed shaded. Positions follow the slider's own direction (its
+// start is on the right in Hebrew) and allow for half the thumb at each end.
+const frac = (k) => (k - t0) / Math.max(1, t1 - t0);
+const at = (k) => `calc(9px + (100% - 18px) * ${frac(k).toFixed(5)})`;
+function axis() {
+  const box = $("p53-ticks");
+  if (!box || t1 <= t0) return;
+  const out = [`<div class="p53-prog" id="p53-prog"></div>`];
+  if (t0 % 1440) out.push(`<span class="p53-tick p53-tick-d p53-tick-0" style="inset-inline-start:${at(t0)}"><b>${esc(DAYS_SHORT[dayOfK(t0)] || "")}</b></span>`);
+  for (let h = Math.ceil(t0 / 60) * 60; h <= t1; h += 60) {
+    const m = ((h % 1440) + 1440) % 1440;
+    if (m === 0) out.push(`<span class="p53-tick p53-tick-d" style="inset-inline-start:${at(h)}"><b>${esc(DAYS_SHORT[dayOfK(h)] || "")}</b></span>`);
+    else if (m % 360 === 0) out.push(`<span class="p53-tick p53-tick-6" style="inset-inline-start:${at(h)}"><i>${hm(h).slice(0, 2)}</i></span>`);
+    else out.push(`<span class="p53-tick" style="inset-inline-start:${at(h)}"></span>`);
+  }
+  for (const e of ev) if (visible(e)) {
+    const c = e.tanks.length ? tanks[e.tanks[0]].c : "#6b6b6b";
+    out.push(`<span class="p53-tick-e" style="inset-inline-start:${at(e.k)};background:${c}"></span>`);
+  }
+  box.innerHTML = out.join("");
+  progress();
+}
+function progress() {
+  const p = $("p53-prog");
+  if (p) p.style.width = `calc(9px + (100% - 18px) * ${frac(t || t0).toFixed(5)})`;
+}
 function seek(k) {
   t = Math.max(t0, Math.min(t1, Math.round(k)));
   $("p53-t").value = t;
+  progress();
   const d = dayOfK(t);
   $("p53-now").textContent = `${DAYS[d] || ""}, ${hm(t)}`;
   for (const b of $("p53-days").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.day === d);

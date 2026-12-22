@@ -851,7 +851,7 @@
         <div class="rt-now"><b id="p53-stop">-</b></div>
         <div class="actions rt-play"><button type="button" class="btn ghost" id="p53-tback" aria-label="התחנה הקודמת">◀</button><button type="button" class="btn" id="p53-tplay" aria-pressed="false">הפעלת הסיור</button><button type="button" class="btn ghost" id="p53-tfwd" aria-label="התחנה הבאה">▶</button></div>
       </div>
-      <input type="range" id="p53-ts" min="0" max="1" step="1" value="0" aria-label="תחנה בסיור">
+      <input type="range" id="p53-ts" class="p53-full" min="0" max="1" step="1" value="0" aria-label="תחנה בסיור">
       <div class="seg small" id="p53-tsp"><button type="button" data-tsp="1">לאט</button><button type="button" data-tsp="2" class="on">רגיל</button><button type="button" data-tsp="3">מהר</button></div>
     </div>
     <div id="p53-time" hidden>
@@ -861,7 +861,10 @@
         <p class="fine" id="p53-n"></p>
         <div class="actions rt-play"><button type="button" class="btn ghost" id="p53-back" aria-label="חצי שעה אחורה">◀</button><button type="button" class="btn" id="p53-play" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="p53-fwd" aria-label="חצי שעה קדימה">▶</button></div>
       </div>
-      <input type="range" id="p53-t" min="0" max="1" step="5" value="0" aria-label="השעה">
+      <div class="p53-axis" id="p53-axis">
+        <input type="range" id="p53-t" min="0" max="1" step="5" value="0" aria-label="השעה">
+        <div class="p53-ticks" id="p53-ticks" aria-hidden="true"></div>
+      </div>
       <div class="seg small" id="p53-days"><button type="button" data-day="7">שבת 7.10</button><button type="button" data-day="8">ראשון 8.10</button><button type="button" data-day="9">שני 9.10</button></div>
       <div class="seg small" id="p53-sp"><button type="button" data-sp="1">לאט</button><button type="button" data-sp="2" class="on">רגיל</button><button type="button" data-sp="3">מהר</button></div>
       <h4 class="sub">האירועים האחרונים</h4>
@@ -872,7 +875,7 @@
       <p class="fine">התחקיר נערך מתוך הסיפורים של אנשי פלוגה א' שהשתתפו בקרבות, רובם בטנקים יחד עם אנשים מחוץ לפלוגה. הוא מבוסס על ראיונות עם הצוותים שנערכו בינואר 2024 ועל עדויות כתובות של אנשי הצוותים.</p>
       <p class="fine" id="p53-notes"></p>
       <p class="fine" id="p53-names"></p>
-      <p class="fine">כל נקודה במפה היא מקום שהתחקיר מזכיר, בצבע הטנק. הקו המקווקו הוא סדר המקומות של הטנק לאורך הזמן, לא המסלול המדויק שבו נסע. העיגול עם המספר הוא המקום האחרון של הטנק לפי התחקיר, עד השעה או התחנה שמוצגת.</p>
+      <p class="fine">כל נקודה במפה היא מקום שהתחקיר מזכיר, בצבע הטנק. הקו הדהוי מחבר את המקומות של הטנק לפי סדר הזמן, לאורך הכבישים והדרכים בהנחה שבהם נסע: התחקיר לא מתאר את הדרך עצמה. סמל הטנק עם המספר הוא המקום האחרון של הטנק לפי התחקיר, עד השעה או התחנה שמוצגת.</p>
     </details>
   </section>
 
