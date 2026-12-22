@@ -3,12 +3,12 @@
 // or place, filters (front, role, what happened), the war's chapters as quick ranges, and a timeline
 // (histogram, slider, play). oct7database is a volunteer database, NOT an official source: the panel,
 // the legend and every card say so. Its owners approved showing it here (Guy, 2026-12-22).
-// Data: static/data/oct7.json from pipeline/31_oct7.py. Hostages who survived captivity have no
-// names here: only a count per place of abduction. Never in an embed. Nothing is sent anywhere.
+// Data: static/data/oct7.json from pipeline/31_oct7.py. Everyone by name, the hostages who survived
+// captivity too (Guy, same day). Never in an embed. Nothing is sent anywhere.
 import { $ } from "./util.js";
 import { touch } from "./state.js";
 
-const SRC = "x-o7", HSRC = "x-o7-h", ASRC = "x-o7-ar", SSRC = "x-o7-sel", DAY = 86400000;
+const SRC = "x-o7", ASRC = "x-o7-ar", SSRC = "x-o7-sel", DAY = 86400000;
 const FONT = ["Noto Sans Regular"];
 const RED = "#B3261E", BLUE = "#2456A6", PINK = "#C2185B";
 const SPEEDS = { 1: 1, 2: 7, 3: 30 };   // days a second
@@ -32,7 +32,7 @@ let map, pad = (x) => x, data = null, loading = null, active = false;
 let fronts = new Set(), roles = new Set(), show = new Set(["k", "c", "h"]), basis = "d";
 let a0 = 0, z0 = 0, a = 0, z = 0, t = 0;          // data range; the chosen range; the slider's date
 let playing = false, speed = 2, raf = 0, last = 0, lastDrawn = -1;
-let sel = null, selH = null, q = "", qTimer = 0, bins = [], binW = 1;
+let sel = null, q = "", qTimer = 0, bins = [], binW = 1;
 let wantPlay = false;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -51,8 +51,7 @@ async function load() {
   if (!loading) loading = fetch("/static/data/oct7.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
   try { data = await loading; } catch (e) { loading = null; throw e; }
   for (const p of data.p) { p._g = roleGroup(p.r); p._f = fold(`${p.n} ${p.l} ${p.dl || ""} ${p.re || ""}`); }
-  for (const h of data.h) h._f = fold(h.l);
-  const ds = data.p.map((p) => p.d).concat(data.p.map((p) => p.x).filter((x) => x != null), data.h.map((h) => h.d)).filter((x) => x != null);
+  const ds = data.p.map((p) => p.d).concat(data.p.map((p) => p.x).filter((x) => x != null)).filter((x) => x != null);
   a0 = Math.min(...ds); z0 = Math.max(...ds);
   if (!a) { a = a0; z = z0; t = z0; }
   return data;
@@ -81,11 +80,10 @@ export function init(m, o = {}) {
   $("o7-q").oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(() => { q = $("o7-q").value; results(); }, 150); };
   $("o7-q").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("o7-res").querySelector("button")?.click(); } };
   $("o7-res").onclick = (e) => {
-    const b = e.target.closest("button[data-p],button[data-h]");
-    if (!b) return;
-    if (b.dataset.p) pickPerson(+b.dataset.p, true); else pickPlace(+b.dataset.h, true);
+    const b = e.target.closest("button[data-p]");
+    if (b) pickPerson(+b.dataset.p, true);
   };
-  $("o7-x").onclick = () => { sel = null; selH = null; $("o7-card").hidden = true; drawSel(); touch(); };
+  $("o7-x").onclick = () => { sel = null; $("o7-card").hidden = true; drawSel(); touch(); };
   $("o7-card").onclick = (e) => {
     const b = e.target.closest("button[data-p]");
     if (b) pickPerson(+b.dataset.p, true);
@@ -110,8 +108,8 @@ export async function activate() {
 export function deactivate() {
   active = false;
   stop();
-  for (const id of ["x-o7-sl", "x-o7-sd", "x-o7-sr", "x-o7-hn", "x-o7-hp", "x-o7-sn", "x-o7-pt", "x-o7-cn", "x-o7-cl", "x-o7-al", "x-o7-af"]) if (map.getLayer(id)) map.removeLayer(id);
-  for (const id of [SRC, HSRC, ASRC, SSRC]) if (map.getSource(id)) map.removeSource(id);
+  for (const id of ["x-o7-sl", "x-o7-sd", "x-o7-sr", "x-o7-sn", "x-o7-pt", "x-o7-cn", "x-o7-cl", "x-o7-al", "x-o7-af"]) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of [SRC, ASRC, SSRC]) if (map.getSource(id)) map.removeSource(id);
 }
 
 // ---------- the map ----------
@@ -120,7 +118,6 @@ function addLayers() {
   if (map.getSource(SRC)) return;
   map.addSource(ASRC, { type: "geojson", data: empty(), attribution: credit() });
   map.addSource(SRC, { type: "geojson", data: empty(), cluster: true, clusterMaxZoom: 10, clusterRadius: 42, clusterProperties: { sum: ["+", ["get", "n"]] } });
-  map.addSource(HSRC, { type: "geojson", data: empty() });
   map.addSource(SSRC, { type: "geojson", data: empty() });
   map.addLayer({ id: "x-o7-af", type: "fill", source: ASRC, paint: { "fill-color": PINK, "fill-opacity": 0.08 } });
   map.addLayer({ id: "x-o7-al", type: "line", source: ASRC, paint: { "line-color": PINK, "line-width": 1.6, "line-dasharray": [2, 1.5] } });
@@ -130,23 +127,18 @@ function addLayers() {
   map.addLayer({ id: "x-o7-cn", type: "symbol", source: SRC, filter: ["has", "point_count"],
     layout: { "text-field": ["to-string", ["get", "sum"]], "text-font": FONT, "text-size": 12, "text-allow-overlap": true },
     paint: { "text-color": "#fff" } });
-  // one circle per place; exact places solid, approximate / neighbourhood / cluster places pale with a ring
+  // one circle per place and colour (red died, blue survived captivity); exact places solid,
+  // approximate / neighbourhood / cluster places pale with a ring
+  const col = ["case", ["==", ["get", "b"], 1], BLUE, RED];
   map.addLayer({ id: "x-o7-pt", type: "circle", source: SRC, filter: ["!", ["has", "point_count"]],
-    paint: { "circle-color": RED,
+    paint: { "circle-color": col,
       "circle-opacity": ["case", ["==", ["get", "k"], "e"], ["case", ["==", ["get", "nw"], 1], 0.95, 0.75], 0.35],
-      "circle-stroke-color": ["case", ["==", ["get", "nw"], 1], "#111827", ["==", ["get", "k"], "e"], "#fff", RED],
+      "circle-stroke-color": ["case", ["==", ["get", "nw"], 1], "#111827", ["==", ["get", "k"], "e"], "#fff", col],
       "circle-stroke-width": ["case", ["==", ["get", "nw"], 1], 2.2, 1.4],
       "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 5, 4, 10, 20, 26] } });
   map.addLayer({ id: "x-o7-sn", type: "symbol", source: SRC, filter: ["all", ["!", ["has", "point_count"]], [">", ["get", "n"], 1]],
     layout: { "text-field": ["to-string", ["get", "n"]], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
-    paint: { "text-color": "#fff", "text-halo-color": RED, "text-halo-width": 1 } });
-  // survivors of captivity: a count per place of abduction, no names
-  map.addLayer({ id: "x-o7-hp", type: "circle", source: HSRC,
-    paint: { "circle-color": BLUE, "circle-opacity": ["case", ["==", ["get", "k"], "e"], 0.85, 0.4], "circle-stroke-color": "#fff", "circle-stroke-width": 1.4,
-      "circle-radius": ["interpolate", ["linear"], ["sqrt", ["get", "n"]], 1, 5, 4, 10, 10, 16] } });
-  map.addLayer({ id: "x-o7-hn", type: "symbol", source: HSRC, filter: [">", ["get", "n"], 1],
-    layout: { "text-field": ["to-string", ["get", "n"]], "text-font": FONT, "text-size": 11, "text-allow-overlap": true, "text-ignore-placement": true },
-    paint: { "text-color": "#fff" } });
+    paint: { "text-color": "#fff", "text-halo-color": col, "text-halo-width": 1 } });
   // the picked person: a ring on the event place, the death place (when different) and a line between
   map.addLayer({ id: "x-o7-sl", type: "line", source: SSRC, filter: ["==", ["geometry-type"], "LineString"], paint: { "line-color": "#111827", "line-width": 1.5, "line-dasharray": [2, 2] } });
   map.addLayer({ id: "x-o7-sr", type: "circle", source: SSRC, filter: ["==", ["get", "w"], "e"],
@@ -160,9 +152,8 @@ const credit = () => `<a href="${SITE}" target="_blank" rel="noopener">oct7datab
 function passes(p) {
   if (fronts.size && !fronts.has(data.fr[p.f])) return false;
   if (roles.size && !roles.has(p._g)) return false;
-  return show.has(p.s === 0 ? "k" : "c");
+  return show.has(data.sg[p.s]);
 }
-const passesH = (h) => show.has("h") && (!fronts.size || fronts.has(data.fr[h.f])) && !roles.size;
 const inRange = (d) => d != null && d >= a && d <= Math.min(t, z);
 
 function draw() {
@@ -177,31 +168,21 @@ function draw() {
     if (d != null && d >= a && d <= z) total++;
     if (!inRange(d)) continue;
     n++;
-    const key = p.c.join(",");
+    const blue = data.sg[p.s] === "h" ? 1 : 0;
+    const key = p.c.join(",") + "," + blue;
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { c: p.c, k: p.k, n: 0, ids: [], nw: 0 }));
+    if (!g) groups.set(key, (g = { c: p.c, k: p.k, b: blue, n: 0, ids: [], nw: 0 }));
     g.n++; g.ids.push(p.i);
     if (playing && d > fresh) g.nw = 1;
     if (p.a != null) areas.add(p.a);
   }
-  const hs = [];
-  let nh = 0, th = 0;
-  for (let i = 0; i < data.h.length; i++) {
-    const h = data.h[i];
-    if (!passesH(h)) continue;
-    if (h.d >= a && h.d <= z) th += h.n;
-    if (!inRange(h.d)) continue;
-    nh += h.n;
-    hs.push({ type: "Feature", geometry: { type: "Point", coordinates: h.c }, properties: { i, n: h.n, k: h.k } });
-    if (h.a != null) areas.add(h.a);
-  }
-  map.getSource(SRC).setData({ type: "FeatureCollection", features: [...groups.values()].map((g) => ({ type: "Feature", geometry: { type: "Point", coordinates: g.c }, properties: { n: g.n, k: g.k, ids: g.ids.join(","), nw: g.nw } })) });
-  map.getSource(HSRC).setData({ type: "FeatureCollection", features: hs });
+  // a blue place on the very same point as a red one (a neighbourhood's middle) moves a little east, so both show
+  const at = (g) => (g.b && groups.has(g.c.join(",") + ",0") ? [g.c[0] + 0.0002, g.c[1]] : g.c);
+  map.getSource(SRC).setData({ type: "FeatureCollection", features: [...groups.values()].map((g) => ({ type: "Feature", geometry: { type: "Point", coordinates: at(g) }, properties: { n: g.n, k: g.k, b: g.b, ids: g.ids.join(","), nw: g.nw } })) });
   map.getSource(ASRC).setData({ type: "FeatureCollection", features: [...areas].map((i) => ({ type: "Feature", geometry: { type: "Polygon", coordinates: [data.ar[i].g] }, properties: { n: data.ar[i].n } })) });
   $("o7-t").min = String(a); $("o7-t").max = String(z); $("o7-t").value = String(Math.round(Math.min(t, z)));
   $("o7-date").textContent = t >= z ? `${dateTxt(a)} עד ${dateTxt(z)}` : `${dateTxt(a)} עד ${dateTxt(Math.floor(t))}`;
-  const hTxt = show.has("h") && !roles.size ? `, ו-${num(nh)} מתוך ${num(th)} חטופים ששרדו את השבי (ספירה לפי מקום החטיפה)` : "";
-  $("o7-n").textContent = `מוצגים ${num(n)} מתוך ${num(total)} הרוגים בטווח${hTxt}.`;
+  $("o7-n").textContent = `מוצגים ${num(n)} מתוך ${num(total)} אנשים בטווח.`;
   histCursor();
 }
 function redraw(user) {
@@ -220,9 +201,8 @@ function marksFilters() {
   const frN = frs.map((f) => [f, cnt((p) => data.fr[p.f] === f && passesExcept(p, "f"))]).filter(([, c]) => c).sort((x, y) => y[1] - x[1]);
   $("o7-fr").innerHTML = `<button type="button" data-f=""${fronts.size ? "" : ' class="on"'}>כל הזירות</button>` + frN.map(([f, c]) => `<button type="button" data-f="${esc(f)}"${fronts.has(f) ? ' class="on"' : ""}>${esc(f)} <span class="n">${num(c)}</span></button>`).join("");
   $("o7-ro").innerHTML = `<button type="button" data-r=""${roles.size ? "" : ' class="on"'}>כולם</button>` + Object.keys(RNAME).map((g) => `<button type="button" data-r="${g}"${roles.has(g) ? ' class="on"' : ""}>${esc(RNAME[g])} <span class="n">${num(cnt((p) => p._g === g && passesExcept(p, "r")))}</span></button>`).join("");
-  const kN = cnt((p) => p.s === 0 && passesExcept(p, "s")), cN = cnt((p) => p.s > 0 && passesExcept(p, "s"));
-  const hN = data.h.filter((h) => h.d >= a && h.d <= z && (!fronts.size || fronts.has(data.fr[h.f]))).reduce((s, h) => s + h.n, 0);
-  $("o7-st").innerHTML = [["k", "נרצחו או נפלו במקום", kN, RED], ["c", "מתו בשבי או שגופתם נחטפה", cN, RED], ["h", "שרדו את השבי (בלי שמות)", hN, BLUE]]
+  const gN = (k) => cnt((p) => data.sg[p.s] === k && passesExcept(p, "s"));
+  $("o7-st").innerHTML = [["k", "נרצחו או נפלו במקום", gN("k"), RED], ["c", "מתו בשבי או שגופתם נחטפה", gN("c"), RED], ["h", "שרדו את השבי", gN("h"), BLUE]]
     .map(([k, l, c, col]) => `<button type="button" data-s="${k}"${show.has(k) ? ' class="on"' : ""}><i style="background:${col}"></i>${l} <span class="n">${num(c)}</span></button>`).join("");
   for (const b of $("o7-b").querySelectorAll("button")) b.classList.toggle("on", b.dataset.b === basis);
   marks();
@@ -230,7 +210,7 @@ function marksFilters() {
 function passesExcept(p, skip) {
   if (skip !== "f" && fronts.size && !fronts.has(data.fr[p.f])) return false;
   if (skip !== "r" && roles.size && !roles.has(p._g)) return false;
-  if (skip !== "s" && !show.has(p.s === 0 ? "k" : "c")) return false;
+  if (skip !== "s" && !show.has(data.sg[p.s])) return false;
   return true;
 }
 function chapter(i) {
@@ -326,7 +306,7 @@ function fitTo(pts, maxZoom = 13, duration = 900) {
 }
 function fitVisible(duration) {
   if (!data) return;
-  const pts = data.p.filter((p) => passes(p) && inRange(when(p))).map((p) => p.c).concat(data.h.filter((h) => passesH(h) && inRange(h.d)).map((h) => h.c));
+  const pts = data.p.filter((p) => passes(p) && inRange(when(p))).map((p) => p.c);
   fitTo(pts, 12, duration);
 }
 
@@ -337,17 +317,15 @@ function results() {
   if (!data || !words.length) { box.innerHTML = ""; $("o7-qn").textContent = ""; return; }
   const hit = (f) => words.every((w) => f.includes(w));
   const ps = data.p.filter((p) => hit(p._f));
-  const hs = data.h.map((h, i) => [h, i]).filter(([h]) => hit(h._f));
   ps.sort((x, y) => (fold(x.n).startsWith(words[0]) ? 0 : 1) - (fold(y.n).startsWith(words[0]) ? 0 : 1) || x.d - y.d);
   const MAX = 30;
-  $("o7-qn").textContent = ps.length + hs.length ? `נמצאו ${num(ps.length)} אנשים${hs.length ? ` ו-${num(hs.length)} מקומות חטיפה של שורדי שבי` : ""}${ps.length > MAX ? `, מוצגים ${MAX}` : ""}.` : "לא נמצאו התאמות.";
-  box.innerHTML = ps.slice(0, MAX).map((p) => `<li><button type="button" class="linkbtn" data-p="${p.i}"><b>${esc(p.n)}</b> <span class="fine">${esc(p.l)}, ${dateTxt(p.d)}</span></button></li>`).join("")
-    + hs.slice(0, 10).map(([h, i]) => `<li><button type="button" class="linkbtn" data-h="${i}"><span class="o7-dot" style="background:${BLUE}"></span>${esc(h.l)} <span class="fine">${num(h.n)} ששרדו את השבי</span></button></li>`).join("");
+  $("o7-qn").textContent = ps.length ? `נמצאו ${num(ps.length)} אנשים${ps.length > MAX ? `, מוצגים ${MAX}` : ""}.` : "לא נמצאו התאמות.";
+  box.innerHTML = ps.slice(0, MAX).map((p) => `<li><button type="button" class="linkbtn" data-p="${p.i}"><span class="o7-dot" style="background:${data.sg[p.s] === "h" ? BLUE : RED}"></span><b>${esc(p.n)}</b> <span class="fine">${esc(p.l)}, ${dateTxt(p.d)}</span></button></li>`).join("");
 }
 function pickPerson(id, fly) {
   const p = data && data.p.find((x) => x.i === id);
   if (!p) return;
-  sel = id; selH = null;
+  sel = id;
   drawSel();
   personCard([p]);
   if (fly) {
@@ -355,15 +333,6 @@ function pickPerson(id, fly) {
     if (p.a != null) fitTo(data.ar[p.a].g, 15); else if (pts.length > 1 && Math.abs(pts[0][0] - pts[1][0]) + Math.abs(pts[0][1] - pts[1][1]) < 3) fitTo(pts, 15);
     else map.easeTo({ center: p.c, zoom: Math.max(map.getZoom(), p.k === "e" ? 15 : 13), padding: padding(), duration: 900 });
   }
-  touch();
-}
-function pickPlace(i, fly) {
-  const h = data && data.h[i];
-  if (!h) return;
-  selH = i; sel = null;
-  drawSel();
-  placeCard(h);
-  if (fly) map.easeTo({ center: h.c, zoom: Math.max(map.getZoom(), 14), padding: padding(), duration: 900 });
   touch();
 }
 function drawSel() {
@@ -376,7 +345,7 @@ function drawSel() {
       fs.push({ type: "Feature", geometry: { type: "Point", coordinates: p.dc }, properties: { w: "d" } });
       fs.push({ type: "Feature", geometry: { type: "LineString", coordinates: [p.c, p.dc] }, properties: {} });
     }
-  } else if (selH != null && data.h[selH]) fs.push({ type: "Feature", geometry: { type: "Point", coordinates: data.h[selH].c }, properties: { w: "e" } });
+  }
   map.getSource(SSRC).setData({ type: "FeatureCollection", features: fs });
 }
 
@@ -405,20 +374,12 @@ function personCard(ps) {
   if (ps.length === 1) body = one(ps[0]);
   else {
     const p0 = ps[0];
-    const head = `<p class="fine"><b>${num(ps.length)} הרוגים במקום הזה</b>: ${esc(p0.l)}. ${esc(PREC[p0.k])}.</p>`;
+    const head = `<p class="fine"><b>${num(ps.length)} אנשים במקום הזה</b>: ${esc(p0.l)}. ${esc(PREC[p0.k])}.</p>`;
     const MAX = 60;
     const li = (p) => `<li><button type="button" class="linkbtn" data-p="${p.i}">${esc(p.n)}</button> <span class="fine">${esc(data.ro[p.r])}, ${dateTxt(p.d)}</span></li>`;
     body = head + `<ul class="rt-list">${ps.slice(0, MAX).map(li).join("")}</ul>` + (ps.length > MAX ? `<details><summary>עוד ${num(ps.length - MAX)}</summary><ul class="rt-list">${ps.slice(MAX).map(li).join("")}</ul></details>` : "");
   }
   show_(body);
-}
-function placeCard(h) {
-  const parts = [];
-  if (h.rs) parts.push(`${num(h.rs)} מהם חולצו במבצע`);
-  if (h.ld) parts.push(`${num(h.ld)} נפטרו לאחר השחרור`);
-  show_(`<b class="ov-h">${esc(h.l)}</b><dl>${row("חטופים ששרדו את השבי", num(h.n))}${row("תאריך החטיפה", h.d != null ? dateTxt(h.d) : "")}${row("זירה", data.fr[h.f])}${row("דיוק המיקום", PREC[h.k])}</dl>`
-    + (parts.length ? `<p class="fine">${parts.join(", ")}.</p>` : "")
-    + `<p class="fine">כאן מוצג רק מספר החטופים ששרדו את השבי לפי מקום החטיפה, בלי שמות.</p>`);
 }
 function show_(body) {
   $("o7-card-body").innerHTML = noteHtml() + body + creditHtml();
@@ -428,18 +389,17 @@ function show_(body) {
 export function onClick(e) {
   if (!data || !map.getSource(SRC)) return;
   const r = 5, bb = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
-  const f = map.queryRenderedFeatures(bb, { layers: ["x-o7-cl", "x-o7-pt", "x-o7-hp"] })[0];
+  const f = map.queryRenderedFeatures(bb, { layers: ["x-o7-cl", "x-o7-pt"] })[0];
   if (!f) return;
   if (f.layer.id === "x-o7-cl") {
     Promise.resolve(map.getSource(SRC).getClusterExpansionZoom(f.properties.cluster_id))
       .then((zm) => map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(zm + 0.3, 16), duration: 600 })).catch(() => {});
     return;
   }
-  if (f.layer.id === "x-o7-hp") { pickPlace(f.properties.i, false); return; }
   const ids = new Set(String(f.properties.ids).split(",").map(Number));
   const ps = data.p.filter((p) => ids.has(p.i));
   if (ps.length === 1) { pickPerson(ps[0].i, false); return; }
-  sel = null; selH = null; drawSel();
+  sel = null; drawSel();
   personCard(ps);
   touch();
 }
@@ -457,7 +417,6 @@ export function getState() {
   if (playing) o.p = 1;
   if (speed !== 2) o.sp = speed;
   if (sel != null) o.id = sel;
-  else if (selH != null) o.h = selH;
   return Object.keys(o).length ? o : null;
 }
 export async function setState(o, ctx = {}) {
@@ -474,7 +433,6 @@ export async function setState(o, ctx = {}) {
   if (!map.getSource(SRC)) addLayers();
   redraw();
   if (o.id != null) pickPerson(+o.id, !ctx.camera);
-  else if (o.h != null) pickPlace(+o.h, !ctx.camera);
   else if (!ctx.camera) fitVisible(0);
   if (o.p) play();
 }

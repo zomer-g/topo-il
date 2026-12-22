@@ -9,24 +9,20 @@ the Gaza border communities, whose addresses were not published). The coordinate
 their Google sheet, so the published page is the only public source of them; the other columns
 (age, residence) come from data/oct7database.csv in their public GitHub repo yuval-harpaz/alarms.
 
-What this keeps (sensitivity rules, docs/oct7-plugin-research.md):
-  * people who died (killed, killed in captivity, bodies taken): name, role, front, dates, the
-    place as they place it, the death place when it differs, the source link they give, age and
-    residence. Placement is never made finer than theirs: a neighbourhood stays the neighbourhood's
-    middle with its outline, a cluster stays the cluster's middle.
-  * hostages who came back alive (released, rescued, also the one who died after release): NO
-    names, no person rows. Only a count per place of abduction (and per front and date).
-  * never: notes about captivity, family links, photos, the dogs map.
+What this keeps: every person by name (Guy, 2026-12-22: everyone with names, the hostages who
+survived captivity too): status, role, front, dates, the place as they place it, the death place
+when it differs, the source link they give, age and residence. Placement is never made finer than
+theirs: a neighbourhood stays the neighbourhood's middle with its outline, a cluster stays the
+cluster's middle. Never: notes about captivity, family links, photos, the dogs map.
 
 Output (static/data/oct7.json, force-added past the data/ ignore):
   u   build date, src the page read, n people read
   st  status labels, ro role labels, fr front labels (lists, indexed by the rows)
-  p   people who died: {i pid, n name, d event day, x death day (days since 1970, x absent when
+  sg  the panel group of each status: k killed on the spot, c died in captivity or body taken, h survived
+  p   people: {i pid, n name, d event day, x death day (days since 1970, x absent when
       unknown), s status, r role, f front, l place, dl death place (when different), c [lng, lat],
       k precision e exact / a approximate / n neighbourhood / c cluster, dc [lng, lat] death point,
       dk its precision, a area index (neighbourhood), u source url, us source name, ag age, re residence}
-  h   abduction places of hostages who survived: {l place, c, k, a?, n count, d first event day,
-      f front, rs rescued, ld died after release}
   ar  neighbourhood outlines [{n name, g [[lng, lat]...]}]
 
 Usage: python -I pipeline/31_oct7.py static/data/oct7.json [--cache <dir>]
@@ -52,7 +48,14 @@ DEAD = {
     "killed; kidnapped; returned": "רצח וחטיפת הגופה, הושבה בהסכם",
     "killed; kidnapped; retrieved": "רצח וחטיפת הגופה, חולצה",
 }
-ALIVE = {"kidnapped; released", "kidnapped; rescued", "kidnapped; released; died"}
+ALIVE = {
+    "kidnapped; released": "חטיפה ושחרור מהשבי",
+    "kidnapped; rescued": "חטיפה וחילוץ מהשבי",
+    "kidnapped; released; died": "חטיפה ושחרור, מוות לאחר השחרור",
+}
+STATUS = {**DEAD, **ALIVE}
+# the panel's three groups: k killed on the spot, c died in captivity or the body was taken, h survived captivity
+GROUP = {s: ("k" if s == "killed" else "h" if s in ALIVE else "c") for s in STATUS}
 FRONT = {"Gaza": "עזה", "North": "צפון", "West Bank": "יהודה ושומרון", "Home": "עורף", "Other": "אחר",
          "Iran": "איראן", "Jordan": "ירדן", "Accident": "תאונה", "Yemen": "תימן", "Iraq": "עיראק"}
 
@@ -111,13 +114,14 @@ def main():
         pts = ring[:-1] if ring[0] == ring[-1] else ring
         return [r6(sum(q[0] for q in pts) / len(pts)), r6(sum(q[1] for q in pts) / len(pts))]
 
-    st, ro, fr = list(DEAD.values()), [], []
+    st, ro, fr = list(STATUS.values()), [], []
+    sg = [GROUP[k] for k in STATUS]
     def idx(lst, v):
         if v not in lst:
             lst.append(v)
         return lst.index(v)
 
-    dead, alive, skipped = [], {}, {"status": 0, "place": 0}
+    dead, skipped = [], {"status": 0, "place": 0}
     for p in people:
         s = p.get("s", "")
         # where: their own point (red event, blue abduction), else the neighbourhood, else the cluster
@@ -135,24 +139,10 @@ def main():
             skipped["place"] += 1
             continue
         front = FRONT.get(p.get("f"), p.get("f") or "לא צוין")
-        if s in ALIVE:
-            key = (p.get("loc") or "", k, a if a is not None else tuple(c))
-            h = alive.get(key)
-            if not h:
-                h = alive[key] = {"l": p.get("loc") or "", "c": c, "k": k, "n": 0, "d": day(p.get("d")), "f": idx(fr, front), "rs": 0, "ld": 0}
-                if a is not None:
-                    h["a"] = a
-            h["n"] += 1
-            d0 = day(p.get("d"))
-            if d0 is not None and (h["d"] is None or d0 < h["d"]):
-                h["d"] = d0
-            h["rs"] += s == "kidnapped; rescued"
-            h["ld"] += s == "kidnapped; released; died"
-            continue
-        if s not in DEAD:
+        if s not in STATUS:
             skipped["status"] += 1
             continue
-        o = {"i": p["p"], "n": p.get("n", ""), "d": day(p.get("d")), "s": st.index(DEAD[s]),
+        o = {"i": p["p"], "n": p.get("n", ""), "d": day(p.get("d")), "s": st.index(STATUS[s]),
              "r": idx(ro, p.get("r") or "לא צוין"), "f": idx(fr, front), "l": p.get("loc", ""), "c": c, "k": k}
         x = day(p.get("dd"))
         if x is not None:
@@ -178,14 +168,12 @@ def main():
                 o["re"] = row["Residence"].strip()
         dead.append(o)
 
-    # survivors' places: never fewer than... a count, no names. A place with one survivor is still
-    # a count of one, as on their own map (it shows each of them by name).
-    data = {"u": date.today().isoformat(), "src": PAGE, "n": len(people), "st": st, "ro": ro, "fr": fr,
-            "p": dead, "h": list(alive.values()), "ar": areas}
+    data = {"u": date.today().isoformat(), "src": PAGE, "n": len(people), "st": st, "sg": sg, "ro": ro, "fr": fr,
+            "p": dead, "ar": areas}
     with open(out, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"{len(people)} people read: {len(dead)} who died, {sum(h['n'] for h in alive.values())} survivors in "
-          f"{len(alive)} places, {len(areas)} neighbourhoods; skipped {skipped}; "
+    print(f"{len(people)} people read: {len(dead)} kept ({sum(sg[o['s']] == 'h' for o in dead)} survived captivity), "
+          f"{len(areas)} neighbourhoods; skipped {skipped}; "
           f"{os.path.getsize(out) / 1024:.0f} KB")
 
 
