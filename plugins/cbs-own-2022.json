@@ -1,0 +1,53 @@
+{
+  "id": "cbs-own-2022",
+  "name": "דירות בבעלות ובשכירות (מפקד 2022)",
+  "description": "אחוז משקי הבית שגרים בדירה בבעלות בכל אזור סטטיסטי, ממפקד האוכלוסין 2022 של הלמ\"ס. ככל שהאדום כהה יותר, יותר משקי בית גרים בדירה שבבעלותם. לחיצה מראה גם את אחוז הגרים בשכירות ובהסדר אחר, האוכלוסייה ומספר משקי הבית. אזורים קטנים שהלמ\"ס לא פרסמה להם נתון מופיעים באפור.",
+  "tags": ["בעלות", "שכירות", "דירות בבעלות", "שוכרים", "דיור", "מפקד", "מפקד 2022", "למ\"ס", "הלמ\"ס", "אזור סטטיסטי", "אזורים סטטיסטיים", "משקי בית"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "הלשכה המרכזית לסטטיסטיקה, מפקד האוכלוסין 2022, דרך גרסאות לעם", "url": "https://www.cbs.gov.il/he/publications/DocLib/2022/%D7%A7%D7%98%D7%9C%D7%95%D7%92/1.%20%D7%99%D7%99%D7%A9%D7%95%D7%91%D7%99%D7%9D%20%D7%95%D7%97%D7%9C%D7%95%D7%A7%D7%95%D7%AA%20%D7%92%D7%90%D7%95%D7%92%D7%A8%D7%A4%D7%99%D7%95%D7%AA/census_2022_statistical_areas_2022.gdb.zip"},
+  "license": "gov.il",
+  "license_url": "https://www.gov.il/he/pages/terms_of_use",
+  "credit": "בעלות ושכירות: הלמ\"ס, מפקד 2022, דרך גרסאות לעם",
+  "embed": false,
+  "updated": "2026-12-22",
+  "group": "city",
+  "profiles": ["plan", "welfare"],
+  "data": {"type": "geojson", "url": "data/cbs-own-2022.geojson"},
+  "layers": [
+    {"type": "fill",
+     "paint": {
+       "fill-color": ["case", ["!", ["has", "o"]], "#c8c8c8",
+         ["step", ["get", "o"], "#fee5d9", 30, "#fcbba1", 45, "#fc9272", 55, "#fb6a4a", 65, "#ef3b2c", 75, "#cb181d", 85, "#99000d"]],
+       "fill-opacity": 0.6
+     }},
+    {"type": "line",
+     "paint": {
+       "line-color": "#ffffff",
+       "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.2, 14, 1.2],
+       "line-opacity": 0.8
+     }}
+  ],
+  "legend": [
+    {"color": "#fee5d9", "label": "עד 30%", "kind": "fill"},
+    {"color": "#fcbba1", "label": "30% עד 45%", "kind": "fill"},
+    {"color": "#fc9272", "label": "45% עד 55%", "kind": "fill"},
+    {"color": "#fb6a4a", "label": "55% עד 65%", "kind": "fill"},
+    {"color": "#ef3b2c", "label": "65% עד 75%", "kind": "fill"},
+    {"color": "#cb181d", "label": "75% עד 85%", "kind": "fill"},
+    {"color": "#99000d", "label": "מעל 85%", "kind": "fill"},
+    {"color": "#c8c8c8", "label": "אין נתון", "kind": "fill"}
+  ],
+  "card": {
+    "title": "t",
+    "fallback": "אזור סטטיסטי",
+    "fields": [
+      {"field": "a", "label": "אזור סטטיסטי"},
+      {"field": "fn", "label": "שימוש עיקרי"},
+      {"field": "o", "label": "משקי בית בדירה בבעלות", "unit": "%"},
+      {"field": "r", "label": "משקי בית בדירה בשכירות", "unit": "%"},
+      {"field": "x", "label": "הסדר אחר", "unit": "%"},
+      {"field": "hh", "label": "משקי בית (בקירוב)"},
+      {"field": "p", "label": "תושבים (בקירוב)"}
+    ]
+  }
+}

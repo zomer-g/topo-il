@@ -310,7 +310,26 @@ function legends() {
     .catch(() => { legendsP = null; return {}; });
   return legendsP;
 }
+// Layers OVER gives no legend and no source tag, coloured here by one number field (OVER's
+// class-breaks shape). The CBS census layers by stat area: households in owned homes, in reds
+// (Guy, 2026-12-22): the 2008 census (GovMap 318 and its CBS twin). The 2022 layer's tiles lack
+// own_pcnt (OVER sends a layer's first 30 columns), so it is the plugin cbs-own-2022 instead;
+// listed here in case OVER's tiles gain the column.
+const OWN = { t: "cb", f: "own_pcnt", cap: "אחוז משקי הבית שגרים בדירה בבעלות",
+  c: [[0, 30, "#fee5d9"], [30, 45, "#fcbba1"], [45, 55, "#fc9272"], [55, 65, "#fb6a4a"],
+    [65, 75, "#ef3b2c"], [75, 85, "#cb181d"], [85, 100, "#99000d"]]
+    .map(([a, b, c], i) => ({ v: [a, b], l: i ? (b === 100 ? `מעל ${a}%` : `${a}% עד ${b}%`) : `עד ${b}%`, c })) };
+const TABLE_LEGEND = {
+  append_cbs_pub_file_7a4d3897_38170565: OWN,
+  govmap_318_c99d164a_ef831cfc: OWN,
+  append_cbs_pub_file_49cd4e06_dc0fcb8f: OWN,
+};
 async function legendFor(table, d) {
+  const mine = !d.legend && TABLE_LEGEND[table];
+  if (mine && (d.props || []).includes(mine.f)) {
+    const lg = fromBreaks(mine);
+    if (lg) return { ...lg, cap: mine.cap, other: { c: "#c8c8c8", l: "אין נתון" } };
+  }
   const st = orgOf(d) ? (await legends())[table] : null;
   const own = st && st.f && (d.props || []).includes(st.f) ? st : null;
   // a source tag may lend a legend in OVER's shape where OVER has none (ORGS legend)
