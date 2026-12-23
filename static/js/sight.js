@@ -2,11 +2,18 @@
 import { $, fmt, call, latestOnly, pin, eye, setOverlay, removeLayer, geojson, emptyFC } from "./util.js";
 import { showProfile, hideProfile, setProfileHover } from "./profile.js";
 import * as peaks from "./peaks.js";
+import * as buildings from "./buildings.js";
 
 const BEFORE = "waterway_line_label";
 let map, active = false, tool = "viewshed";
-let obs = null, obsMarker = null, lastUrl = null;
+let obs = null, obsMarker = null, urls = [];
 let dir = "from";
+// Buildings as obstacles (off by default, link key bl:1; never in an embed, where OVER's floors
+// may not be shown). Around the viewshed's point they count up to NEAR_M; along a line of sight
+// up to LINE_M from each end, so a line of up to twice that is covered whole.
+const EMBED = !!window.TOPO_EMBED;
+const NEAR_M = 1500, LINE_M = 5000;
+const withBld = () => !EMBED && $("sight-bld").checked;
 const los = { a: null, b: null, ma: null, mb: null, res: null, hover: null };
 
 const num = (id) => parseFloat($(id).value);
@@ -31,6 +38,8 @@ export function init(m) {
     const inp = $(c.dataset.for); inp.value = b.dataset.v; inp.oninput(); run(false);
   })));
   for (const [id, v] of [["los-ha", "los-ha-v"], ["los-hb", "los-hb-v"]]) $(id).oninput = () => { out(v, num(id) + " מ'"); runLos(); };
+  if (EMBED) { $("sight-bld-box").remove(); $("sight-bld-about").textContent = "בניינים אינם במודל, ולכן בעיר הראייה בפועל קטנה יותר."; }
+  else $("sight-bld").onchange = () => { bldNote(""); run(false); runLos(); };
   $("vs-clear").onclick = clearViewshed;
   $("los-clear").onclick = clearLos;
 }
@@ -44,7 +53,8 @@ function setTool(t) {
 function showTool() {
   const v = active && tool === "viewshed", l = active && tool === "los";
   obsMarker && (v && obs ? obsMarker.addTo(map) : obsMarker.remove());
-  if (map.getLayer("x-viewshed")) map.setLayoutProperty("x-viewshed", "visibility", v ? "visible" : "none");
+  if (!EMBED) { $("sight-bld-box").hidden = tool === "peaks"; bldNote(notes[tool] || ""); }
+  for (const id of ["x-viewshed", "x-viewshed-near"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v ? "visible" : "none");
   for (const k of ["ma", "mb"]) los[k] && (l && los[k === "ma" ? "a" : "b"] ? los[k].addTo(map) : los[k].remove());
   for (const id of ["x-los-line"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", l ? "visible" : "none");
   if (l && los.res) profileLos(); else hideProfile();
@@ -81,40 +91,103 @@ export function placeObserver(ll) {
 function clearViewshed() {
   obs = null;
   obsMarker && obsMarker.remove();
-  removeLayer(map, "x-viewshed");
+  removeLayer(map, "x-viewshed"); removeLayer(map, "x-viewshed-near");
+  setNote("viewshed", "");
   $("vs-stats").hidden = true; $("vs-actions").hidden = true;
 }
 function clearLos() {
   los.a = los.b = los.res = null;
   for (const k of ["ma", "mb", "hover"]) los[k] && los[k].remove();
   if (map.getSource("x-los-line")) map.getSource("x-los-line").setData(emptyFC);
+  setNote("los", "");
   $("los-verdict").hidden = true; $("los-actions").hidden = true;
   hideProfile();
 }
 
+// ---------- buildings as obstacles ----------
+// each tool keeps its own note under the switch: what was counted, what was left out
+const notes = {};
+function bldNote(html) { if (!EMBED) { $("sight-bld-note").innerHTML = html; $("sight-bld-note").hidden = !html; } }
+function setNote(t, html) { notes[t] = html; if (tool === t) bldNote(html); }
+const n0 = (n) => `<bdi>${n.toLocaleString("he-IL")}</bdi>`;
+const FAILED = 'הבניינים לא נטענו, והתוצאה לפי הקרקע בלבד. <button type="button" class="btn ghost" data-retry>ניסיון חוזר</button>';
+const M_LAT = 110540, mLng = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
+
+/** The buildings for one run: { list, unknown, noFloors }, or null (dragging over a place not
+ *  loaded yet, or a failure, with `failed` in the note). */
+async function loadBld(t, tiles, fast) {
+  if (fast) return buildings.obstacles(tiles, { cached: true });
+  const slow = setTimeout(() => setNote(t, "טוען את הבניינים..."), 200);
+  try { return await buildings.obstacles(tiles); }
+  catch (e) { return { failed: true }; }
+  finally { clearTimeout(slow); }
+}
+// "the point is on a building": heights stay from the ground; a button lifts to the roof
+function roofLine(at, ground, input, label, add) {
+  if (!at) return "";
+  const h = at.top - ground, v = (Math.ceil((h + add) * 10) / 10).toFixed(1);
+  const there = Math.abs(num(input) - v) < 0.05;
+  return `<br>${label} על בניין בגובה כ-<b>${fmt.m(h)}</b>, ` + (there ? "והגובה מכוון לגג שלו." : "והגובה נמדד מהקרקע. " +
+    `<button type="button" class="btn ghost" data-roof="${input}" data-h="${v}">מעבר לגג</button>`);
+}
+function setHeight(id, v) {
+  const r = $(id);
+  if (v > +r.max) r.max = Math.ceil(v / 10) * 10;   // towers are taller than the slider
+  r.value = v;
+}
+$("sight-bld-note").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.roof) { setHeight(b.dataset.roof, +b.dataset.h); $(b.dataset.roof).oninput(); }
+  if (tool === "viewshed") run(false); else runLos();
+};
+const noFloorsLine = (b) => (b.noFloors ? "<br>מספרי הקומות נטענו רק בחלק מהשטח, ולכן חסרים בניינים. נסו שוב בעוד רגע." : "");
+
 const run = latestOnly(async (fast) => {
   if (!obs) return;
-  const mine = obs;
+  const mine = obs, useB = withBld();
+  let bld = null;
+  if (useB) {
+    const near = Math.min(NEAR_M, num("vs-r") * 1000);
+    bld = await loadBld("viewshed", buildings.tilesNear([[mine.lng, mine.lat]], near), fast);
+    if (!obs || useB !== withBld()) return;
+    if (bld && !bld.failed) {
+      const kx = mLng(mine.lat), inside = (b) => Math.hypot((b.c[0] - mine.lng) * kx, (b.c[1] - mine.lat) * M_LAT) <= near;
+      bld = { ...bld, list: bld.list.filter(inside), unknown: bld.unknown.filter(inside), near };
+    }
+  }
   // "who sees this point": same rays, with the heights swapped (sight lines are symmetric)
   const h1 = num("vs-obs"), h2 = num("vs-tgt");
   // from: eye h1 at the point, targets h2 above the ground around it.
   // to: an object h1 tall at the point, watchers h2 tall around it (at least a person).
   const args = { lng: obs.lng, lat: obs.lat, radius: num("vs-r") * 1000, fast,
                  obsH: h1, tgtH: dir === "to" ? Math.max(h2, 1.7) : h2 };
+  if (bld && bld.list) { args.blds = bld.list.map(({ poly, top }) => ({ poly, top })); args.nearM = NEAR_M; }
   const t0 = performance.now();
   const r = await call("viewshed", args);
   if (obs !== mine && !obs) return;   // cleared while computing
-  const url = URL.createObjectURL(r.blob);
-  setOverlay(map, "x-viewshed", url, r.coordinates, map.getLayer(BEFORE) ? BEFORE : undefined);
-  if (!active || tool !== "viewshed") map.setLayoutProperty("x-viewshed", "visibility", "none");
-  if (lastUrl) setTimeout(((u) => () => URL.revokeObjectURL(u))(lastUrl), 1500);
-  lastUrl = url;
+  const old = urls;
+  urls = [];
+  for (const [id, pic] of [["x-viewshed", r.blob && r], ["x-viewshed-near", r.near]]) {
+    if (!pic) { removeLayer(map, id); continue; }
+    const url = URL.createObjectURL(pic.blob);
+    urls.push(url);
+    setOverlay(map, id, url, pic.coordinates, map.getLayer(BEFORE) ? BEFORE : undefined);
+    if (!active || tool !== "viewshed") map.setLayoutProperty(id, "visibility", "none");
+  }
+  if (old.length) setTimeout(() => old.forEach((u) => URL.revokeObjectURL(u)), 1500);
   const st = $("vs-stats");
   st.hidden = false;
   st.innerHTML = `גובה הקרקע בנקודה: <b>${fmt.m(r.ground)}</b><br>` +
     (dir === "from" ? "נראה מהנקודה: " : "רואים את הנקודה מ: ") +
-    `<b>${fmt.pct(r.visibleFrac * 100)}</b> מהשטח ברדיוס (${Math.round(r.visibleKm2).toLocaleString("he-IL")} קמ"ר)` +
-    `<br><small>רזולוציה ${Math.round(r.cellM)} מ' · ${Math.round(performance.now() - t0)} מ"ש${fast ? " · תצוגה מהירה" : ""}</small>`;
+    `<b>${fmt.pct(r.visibleFrac * 100, r.near && r.visibleFrac < 0.1 ? 1 : 0)}</b> מהשטח ברדיוס (${r.near ? r.visibleKm2.toLocaleString("he-IL", { maximumFractionDigits: r.visibleKm2 < 10 ? 2 : 0 }) : Math.round(r.visibleKm2).toLocaleString("he-IL")} קמ"ר)` +
+    `<br><small>רזולוציה ${Math.round(r.cellM)} מ'${r.farM ? ` קרוב, ${Math.round(r.farM)} מ' רחוק` : ""} · ${Math.round(performance.now() - t0)} מ"ש${fast ? " · תצוגה מהירה" : ""}</small>`;
+  setNote("viewshed", !useB ? "" : !bld ? "בזמן הגרירה: לפי הקרקע בלבד. הבניינים ייכנסו לחישוב כשתעזבו את הסמן."
+    : bld.failed ? FAILED
+    : (bld.list.length ? `${n0(bld.list.length)} בניינים עד ${fmt.km(bld.near)} מהנקודה נכללו בחישוב.` : `אין בניינים עם גובה ידוע עד ${fmt.km(bld.near)} מהנקודה.`) +
+      (num("vs-r") * 1000 > bld.near ? " מעבר לזה רק הקרקע חוסמת." : "") +
+      (bld.unknown.length ? `<br>ל-${n0(bld.unknown.length)} בניינים נוספים אין גובה ידוע, והם <b>לא</b> בחישוב.` : "") +
+      noFloorsLine(bld) + roofLine(r.at, r.ground, "vs-obs", "הנקודה", dir === "to" ? 0 : 1.7));
 });
 
 // ---------- line of sight ----------
@@ -123,16 +196,38 @@ function setLosPoint(k, ll) {
   const mk = k === "a" ? "ma" : "mb";
   if (!los[mk]) {
     los[mk] = new maplibregl.Marker({ element: pin(k === "a" ? "א" : "ב", k === "a" ? "#1f4fa8" : "#8e44ad"), draggable: true, anchor: "bottom" });
-    los[mk].on("drag", () => { los[k] = los[mk].getLngLat(); runLos(); });
+    los[mk].on("drag", () => { los[k] = los[mk].getLngLat(); runLos(true); });
+    los[mk].on("dragend", () => { los[k] = los[mk].getLngLat(); if (withBld()) runLos(false); });
   }
   los[mk].setLngLat(los[k]).addTo(map);
   $("los-actions").hidden = false;
   runLos();
 }
 
-const runLos = latestOnly(async () => {
+const runLos = latestOnly(async (fast) => {
   if (!los.a || !los.b) return;
-  const r = await call("los", { a: [los.a.lng, los.a.lat], b: [los.b.lng, los.b.lat], hA: num("los-ha"), hB: num("los-hb") });
+  const args = { a: [los.a.lng, los.a.lat], b: [los.b.lng, los.b.lat], hA: num("los-ha"), hB: num("los-hb") };
+  const useB = withBld();
+  let bld = null, len = 0;
+  if (useB) {
+    // along the line, every 100 m, at most LINE_M from an end
+    const [ax, ay] = args.a, kx = mLng(ay), vx = (args.b[0] - ax) * kx, vy = (args.b[1] - ay) * M_LAT;
+    len = Math.hypot(vx, vy);
+    const pts = [], n = Math.max(1, Math.ceil(len / 100));
+    for (let i = 0; i <= n; i++) if (Math.min(i, n - i) * len / n <= LINE_M) pts.push([ax + (args.b[0] - ax) * i / n, ay + (args.b[1] - ay) * i / n]);
+    const tiles = buildings.tilesNear(pts, 80);
+    bld = await loadBld("los", tiles, fast);
+    if (!los.a || !los.b || useB !== withBld()) return;
+    if (bld && !bld.failed) {
+      // only what may touch the line (a building's middle up to 300 m from it)
+      const close = (b) => {
+        const x = (b.c[0] - ax) * kx, y = (b.c[1] - ay) * M_LAT, t = len ? (x * vx + y * vy) / len : 0;
+        return Math.abs(len ? (x * vy - y * vx) / len : x) < 300 && t > -300 && t < len + 300 && Math.min(t, len - t) <= LINE_M;
+      };
+      args.blds = [...bld.list, ...bld.unknown].filter(close).map(({ poly, top }) => ({ poly, top }));
+    }
+  }
+  const r = await call("los", args);
   if (!los.a || !los.b) return;   // cleared while computing
   los.res = r;
   // map line: green while A can see the ground, red where hidden
@@ -154,14 +249,20 @@ const runLos = latestOnly(async () => {
   v.className = "notice " + (r.visible ? "ok" : "error");
   v.innerHTML = r.visible
     ? `יש קו ראייה בין הנקודות (${fmt.km(r.distance)})`
-    : `אין קו ראייה. הקו נחסם במרחק ${fmt.km(r.dist[r.blocked])} מנקודה א, בגובה ${fmt.m(r.ele[r.blocked])}`;
+    : `אין קו ראייה. הקו נחסם${r.isBld ? (r.isBld[r.blocked] ? " על ידי בניין" : " על ידי הקרקע") : ""} במרחק ${fmt.km(r.dist[r.blocked])} מנקודה א, בגובה ${fmt.m(r.ele[r.blocked])}`;
+  setNote("los", !useB ? "" : !bld ? "בזמן הגרירה: לפי הקרקע בלבד. הבניינים ייכנסו לחישוב כשתעזבו את הסמן."
+    : bld.failed ? FAILED
+    : `הקו עובר מעל ${n0(r.nOver)} בניינים עם גובה ידוע, והם נכללו בחישוב.` +
+      (r.nUnknown ? ` ל-${n0(r.nUnknown)} נוספים אין גובה ידוע, והם <b>לא</b> בחישוב.` : "") +
+      (len > 2 * LINE_M ? `<br>בניינים נבדקו עד ${fmt.km(LINE_M)} מכל קצה. באמצע הקו רק הקרקע חוסמת.` : "") +
+      noFloorsLine(bld) + roofLine(r.at.a, r.groundA, "los-ha", "נקודה א", 1.7) + roofLine(r.at.b, r.groundB, "los-hb", "נקודה ב", 1.7));
   profileLos();
 });
 
 function profileLos() {
   const r = los.res;
   showProfile({
-    title: "פרופיל קו ראייה", dist: r.dist, ele: r.ele, line: r.line, blockedIdx: r.blocked,
+    title: "פרופיל קו ראייה", dist: r.dist, ele: r.ele, land: r.isBld ? r.land : null, line: r.line, blockedIdx: r.blocked,
     summary: `${fmt.km(r.distance)} · א: ${fmt.m(r.eyeA)} · ב: ${fmt.m(r.tgtB)}`,
     onHover: (i) => {
       if (i < 0) { los.hover && los.hover.remove(); return; }
@@ -178,13 +279,14 @@ export function getState() {
   if (tool === "peaks") { const p = peaks.getState(); return p ? { t: "pk", ...p } : { t: "pk" }; }
   if (tool === "los") {
     if (!los.a && !los.b) return { t: "los" };
-    return { t: "los", a: los.a, b: los.b, ha: num("los-ha"), hb: num("los-hb") };
+    return { t: "los", a: los.a, b: los.b, ha: num("los-ha"), hb: num("los-hb"), bl: withBld() ? 1 : null };
   }
   if (!obs) return null;
-  return { o: obs, d: dir === "to" ? "to" : null, h: num("vs-obs"), g: num("vs-tgt"), r: num("vs-r") };
+  return { o: obs, d: dir === "to" ? "to" : null, h: num("vs-obs"), g: num("vs-tgt"), r: num("vs-r"), bl: withBld() ? 1 : null };
 }
 export function setState(o) {
-  const setv = (id, v) => { if (Number.isFinite(v)) $(id).value = v; };
+  const setv = (id, v) => { if (Number.isFinite(v)) id !== "vs-r" && o.bl && !EMBED ? setHeight(id, Math.min(v, 400)) : ($(id).value = v); };
+  if (!EMBED) $("sight-bld").checked = !!o.bl;
   if (o.t === "pk") { setTool("peaks"); peaks.setState(o); return; }
   if (o.t === "los") {
     setTool("los");

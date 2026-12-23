@@ -172,10 +172,30 @@ async function profile(coords, step = 10) {
 }
 
 // ---------- line of sight between two points ----------
-async function lineOfSight(a, b, hA, hB) {
+async function lineOfSight(a, b, hA, hB, blds) {
   const total = haversine(a, b);
-  const step = Math.max(5, total / 1500);
-  const { pts, dist, ele } = await profile([a, b], step);
+  const step = blds ? Math.max(2, total / 3000) : Math.max(5, total / 1500);
+  const { pts, dist, ele: land } = await profile([a, b], step);
+  // with buildings, the surface: the roof wherever the line passes over a footprint
+  // (a building whose height is not known, top null, is only counted)
+  let ele = land, isBld = null, at = null, nOver = 0, nUnknown = 0;
+  if (blds) {
+    ele = land.slice(); isBld = new Array(land.length).fill(false);
+    at = { a: buildingAt(a[0], a[1], blds), b: buildingAt(b[0], b[1], blds) };
+    for (const bd of blds) {
+      if (inPoly(a[0], a[1], bd.poly) || inPoly(b[0], b[1], bd.poly)) continue;   // the building an end stands in
+      const cr = crossings(a, b, bd.poly);
+      if (cr.length) bd.top == null ? nUnknown++ : nOver++;
+      if (bd.top == null) continue;
+      for (const [t0, t1] of cr) {
+        const last = pts.length - 1;
+        let i0 = Math.ceil(t0 * last), i1 = Math.floor(t1 * last);
+        if (i0 > i1) i0 = i1 = Math.round((t0 + t1) / 2 * last);   // thinner than a step: still blocks
+        for (let i = Math.max(1, i0); i <= Math.min(last - 1, i1); i++)
+          if (!(ele[i] >= bd.top)) { ele[i] = bd.top; isBld[i] = true; }
+      }
+    }
+  }
   const n = pts.length, D = dist[n - 1];
   const curv = d => d * d / (2 * EARTH) * (1 - REFRACTION);
   const eyeA = ele[0] + hA, tgtB = ele[n - 1] + hB;
@@ -196,14 +216,68 @@ async function lineOfSight(a, b, hA, hB) {
   }
   // the sight line itself, drawn over the terrain profile (with curvature added back)
   const line = dist.map(d => eyeA + sB * d + curv(d));
-  return { pts, dist, ele, seen, line, blocked, visible: blocked < 0, distance: D, eyeA, tgtB };
+  return { pts, dist, ele, land, isBld, seen, line, blocked, visible: blocked < 0, distance: D, eyeA, tgtB, groundA: ele[0], groundB: ele[n - 1], at, nOver, nUnknown };
+}
+
+// ---------- buildings: footprints with a roof height ({ poly: [outer, hole...], top }) ----------
+function inPoly(x, y, poly) {
+  let inside = false;
+  for (const ring of poly) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+// the highest building with a known roof that a point stands in, or null
+function buildingAt(x, y, blds) {
+  let best = null;
+  for (const b of blds) if (b.top != null && (!best || b.top > best.top) && inPoly(x, y, b.poly)) best = b;
+  return best && { top: best.top };
+}
+// the stretches of the segment a-b inside a polygon, as [from, to] fractions of its length
+function crossings(a, b, poly) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], ts = [];
+  for (const ring of poly) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const p = ring[j], q = ring[i];
+    const sp = dx * (p[1] - a[1]) - dy * (p[0] - a[0]), sq = dx * (q[1] - a[1]) - dy * (q[0] - a[0]);
+    if (sp > 0 === sq > 0) continue;
+    const f = sp / (sp - sq), x = p[0] + (q[0] - p[0]) * f, y = p[1] + (q[1] - p[1]) * f;
+    ts.push(Math.abs(dx) > Math.abs(dy) ? (x - a[0]) / dx : (y - a[1]) / dy);
+  }
+  ts.sort((m, n) => m - n);
+  const out = [];
+  for (let i = 0; i + 1 < ts.length; i += 2) if (ts[i + 1] > 0 && ts[i] < 1) out.push([Math.max(0, ts[i]), Math.min(1, ts[i + 1])]);
+  return out;
+}
+// raise a grid's cells to the roofs of the buildings over them (cell centres, even-odd)
+function rasterRoofs(g, z, blds) {
+  for (const { poly, top } of blds) {
+    const rings = poly.map((r) => r.map(([lng, lat]) => { const p = lngLatToPx(lng, lat, z); return [p[0] - g.x0 - 0.5, p[1] - g.y0 - 0.5]; }));
+    let y0 = Infinity, y1 = -Infinity;
+    for (const [, y] of rings[0]) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    for (let y = Math.max(0, Math.ceil(y0)); y <= Math.min(g.H - 1, Math.floor(y1)); y++) {
+      const xs = [];
+      for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+        const [xa, ya] = r[j], [xb, yb] = r[i];
+        if (ya > y !== yb > y) xs.push(xa + (xb - xa) * (y - ya) / (yb - ya));
+      }
+      xs.sort((m, n) => m - n);
+      for (let k = 0; k + 1 < xs.length; k += 2)
+        for (let x = Math.max(0, Math.ceil(xs[k])), e = Math.min(g.W - 1, Math.floor(xs[k + 1])); x <= e; x++) {
+          const i = y * g.W + x;
+          if (!(g.data[i] >= top)) g.data[i] = top;
+        }
+    }
+  }
 }
 
 // ---------- viewshed ----------
 // Ray casting from the observer to every cell on the border of the square of
 // side 2R: along each ray we keep the steepest angle to the horizon so far; a
 // cell is visible when the angle to (ground + target height) is at least that.
-function castViewshed(g, ox, oy, R, eye, tgtH, mpp, out, val = 1) {
+// With `near` (the fine grid with buildings around the observer), a ray first climbs over what
+// stands there, and only cells beyond its radius are written.
+function castViewshed(g, ox, oy, R, eye, tgtH, mpp, out, val = 1, near = null) {
   const { W, H, data } = g;
   const curvK = (1 - REFRACTION) / (2 * EARTH);
   const cx = ox - g.x0, cy = oy - g.y0;
@@ -217,8 +291,13 @@ function castViewshed(g, ox, oy, R, eye, tgtH, mpp, out, val = 1) {
     const dx = ex - cx, dy = ey - cy, steps = Math.max(Math.abs(dx), Math.abs(dy));
     if (steps < 1) continue;
     const sx = dx / steps, sy = dy / steps, stepM = Math.hypot(sx, sy) * mpp;
-    let maxS = -Infinity;
-    for (let k = 1; k <= steps; k++) {
+    let maxS = -Infinity, k0 = 1;
+    if (near) {
+      const len = Math.hypot(sx, sy);
+      maxS = steepest(near, sx / len, sy / len, eye);
+      k0 = Math.max(1, Math.floor(near.R * near.mpp / stepM));
+    }
+    for (let k = k0; k <= steps; k++) {
       const fx = cx + sx * k, fy = cy + sy * k;
       const ix = Math.round(fx), iy = Math.round(fy);
       if (ix < 0 || iy < 0 || ix >= W || iy >= H) break;
@@ -243,12 +322,67 @@ function castViewshed(g, ox, oy, R, eye, tgtH, mpp, out, val = 1) {
   return { count, total };
 }
 
+// the steepest angle (as a slope) along one direction over the whole near grid
+function steepest({ g, cx, cy, R, mpp }, ux, uy, eye) {
+  const { W, H, data } = g, curvK = (1 - REFRACTION) / (2 * EARTH);
+  const s = 1 / Math.max(Math.abs(ux), Math.abs(uy)), n = Math.floor(R / s);
+  let maxS = -Infinity;
+  for (let k = 1; k <= n; k++) {
+    const ix = Math.round(cx + ux * s * k), iy = Math.round(cy + uy * s * k);
+    if (ix < 0 || iy < 0 || ix >= W || iy >= H) break;
+    let h = data[iy * W + ix];
+    if (Number.isNaN(h)) h = 0;
+    const d = k * s * mpp, sl = (h - d * d * curvK - eye) / d;
+    if (sl > maxS) maxS = sl;
+  }
+  return maxS;
+}
+
+// Viewshed with buildings: a fine grid (about 2 m) of the terrain and the roofs up to
+// `nearM` metres, and past it the usual terrain grid, whose rays start with the horizon the
+// near part left. Two pictures: near (x-viewshed-near) and far (null when the radius is all near).
+async function viewshedBuildings({ lng, lat, obsH, tgtH, radius, fast, blds, nearM }) {
+  const zn = fast ? 14 : 15, mpp = metersPerPx(lat, zn);
+  const near = Math.min(radius, nearM), R = near / mpp;
+  const [ox, oy] = lngLatToPx(lng, lat, zn);
+  const x0 = Math.floor(ox - R) - 2, y0 = Math.floor(oy - R) - 2, S = Math.ceil(2 * R) + 5;
+  const f = 2 ** (MAXZ - zn);
+  const dem = await mosaic(MAXZ, x0 * f - 2, y0 * f - 2, (x0 + S) * f + 2, (y0 + S) * f + 2);
+  const g = { x0, y0, W: S, H: S, data: new Float32Array(S * S) };
+  for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i++) g.data[i] = bilinear(dem, (x0 + x + 0.5) * f, (y0 + y + 0.5) * f);
+  let ground = bilinear(dem, ox * f, oy * f);
+  if (Number.isNaN(ground)) ground = 0;
+  // the building the point stands in does not block it
+  rasterRoofs(g, zn, blds.filter((b) => !inPoly(lng, lat, b.poly)));
+  const eye = ground + obsH;
+  const vis = new Uint8Array(S * S);
+  castViewshed(g, ox - 0.5, oy - 0.5, R, eye, tgtH, mpp, vis);
+  const a = await paintVis(vis, g, zn, mpp);
+  const out = { ground, eye, cellM: mpp, zoom: zn, nearM: near, at: buildingAt(lng, lat, blds), near: { blob: a.blob, coordinates: a.coordinates }, blob: null };
+  let nv = a.nv * mpp * mpp, nt = a.nt * mpp * mpp;
+  if (radius > near) {
+    const z = pickZoom(radius, lat, fast ? 450 : 1000), m2 = metersPerPx(lat, z), R2 = Math.ceil(radius / m2);
+    const [fx, fy] = lngLatToPx(lng, lat, z);
+    const g2 = await mosaic(z, fx - R2 - 1, fy - R2 - 1, fx + R2 + 2, fy + R2 + 2);
+    const v2 = new Uint8Array(g2.W * g2.H);
+    castViewshed(g2, fx, fy, R2, eye, tgtH, m2, v2, 1, { g, cx: ox - 0.5 - x0, cy: oy - 0.5 - y0, R, mpp });
+    // cells whose middle is inside the near circle belong to the near picture
+    const c = await paintVis(v2, g2, z, m2, [fx - g2.x0, fy - g2.y0, near / m2]);
+    out.blob = c.blob; out.coordinates = c.coordinates; out.farM = m2;
+    nv += c.nv * m2 * m2; nt += c.nt * m2 * m2;
+  }
+  out.visibleFrac = nt ? nv / nt : 0; out.visibleKm2 = nv / 1e6;
+  return out;
+}
+
 function pickZoom(radiusM, lat, maxPx) {
   for (let z = MAXZ; z >= 7; z--) if (radiusM / metersPerPx(lat, z) <= maxPx) return z;
   return 7;
 }
 
-async function viewshed({ lng, lat, obsH, tgtH, radius, fast }) {
+async function viewshed(args) {
+  if (args.blds && args.blds.length) return viewshedBuildings(args);
+  const { lng, lat, obsH, tgtH, radius, fast } = args;
   const z = pickZoom(radius, lat, fast ? 450 : 1000);
   const mpp = metersPerPx(lat, z);
   const R = Math.ceil(radius / mpp);
@@ -261,12 +395,20 @@ async function viewshed({ lng, lat, obsH, tgtH, radius, fast }) {
   const eye = ground + obsH;
   const vis = new Uint8Array(g.W * g.H);
   castViewshed(g, ox, oy, R, eye, tgtH, mpp, vis);
-  // paint
+  const { blob, coordinates, nv, nt } = await paintVis(vis, g, z, mpp);
+  return {
+    blob, coordinates,
+    ground, eye, visibleFrac: nt ? nv / nt : 0, visibleKm2: nv * mpp * mpp / 1e6, cellM: mpp, zoom: z,
+  };
+}
+// the picture of a viewshed grid, with its counts; hole: [x, y, radius] in cells to leave empty
+async function paintVis(vis, g, z, mpp, hole) {
   const img = new ImageData(g.W, g.H), p = img.data;
   let nv = 0, nt = 0;
   for (let i = 0; i < vis.length; i++) {
     const v = vis[i];
     if (!v) continue;
+    if (hole && Math.hypot(i % g.W + 0.5 - hole[0], Math.floor(i / g.W) + 0.5 - hole[1]) < hole[2]) continue;
     nt++;
     const j = i * 4;
     if (v === 1) { nv++; p[j] = 40; p[j + 1] = 200; p[j + 2] = 90; p[j + 3] = 115; }
@@ -276,10 +418,7 @@ async function viewshed({ lng, lat, obsH, tgtH, radius, fast }) {
   const canvas = new OffscreenCanvas(g.W, g.H);
   canvas.getContext("2d").putImageData(img, 0, 0);
   const blob = await canvas.convertToBlob({ type: "image/png" });
-  return {
-    blob, coordinates: [[tl[0], tl[1]], [br[0], tl[1]], [br[0], br[1]], [tl[0], br[1]]],
-    ground, eye, visibleFrac: nt ? nv / nt : 0, visibleKm2: nv * mpp * mpp / 1e6, cellM: mpp, zoom: z,
-  };
+  return { blob, coordinates: [[tl[0], tl[1]], [br[0], tl[1]], [br[0], br[1]], [tl[0], br[1]]], nv, nt };
 }
 
 // ---------- dominance in the current view ----------
@@ -500,7 +639,7 @@ const handlers = {
     return { ele: e, ...s };
   },
   profile: ({ coords, step }) => profile(coords, step),
-  los: ({ a, b, hA, hB }) => lineOfSight(a, b, hA, hB),
+  los: ({ a, b, hA, hB, blds }) => lineOfSight(a, b, hA, hB, blds),
   viewshed: (args) => viewshed(args),
   skyline: (args) => skyline(args),
   dominance: (args, id) => dominance(args, f => postMessage({ id, progress: f })),

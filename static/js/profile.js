@@ -13,8 +13,9 @@ export function gradeColor(g) {
 const panel = $("profile"), canvas = $("profile-canvas"), info = $("profile-info");
 let state = null;
 
-export function showProfile({ title, dist, ele, grades, line, blockedIdx, onHover, summary }) {
-  state = { dist, ele, grades, line, blockedIdx, onHover, hover: -1, summary };
+// land: the ground, when ele is the surface with buildings on it (their part is drawn darker)
+export function showProfile({ title, dist, ele, land, grades, line, blockedIdx, onHover, summary }) {
+  state = { dist, ele, land, grades, line, blockedIdx, onHover, hover: -1, summary };
   $("profile-title").textContent = title;
   info.textContent = summary || "";
   panel.hidden = false;
@@ -33,7 +34,7 @@ function draw() {
   const g = canvas.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
-  const { dist, ele, grades, line } = state;
+  const { dist, ele, land, grades, line } = state;
   const n = dist.length;
   if (n < 2) return;
   const D = dist[n - 1];
@@ -64,6 +65,14 @@ function draw() {
     g.beginPath();
     g.moveTo(X(dist[i - 1]), h - B); g.lineTo(X(dist[i - 1]), Y(e0)); g.lineTo(X(dist[i]), Y(e1)); g.lineTo(X(dist[i]), h - B);
     g.closePath(); g.fill();
+  }
+  if (land) {
+    g.fillStyle = "#7d8794";
+    for (let i = 1; i < n; i++) {
+      if (!(ele[i] > land[i])) continue;
+      const x = X((dist[i - 1] + dist[i]) / 2), x2 = X(i + 1 < n ? (dist[i] + dist[i + 1]) / 2 : dist[i]);
+      g.fillRect(Math.min(x, x2), Y(ele[i]), Math.max(1, Math.abs(x2 - x)), Y(land[i]) - Y(ele[i]));
+    }
   }
   g.strokeStyle = "#2d3a33"; g.lineWidth = 1.4; g.beginPath();
   ele.forEach((e, i) => (i ? g.lineTo(X(dist[i]), Y(e)) : g.moveTo(X(dist[i]), Y(e))));

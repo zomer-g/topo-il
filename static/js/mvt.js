@@ -106,7 +106,32 @@ export function decodeLines(arrayBuffer, layers, z, x, y) {
   return out;
 }
 
-function lineLayer(buf, want, x, y, out) {
+// Polygon features of chosen layers (building footprints, for the viewshed), in the same
+// global tile units. Returns [{ layer, props, polys: [[outer ring, hole, ...], ...] }], rings closed.
+export function decodePolygons(arrayBuffer, layers, z, x, y) {
+  const buf = new Uint8Array(arrayBuffer), r = reader(buf), out = [], want = new Set(layers);
+  while (r.pos < buf.length) {
+    const tag = r.varint();
+    if (tag >> 3 === 3 && (tag & 7) === 2) lineLayer(r.bytes(), want, x, y, out, 3);
+    else r.skip(tag & 7);
+  }
+  const area = (g) => { let a = 0; for (let i = 0, j = g.length - 1; i < g.length; j = i++) a += (g[j][0] - g[0][0]) * (g[i][1] - g[0][1]) - (g[i][0] - g[0][0]) * (g[j][1] - g[0][1]); return a; };
+  return out.map(({ layer, props, lines }) => {
+    // the first ring is an outer one; rings turning the same way start a new polygon, others are holes
+    const polys = [];
+    let sign = 0;
+    for (const g of lines) {
+      const a = Math.sign(area(g));
+      if (!a) continue;
+      if (!sign) sign = a;
+      g.push(g[0]);
+      if (a === sign) polys.push([g]); else polys[polys.length - 1].push(g);
+    }
+    return { layer, props, polys };
+  });
+}
+
+function lineLayer(buf, want, x, y, out, geomType = 2) {
   const r = reader(buf);
   let name = "", extent = 4096;
   const keys = [], vals = [], feats = [];
@@ -134,7 +159,7 @@ function lineLayer(buf, want, x, y, out) {
         if (f === 2) tags = arr; else geom = arr;
       } else q.skip(wt);
     }
-    if (type !== 2 || !geom) continue;
+    if (type !== geomType || !geom) continue;
     const lines = [];
     let cx = 0, cy = 0, cur = null;
     for (let i = 0; i < geom.length; ) {

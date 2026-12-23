@@ -30,6 +30,11 @@ export function trim(search) {
   if (m && !MODES[m]) { out.delete("m"); dropped.push("הכלי " + (TOOL[m] || m)); }
   // a mode's own key stays only while that mode is the one opened
   for (const k of ["sight", "flight", "measure"]) if (out.get("m") !== k) out.delete(k);
+  // buildings as obstacles (OVER's floors) stay out of an embed: the terrain-only result shows
+  if (out.has("sight")) {
+    const p = out.get("sight").split(";"), q = p.filter((x) => !x.startsWith("bl:"));
+    if (q.length < p.length) { dropped.push("הבניינים בחישוב התצפית"); out.set("sight", q.join(";")); }
+  }
   const b = out.get("b");
   let base = null;
   if (b && (!BASES[b] || (b === "s2" && out.get("y") !== "2016"))) {

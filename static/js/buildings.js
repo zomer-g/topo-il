@@ -11,6 +11,7 @@
 import { $, geojson, emptyFC, call, latestOnly } from "./util.js";
 import { touch } from "./state.js";
 import * as card from "./parcelcard.js";
+import { decodePolygons } from "./mvt.js";
 
 const OVER = localStorage.getItem("bld-api") || "https://www.over.org.il";
 const FLOORS_API = OVER + "/api/buildings/floors/15";
@@ -183,6 +184,130 @@ function ringStats(ring) {
   return { c: [cx / (3 * a), cy / (3 * a)], area: Math.abs(a / 2) * kx * ky };
 }
 
+// The one height rule: floors of the parcel under the building's middle (gazetteer), else OSM.
+function heightOf(c, area, osmH, parcels) {
+  const p = parcelAt(parcels, c[0], c[1]);
+  const lv = p && live.get(p.key);
+  const fl = p && (lv && lv.floors_max != null ? lv.floors_max : p.f != null ? p.f : floors.get(p.key));
+  const useF = fl != null && area >= MIN_AREA;
+  return { p, fl, useF, h: useF ? fl * FLOOR_M + EXTRA_M : osmH };
+}
+// points under a footprint whose lowest is the ground: the middle and up to about 12 corners
+function groundPts(c, r) {
+  const step = Math.max(1, Math.floor(r.length / 12)), out = [c];
+  for (let k = 0; k < r.length - 1; k += step) out.push(r[k]);
+  return out;
+}
+
+// ---------- buildings around a place, whatever the map shows (viewshed and line of sight) ----------
+// Read by z15 tile: the footprints from the base map's z14 tile, the floors from OVER, the
+// ground from our DEM; the same rule as the layer above. A building without a known height
+// (no floors, and OSM has only the 5 m that OpenMapTiles writes when nothing is mapped) is
+// counted and left out.
+const OSM_DEFAULT = 5;
+const obsTiles = new Map();      // "x/y" (z15) -> { p: Promise, v: result once ready }
+const osmTiles = new Map();      // "x/y" (z14) -> Promise of footprints
+let osmUrl = null;
+async function osmTile(x, y) {
+  const k = x + "/" + y;
+  if (!osmTiles.has(k)) {
+    const p = (async () => {
+      if (!osmUrl) {
+        const src = map.getSource("openmaptiles");
+        osmUrl = src && src.tiles && src.tiles[0] ||
+          (await fetch(map.getStyle().sources.openmaptiles.url).then((r) => r.json())).tiles[0];
+      }
+      const r = await fetch(osmUrl.replace("{z}", 14).replace("{x}", x).replace("{y}", y));
+      if (r.status === 404 || r.status === 204) return [];
+      if (!r.ok) throw new Error("tile " + r.status);
+      const n = 4096 * 2 ** 14, out = [];
+      for (const f of decodePolygons(await r.arrayBuffer(), ["building"], 14, x, y)) {
+        if (f.props.hide_3d) continue;   // an outline whose parts are mapped one by one
+        for (const rings of f.polys) {
+          const poly = rings.map((g) => g.map(([gx, gy]) => [(gx / n) * 360 - 180, tile2lat(gy / 4096, 14)]));
+          const { c, area } = ringStats(poly[0]);
+          if (area > 0) out.push({ poly, c, area, osmH: +f.props.render_height || 0 });
+        }
+      }
+      return out;
+    })();
+    p.catch(() => osmTiles.delete(k));
+    osmTiles.set(k, p);
+    while (osmTiles.size > 24) osmTiles.delete(osmTiles.keys().next().value);
+  }
+  return osmTiles.get(k);
+}
+async function loadObsTile(x, y) {
+  const [all, parcels] = await Promise.all([osmTile(x >> 1, y >> 1), floorsTile(x, y)]);
+  await loadFloors();
+  const w = tile2lng(x, PZ), e = tile2lng(x + 1, PZ), n = tile2lat(y, PZ), s = tile2lat(y + 1, PZ);
+  const list = [], unknown = [];
+  for (const b of all) {
+    // a building cut by a tile edge has a piece in each tile; every piece goes by its middle
+    if (b.c[0] < w || b.c[0] >= e || b.c[1] <= s || b.c[1] > n) continue;
+    const { fl, useF, h } = heightOf(b.c, b.area, b.osmH, parcels.list);
+    if (useF ? !(fl > 0) : !(b.osmH > 0) || b.osmH === OSM_DEFAULT) { unknown.push({ poly: b.poly, c: b.c, top: null }); continue; }
+    list.push({ poly: b.poly, c: b.c, h });
+  }
+  const pts = [], idx = [];
+  list.forEach((b, i) => { for (const q of groundPts(b.c, b.poly[0])) { pts.push(q); idx.push(i); } });
+  const ele = pts.length ? await call("elevations", { points: pts }) : [];
+  const g = new Array(list.length).fill(Infinity);
+  ele.forEach((v, j) => { if (Number.isFinite(v)) g[idx[j]] = Math.min(g[idx[j]], v); });
+  list.forEach((b, i) => { b.ground = Number.isFinite(g[i]) ? g[i] : 0; b.top = b.ground + b.h; });
+  return { list, unknown, noFloors: parcels.failed };
+}
+// the floors of a tile, telling "none here" from "OVER did not answer"
+async function floorsTile(x, y) {
+  let late = 0;
+  const wait = new Promise((ok) => { late = setTimeout(() => ok(null), 15000); });
+  const list = await Promise.race([parcelTile(x, y), wait]);
+  clearTimeout(late);
+  return { list: list || [], failed: !list || (useApi && !ptiles.has(x + "/" + y)) };
+}
+
+/** The z15 tiles ("x/y") within `m` metres of any of the points. */
+export function tilesNear(points, m) {
+  const n = 2 ** PZ, out = new Set();
+  for (const [lng, lat] of points) {
+    const px = ((lng + 180) / 360) * n, r = (lat * Math.PI) / 180;
+    const py = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+    const d = m / ((40075016.7 * Math.cos(r)) / n);
+    for (let x = Math.floor(px - d); x <= Math.floor(px + d); x++) for (let y = Math.floor(py - d); y <= Math.floor(py + d); y++) {
+      const dx = Math.max(x - px, 0, px - x - 1), dy = Math.max(y - py, 0, py - y - 1);
+      if (dx * dx + dy * dy <= d * d) out.add(x + "/" + y);
+    }
+  }
+  return [...out];
+}
+
+/** Buildings in those tiles: { list: [{ poly, c, h, ground, top }] with a known height, unknown:
+ *  [{ poly, c, top: null }], noFloors } (noFloors: tiles whose floors did not load). With cached: true, null unless all are here already. */
+export async function obstacles(tiles, { cached = false } = {}) {
+  if (cached && tiles.some((k) => !(obsTiles.get(k) || {}).v)) return null;
+  const queue = tiles.slice(), got = [];
+  let failed = null;
+  const next = async () => {
+    for (let k; !failed && (k = queue.shift()); ) {
+      let t = obsTiles.get(k);
+      if (!t) {
+        const [x, y] = k.split("/").map(Number);
+        t = { v: null, p: loadObsTile(x, y) };
+        const me = t;
+        t.p.then((v) => { if (v.noFloors) obsTiles.delete(k); else me.v = v; }, () => obsTiles.delete(k));
+        obsTiles.set(k, t);
+      }
+      try { got.push(await t.p); } catch (err) { failed = err; }
+    }
+  };
+  await Promise.all([next(), next(), next(), next()]);
+  if (failed) throw failed;
+  while (obsTiles.size > 80) obsTiles.delete(obsTiles.keys().next().value);
+  const out = { list: [], unknown: [], noFloors: 0 };
+  for (const t of got) { for (const b of t.list) out.list.push(b); for (const b of t.unknown) out.unknown.push(b); out.noFloors += t.noFloors ? 1 : 0; }
+  return out;
+}
+
 // ---------- build the layer ----------
 const refresh = latestOnly(async () => {
   refresh.busy = true;
@@ -219,10 +344,7 @@ async function build() {
   // ground: the lowest of the centroid and the corners (at most 12 per building)
   const pts = [], idx = [];
   items.forEach((it, i) => {
-    const r = it.ring[0];
-    const step = Math.max(1, Math.floor(r.length / 12));
-    pts.push(it.c); idx.push(i);
-    for (let k = 0; k < r.length - 1; k += step) { pts.push(r[k]); idx.push(i); }
+    for (const q of groundPts(it.c, it.ring[0])) { pts.push(q); idx.push(i); }
   });
   const ele = pts.length ? await call("elevations", { points: pts }) : [];
   if (!on()) return;
@@ -231,11 +353,7 @@ async function build() {
 
   let withF = 0;
   blds = items.map((it, i) => {
-    const p = parcelAt(parcels, it.c[0], it.c[1]);
-    const lv = p && live.get(p.key);
-    const fl = p && (lv && lv.floors_max != null ? lv.floors_max : p.f != null ? p.f : floors.get(p.key));
-    const useF = fl != null && it.area >= MIN_AREA;
-    const h = useF ? fl * FLOOR_M + EXTRA_M : it.osmH;
+    const { p, fl, useF, h } = heightOf(it.c, it.area, it.osmH, parcels);
     const ground = Number.isFinite(gmin[i]) ? gmin[i] : null;
     const top = ground == null ? null : ground + h;
     if (useF) withF++;

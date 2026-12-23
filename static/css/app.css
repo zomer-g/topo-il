@@ -1361,3 +1361,7 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 #p53-days { display: flex; }
 #p53-days button { flex: 1 1 auto; padding-inline: 6px; }
 #p53-tsp, #p53-sp { align-self: flex-start; }
+/* viewshed and line of sight: the buildings switch and its note */
+#sight-bld-note{margin:2px 0 10px}
+#sight-bld-note .btn{min-height:0;padding:3px 10px;font-size:12px}
+@media (max-width:760px){#sight-bld-note .btn{min-height:44px}}
