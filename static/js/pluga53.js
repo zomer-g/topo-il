@@ -30,7 +30,7 @@ const SUNSET = 17 * 60 + 55, SUNRISE = 6 * 60 + 20;
 let map, pad = (x) => x, fold = null, active = false, data = null, loading = null;
 let ev = [], tanks = {}, tab = "t", picked = new Set(), focus = null, t = 0, t0 = 0, t1 = 0, zoomDay = 0;
 let playing = false, raf = 0, last = 0, speed = 2, wantT = null, cardId = null;
-let NAMES = true, lastIdx = -2, holdUntil = 0, follow = 0;
+let NAMES = true, lastIdx = -2, holdUntil = 0;
 let legs = {};          // "<place>><place>": the road between them, an assumption (the debrief names places only)
 let tracks = {};        // tank -> [{k, place, ll}] its places in time order (from `at`)
 let routes = {};        // "<a>><b>" -> {c: coords, d: cumulative metres}
@@ -678,20 +678,36 @@ function timePlay() {
     const cur = seek(k);
     if (cur) {
       showCard(cur);
-      if (cur.ll && !inView(cur.ll)) map.easeTo({ center: cur.ll, padding: padding(), duration: 900 });
+      if (tab !== "k" && cur.ll && !inView(cur.ll)) map.easeTo({ center: cur.ll, padding: padding(), duration: 900 });
       holdUntil = now + HOLD[speed] + Math.min(1500, (cur.x || "").length * 3);
     }
-    // the tour by tank: the camera keeps the followed tank in sight while it drives
-    else if (tab === "k" && now > follow && !map.isMoving()) {
-      follow = now + 700;
-      const p = posAt(focus, t);
-      if (p && !inView(p.ll)) map.easeTo({ center: p.ll, padding: padding(), duration: 800 });
-    }
+    // the tour by tank: the camera stays on the followed tank every frame (Guy, 2026-12-22: catching up
+    // every few seconds jumped); a pan by hand pauses the play (movestart above)
+    if (tab === "k") follow1();
     if (t >= t1) { stop(); seek(t1); return; }
     raf = requestAnimationFrame(step);
   };
   raf = requestAnimationFrame(step);
 }
+
+// the camera on the followed tank: the first time an ease to it (from wherever the map was), then every
+// frame a jump that keeps the zoom; the panel's padding is read once a second
+let followPad = null, followPadAt = 0, followEase = 0;
+function follow1() {
+  const p = posAt(focus, t);
+  if (!p) return;
+  const now = performance.now();
+  if (now > followPadAt) { followPad = padding(); followPadAt = now + 1000; }
+  if (!inView(p.ll) && now > followEase) {
+    followEase = now + 900;
+    map.easeTo({ center: p.ll, padding: followPad, duration: 800 });
+    return;
+  }
+  if (now < followEase) return;
+  map.jumpTo({ center: p.ll, padding: followPad });
+}
+// main.js leaves the camera alone (no settling the centre on the ground) while the tour follows a tank
+export const holdsCamera = () => active && playing && tab === "k";
 
 // ---------- clicks and the link ----------
 export function onClick(e) {

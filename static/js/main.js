@@ -306,7 +306,7 @@ map.addControl(scale, "bottom-left");
 // A flight moves the camera with jumpTo, which fires "moveend" on every frame, so
 // the scale waits for the flight to stop.
 map.off("move", scale._onMove);
-map.on("moveend", () => { if (!flight.isPlaying() && !sim.isPlaying() && !air.holdsCamera()) scale._onMove(); });
+map.on("moveend", () => { if (!flight.isPlaying() && !sim.isPlaying() && !air.holdsCamera() && !p53.holdsCamera()) scale._onMove(); });
 // credits always start open; on narrow screens MapLibre folds them to an (i)
 // once the map is dragged, which the OSM attribution guidelines allow
 // phones in landscape are wider than MapLibre's 640 px fold limit, so phones ask for compact
@@ -524,7 +524,7 @@ $("exag").onchange = () => settleCenter();
 // move the centre down to the ground without moving the camera at all.
 function settleCenter() {
   // the flight sets the centre itself (see cameraOptions in flight.js)
-  if (!map.terrain || map.isMoving() || flight.holdsCamera() || sim.holdsCamera() || air.holdsCamera() || mousemode.orbiting()) return;
+  if (!map.terrain || map.isMoving() || flight.holdsCamera() || sim.holdsCamera() || air.holdsCamera() || p53.holdsCamera() || mousemode.orbiting()) return;
   const cur = map.transform;
   const e = map.terrain.getElevationForLngLatZoom(cur.center, cur.tileZoom);
   if (!Number.isFinite(e) || Math.abs(e - cur.elevation) < 2) return;
