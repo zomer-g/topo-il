@@ -524,12 +524,29 @@ $("exag").onchange = () => settleCenter();
 // during and after a zoom the view shifts, and at the end of a gesture it
 // recomputes the zoom. We turn that off and, once a movement has ended,
 // move the centre down to the ground without moving the camera at all.
-function settleCenter() {
+// Until the map has first drawn in full, nobody has chosen this camera: the link gave the centre,
+// and the map only now learns how high the ground there is. Sliding the centre then would open a
+// tilted link over high ground more than a kilometre off (the Knesset, on a slow line), so the
+// camera goes up instead and the centre stays.
+let opening = true;
+map.on("movestart", (e) => { if (e.originalEvent) opening = false; });
+function settleCenter(ev) {
   // the flight sets the centre itself (see cameraOptions in flight.js)
   if (!map.terrain || map.isMoving() || flight.holdsCamera() || sim.holdsCamera() || air.holdsCamera() || p53.holdsCamera() || mousemode.orbiting()) return;
   const cur = map.transform;
   const e = map.terrain.getElevationForLngLatZoom(cur.center, cur.tileZoom);
-  if (!Number.isFinite(e) || Math.abs(e - cur.elevation) < 2) return;
+  if (!Number.isFinite(e)) return;
+  const first = opening;
+  if (ev && ev.type === "idle") opening = false;
+  if (Math.abs(e - cur.elevation) < 2) return;
+  if (first) {
+    const up = cur.clone();
+    up.setElevation(e);
+    map._applyUpdatedTransform(up);
+    map._update();
+    map.fire("move");   // markers were placed for the old height
+    return;
+  }
   // same camera position and direction; only the centre slides along the view ray
   const tr = cur.clone();
   tr.recalculateZoomAndCenter(map.terrain);
