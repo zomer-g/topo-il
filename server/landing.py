@@ -1,5 +1,5 @@
 """Landing pages for the profiles (docs/user-profiles.md): /ride, /trees, /farm, /water,
-/hike, /plan, /teach, /earth, /nature, /fly, /law, /welfare, /environment, /ironswords. One template (static/landing.html), filled here per page.
+/hike, /plan, /teach, /earth, /nature, /fly, /law, /welfare, /environment, /ironswords, /jerusalem. One template (static/landing.html), filled here per page.
 
 Every "open" link carries ?p=<profile id>, so the visitor's map also puts that field's
 tools and layers first (static/js/profiles.js; the head of index.html stores it and drops
@@ -355,6 +355,36 @@ PAGES = {
         ],
         "layers": [
             ("מאגר 7 באוקטובר: נרצחים, נופלים וחטופים (מקור לא רשמי, באישור המאגר)", "oct7database.com, מאגר מתנדבים"),
+        ],
+    },
+    "jerusalem": {
+        "id": "jlm", "name": "ירושלים",
+        "title": "מפה לעם: ירושלים",
+        "desc": "ירושלים על מפה תלת-ממדית: מודלים של בניינים לפי תוכניות היתר, תיקי רישוי ובנייה לכל חלקה, תכנון, התחדשות עירונית, שימור, רכבת קלה ועוד שכבות של העירייה.",
+        "lead": "ירושלים על התבליט שלה: מודלים תלת-ממדיים של בניינים לפי תוכניות ההיתר שלהם, ארכיון תיקי הבנייה של העירייה לפי חלקה, ויותר ממאה שכבות משרת המפות העירוני.",
+        "feats": [
+            ('מודלים תלת-ממדיים של בניינים', 'בניינים בעיר, קומה אחרי קומה, לפי תוכניות ההיתר: הכנסת, אצטדיון טדי, הספרייה הלאומית, מבני ציבור ובנייני מגורים. בכל בניין כתוב התיק שממנו נבנה המודל. המודל מראה את התוכנית, לא בהכרח את מה שנבנה.',
+             '/?p=jlm&b=streets&bm=on:1#map=15.6/31.7768/35.2035/-20/55'),
+            ('תיקי רישוי ובנייה', 'ארכיון ההנדסה של העירייה על המפה: כל חלקה צבועה לפי מספר הרשומות, ולחיצה מציגה את התיקים שלה: סוג הבקשה, מהות העבודה, סטטוס ותאריך, עם קישור לתיק באתר העירייה. תיקים שלא צוינו בהם גוש וחלקה שאפשר למקם אינם מופיעים.',
+             '/?p=jlm&b=streets&ov=i:parcelref_76f0e069#map=15.5/31.7815/35.2165/0/0'),
+            ('תכנון והתחדשות עירונית', 'תוכנית מתאר 2000, גבולות תב"ע וייעודי קרקע, מתחמי פינוי בינוי, תמ"א 38 ותוכניות בהתהוות.',
+             '/?p=jlm&b=streets&ov=i:append_jerusalem_gis_layer_561eeda6_b661b377.append_jerusalem_gis_layer_d04cecf8_9183d90f.append_jerusalem_gis_layer_1674cace_0a29cb04.append_jerusalem_gis_layer_ffa46af3_9d71e512#map=13.5/31.77/35.205/0/0'),
+            ('שימור ומורשת', 'רשימת השימור העירונית, מתחמים לשימור, העיר ההיסטורית, חומת העיר העתיקה ומונומנטים.',
+             '/?p=jlm&b=streets&ov=i:append_jerusalem_gis_layer_3a18ba54_032abbdb.append_jerusalem_gis_layer_f0d44222_bccf516a.append_jerusalem_gis_layer_89f9c493_21b48a1e.append_jerusalem_gis_layer_f369c078_046611ef.append_jerusalem_gis_layer_4e14a822_4bd1732f#map=14.5/31.779/35.225/0/0'),
+            ('רכבת קלה ואופניים', 'קווי הרכבת הקלה והתחנות, הקיימים והעתידיים, ושבילי האופניים.',
+             '/?p=jlm&b=streets&ov=i:append_jerusalem_gis_layer_f9812e17_14ceb59c.append_jerusalem_gis_layer_1c04523c_75958996.append_jerusalem_gis_layer_4dfd1349_e8e33e3e.append_jerusalem_gis_layer_faa041d8_f292af8e.append_jerusalem_gis_layer_f72d8312_b1ca486c#map=12.6/31.778/35.215/0/0'),
+            ('עבודות ופרויקטים', 'היתרי חפירה בתוקף ופרויקטים בהתהוות של חברת מוריה.',
+             '/?p=jlm&b=streets&ov=i:append_jerusalem_gis_layer_d76f8e6b_7c2b9d8b.append_jerusalem_gis_layer_f256ad7c_e6b4d91d#map=13/31.775/35.21/0/0'),
+            ('חיי השכונה', 'מבני ציבור, מרכזי ספורט ופנאי, גינות קהילתיות ומקלטים ציבוריים.',
+             '/?p=jlm&b=streets&ov=i:append_jerusalem_gis_layer_fbdbb180_96ada017.append_jerusalem_gis_layer_a19ce678_0785bffb.append_jerusalem_gis_layer_a48d33d3_24257e46.append_jerusalem_gis_layer_e83210e1_8b9641b1#map=13.5/31.775/35.21/0/0'),
+        ],
+        "layers": [
+            ('מודלים תלת-ממדיים של בניינים', 'תוכניות היתר מארכיון הרישוי של עיריית ירושלים; המודלים נבנו באתר'),
+            ('תיקי רישוי ובנייה, לפי חלקה', 'ארכיון ההנדסה של עיריית ירושלים, דרך גרסאות לעם'),
+            ('תב"ע, מתאר 2000, ייעודי קרקע, התחדשות עירונית', 'עיריית ירושלים, דרך גרסאות לעם'),
+            ('שימור, מונומנטים, העיר ההיסטורית', 'עיריית ירושלים, דרך גרסאות לעם'),
+            ('רכבת קלה, אופניים, עבודות ופרויקטים', 'עיריית ירושלים, דרך גרסאות לעם'),
+            ('שכונות, מבני ציבור, ספורט, גינות, מקלטים, עצים וטבע עירוני', 'עיריית ירושלים, דרך גרסאות לעם'),
         ],
     },
 }

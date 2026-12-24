@@ -2,7 +2,7 @@
 
 - /                 the viewer (static/)
 - /about            about page: why the site exists, privacy, accessibility
-- /ride, /trees, /farm, /water, /hike, /plan, /teach, /nature, /fly, /law, /welfare, /environment, /ironswords
+- /ride, /trees, /farm, /water, /hike, /plan, /teach, /nature, /fly, /law, /welfare, /environment, /ironswords, /jerusalem
                     profile landing pages (server/landing.py, static/landing.html)
 - /help             guide to every tool and how to use it
 - /embed            the map for other sites' iframes: trimmed to the sources they may show
@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import acdb, aircraft, analysis, ask, ask_bench, feedback, landing, mcp, overtab, places, plugins, radar, router, tagit, terms, weather, xauth
+from server import acdb, aircraft, analysis, ask, ask_bench, feedback, landing, mcp, modelgen, modelreq, overtab, places, plugins, radar, router, tagit, terms, weather, xauth
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -81,7 +81,7 @@ _O7 = ("m=oct7", "oct7database", "מאגר 7 באוקטובר במפה | מפה 
        "איפה נרצחו, נפלו ונחטפו אנשים מאז 7 באוקטובר 2023: סיור באתרים של הימים הראשונים וציר זמן של כל המלחמה, לפי oct7database.com (מקור לא רשמי, באישור המאגר).")
 # path -> (query of the map; the page's own name, for its address and preview image static/og/<name>.jpg; title; description)
 SHORT = {"/oct7database": _O7, "/oct7database/": _O7, "/oct7": _O7, "/oct7/": _O7}
-PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS, *SHORT, "/p53"}
+PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS, *SHORT, "/p53", "/models/request", "/admin/models"}
 
 
 @app.middleware("http")
@@ -129,6 +129,7 @@ def startup():
     router.load_async()
     places.load_async()
     acdb.load_async()      # aircraft registry for the aircraft card (server/acdb.py)
+    modelreq.warm()  # old model requests are deleted on time (server/modelreq.py)
     tagit.warm()   # TAG-IT map layers built in the background (server/tagit.py)
     analysis.warm_towns()   # town outlines for results grouped by town (analysis.present)
     weather.start()
@@ -486,6 +487,172 @@ def p53_data(what: str, request: Request):
                         media_type="application/json", headers={"Cache-Control": "private, no-cache"})
 
 
+# ---- requests to model a building, and Guy's screen for them (server/modelreq.py) ----
+MR_COOKIE = "omap_mradm"     # a hint for the menu only; every call checks the sign-in itself
+
+
+def _mr_error(e):
+    if isinstance(e, modelreq.Refused):
+        return JSONResponse({"error": str(e), **e.extra}, status_code=e.code, headers=NOSTORE)
+    return JSONResponse({"error": "השירות לא זמין כרגע, ולא נשמר דבר. נסו שוב בעוד כמה דקות."}, status_code=503, headers=NOSTORE)
+
+
+async def _mr_body(request, most=8000):
+    if not (request.headers.get("content-type") or "").startswith("application/json"):
+        raise HTTPException(415)
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > most:
+            raise HTTPException(413)
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise HTTPException(400)
+
+
+async def _mr_call(fn, *a):
+    try:
+        return JSONResponse(await run_in_threadpool(fn, *a), headers=NOSTORE)
+    except (modelreq.Refused, modelreq.Unavailable) as e:
+        return _mr_error(e)
+
+
+MR_WHO = "omap_mr"           # who asks, when no sign-in is needed: a random token, only its hash is kept
+
+
+def _mr_who(request, make=False):
+    """(identity, a new token to set or None). Without a sign-in rule anybody may ask."""
+    if modelreq.signin():
+        return _mr_user(request), None
+    who = modelreq.anon(request.cookies.get(MR_WHO))
+    if who or not make:
+        return who, None
+    token = secrets.token_urlsafe(24)
+    return modelreq.anon(token), token
+
+
+def _mr_user(request, admin=False):
+    u = xauth.user(request)      # "denied" there is about the analysis page, not about this
+    if not u:
+        raise HTTPException(401, "sign in")
+    if admin and not ask.is_admin(u["email"]):
+        raise HTTPException(403, "not allowed")
+    return u["email"]
+
+
+@app.get("/models/request")
+def models_request(request: Request, at: str = ""):
+    # the way through the sign-in and back to the same building, with the form open
+    m = re.fullmatch(r"(-?\d{1,3}\.\d{1,6}),(-?\d{1,2}\.\d{1,6})", at, re.ASCII)
+    if not m:
+        return RedirectResponse("/", status_code=303, headers=NOSTORE)
+    if modelreq.signin() and not xauth.user(request):
+        return RedirectResponse(xauth.login_url("/models/request?at=" + at), status_code=303, headers=NOSTORE)
+    lng, lat = m.groups()
+    return RedirectResponse(f"/?explore=p:{lat},{lng}&mr=1#map=18/{lat}/{lng}", status_code=303, headers=NOSTORE)
+
+
+@app.get("/api/models/requests")
+async def models_mine(request: Request):
+    who, _ = _mr_who(request)
+    return await _mr_call(lambda: {"items": modelreq.mine(who) if who else [], "email": who if modelreq.signin() else None})
+
+
+@app.post("/api/models/requests")
+async def models_create(request: Request):
+    _same_origin(request)
+    who, token = _mr_who(request, make=True)
+    body = await _mr_body(request)
+    r = await _mr_call(lambda: dict(zip(("item", "joined"), modelreq.create(who, client_ip(request), body))))
+    if token and r.status_code == 200:
+        r.set_cookie(MR_WHO, token, max_age=365 * 86400, httponly=True, samesite="lax", path="/api/models",
+                     secure=request.url.scheme == "https" or bool(os.environ.get("XHOSTD_HOSTNAME")))
+    return r
+
+
+@app.post("/api/models/requests/{rid}/cancel")
+async def models_cancel(rid: str, request: Request):
+    _same_origin(request)
+    who, _ = _mr_who(request)
+    await _mr_body(request)
+    return await _mr_call(lambda: {"ok": modelreq.cancel(who, rid) is None})
+
+
+@app.get("/admin/models")
+def models_admin(request: Request):
+    u = xauth.user(request)
+    if not u:
+        return RedirectResponse(xauth.login_url("/admin/models"), status_code=303, headers=NOSTORE)
+    if not ask.is_admin(u["email"]):
+        r = HTMLResponse(mcp.page("אין הרשאה", "<h1>אין הרשאה לעמוד הזה</h1><p>העמוד פתוח רק למנהל האתר. "
+                                  f"<a href=\"{escape(xauth.logout_url('/admin/models'), quote=True)}\">כניסה בחשבון אחר</a> "
+                                  "או <a href=\"/\">חזרה למפה</a>.</p>"), status_code=403, headers=NOSTORE)
+        r.delete_cookie(MR_COOKIE, path="/")
+        return r
+    r = FileResponse(os.path.join(BASE, "server", "models_admin.html"), media_type="text/html; charset=utf-8", headers=NOSTORE)
+    r.set_cookie(MR_COOKIE, "1", max_age=180 * 86400, samesite="lax", path="/",
+                 secure=request.url.scheme == "https" or bool(os.environ.get("XHOSTD_HOSTNAME")))
+    return r
+
+
+@app.get("/api/admin/models")
+async def models_admin_list(request: Request):
+    _mr_user(request, admin=True)
+    return await _mr_call(modelreq.everything)
+
+
+@app.post("/api/admin/models/{rid}")
+async def models_admin_decide(rid: str, request: Request):
+    _same_origin(request)
+    _mr_user(request, admin=True)
+    return await _mr_call(modelreq.decide, rid, await _mr_body(request))
+
+
+@app.post("/api/admin/models/{rid}/delete")
+async def models_admin_delete(rid: str, request: Request):
+    _same_origin(request)
+    _mr_user(request, admin=True)
+    await _mr_body(request)
+    return await _mr_call(lambda: {"ok": modelreq.remove(rid) is None})
+
+
+# building a model from the drawing, on Guy's screen (server/modelgen.py)
+@app.get("/api/building-models")
+def building_models():
+    return JSONResponse({"m": modelreq.models()}, headers={"Cache-Control": "public, max-age=60"})
+
+
+@app.get("/api/admin/model-budget")
+async def model_budget(request: Request):
+    _mr_user(request, admin=True)
+    return await _mr_call(modelgen.budget)
+
+
+@app.get("/api/admin/models/{rid}/work")
+async def model_work(rid: str, request: Request):
+    _mr_user(request, admin=True)
+    return await _mr_call(lambda: (modelreq.one(rid), modelgen.view(rid))[1])
+
+
+@app.post("/api/admin/models/{rid}/{what}")
+async def model_step(rid: str, what: str, request: Request):
+    _same_origin(request)
+    _mr_user(request, admin=True)
+    fn = {"build": modelgen.start, "adjust": modelgen.adjust, "publish": modelgen.publish}.get(what)
+    if not fn:
+        raise HTTPException(404)
+    return await _mr_call(fn, rid, await _mr_body(request, 20_000_000 if what == "build" else 8000))
+
+
+@app.post("/api/admin/model-remove/{mid}")
+async def model_remove(mid: str, request: Request):
+    _same_origin(request)
+    _mr_user(request, admin=True)
+    await _mr_body(request)
+    return await _mr_call(lambda: {"ok": modelgen.unpublish(mid) is None})
+
+
 @app.get("/about")
 def about():
     return FileResponse(os.path.join(BASE, "static", "about.html"), headers={"Cache-Control": "no-cache"})
@@ -521,7 +688,7 @@ def robots():
     body = ("User-agent: *\n"
             "Disallow: /api/\nDisallow: /dem/\nDisallow: /ortho/\nDisallow: /trails/\n"
             "Disallow: /radar/\nDisallow: /download/\nDisallow: /tiles/\nDisallow: /upload/\n"
-            "Disallow: /embed\nDisallow: /analysis\nDisallow: /mcp\nDisallow: /p53\n")
+            "Disallow: /embed\nDisallow: /analysis\nDisallow: /mcp\nDisallow: /p53\nDisallow: /models/\nDisallow: /admin/\n")
     return Response(content=body, media_type="text/plain", headers={"Cache-Control": "public, max-age=86400"})
 
 

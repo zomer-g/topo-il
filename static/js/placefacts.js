@@ -13,19 +13,21 @@ const OVER = localStorage.getItem("bld-api") || "https://www.over.org.il";
 const NEAR_M = 30;      // a parcel farther than this from the click is not "here"
 const ADDR_M = 80;      // the nearest address must be this close to be named
 const cache = new Map();
-let ctl = null, onMore = null;
+let ctl = null, onMore = null, onPlace = null;
 let cur = null;   // the parcel id shown ("gush-helka"), for the full card
 
-export function init(opts) { onMore = opts.more; $("pf-more").onclick = () => cur && onMore && onMore(cur); }
+export function init(opts) { onMore = opts.more; onPlace = opts.place; $("pf-more").onclick = () => cur && onMore && onMore(cur); }
 
 export function clear() {
   if (ctl) ctl.abort();
   ctl = null; cur = null;
   $("pt-place").hidden = true;
+  if (onPlace) onPlace(null);
 }
 
 export async function at(ll) {
   clear();
+  if (onPlace) onPlace(ll);      // at once: it needs neither OVER nor a registered parcel
   const key = `${ll.lat.toFixed(5)},${ll.lng.toFixed(5)}`;
   let d = cache.get(key);
   if (d === undefined) {

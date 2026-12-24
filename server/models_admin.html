@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>בקשות למודלים: ניהול | מפה לעם</title>
+<link rel="icon" href="/static/icons/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/css/fonts.css">
+<style>
+:root{--fg:#111827;--muted:#464F5E;--line:#E5E7EB;--accent:#065B76;--accent-2:#E8F5F9;font-family:"Rubik",system-ui,"Segoe UI","Noto Sans Hebrew",Arial,sans-serif}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;color:var(--fg);background:#F6F6F6;line-height:1.5;font-size:15px}
+header{background:#044E66;color:#fff;padding:12px 20px;display:flex;align-items:center;gap:12px}
+h1{font-size:19px;margin:0}header a{margin-inline-start:auto;color:#fff}
+#wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,42%);gap:16px;padding:16px 20px;max-width:1500px;margin:0 auto}
+#map{position:sticky;top:16px;height:calc(100vh - 90px);border-radius:12px;overflow:hidden;background:#E5E7EB;display:grid;place-items:center;color:var(--muted)}
+#map iframe{width:100%;height:100%;border:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+button,.b{font:inherit;font-size:14px;min-height:36px;padding:5px 14px;border-radius:10px;border:1px solid var(--accent);background:#fff;color:var(--accent);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+button.p,button.on{background:var(--accent);color:#fff}button.q{border-color:transparent;color:var(--muted);background:none}button:disabled{opacity:.5}
+.note{background:var(--accent-2);border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:14px}
+article{background:#fff;border:2px solid transparent;border-radius:12px;padding:12px 16px;margin-bottom:12px;box-shadow:0 1px 6px rgba(20,30,25,.07)}
+article.on{border-color:var(--accent)}h2{font-size:16px;margin:0 0 4px}
+.m{color:var(--muted);font-size:14px;margin:2px 0}.t{background:#F6F6F6;border-radius:8px;padding:6px 10px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.st{border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600;background:#FFF4DB;color:#7A4E00}
+.approved{background:var(--accent-2);color:var(--accent)}.done{background:#E6F4EA;color:#1E6B34}.rejected{background:#F1F2F4;color:#464F5E}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.more{margin-top:10px}
+textarea,select{font:inherit;font-size:14px;width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:9px;margin:4px 0}
+.crops{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.crops figure{margin:0;width:150px;font-size:13px}.crops img{width:100%;height:100px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:zoom-in}
+.sheet{overflow:auto;max-height:70vh;border:1px solid var(--line);border-radius:8px;touch-action:pan-x pan-y;direction:ltr}.sheet.draw{touch-action:none;cursor:crosshair}.sheet div{position:relative;width:max-content}.sheet canvas{display:block}
+.sheet i{position:absolute;border:2px solid #C22A2A;background:rgba(194,42,42,.1)}.sheet i.k{border:0;background:#000}
+.nums{display:grid;grid-template-columns:auto repeat(2,44px) minmax(60px,auto);gap:6px 8px;align-items:center;justify-content:start}.nums button{padding:0;justify-content:center;min-height:40px}
+dialog{border:0;border-radius:12px;max-width:96vw;padding:10px}dialog img{max-width:92vw;max-height:84vh}
+.err{color:#A31515;font-weight:600}
+@media (max-width:860px){#wrap{display:block;padding:12px}#map{position:static;height:280px;margin-bottom:12px}button,.b{min-height:44px}}
+</style>
+</head>
+<body>
+<header><h1>בקשות למודלים</h1><a href="/?bm=on:1">למפה</a></header>
+<div id="wrap">
+  <main>
+    <p class="note">אחרי אישור לוחצים "בניית המודל", פותחים את קובץ ה-PDF מתיק הבניין ומסמנים את תוכניות הקומות. המודל נבנה בשרת, ומופיע במפה רק אחרי "הצגה באתר". לא נשלח דוא"ל למבקשים.</p>
+    <div class="bar" id="tabs" role="group" aria-label="סינון לפי מצב"></div>
+    <p id="msg" class="err" role="alert" hidden></p>
+    <details id="own" class="more" hidden></details>
+    <div id="list" aria-live="polite">טוען...</div>
+  </main>
+  <div id="map">בחרו בקשה כדי לראות את הבניין</div>
+</div>
+<script>
+const $ = (i) => document.getElementById(i), el = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; };
+const TABS = ["new", "approved", "done", "rejected"], day = (t) => new Date(t * 1000).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+let D = null, tab = "new", sel = null;
+async function call(url, body) {
+  $("msg").hidden = true;
+  try {
+    const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+    if (r.status === 401) { location.reload(); return null; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "הפעולה נכשלה.");
+    return j;
+  } catch (e) { $("msg").textContent = e.message === "Failed to fetch" ? "אין חיבור לשרת." : e.message; $("msg").hidden = false; return null; }
+}
+async function load() { const d = await call("/api/admin/models"); if (d) { D = d; draw(); } else if (!D) $("list").textContent = ""; }
+async function set(r, st, msg, model) { if (await call("/api/admin/models/" + r.id, { st, msg, model })) await load(); else await load0(); }
+async function load0() { const m = $("msg").textContent; await load(); if (m) { $("msg").textContent = m; $("msg").hidden = false; } }
+function show(r) {
+  sel = r.id;
+  const [x, y] = r.at;
+  $("map").replaceChildren(el("iframe", { title: "הבניין במפה", src: `/embed?b=streets&explore=p:${y},${x}&ui=v:0#map=17.8/${y}/${x}` }));
+  for (const a of document.querySelectorAll("article")) a.classList.toggle("on", a.dataset.id === sel);
+}
+const btn = (text, cls, fn) => el("button", { type: "button", textContent: text, className: cls, onclick: fn });
+const link = (text, href) => el("a", { className: "b", textContent: text + " ↗", href, target: "_blank", rel: "noopener" });
+function card(r) {
+  const [x, y] = r.at, n = 1 + r.also.length, more = el("div", { className: "more", hidden: true });
+  const ask = (...c) => { more.hidden = false; more.replaceChildren(...c, btn("ביטול", "q", () => (more.hidden = true))); const f = more.querySelector("textarea,select"); if (f) f.focus(); };
+  const a = el("article", {}, el("h2", {}, r.addr || "בניין בלי כתובת", " ", el("span", { className: "st " + r.st, textContent: D.status[r.st] })),
+    el("p", { className: "m" }, `${D.kinds[r.kind]} · ${r.g ? `גוש ${r.g} חלקה ${r.h}` : "בלי גוש וחלקה"}${r.tik ? " · תיק " : ""}`, el("bdi", { textContent: r.tik })),
+    el("p", { className: "m" }, `${day(r.t)} · `, el("bdi", { textContent: r.email.startsWith("anon:") ? "בלי הרשמה (" + r.email.slice(5, 11) + ")" : r.email }), n > 1 ? ` · ${n} אנשים ביקשו` : ""));
+  a.dataset.id = r.id;
+  if (r.note) a.append(el("div", { className: "t", textContent: r.note }));
+  if (r.msg) a.append(el("p", { className: "m", textContent: "ההודעה למבקש: " + r.msg }));
+  const acts = el("div", { className: "acts" });
+  if (r.st !== "approved" && r.st !== "done") acts.append(btn("אישור", "p", (e) => { e.target.disabled = true; set(r, "approved", ""); }));
+  if (r.st === "approved") acts.append(btn("המודל במפה", "p", () => {
+    const s = el("select", { ariaLabel: "המודל במפה" }, el("option", { value: "", textContent: "בחרו מודל" }), ...D.models.map((m) => el("option", { value: m.id, textContent: m.name })));
+    ask(s, btn("שמירה", "p", () => set(r, "done", "", s.value)));
+  }));
+  if (r.st === "approved") acts.append(btn("בניית המודל", "p", async () => {
+    show(r);
+    more.hidden = false; more.textContent = "טוען...";
+    try { (await import("/static/js/modelbuild.js")).open(more, r, { el, btn, call, frame: (src) => { $("map").replaceChildren(el("iframe", { title: "הטיוטה במפה", src })); return $("map").firstChild; }, reload: load0 }); } catch { more.textContent = "הכלי לא נטען. נסו שוב."; }
+  }));
+  if (r.st !== "rejected" && r.st !== "done") acts.append(btn("דחייה", "", () => {
+    const t = el("textarea", { rows: 2, maxLength: 300, placeholder: "הסבר קצר למבקש, לא חובה", ariaLabel: "הסבר למבקש" });
+    ask(t, btn("דחיית הבקשה", "p", () => set(r, "rejected", t.value)));
+  }));
+  if (r.st !== "new") acts.append(btn("החזרה לממתינות", "q", () => set(r, "new", "")));
+  acts.append(btn("הצגה כאן", "", () => show(r)), link("במפה", `/?b=sat&bm=on:1&explore=p:${y},${x}#map=18/${y}/${x}`),
+    r.tik ? link("תיק הבניין", `https://ykpubdata.jerusalem.muni.il/#/Details?TikNum=${encodeURIComponent(r.tik.includes(".") ? r.tik : r.tik + ".00").replace("%2F", "/")}&SystemCode=26400046&Page=ArchivInfo`) : link("ארכיון העירייה", "https://ykpubdata.jerusalem.muni.il/"),
+    btn("מחיקה", "q", () => ask(el("p", { className: "m", textContent: "הבקשה תימחק לתמיד, והמבקש לא יראה אותה יותר." }), btn("מחיקה לתמיד", "p", async () => { await call(`/api/admin/models/${r.id}/delete`, {}); load0(); }))));
+  a.append(acts, more);
+  a.classList.toggle("on", r.id === sel);
+  return a;
+}
+function save() {      // for the modelling scripts: the buildings only, nobody's address
+  const out = D.items.filter((r) => r.st === "approved").map(({ id, at, kind, tik, addr, g, h }) => ({ id, at, kind, tik, addr, g, h }));
+  const u = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+  el("a", { href: u, download: "approved-models.json" }).click();
+  setTimeout(() => URL.revokeObjectURL(u), 1000);
+}
+function draw() {
+  $("tabs").replaceChildren(...TABS.map((k) => { const b = btn(`${D.status[k]} (${D.items.filter((r) => r.st === k).length})`, k === tab ? "on" : "", () => { tab = k; draw(); }); b.ariaPressed = k === tab; return b; }));
+  const l = D.items.filter((r) => r.st === tab);
+  if (tab === "approved" && l.length) $("tabs").append(btn("הורדת הרשימה (JSON)", "q", save));
+  const own = D.models.filter((m) => m.own);
+  $("own").hidden = !own.length;
+  $("own").replaceChildren(el("summary", { textContent: `מודלים שנבנו כאן (${own.length})` }), ...own.map((m) => { const p = el("p", { className: "bar" }, m.name, link("במפה", `/?bm=on:1`)), b = btn("הסרה מהמפה", "q", async () => {
+    if (b.dataset.sure) { if (await call("/api/admin/model-remove/" + m.id, {})) await load(); } else { b.dataset.sure = 1; b.textContent = "להסיר? לחיצה נוספת תמחק את המודל"; }
+  }); p.append(b); return p; }));
+  $("list").replaceChildren(...(l.length ? l.map(card) : [el("p", { className: "m", textContent: "אין כאן בקשות." })]));
+}
+load();
+</script>
+</body>
+</html>

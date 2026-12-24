@@ -37,6 +37,7 @@
 import { $, toastErr } from "./util.js";
 import { touch } from "./state.js";
 import * as agromet from "./agromet.js";
+import * as jlmfiles from "./jlmfiles.js";
 
 const API = (localStorage.getItem("ov-api") || "https://www.over.org.il/api").replace(/\/$/, "");
 const PROTO = "over-mvt";
@@ -82,7 +83,26 @@ function iaaEras(f) {
   };
 }
 
+// Jerusalem's licensing and building files on their parcels (parcelref_76f0e069, a parcel_join
+// layer without a legend): coloured by the number of rows; rows that name only a gush cover the
+// whole gush, so they are the "other" class, drawn grey.
+const JLM_BINS = [[1, "1", "#fdd49e"], [3, "2 עד 3", "#fdbb84"], [6, "4 עד 6", "#fc8d59"], [12, "7 עד 12", "#d7301f"], [Infinity, "מעל 12", "#7f0000"]];
+const jlmLegend = () => ({
+  own: true, f: "n", cap: "רשומות בארכיון הרישוי",
+  ex: ["case", ["==", ["get", "lvl"], "gush"], "", ["step", ["to-number", ["get", "n"], 0], "0", ...JLM_BINS.slice(0, -1).flatMap(([m], i) => [m + 1, String(i + 1)])]],
+  fn: (p) => (p.lvl === "gush" ? "" : String(JLM_BINS.findIndex(([m]) => (+p.n || 0) <= m))),
+  c: JLM_BINS.map(([, l, c], i) => ({ v: String(i), l, c })),
+  other: { c: "#b0b0b0", l: "גוש שלם, בלי חלקה" },
+});
+
 export const ORGS = [
+  // before the municipality's GIS server and the parcel_join tag: OVER lists it under another city
+  { tag: "ארכיון הרישוי ירושלים", name: "תיקי רישוי ובנייה, ארכיון ההנדסה של עיריית ירושלים", credit: "עיריית ירושלים",
+    test: (l) => (l.id || l.table) === jlmfiles.TABLE,
+    prefix: /^עיריית ירושלים\s*[‐-―-]\s*/,
+    hide: /^(lvl|k)$/,
+    legend: jlmLegend,
+    after: jlmfiles.mount },
   { tag: "GIS ירושלים", name: "שרת ה-GIS של עיריית ירושלים", credit: "עיריית ירושלים",
     test: (l) => l.org === "jerusalem-municipality" || /^append_jerusalem_gis_/.test(l.id || ""),
     prefix: /^עיריית ירושלים\s*[‐-―-]\s*/ },

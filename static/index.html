@@ -44,7 +44,8 @@
     law: { q: "b=streets&pl=on:tabu-verdicts", v: ["12/31.78/35.2/0/30", "12/32.07/34.8/0/30"] },
     welfare: { q: "b=streets&wf=on:1", v: ["11/32.07/34.8/0/0", "11/32.8/35.02/0/0", "11.5/31.78/35.2/0/0"] },
     env: { q: "b=streets&aq=on:1", v: ["10/32.75/35.1/0/0", "9.5/32.0/34.85/0/0", "10/31.8/34.75/0/0"] },
-    war: { q: "b=terrain&o7l=on:1", v: ["10.6/31.38/34.48/0/40", "9.6/32.6/35.3/0/35"] }
+    war: { q: "b=terrain&o7l=on:1", v: ["10.6/31.38/34.48/0/40", "9.6/32.6/35.3/0/35"] },
+    jlm: { q: "b=streets&bm=on:1", v: ["15.6/31.7768/35.2035/-20/55", "15.6/31.7725/35.2145/20/55"] }
   };
   var prof = "", u = new URLSearchParams(location.search), p = u.get("p");
   try { prof = localStorage.getItem("topo-profile") || ""; } catch (e) {}
@@ -94,6 +95,7 @@
       <a href="/feedback" id="menu-feedback"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>פידבק משתמשים: מה כתבו ומה עשינו</a>
       <a href="/about#embed" id="menu-embed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>הטמעת המפה באתר שלכם</a>
       <a href="/analysis" id="menu-analysis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>ניתוח נתונים (בכניסה)</a>
+      <a href="/admin/models" id="menu-models" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/></svg>בקשות למודלים (ניהול)</a>
       <a href="/plugins" id="menu-plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>פיתוח תוספים למפה</a>
       <div class="kbd-only menu-set">
         <h3>סיבוב והטיה בעכבר</h3>
@@ -301,6 +303,14 @@
       <div class="legend re-legend" id="bld-legend"></div>
       <p class="fine">מקורות: קווי הבניינים מ-OpenStreetMap (דרך מפת הבסיס), מספר הקומות מגזטיר הנכסים של רשות המסים וחלקות הקדסטר, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>, וגובה הקרקע ממודל הגבהים של האתר (הנקודה הנמוכה מתחת לבניין). גובה הבניין מוערך: 3 מ' לקומה ועוד 1.5 מ'. מספר הקומות הוא המרבי בחלקה, כך שבחלקה עם כמה בניינים כולם מקבלים אותו.</p>
     </div>
+    <label class="chk" title="מודלי נפח של בניינים, קומה אחרי קומה, לפי תוכניות היתר. יותר ממאה בניינים בירושלים"><input type="checkbox" id="ly-bm" data-name="מודלים לפי היתר"> מודלים לפי תוכניות היתר</label>
+    <div id="ly-bm-opts" class="sat-opts" hidden>
+      <p class="fine">מודלים לפי תוכנית, לא לפי מה שנבנה. יותר ממאה בניינים בירושלים. מעבר לבניין:</p>
+      <div class="bm-go" id="bm-go"></div>
+      <p class="fine">המקור כתוב בכרטיס של כל בניין. רוצים בניין נוסף בירושלים? לחצו עליו במפה, ואז על "בקשת מודל תלת-ממדי".</p>
+      <button type="button" class="btn ghost" id="mr-mine-btn">הבקשות שלי</button>
+      <div id="mr-mine" class="mr-box" hidden></div>
+    </div>
     <label class="chk" title="חציון המחיר למ&quot;ר בעסקאות הדיור, לפי שכונה, אזור סטטיסטי, גוש או חלקה"><input type="checkbox" id="ly-re" data-name="מחירי דירות"> מחירי דירות</label>
     <div id="ly-re-opts" class="sat-opts" hidden>
       <div class="seg" id="re-level">
@@ -497,12 +507,16 @@
     <div id="pt-card" hidden>
       <p id="pt-name" hidden></p>
       <div class="big"><span id="pt-ele">-</span><small> מ' מעל פני הים</small></div>
+      <div class="feat-card bm-card" id="bm-card" hidden></div>
       <!-- the place under the click (placefacts.js, OVER): settlement, address, gush and helka -->
       <div id="pt-place" hidden>
         <p id="pf-name"></p>
         <dl id="pf-rows"></dl>
         <button id="pf-more" hidden><b>פרטי החלקה</b><small>עסקאות, בניין, אזור ורישומים</small><i aria-hidden="true">‹</i></button>
       </div>
+      <!-- outside #pt-place: the button shows also where the register has no parcel -->
+      <button id="mr-open" class="pf-row" hidden><b>בקשת מודל תלת-ממדי</b><small>לבניין הזה, לפי תוכנית ההיתר שלו</small><i aria-hidden="true">‹</i></button>
+      <div id="mr-form" class="mr-box" hidden></div>
       <dl>
         <dt>שיפוע</dt><dd id="pt-slope">-</dd>
         <dt>פונה אל</dt><dd id="pt-aspect">-</dd>

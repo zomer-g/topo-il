@@ -14,6 +14,8 @@ import * as flightfiles from "./flightfiles.js";
 import * as realestate from "./realestate.js";
 import * as sun from "./sun.js";
 import * as buildings from "./buildings.js";
+import * as bldmodels from "./bldmodels.js";
+import * as modelreq from "./modelreq.js";
 import * as numedit from "./numedit.js";
 import * as mousemode from "./mousemode.js";
 import * as imagery from "./imagery.js";
@@ -531,14 +533,28 @@ function settleCenter() {
   // same camera position and direction; only the centre slides along the view ray
   const tr = cur.clone();
   tr.recalculateZoomAndCenter(map.terrain);
+  // A flight keeps the ground height it started from, so one from low ground to a close view of
+  // high ground (the Dead Sea to Jerusalem) ends with the camera under the terrain. The ray then
+  // hits garbage (ground at -8,787 m was seen) and the map went blank: lift the camera instead,
+  // same centre and zoom.
+  const there = map.terrain.getElevationForLngLatZoom(tr.center, tr.tileZoom);
+  if (!(Math.abs(tr.elevation - there) < 200)) {
+    const up = cur.clone();
+    up.setElevation(e);
+    map._applyUpdatedTransform(up);
+    map._update();
+    return;
+  }
   // The ray hit (read from the GPU) and the DEM lookup above can differ by a few metres
   // for good, so the check above may never pass. When the ray gives the view we already
   // have, stop: a repaint would bring another "idle" and this would run forever
   // (about 55 frames a second with no input; docs/perf-audit.md #1).
   if (Math.abs(tr.zoom - cur.zoom) < 1e-4 && Math.abs(tr.center.lng - cur.center.lng) < 5e-6 &&
       Math.abs(tr.center.lat - cur.center.lat) < 5e-6) return;
+  // not only a repaint: a link that opens close over high ground (zoom 17 in Jerusalem) chose its
+  // tiles while the camera was still under the terrain, none, and stayed empty until the first move
   map._applyUpdatedTransform(tr);
-  map.triggerRepaint();
+  map._update();
 }
 map.on("moveend", settleCenter);
 map.on("idle", settleCenter);
@@ -601,13 +617,13 @@ $("pt-clear").onclick = () => {
   if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
   $("pt-name").hidden = true;
   placefacts.clear();
-  for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   air.select(null);
   parcelsearch.clear();
   sheetClose(); state.touch();
 };
 // the full parcel card (deals, building, area) under the point's card, on demand
-placefacts.init({ more(id) { parcelcard.openParcel(id); $("pc-card").scrollIntoView({ behavior: "smooth", block: "start" }); } });
+placefacts.init({ place: EMBED ? null : modelreq.place, more(id) { parcelcard.openParcel(id); $("pc-card").scrollIntoView({ behavior: "smooth", block: "start" }); } });
 $("pt-view").onclick = () => { setMode("sight"); sight.placeObserver(ptLL); };
 $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
@@ -850,6 +866,7 @@ map.on("click", (e) => {
     filelayers.onMapClick(e);
     moag.onMapClick(e);
     if (!EMBED) kkl.onMapClick(e);
+    if (!EMBED) bldmodels.onMapClick(e);
     if (layerOn.realestate) realestate.onClick(e);
     if (layerOn.buildings) buildings.onClick(e);
     explorePoint(e.lngLat);
@@ -1266,7 +1283,7 @@ air.init(map, {
     if (mode !== "explore") setMode("explore");
     ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
     placefacts.clear();
-    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     showPane("mode");
     requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
   },
@@ -1333,6 +1350,9 @@ for (const [k, [mod]] of Object.entries(LAYER_MODS)) state.register(k, {
   setState: (o, ctx) => { layerMod(k, true); const { on, ...rest } = o || {}; return mod.setState(rest, ctx); },
 }, { mode: false });
 state.register("sec", section, { mode: false });
+// prototype: models from permit drawings, never in an embed (docs/building-models-in-map.md)
+if (EMBED) $("ly-bm").closest("label").remove();
+else { bldmodels.init(map); modelreq.init(map, { raise(ll) { if (phone.matches) { sheetSet("half"); keepVisible(ll); } } }); state.register("bm", bldmodels, { mode: false }); $("ly-bm").onchange = (e) => bldmodels.show(e.target.checked); }
 $("btn-share").onclick = state.share;
 if (!EMBED) embedcode.init();
 exp3d.init(map, { maxzoom: meta.maxzoom });
@@ -1418,7 +1438,7 @@ search.init(map, {
   parcel(p) {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
-    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "wf-card", "ov-card", "mt-card", "pl-card", "fl-card", "moag-card", "kkl-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     explorePoint({ lng: p.lng, lat: p.lat }, { fly: true });
     parcelcard.openParcel(p.id);
   },

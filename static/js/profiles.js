@@ -272,6 +272,54 @@ export const PROFILES = {
       { name: "המאגר על צילום אוויר", q: "b=sat&o7l=on:1", title: "המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, על צילום אוויר. מקור לא רשמי: oct7database.com, באישור המאגר" },
     ],
   },
+  jlm: {
+    page: "/jerusalem",
+    name: "ירושלים",
+    // a city, not a field: models from permit drawings, the municipality's GIS server and its
+    // licensing archive, all through OVER. org: the ready views end with a button that lists all
+    // of that source's layers; area/home: a ready view pressed outside the city flies to it
+    org: "GIS ירושלים",
+    area: [35.08, 31.70, 35.27, 31.89],
+    home: "12.6/31.778/35.215/0/0",
+    tools: ["bld", "sun", "sight", "measure", "re"],
+    layers: [["ly-bm", "מודלים לפי תוכניות היתר"], "ly-bld",
+      ["ov:parcelref_76f0e069", "תיקי רישוי ובנייה (ארכיון ההנדסה)"],
+      ["ov:append_jerusalem_gis_layer_7ae3aeb0_1f30b0d2", "גבולות תב\"ע"],
+      ["ov:append_jerusalem_gis_layer_4fb079c7_ba3d236e", "ייעודי קרקע"],
+      ["ov:append_jerusalem_gis_layer_ba684067_6aa74816", "תוכנית מתאר 2000"],
+      ["ov:append_jerusalem_gis_layer_561eeda6_b661b377", "פינוי בינוי"],
+      ["ov:append_jerusalem_gis_layer_d04cecf8_9183d90f", "תמ\"א 38"],
+      ["ov:append_jerusalem_gis_layer_1674cace_0a29cb04", "התחדשות עירונית: תוכניות בהתהוות"],
+      ["ov:append_jerusalem_gis_layer_ffa46af3_9d71e512", "התחדשות עירונית: תוכניות מאושרות"],
+      ["ov:append_jerusalem_gis_layer_d76f8e6b_7c2b9d8b", "היתרי חפירה בתוקף"],
+      ["ov:append_jerusalem_gis_layer_f256ad7c_e6b4d91d", "פרויקטים של חברת מוריה"],
+      ["ov:append_jerusalem_gis_layer_4e14a822_4bd1732f", "רשימת השימור העירונית"],
+      ["ov:append_jerusalem_gis_layer_f0d44222_bccf516a", "מתחמים לשימור"],
+      ["ov:append_jerusalem_gis_layer_3a18ba54_032abbdb", "העיר ההיסטורית"],
+      ["ov:append_jerusalem_gis_layer_f369c078_046611ef", "מונומנטים"],
+      ["ov:append_jerusalem_gis_layer_1c04523c_75958996", "רכבת קלה: קווים קיימים"],
+      ["ov:append_jerusalem_gis_layer_f9812e17_14ceb59c", "רכבת קלה: הרשת העתידית"],
+      ["ov:append_jerusalem_gis_layer_4dfd1349_e8e33e3e", "רכבת קלה: תחנות קיימות"],
+      ["ov:append_jerusalem_gis_layer_f72d8312_b1ca486c", "שבילי אופניים קיימים"],
+      ["ov:append_jerusalem_gis_layer_97df55bc_0345ee24", "שכונות"],
+      ["ov:append_jerusalem_gis_layer_fbdbb180_96ada017", "מבני ציבור"],
+      ["ov:append_jerusalem_gis_layer_a19ce678_0785bffb", "מרכזי ספורט ופנאי"],
+      ["ov:append_jerusalem_gis_layer_a48d33d3_24257e46", "גינות קהילתיות"],
+      ["ov:append_jerusalem_gis_layer_e83210e1_8b9641b1", "מקלטים ציבוריים"],
+      ["ov:append_jerusalem_gis_layer_bbea6f01_53c283d1", "עצים מיוחדים"],
+      ["ov:append_jerusalem_gis_layer_c43586e9_181641ed", "אתרי טבע עירוני"],
+      ["ov:append_jerusalem_gis_layer_c6005202_1a5cd605", "גבול העיר"]],
+    sets: [
+      { name: "מודלים תלת-ממדיים", q: "b=streets&bm=on:1", title: "מודלים של בניינים בירושלים, קומה אחרי קומה, לפי תוכניות ההיתר. מודל לפי התוכנית, לא לפי מה שנבנה" },
+      { name: "תיקי רישוי ובנייה", q: "b=streets&ov=i:parcelref_76f0e069", title: "ארכיון ההנדסה של העירייה: כל חלקה לפי מספר הרשומות. לחיצה על חלקה מציגה את התיקים שלה, עם קישור לכל תיק" },
+      { name: "תכנון", q: "b=streets&ov=i:append_jerusalem_gis_layer_ba684067_6aa74816.append_jerusalem_gis_layer_7ae3aeb0_1f30b0d2", title: "תוכנית מתאר 2000 וגבולות התב\"ע" },
+      { name: "התחדשות עירונית", q: "b=streets&ov=i:append_jerusalem_gis_layer_561eeda6_b661b377.append_jerusalem_gis_layer_d04cecf8_9183d90f.append_jerusalem_gis_layer_1674cace_0a29cb04.append_jerusalem_gis_layer_ffa46af3_9d71e512", title: "פינוי בינוי, תמ\"א 38, ותוכניות התחדשות בהתהוות ומאושרות" },
+      { name: "עבודות ופרויקטים", q: "b=streets&ov=i:append_jerusalem_gis_layer_d76f8e6b_7c2b9d8b.append_jerusalem_gis_layer_f256ad7c_e6b4d91d", title: "היתרי חפירה בתוקף ופרויקטים בהתהוות של חברת מוריה" },
+      { name: "שימור ומורשת", q: "b=streets&ov=i:append_jerusalem_gis_layer_3a18ba54_032abbdb.append_jerusalem_gis_layer_f0d44222_bccf516a.append_jerusalem_gis_layer_89f9c493_21b48a1e.append_jerusalem_gis_layer_f369c078_046611ef.append_jerusalem_gis_layer_4e14a822_4bd1732f", title: "העיר ההיסטורית, מתחמים לשימור, חומת העיר העתיקה, מונומנטים ורשימת השימור העירונית" },
+      { name: "רכבת קלה ואופניים", q: "b=streets&ov=i:append_jerusalem_gis_layer_f9812e17_14ceb59c.append_jerusalem_gis_layer_1c04523c_75958996.append_jerusalem_gis_layer_4dfd1349_e8e33e3e.append_jerusalem_gis_layer_faa041d8_f292af8e.append_jerusalem_gis_layer_f72d8312_b1ca486c", title: "קווי הרכבת הקלה והתחנות, הקיימים והעתידיים, ושבילי האופניים הקיימים" },
+      { name: "חיי השכונה", q: "b=streets&ov=i:append_jerusalem_gis_layer_fbdbb180_96ada017.append_jerusalem_gis_layer_a19ce678_0785bffb.append_jerusalem_gis_layer_a48d33d3_24257e46.append_jerusalem_gis_layer_e83210e1_8b9641b1", title: "מבני ציבור, מרכזי ספורט ופנאי, גינות קהילתיות ומקלטים ציבוריים" },
+    ],
+  },
 };
 
 let cur = "";
@@ -396,7 +444,7 @@ function layersSync() {
 }
 // the subject group (static/index.html, .ly-grp) a profile's OVER layers join
 const OV_GROUP = { ride: "hike", hike: "hike", tree: "agri", agri: "agri", hydro: "water", plan: "city", edu: "city",
-  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci", war: "war" };
+  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci", war: "war", jlm: "city" };
 // a toggle moves with what follows it up to the next toggle (its option block, notes)
 const unit = (lab) => {
   const u = [lab];
@@ -466,6 +514,15 @@ function layersDraw() {
   if (start && start.q) box.appendChild(setChip(`ברירת המחדל של ${p.name}`,
     "מחליף את מפת הרקע והשכבות בתצוגה הזאת בברירות המחדל של התחום (המפה נטענת מחדש, המקום נשמר)", start.q, "prof-def"));
   for (const s of p.sets || []) box.appendChild(setChip(s.name, s.title || "", s.q));
+  if (p.org) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip prof-set";
+    b.textContent = "כל שכבות העירייה";
+    b.title = `חיפוש בכל השכבות של ${p.org}`;
+    b.onclick = () => document.dispatchEvent(new CustomEvent("topo:search-open", { detail: { scope: "org:" + p.org } }));
+    box.appendChild(b);
+  }
   drawSets();
   layersSync();
   $("layers").dispatchEvent(new Event("change", { bubbles: true }));   // group counts (layerpanel.js)
@@ -504,11 +561,14 @@ function setChip(name, title, q, cls) {
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm"];
 function applyStart(q) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);
   for (const [k, v] of new URLSearchParams(q)) u.searchParams.set(k, v);
+  // a city's view pressed while looking elsewhere goes to the city
+  const { area, home } = PROFILES[cur] || {}, at = /[#&]map=[\d.]+\/(-?[\d.]+)\/(-?[\d.]+)/.exec(u.hash);
+  if (area && !(at && +at[2] > area[0] && +at[2] < area[2] && +at[1] > area[1] && +at[1] < area[3])) u.hash = "map=" + home;
   location.replace(u.toString());
 }
 
