@@ -6,6 +6,7 @@
 import { $, call, latestOnly, setOverlay, toast } from "./util.js";
 import { touch } from "./state.js";
 import * as buildings from "./buildings.js";
+import { light } from "./bldmodels.js";
 import { define } from "./numedit.js";
 
 const BEFORE = "waterway_line_label";
@@ -167,6 +168,7 @@ function showSun() {
     map.setPaintProperty("hillshade", "hillshade-illumination-altitude", Math.max(5, Math.min(90, s.alt)));
   }
   // 3D buildings lit from the same sun (position: radial, azimuth from north, polar from overhead)
+  if (active) light(s.az, s.alt);
   if (active) map.setLight({ anchor: "map", color: "#ffffff", intensity: 0.5, position: [1.15, s.az, Math.max(0, Math.min(90, 90 - s.alt))] });
   return s;
 }
@@ -222,10 +224,21 @@ const compute = latestOnly(async () => {
 // Footprints and heights come from the buildings mode (OSM footprints, floors from
 // OVER's gazetteer, OSM heights otherwise). Each building's shadow on flat ground
 // at its base: the footprint swept away from the sun by height / tan(altitude).
+// A building with a 3D model from its permit drawing is the model instead, floor by floor
+// (a balcony from its own bottom up), whether the models layer is on or not.
 // Drawn opaque on one canvas and shown at one opacity, so overlaps do not darken.
 function lendBuildings() {
-  buildings.borrow(active && $("sun-bld").checked ? (list) => { blds = list; drawBuildings(sunNow()); } : null);
-  if (!$("sun-bld").checked) blds = [];
+  buildings.borrow(active && $("sun-bld").checked ? lent : null);
+  if (!$("sun-bld").checked) { blds = []; $("sun-bm").hidden = true; }
+}
+function lent(list, { models = 0, noModels } = {}) {
+  blds = list;
+  const s = showSun(), n = $("sun-bm");
+  n.textContent = noModels ? "המודלים התלת-ממדיים לא נטענו, והצל לפי הגובה המשוער של הבניינים."
+    : models === 1 ? "בניין אחד כאן מוצג לפי מודל תלת-ממדי מתוכנית ההיתר, וגם הצל שלו."
+      : `${models} בניינים כאן מוצגים לפי מודל תלת-ממדי מתוכנית ההיתר, וגם הצל שלהם.`;
+  n.hidden = !noModels && !models;
+  drawBuildings(s);
 }
 const mx = (lng) => (lng + 180) / 360;
 const my = (lat) => { const r = lat * RAD; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
@@ -235,15 +248,17 @@ const myInv = (y) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD;
 let fpCache = null;
 function footprints() {
   if (fpCache && fpCache.list === blds) return fpCache;
-  const lat0 = blds[0].geometry.coordinates[0][0][1];
+  const polys = (g) => (g.type === "MultiPolygon" ? g.coordinates : [g.coordinates]);
+  const lat0 = polys(blds[0].geometry)[0][0][0][1];
   const items = [];
   for (const f of blds) {
-    const h = f.properties.h;
+    const { h, b = 0 } = f.properties;
     if (!(h > 0)) continue;
-    const ring = f.geometry.coordinates[0];
-    const a = new Float64Array(ring.length * 2);
-    ring.forEach(([x, y], i) => { a[2 * i] = mx(x); a[2 * i + 1] = my(y); });
-    items.push({ h, a });
+    for (const p of polys(f.geometry)) items.push({ h, b, rings: p.map((ring) => {
+      const a = new Float64Array(ring.length * 2 + 2);     // closed, also when the ring is not
+      ring.concat([ring[0]]).forEach(([x, y], i) => { a[2 * i] = mx(x); a[2 * i + 1] = my(y); });
+      return a;
+    }) });
   }
   return (fpCache = { list: blds, lat0, mPerUnit: 40075016 * Math.cos(lat0 * RAD), items });
 }
@@ -260,11 +275,11 @@ function drawBuildings(s) {
   // the shadow's offset per metre of length, in Mercator units (y grows southward)
   const ux = -sa / mPerUnit, uy = ca / mPerUnit;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const offs = new Float64Array(items.length * 2);
-  items.forEach(({ h, a }, k) => {
+  const offs = new Float64Array(items.length * 4);
+  items.forEach(({ h, b, rings: [a] }, k) => {
     const len = Math.min(h / tan, 1500);   // metres; a low sun casts very long shadows
-    const dx = ux * len, dy = uy * len;
-    offs[2 * k] = dx; offs[2 * k + 1] = dy;
+    const dx = ux * len, dy = uy * len, low = Math.min(b / tan, 1500);
+    offs.set([ux * low, uy * low, dx, dy], 4 * k);
     for (let i = 0; i < a.length; i += 2) {
       const x = a[i], y = a[i + 1];
       x0 = Math.min(x0, x, x + dx); x1 = Math.max(x1, x, x + dx);
@@ -281,18 +296,26 @@ function drawBuildings(s) {
   const ctx = cv.getContext("2d");
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = "rgb(22,26,62)";
-  // per building: the footprint, the footprint moved, and each wall's sweep, each filled
-  // on its own (one path with all of them would cut holes where windings differ)
-  const poly = (pts) => { ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]); ctx.closePath(); ctx.fill(); };
-  items.forEach(({ a }, k) => {
-    const dx = offs[2 * k], dy = offs[2 * k + 1], n = a.length;
-    const A = new Float64Array(n), B = new Float64Array(n);
-    for (let i = 0; i < n; i += 2) {
-      A[i] = (a[i] - x0) * scale; A[i + 1] = (a[i + 1] - y0) * scale;
-      B[i] = (a[i] + dx - x0) * scale; B[i + 1] = (a[i + 1] + dy - y0) * scale;
+  // per shape: its outline (holes left open) at its bottom and at its top, and the sweep of its walls
+  // between them. The sweeps are one path, all turned the same way, so that they add up and cut no holes.
+  const trace = (p) => { ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); ctx.closePath(); };
+  items.forEach(({ rings }, k) => {
+    const ax = offs[4 * k], ay = offs[4 * k + 1], bx = offs[4 * k + 2], by = offs[4 * k + 3];
+    const at = (dx, dy) => rings.map((a) => {
+      const o = new Float64Array(a.length);
+      for (let i = 0; i < a.length; i += 2) { o[i] = (a[i] + dx - x0) * scale; o[i + 1] = (a[i + 1] + dy - y0) * scale; }
+      return o;
+    });
+    const A = at(ax, ay), wx = (bx - ax) * scale, wy = (by - ay) * scale;
+    ctx.beginPath(); A.forEach(trace); ctx.fill("evenodd");
+    ctx.beginPath(); at(bx, by).forEach(trace); ctx.fill("evenodd");
+    ctx.beginPath();
+    for (const a of A) for (let i = 0; i + 3 < a.length; i += 2) {
+      let x = a[i], y = a[i + 1], u = a[i + 2], v = a[i + 3];
+      if ((u - x) * wy - (v - y) * wx < 0) [x, y, u, v] = [u, v, x, y];
+      ctx.moveTo(x, y); ctx.lineTo(u, v); ctx.lineTo(u + wx, v + wy); ctx.lineTo(x + wx, y + wy); ctx.closePath();
     }
-    poly(A); poly(B);
-    for (let i = 0; i + 3 < n; i += 2) poly([A[i], A[i + 1], A[i + 2], A[i + 3], B[i + 2], B[i + 3], B[i], B[i + 1]]);
+    ctx.fill();
   });
   const X1 = x0 + W / scale, Y1 = y0 + H / scale;
   const coords = [[x0 * 360 - 180, myInv(y0)], [X1 * 360 - 180, myInv(y0)], [X1 * 360 - 180, myInv(Y1)], [x0 * 360 - 180, myInv(Y1)]];

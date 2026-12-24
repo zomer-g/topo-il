@@ -42,14 +42,16 @@ async function read() {
   models.forEach(ready);
 }
 /** The models as volumes for the viewshed and line of sight (buildings.js), whether the layer is on or not:
- *  [{ id, c, tw, bb, parts: [{ poly, top }] }], top in metres above sea level. Without balconies (open, with air
- *  below) and basements (they reach under the yard and the neighbours). */
+ *  [{ id, c, tw, bb, parts: [{ poly, top }], air: [{ poly, b, top }] }], levels in metres above sea level. Balconies
+ *  (open, with air below) are apart in air, for the shadows; basements are left out (they reach under the yard
+ *  and the neighbours). */
 export async function volumes() {
   await load();
   return models.map((md) => {
     const parts = md.f.filter((f) => f.k !== "balcony" && f.k !== "basement").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), top: md.zero + f.t }));
     const all = parts.flatMap((p) => p.poly[0]), xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
-    return { id: md.id, c: md.mid, tw: md.tw, parts, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+    const air = md.f.filter((f) => f.k === "balcony").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), b: md.zero + f.b, top: md.zero + f.t }));
+    return { id: md.id, c: md.mid, tw: md.tw, parts, air, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
   }).filter((v) => v.parts.length);
 }
 function ready(md) {
@@ -128,8 +130,8 @@ function mesh(md, floor) {
   return { T: new Float32Array(T), E: new Float32Array(E) };
 }
 
-const VS = `attribute vec3 a_pos; attribute vec3 a_nrm; attribute vec3 a_col; uniform mat4 u_mvp; varying vec3 v_col;
-void main(){ float l = .62 + .38 * max(0., dot(a_nrm, normalize(vec3(-.45, -.65, .62)))); v_col = a_col * l; gl_Position = u_mvp * vec4(a_pos, 1.); }`;
+const VS = `attribute vec3 a_pos; attribute vec3 a_nrm; attribute vec3 a_col; uniform mat4 u_mvp; uniform vec3 u_sun; varying vec3 v_col;
+void main(){ float l = .62 + .38 * max(0., dot(a_nrm, u_sun)); v_col = a_col * l; gl_Position = u_mvp * vec4(a_pos, 1.); }`;
 const FS = `precision mediump float; varying vec3 v_col; uniform vec4 u_c; void main(){ gl_FragColor = u_c.a > 0. ? u_c : vec4(v_col, 1.); }`;
 function mul(a, b) {
   const o = new Array(16).fill(0);
@@ -152,6 +154,7 @@ function makeLayer() {
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
       const at = (n) => gl.getAttribLocation(pr, n), u = (n) => gl.getUniformLocation(pr, n);
       if (map.getZoom() < 14) return;
+      gl.uniform3f(u("u_sun"), ...sunDir);
       const seen = inView();
       for (const md of models) {
         if (!seen.has(md)) { md.M = null; continue; }
@@ -270,6 +273,22 @@ function extrusion() {      // the other way to draw, for the comparison in the 
     geometry: { type: "Polygon", coordinates: f.r.map((r) => [...r, r[0]].map((p) => toLL(md, p))) } }))) };
   geojson(map, "x-bm", fc, [{ id: "x-bm", type: "fill-extrusion", paint: { "fill-extrusion-color": ["get", "c"], "fill-extrusion-base": ["get", "b"], "fill-extrusion-height": ["get", "t"] } }]);
 }
+// Light and shadow draws the models whether this layer is on or not (their shadows are the models'),
+// lit from its sun; no dots, list or card then.
+const LIGHT = [-.448, -.647, .617];
+let lent = false, sunDir = LIGHT;
+export function lend(v) {
+  if (v === lent) return;
+  lent = v;
+  if (!v) sunDir = LIGHT;
+  if (v && models && !map.getLayer("x-bm-3d")) map.addLayer(layer = layer || makeLayer());
+  else if (!v && (!on || how === "x") && map.getLayer("x-bm-3d")) map.removeLayer("x-bm-3d");
+}
+/** The sun over the models while lent: azimuth and altitude in degrees. */
+export function light(az, alt) {
+  const r = Math.PI / 180, a = Math.max(0, alt) * r;
+  if (lent) sunDir = [-Math.sin(az * r) * Math.cos(a), -Math.cos(az * r) * Math.cos(a), Math.sin(a)];   // the outlines run clockwise, so the walls' normals point in
+}
 export async function show(v) {
   on = v;
   if (v) {
@@ -280,7 +299,7 @@ export async function show(v) {
     hideTwins(true);
     putBack();
   } else {
-    for (const id of ["x-bm-3d", "x-bm", DOT, REST]) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of [lent ? "" : "x-bm-3d", "x-bm", DOT, REST]) if (id && map.getLayer(id)) map.removeLayer(id);
     for (const id of ["x-bm", DOT, REST]) if (map.getSource(id)) map.removeSource(id);
     if (models) hideTwins(false);
     $("bm-card").hidden = true;

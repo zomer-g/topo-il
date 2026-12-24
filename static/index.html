@@ -739,6 +739,7 @@
       <input type="range" id="sun-t" min="300" max="1200" step="1" value="720"></label>
     <div class="actions"><button class="btn" id="sun-play">מהלך היום</button></div>
     <label class="chk"><input type="checkbox" id="sun-bld" checked> צל של בניינים (בהתקרבות לרמת רחוב)</label>
+    <p class="fine" id="sun-bm" role="status" hidden></p>
     <div class="notice" id="sun-night" hidden>השמש מתחת לאופק בשעה הזאת, ואין אור שמש ישיר. הזיזו את השעה בין הזריחה לשקיעה.</div>
     <div class="progress indet" id="sun-prog" hidden><i></i></div>
     <dl>
@@ -752,7 +753,7 @@
     <div class="legend"><span class="k"><i style="background:rgba(22,26,62,.55)"></i>צל (מוטל, או מדרון שפונה מהשמש)</span></div>
     <details class="about"><summary>על החישוב</summary>
       <p class="fine">מיקום השמש מחושב למרכז המפה, בשעון ישראל (כולל שעון קיץ). הזריחה והשקיעה הן לאופק פתוח, בלי ההרים. הצל מחושב על פני מודל הגבהים: מכל נקודה בודקים אם השטח שבינה לבין השמש מסתיר אותה. צמחייה אינה במודל.</p>
-      <p class="fine">צל הבניינים: קווי הבניינים מ-OpenStreetMap, והגובה לפי מספר הקומות בגזטיר הנכסים (3 מ' לקומה ועוד 1.5 מ'), ואם אין, לפי OSM. הצל מוטל על קרקע ישרה בגובה בסיס הבניין, כך שבמדרון הוא מקורב.</p>
+      <p class="fine">צל הבניינים: קווי הבניינים מ-OpenStreetMap, והגובה לפי מספר הקומות בגזטיר הנכסים (3 מ' לקומה ועוד 1.5 מ'), ואם אין, לפי OSM. בניין שיש לו מודל תלת-ממדי מתוכנית ההיתר מצל לפי המודל, קומה אחר קומה. הצל מוטל על קרקע ישרה בגובה בסיס הבניין, כך שבמדרון הוא מקורב.</p>
     </details>
   </section>
 

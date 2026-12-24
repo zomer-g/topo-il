@@ -12,7 +12,7 @@ import { $, geojson, emptyFC, call, latestOnly } from "./util.js";
 import { touch } from "./state.js";
 import * as card from "./parcelcard.js";
 import { decodePolygons } from "./mvt.js";
-import { volumes } from "./bldmodels.js";
+import { volumes, lend } from "./bldmodels.js";
 
 const OVER = localStorage.getItem("bld-api") || "https://www.over.org.il";
 const FLOORS_API = OVER + "/api/buildings/floors/15";
@@ -44,11 +44,13 @@ let hidden = false;
 let lender = null;
 const on = () => active || !!lender;
 
-/** Lend the buildings to another mode: cb(list of features) after each rebuild; null to stop. */
+/** Lend the buildings to another mode: cb(list of features, { models, noModels }) after each rebuild; null to
+ *  stop. h is the top above the ground in metres, b (when there) the bottom; a geometry may be a MultiPolygon.
+ *  While lent, buildings that have a model are the model, floor by floor (withShapes). */
 export function borrow(cb) {
   lender = cb || null;
   if (lender) { hideBaseBuildings(true); vis(true); paint(); refresh(); }
-  else if (!active) { vis(false); hideBaseBuildings(false); }
+  else { lend(false); if (!active) { vis(false); hideBaseBuildings(false); } else refresh(); }
 }
 
 export function init(m) {
@@ -320,6 +322,64 @@ function withModels(out, tiles) {
   return { ...out, list: fit(out.list).concat(mine), unknown: fit(out.unknown) };
 }
 
+// The same for the lent buildings (light and shadow), which are drawn and swept as shapes and not looked up
+// point by point: what is left of a building beyond a model is cut into strips a metre deep.
+function strips(poly, cut) {
+  const spans = (rings, y) => {
+    const xs = [];
+    for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, yi] = r[i], [xj, yj] = r[j];
+      if (yi > y !== yj > y) xs.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+    }
+    return xs.sort((a, b) => a - b).reduce((o, x, i) => (i % 2 ? (o[o.length - 1].push(x), o) : [...o, [x]]), []);
+  };
+  const ys = poly[0].map((p) => p[1]), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const n = Math.min(200, Math.max(1, Math.ceil((y1 - y0) * 110900))), d = (y1 - y0) / n, out = [];
+  for (let i = 0; i < n; i++) {
+    const a = y0 + i * d, b = a + d, y = a + d / 2;
+    let left = spans(poly, y);
+    for (const c of cut) for (const [u, v] of spans([c], y))
+      left = left.flatMap(([p, q]) => (v <= p || u >= q ? [[p, q]] : [[p, u], [v, q]].filter(([s, t]) => t > s)));
+    for (const [p, q] of left) if (q - p > 3e-6) out.push([[[p, a], [q, a], [q, b], [p, b], [p, a]]]);
+  }
+  return out;
+}
+const feet = new WeakMap();      // model -> Promise of the ground under each of its floors
+function footing(v) {
+  if (!feet.has(v)) {
+    const pts = [], idx = [], all = [...v.parts, ...v.air];
+    all.forEach((p, i) => { const r = p.poly[0], step = Math.max(1, Math.floor(r.length / 12)); for (let k = 0; k < r.length; k += step) { pts.push(r[k]); idx.push(i); } });
+    const p = call("elevations", { points: pts }).then((ele) => {
+      const g = new Array(all.length).fill(Infinity);
+      ele.forEach((e, j) => { if (Number.isFinite(e)) g[idx[j]] = Math.min(g[idx[j]], e); });
+      if (g.some((e) => e === Infinity)) feet.delete(v);   // the heights did not load: read again next time
+      return g;
+    });
+    p.catch(() => feet.delete(v));
+    feet.set(v, p);
+  }
+  return feet.get(v);
+}
+async function withShapes(list, bounds) {
+  if (!vols) await volumes().then((v) => { vols = v; }, () => {});
+  if (!vols) return { drawn: list, shapes: [], n: 0, noModels: true };
+  const [[w, s], [e, n]] = bounds;
+  const mine = vols.filter(({ bb }) => bb[0] < e && bb[2] > w && bb[1] < n && bb[3] > s);
+  const drawn = list.flatMap((f) => {
+    const poly = f.geometry.coordinates, a = place({ poly });
+    if (!a) return [f];
+    const rest = a.same ? [] : strips(poly, a.cut);
+    return rest.length ? [{ ...f, geometry: { type: "MultiPolygon", coordinates: rest } }] : [];
+  });
+  const shapes = [];
+  const g = await Promise.all(mine.map(footing));
+  mine.forEach((v, i) => [...v.parts, ...v.air].forEach((p, k) => {
+    const h = p.top - g[i][k], b = p.b === undefined ? 0 : Math.max(0, p.b - g[i][k]);
+    if (h > b && Number.isFinite(h)) shapes.push({ type: "Feature", properties: { h, b, model: v.id }, geometry: { type: "Polygon", coordinates: p.poly } });
+  }));
+  return { drawn, shapes, n: mine.length };
+}
+
 /** Buildings in those tiles: { list: [{ poly, c, h, ground, top }] with a known height, unknown:
  *  [{ poly, c, top: null }], noFloors } (noFloors: tiles whose floors did not load). A model is in the list as
  *  { id, c, parts: [{ poly, top }] }, and what it stands for is not; noModels: they did not load.
@@ -355,6 +415,8 @@ export async function obstacles(tiles, { cached = false } = {}) {
 const refresh = latestOnly(async () => {
   refresh.busy = true;
   try { await build(); } finally { refresh.busy = false; }
+  // tiles that came during the build, with the map idle since: nothing else would read them
+  if (tilesNew && on() && map.loaded() && map.getZoom() >= MINZ) { tilesNew = false; refresh(); }
 });
 async function build() {
   if (!on()) return;
@@ -420,10 +482,14 @@ async function build() {
     const q = (p) => tops[Math.min(tops.length - 1, Math.floor(p * tops.length))];
     range = [Math.floor(q(0.05)), Math.max(Math.ceil(q(0.95)), Math.floor(q(0.05)) + 10)];
   }
-  setFC({ type: "FeatureCollection", features: blds });
+  const own = lender && await withShapes(blds, b);
+  if (!on()) return;
+  const now = lender && own;    // lent when the build began and still
+  if (now && !now.noModels) lend(true);
+  setFC({ type: "FeatureCollection", features: now ? now.drawn : blds });
   paint();
   legend();
-  if (lender) lender(blds);
+  if (now) lender(now.drawn.concat(now.shapes), { models: now.n, noModels: now.noModels });
   const n = blds.length;
   status(n ? `${n.toLocaleString("he-IL")} בניינים, ל-${withF.toLocaleString("he-IL")} מהם יש מספר קומות מהגזטיר.` +
     (tl.length > MAX_PTILES ? " החלקות נטענו רק במרכז המפה." : "") : "אין כאן בניינים במפת הבסיס.");
