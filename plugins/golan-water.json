@@ -22,7 +22,7 @@
       "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.6, 14, 4]
     }},
     {"type": "line", "filter": ["==", ["get", "k"], "l"], "paint": {
-      "line-color": "#00897b", "line-dasharray": [2, 1.5], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.4, 14, 3]
+      "line-color": ["case", ["==", ["get", "from_id"], "C23"], "#ff6d00", "#00897b"], "line-dasharray": [2, 1.5], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.4, 14, 3]
     }},
     {"type": "circle", "filter": ["==", ["get", "k"], "f"], "minzoom": 10, "paint": {
       "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 6],
@@ -31,14 +31,15 @@
     {"type": "symbol", "filter": ["==", ["get", "k"], "r"], "minzoom": 11, "layout": {
       "text-field": ["get", "name"], "text-size": 12
     }, "paint": {"text-color": "#004d40", "text-halo-color": "#ffffff", "text-halo-width": 1.5}},
-    {"type": "symbol", "filter": ["==", ["get", "k"], "c"], "minzoom": 12, "layout": {
-      "text-field": ["coalesce", ["get", "name"], ""], "text-size": 11.5, "symbol-placement": "line", "text-offset": [0, -0.9]
+    {"type": "symbol", "filter": ["any", ["==", ["get", "k"], "c"], ["==", ["get", "from_id"], "C23"]], "minzoom": 12, "layout": {
+      "text-field": ["case", ["==", ["get", "from_id"], "C23"], "שאיבה", ["coalesce", ["get", "name"], ""]], "text-size": 11.5, "symbol-placement": "line", "text-offset": [0, -0.9]
     }, "paint": {"text-color": "#00695c", "text-halo-color": "#ffffff", "text-halo-width": 1.5}}
   ],
   "legend": [
     {"color": "#4dd0e1", "label": "מאגר", "kind": "fill"},
     {"color": "#b0bec5", "label": "מאגר שאינו בשימוש", "kind": "fill"},
     {"color": "#00897b", "label": "תעלה פעילה (מקווקו: חיבור סכמטי)", "kind": "line"},
+    {"color": "#ff6d00", "label": "שאיבה, נגד השיפוע (תעלת חמדה)", "kind": "line"},
     {"color": "#78909c", "label": "תעלה חלקית, לא פעילה או לא ידועה", "kind": "line"},
     {"color": "#ef6c00", "label": "מתקן חלוקה, הקפצה או מעבר", "kind": "circle"}
   ],

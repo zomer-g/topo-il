@@ -13,7 +13,7 @@ const KM2 = (v) => v < 0.1
   ? Math.round(v * 1000).toLocaleString("he-IL") + " דונם"
   : v.toLocaleString("he-IL", { maximumFractionDigits: v < 1 ? 2 : v < 10 ? 1 : 0 }) + ' קמ"ר';
 const LAYERS = ["x-dr-basins", "x-dr-catch", "x-dr-divides", "x-dr-streams", "x-dr-catch-line", "x-dr-path", "x-dr-draw-fill", "x-dr-draw-line", "x-dr-draw-pt",
-  "x-dr-gw-res", "x-dr-gw-edge", "x-dr-gw-line", "x-dr-gw-lbl"];
+  "x-dr-gw-res", "x-dr-gw-edge", "x-dr-gw-line", "x-dr-gw-pump0", "x-dr-gw-pump", "x-dr-gw-lbl", "x-dr-gw-plbl"];
 
 let map, active = false, area = "view", grid = null, net = null, lastCatch = null;
 let draw = null;           // { kind: "rect"|"poly", pts: [[lng,lat],...] } while drawing
@@ -185,13 +185,23 @@ function drawGw() {
   map.addSource("x-dr-gw", { type: "geojson", data: { ...gw, features: gw.features.filter((f) => f.properties.k !== "f") },
     attribution: "תעלות ומאגרים בגולן: רשות הטבע והגנים" });
   const live = ["any", ["in", ["get", "u"], ["literal", ["route", "cross"]]], ["==", ["get", "k"], "l"], ["==", ["get", "st"], 1]];
-  const area = ["==", ["get", "k"], "r"], line = ["!=", ["get", "k"], "r"];
+  const area = ["==", ["get", "k"], "r"], line = ["all", ["!=", ["get", "k"], "r"], ["!=", ["get", "from_id"], "C23"]];
   const add = (l) => map.addLayer({ source: "x-dr-gw", ...l }, before());
   add({ id: "x-dr-gw-res", type: "fill", filter: area, paint: { "fill-color": ["case", live, "#4dd0e1", "#b0bec5"], "fill-opacity": 0.75 } });
   add({ id: "x-dr-gw-edge", type: "line", filter: area, paint: { "line-color": ["case", live, "#00695c", "#78909c"], "line-width": 1.4 } });
   add({ id: "x-dr-gw-line", type: "line", filter: line, layout: { "line-join": "round", "line-cap": "butt" },
     paint: { "line-color": ["case", live, "#00897b", "#78909c"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.6, 14, 4],
              "line-dasharray": ["case", ["==", ["get", "k"], "l"], ["literal", [2, 1.5]], ["literal", [1, 0]]] } });
+  // the link of the Hamda canal: its water is pumped, uphill
+  const pump = ["==", ["get", "from_id"], "C23"];
+  add({ id: "x-dr-gw-pump0", type: "line", filter: pump, paint: { "line-color": "#ffffff",
+    "line-width": ["interpolate", ["linear"], ["zoom"], 9, 4.6, 14, 8] } });
+  add({ id: "x-dr-gw-pump", type: "line", filter: pump, paint: { "line-color": "#ff6d00", "line-dasharray": [2, 1],
+    "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2.4, 14, 5] } });
+  map.addLayer({ source: "x-dr-gw", id: "x-dr-gw-plbl", type: "symbol", minzoom: 10.5, filter: pump,
+    layout: { "text-field": "שאיבה", "text-font": ["Noto Sans Regular"], "text-size": 13, "symbol-placement": "line-center",
+              "text-offset": [0, -1], "text-allow-overlap": true },
+    paint: { "text-color": "#a33c00", "text-halo-color": "#ffffff", "text-halo-width": 1.8 } });
   map.addLayer({ source: "x-dr-gw", id: "x-dr-gw-lbl", type: "symbol", minzoom: 11.5, filter: area,
     layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12 },
     paint: { "text-color": "#004d40", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
@@ -331,7 +341,9 @@ function showLayers() {
   vis("x-dr-basins", $("dr-l-basins").checked);
   vis("x-dr-divides", $("dr-l-divides").checked);
   for (const id of ["x-dr-catch", "x-dr-catch-line", "x-dr-path", "x-dr-draw-fill", "x-dr-draw-line", "x-dr-draw-pt"]) vis(id, true);
-  for (const id of ["x-dr-gw-res", "x-dr-gw-edge", "x-dr-gw-line", "x-dr-gw-lbl"]) vis(id, !!(grid && grid.fix));
+  for (const id of ["x-dr-gw-res", "x-dr-gw-edge", "x-dr-gw-line", "x-dr-gw-pump0", "x-dr-gw-pump", "x-dr-gw-lbl", "x-dr-gw-plbl"]) vis(id, !!(grid && grid.fix));
+  // above the longest flow path, which would hide that the water goes uphill there
+  for (const id of ["x-dr-gw-pump0", "x-dr-gw-pump"]) if (map.getLayer(id)) map.moveLayer(id, before());
   if (outletMarker && lastCatch) outletMarker.addTo(map);
 }
 
