@@ -20,7 +20,7 @@ PREFIX = "model-requests/"
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KINDS = {"public": "מבנה ציבור", "flats": "בניין מגורים", "house": "בית פרטי", "other": "אחר"}
 STATUS = {"new": "ממתינה", "approved": "אושרה", "done": "המודל במפה", "rejected": "לא אושרה"}
-PER_MONTH, MAX_OPEN, KEEP_DAYS, SAME_M, NOTE_MAX, ALSO_MAX, IP_DAY = 3, 100, 90, 15, 300, 200, 6
+PER_DAY, MAX_OPEN, KEEP_DAYS, SAME_M, NOTE_MAX, ALSO_MAX, IP_DAY = 10, 100, 90, 15, 300, 200, 20
 BOX = (35.08, 31.70, 35.28, 31.89)          # a quick look, then the city boundary (in_city)
 OVER = os.environ.get("OVER_API", "https://www.over.org.il/api").rstrip("/")
 DAY = 86400
@@ -208,7 +208,7 @@ def anon(token):
     return "anon:" + hashlib.sha256(token.encode()).hexdigest()[:32] if re.fullmatch(r"[A-Za-z0-9_-]{32}", token or "", re.ASCII) else None
 
 
-def _rate(key, n=10, per=3600):
+def _rate(key, n=30, per=3600):
     now = time.time()
     with _lock:
         if len(_hits) > 5000:
@@ -217,7 +217,7 @@ def _rate(key, n=10, per=3600):
         while q and now - q[0] > per:
             q.popleft()
         if len(q) >= n:
-            raise Refused("יותר מדי פניות בשעה האחרונה. נסו שוב מאוחר יותר.", 429)
+            raise Refused("יותר מדי פניות. נסו שוב מאוחר יותר.", 429)
         q.append(now)
 
 
@@ -280,8 +280,8 @@ def create(email, ip, d):
                     r = dict(r, also=r["also"] + [{"email": email, "t": int(now)}])
                     _put(r)
                 return public(r, email), True
-        if sum(r["email"] == email and now - r["t"] < 30 * DAY for r in _items.values()) >= PER_MONTH:
-            raise Refused(f"אפשר לבקש עד {PER_MONTH} בניינים ב-30 יום.", 429)
+        if sum(r["email"] == email and now - r["t"] < DAY for r in _items.values()) >= PER_DAY:
+            raise Refused(f"אפשר לבקש עד {PER_DAY} בניינים ביממה.", 429)
         if sum(r["st"] == "new" for r in _items.values()) >= MAX_OPEN:
             raise Refused("יש כרגע יותר מדי בקשות שממתינות. נסו שוב בעוד כמה ימים.", 429)
         _rate("new:" + ip, IP_DAY, DAY)          # a cookie is easy to drop, so new requests are counted by address too

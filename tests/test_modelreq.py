@@ -125,14 +125,16 @@ class Rules(Base):
         self.assertEqual([f for f in os.listdir(self.dir) if f != "gen"], [])
 
     def test_quotas(self):
-        for k in range(3):
+        for k in range(mr.PER_DAY):
             mr.create("a@x.com", "1", req(k))
-        self.refused(429, mr.create, "a@x.com", "1", req(4))
-        for k in range(6):
+        self.refused(429, mr.create, "a@x.com", "1", req(12))
+        with mock.patch.object(mr.time, "time", return_value=mr.time.time() + mr.DAY + 60):      # a day later there is room again
+            mr.create("a@x.com", "2", req(12))
+        for k in range(19):          # with the eleven above, thirty in the hour
             mr._rate("ip:1")
-        self.refused(429, mr.create, "z@x.com", "1", req(5))
+        self.refused(429, mr.create, "z@x.com", "1", req(13))
         with mock.patch.object(mr, "MAX_OPEN", 3):
-            self.refused(429, mr.create, "n@x.com", "9", req(6))
+            self.refused(429, mr.create, "n@x.com", "9", req(14))
 
     def test_failed_save_is_not_a_success(self):
         with mock.patch.object(mr, "open", side_effect=OSError, create=True), mock.patch.object(mr, "modelled", return_value=None):
@@ -212,9 +214,9 @@ class Api(Base):
         for h in ({}, {"Cookie": "omap_mr=" + "x" * 32}, {"Cookie": "omap_mr=short"}):
             self.assertEqual(c.post(f"/api/models/requests/{i}/cancel", json={}, headers=h).status_code, 404)
         self.assertEqual(c.get("/api/admin/models").status_code, 401)        # the admin side stays closed
-        for n in range(1, 6):                                                # new cookies do not lift the address's limit
+        for n in range(1, 20):                                               # new cookies do not lift the address's limit
             self.assertEqual(c.post("/api/models/requests", json=req(n)).status_code, 200)
-        self.assertEqual(c.post("/api/models/requests", json=req(7)).status_code, 429)
+        self.assertEqual(c.post("/api/models/requests", json=req(21)).status_code, 429)
         self.assertEqual(c.post(f"/api/models/requests/{i}/cancel", json={}, headers=me).status_code, 200)
         self.assertTrue(c.get("/models/request?at=35.212200,31.774170").headers["location"].startswith("/?explore="))
 
