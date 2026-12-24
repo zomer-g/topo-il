@@ -179,22 +179,25 @@ async function lineOfSight(a, b, hA, hB, blds) {
   // with buildings, the surface: the roof wherever the line passes over a footprint
   // (a building whose height is not known, top null, is only counted)
   let ele = land, isBld = null, at = null, nOver = 0, nUnknown = 0;
+  const over = new Set();                  // models the line passes over (each is several parts)
   if (blds) {
     ele = land.slice(); isBld = new Array(land.length).fill(false);
     at = { a: buildingAt(a[0], a[1], blds), b: buildingAt(b[0], b[1], blds) };
+    const ownA = ownBuilding(a[0], a[1], land[0] + hA, blds), ownB = ownBuilding(b[0], b[1], land[land.length - 1] + hB, blds);
     for (const bd of blds) {
-      if (inPoly(a[0], a[1], bd.poly) || inPoly(b[0], b[1], bd.poly)) continue;   // the building an end stands in
+      if (ownA(bd) || ownB(bd)) continue;   // the building an end stands in
       const cr = crossings(a, b, bd.poly);
-      if (cr.length) bd.top == null ? nUnknown++ : nOver++;
+      if (cr.length) bd.id ? over.add(bd.id) : bd.top == null ? nUnknown++ : nOver++;
       if (bd.top == null) continue;
       for (const [t0, t1] of cr) {
         const last = pts.length - 1;
         let i0 = Math.ceil(t0 * last), i1 = Math.floor(t1 * last);
         if (i0 > i1) i0 = i1 = Math.round((t0 + t1) / 2 * last);   // thinner than a step: still blocks
         for (let i = Math.max(1, i0); i <= Math.min(last - 1, i1); i++)
-          if (!(ele[i] >= bd.top)) { ele[i] = bd.top; isBld[i] = true; }
+          if (!(ele[i] >= bd.top) && !inCut(pts[i][0], pts[i][1], bd)) { ele[i] = bd.top; isBld[i] = true; }
       }
     }
+    nOver += over.size;
   }
   const n = pts.length, D = dist[n - 1];
   const curv = d => d * d / (2 * EARTH) * (1 - REFRACTION);
@@ -216,10 +219,12 @@ async function lineOfSight(a, b, hA, hB, blds) {
   }
   // the sight line itself, drawn over the terrain profile (with curvature added back)
   const line = dist.map(d => eyeA + sB * d + curv(d));
-  return { pts, dist, ele, land, isBld, seen, line, blocked, visible: blocked < 0, distance: D, eyeA, tgtB, groundA: ele[0], groundB: ele[n - 1], at, nOver, nUnknown };
+  return { pts, dist, ele, land, isBld, seen, line, blocked, visible: blocked < 0, distance: D, eyeA, tgtB, groundA: ele[0], groundB: ele[n - 1], at, nOver, nUnknown, nModels: over.size };
 }
 
 // ---------- buildings: footprints with a roof height ({ poly: [outer, hole...], top }) ----------
+// A model made from drawings comes as several parts (its floors) with one `id`; `cut` on an ordinary
+// building: outlines of models that reach into it, where it does not count.
 function inPoly(x, y, poly) {
   let inside = false;
   for (const ring of poly) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -231,8 +236,16 @@ function inPoly(x, y, poly) {
 // the highest building with a known roof that a point stands in, or null
 function buildingAt(x, y, blds) {
   let best = null;
-  for (const b of blds) if (b.top != null && (!best || b.top > best.top) && inPoly(x, y, b.poly)) best = b;
-  return best && { top: best.top };
+  for (const b of blds) if (b.top != null && (!best || b.top > best.top) && inPoly(x, y, b.poly) && !inCut(x, y, b)) best = b;
+  return best && { top: best.top, model: !!best.id };
+}
+const inCut = (x, y, b) => !!b.cut && b.cut.some((r) => inPoly(x, y, [r]));
+// Which buildings do not block a point because it stands in them. A model does block from its own
+// roof: its floors are known one by one, so a higher part of it, or the roof's edge, hides as it does there.
+function ownBuilding(x, y, eye, blds) {
+  const top = new Map();
+  for (const b of blds) if (b.id && inPoly(x, y, b.poly)) top.set(b.id, Math.max(b.top, top.get(b.id) ?? -Infinity));
+  return (b) => (b.id ? top.get(b.id) > eye : inPoly(x, y, b.poly) && !inCut(x, y, b));
 }
 // the stretches of the segment a-b inside a polygon, as [from, to] fractions of its length
 function crossings(a, b, poly) {
@@ -251,7 +264,8 @@ function crossings(a, b, poly) {
 }
 // raise a grid's cells to the roofs of the buildings over them (cell centres, even-odd)
 function rasterRoofs(g, z, blds) {
-  for (const { poly, top } of blds) {
+  for (const b of blds) {
+    const { poly, top } = b;
     const rings = poly.map((r) => r.map(([lng, lat]) => { const p = lngLatToPx(lng, lat, z); return [p[0] - g.x0 - 0.5, p[1] - g.y0 - 0.5]; }));
     let y0 = Infinity, y1 = -Infinity;
     for (const [, y] of rings[0]) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
@@ -265,7 +279,7 @@ function rasterRoofs(g, z, blds) {
       for (let k = 0; k + 1 < xs.length; k += 2)
         for (let x = Math.max(0, Math.ceil(xs[k])), e = Math.min(g.W - 1, Math.floor(xs[k + 1])); x <= e; x++) {
           const i = y * g.W + x;
-          if (!(g.data[i] >= top)) g.data[i] = top;
+          if (!(g.data[i] >= top) && !(b.cut && inCut(...pxToLngLat(g.x0 + x + 0.5, g.y0 + y + 0.5, z), b))) g.data[i] = top;
         }
     }
   }
@@ -353,8 +367,8 @@ async function viewshedBuildings({ lng, lat, obsH, tgtH, radius, fast, blds, nea
   let ground = bilinear(dem, ox * f, oy * f);
   if (Number.isNaN(ground)) ground = 0;
   // the building the point stands in does not block it
-  rasterRoofs(g, zn, blds.filter((b) => !inPoly(lng, lat, b.poly)));
-  const eye = ground + obsH;
+  const eye = ground + obsH, own = ownBuilding(lng, lat, eye, blds);
+  rasterRoofs(g, zn, blds.filter((b) => !own(b)));
   const vis = new Uint8Array(S * S);
   castViewshed(g, ox - 0.5, oy - 0.5, R, eye, tgtH, mpp, vis);
   const a = await paintVis(vis, g, zn, mpp);

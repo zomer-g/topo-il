@@ -29,14 +29,28 @@ function inView() {
 }
 const toLL = (md, [x, y]) => [md.at[0] + x / (111320 * Math.cos((md.at[1] * Math.PI) / 180)), md.at[1] + y / M_LAT];
 
-async function load() {
-  if (models) return;
-  models = (await (await fetch("/api/building-models")).json()).m;
+let loading = null;
+const load = () => (loading = loading || read().catch((e) => { loading = null; throw e; }));
+async function read() {
+  const r0 = await fetch("/api/building-models");
+  if (!r0.ok) throw new Error("models " + r0.status);
+  models = (await r0.json()).m;
   if (draft) {
     const r = await fetch(`/api/admin/models/${encodeURIComponent(draft)}/work`).then((q) => (q.ok ? q.json() : null)).catch(() => null);
     if (r && r.model) { models = models.filter((m) => m.id !== r.model.id); models.push(r.model); }
   }
   models.forEach(ready);
+}
+/** The models as volumes for the viewshed and line of sight (buildings.js), whether the layer is on or not:
+ *  [{ id, c, tw, bb, parts: [{ poly, top }] }], top in metres above sea level. Without balconies (open, with air
+ *  below) and basements (they reach under the yard and the neighbours). */
+export async function volumes() {
+  await load();
+  return models.map((md) => {
+    const parts = md.f.filter((f) => f.k !== "balcony" && f.k !== "basement").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), top: md.zero + f.t }));
+    const all = parts.flatMap((p) => p.poly[0]), xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+    return { id: md.id, c: md.mid, tw: md.tw, parts, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+  }).filter((v) => v.parts.length);
 }
 function ready(md) {
   md.main = md.f.filter((f) => f.k !== "balcony");

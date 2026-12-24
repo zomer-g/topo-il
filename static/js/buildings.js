@@ -12,6 +12,7 @@ import { $, geojson, emptyFC, call, latestOnly } from "./util.js";
 import { touch } from "./state.js";
 import * as card from "./parcelcard.js";
 import { decodePolygons } from "./mvt.js";
+import { volumes } from "./bldmodels.js";
 
 const OVER = localStorage.getItem("bld-api") || "https://www.over.org.il";
 const FLOORS_API = OVER + "/api/buildings/floors/15";
@@ -281,10 +282,51 @@ export function tilesNear(points, m) {
   return [...out];
 }
 
+// ---------- models made from permit drawings come before all that ----------
+// Inside a model's outline only the model counts, floor by floor. A base-map building that the
+// model covers for the most part is the same building and is dropped; one that reaches well
+// beyond it (a model of one wing, a neighbour touched by a metre or two) stays outside it only.
+const SAME = 0.5;                // share of the footprint under the model
+let vols = null;                 // the models' volumes, once read
+const against = new WeakMap();   // building -> its place against the models
+function share(poly, v) {        // of the polygon's area, by a grid of points
+  const xs = poly[0].map((p) => p[0]), ys = poly[0].map((p) => p[1]), N = 24;
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), dx = (Math.max(...xs) - x0) / N, dy = (Math.max(...ys) - y0) / N;
+  let all = 0, in_ = 0;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const x = x0 + (i + .5) * dx, y = y0 + (j + .5) * dy;
+    if (!inRing(x, y, poly[0]) || poly.slice(1).some((h) => inRing(x, y, h))) continue;
+    all++;
+    if (v.some((o) => inRing(x, y, o))) in_++;
+  }
+  return all ? in_ / all : 0;
+}
+/** null: no model here; { same: true }: the model stands for it; { cut }: outlines it does not count in. */
+function place(b) {
+  if (!against.has(b)) {
+    let x0 = 180, y0 = 90, x1 = -180, y1 = -90;
+    for (const [x, y] of b.poly[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const cut = vols.filter((v) => v.bb[0] < x1 && v.bb[2] > x0 && v.bb[1] < y1 && v.bb[3] > y0).flatMap((v) => v.parts.map((p) => p.poly[0]));
+    const s = cut.length ? share(b.poly, cut) : 0;
+    against.set(b, s >= SAME ? { same: true } : s > 0 ? { cut } : null);
+  }
+  return against.get(b);
+}
+function withModels(out, tiles) {
+  const fit = (list) => list.flatMap((b) => { const a = place(b); return !a ? [b] : a.same ? [] : [{ ...b, cut: a.cut }]; });
+  // by its whole extent, not its middle: a large one may reach into these tiles from the next
+  const box = tiles.map((k) => { const [x, y] = k.split("/").map(Number); return [tile2lng(x, PZ), tile2lat(y + 1, PZ), tile2lng(x + 1, PZ), tile2lat(y, PZ)]; });
+  const mine = vols.filter(({ bb }) => box.some((t) => bb[0] < t[2] && bb[2] > t[0] && bb[1] < t[3] && bb[3] > t[1]));
+  return { ...out, list: fit(out.list).concat(mine), unknown: fit(out.unknown) };
+}
+
 /** Buildings in those tiles: { list: [{ poly, c, h, ground, top }] with a known height, unknown:
- *  [{ poly, c, top: null }], noFloors } (noFloors: tiles whose floors did not load). With cached: true, null unless all are here already. */
+ *  [{ poly, c, top: null }], noFloors } (noFloors: tiles whose floors did not load). A model is in the list as
+ *  { id, c, parts: [{ poly, top }] }, and what it stands for is not; noModels: they did not load.
+ *  With cached: true, null unless all are here already. */
 export async function obstacles(tiles, { cached = false } = {}) {
-  if (cached && tiles.some((k) => !(obsTiles.get(k) || {}).v)) return null;
+  if (cached && (!vols || tiles.some((k) => !(obsTiles.get(k) || {}).v))) return null;
+  const models = vols ? null : volumes().then((v) => { vols = v; }, () => {});
   const queue = tiles.slice(), got = [];
   let failed = null;
   const next = async () => {
@@ -305,7 +347,8 @@ export async function obstacles(tiles, { cached = false } = {}) {
   while (obsTiles.size > 80) obsTiles.delete(obsTiles.keys().next().value);
   const out = { list: [], unknown: [], noFloors: 0 };
   for (const t of got) { for (const b of t.list) out.list.push(b); for (const b of t.unknown) out.unknown.push(b); out.noFloors += t.noFloors ? 1 : 0; }
-  return out;
+  await models;
+  return vols ? withModels(out, tiles) : { ...out, noModels: true };
 }
 
 // ---------- build the layer ----------

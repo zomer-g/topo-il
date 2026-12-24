@@ -122,12 +122,16 @@ async function loadBld(t, tiles, fast) {
   catch (e) { return { failed: true }; }
   finally { clearTimeout(slow); }
 }
+// for the worker: a model goes as its floors, each with its own roof
+const flat = (list) => list.flatMap((b) => (b.parts ? b.parts.map((p) => ({ ...p, id: b.id })) : [{ poly: b.poly, top: b.top, cut: b.cut }]));
+const modelsLine = (n, all) => (n ? ` ${all === 1 ? "הוא" : n === 1 ? "אחד מהם" : `${n0(n)} מהם`} לפי מודל תלת ממדי מתוכנית ההיתר.` : "");
+const noModelsLine = (b) => (b.noModels ? "<br>המודלים התלת ממדיים לא נטענו, ולכן החישוב לפי הגובה המשוער בלבד. נסו שוב בעוד רגע." : "");
 // "the point is on a building": heights stay from the ground; a button lifts to the roof
 function roofLine(at, ground, input, label, add) {
   if (!at) return "";
   const h = at.top - ground, v = (Math.ceil((h + add) * 10) / 10).toFixed(1);
   const there = Math.abs(num(input) - v) < 0.05;
-  return `<br>${label} על בניין בגובה כ-<b>${fmt.m(h)}</b>, ` + (there ? "והגובה מכוון לגג שלו." : "והגובה נמדד מהקרקע. " +
+  return `<br>${label} על בניין בגובה כ-<b>${fmt.m(h)}</b>${at.model ? " (לפי המודל התלת ממדי)" : ""}, ` + (there ? "והגובה מכוון לגג שלו." : "והגובה נמדד מהקרקע. " +
     `<button type="button" class="btn ghost" data-roof="${input}" data-h="${v}">מעבר לגג</button>`);
 }
 function setHeight(id, v) {
@@ -162,7 +166,7 @@ const run = latestOnly(async (fast) => {
   // to: an object h1 tall at the point, watchers h2 tall around it (at least a person).
   const args = { lng: obs.lng, lat: obs.lat, radius: num("vs-r") * 1000, fast,
                  obsH: h1, tgtH: dir === "to" ? Math.max(h2, 1.7) : h2 };
-  if (bld && bld.list) { args.blds = bld.list.map(({ poly, top }) => ({ poly, top })); args.nearM = NEAR_M; }
+  if (bld && bld.list) { args.blds = flat(bld.list); args.nearM = NEAR_M; }
   const t0 = performance.now();
   const r = await call("viewshed", args);
   if (obs !== mine && !obs) return;   // cleared while computing
@@ -184,10 +188,10 @@ const run = latestOnly(async (fast) => {
     `<br><small>רזולוציה ${Math.round(r.cellM)} מ'${r.farM ? ` קרוב, ${Math.round(r.farM)} מ' רחוק` : ""} · ${Math.round(performance.now() - t0)} מ"ש${fast ? " · תצוגה מהירה" : ""}</small>`;
   setNote("viewshed", !useB ? "" : !bld ? "בזמן הגרירה: לפי הקרקע בלבד. הבניינים ייכנסו לחישוב כשתעזבו את הסמן."
     : bld.failed ? FAILED
-    : (bld.list.length ? `${n0(bld.list.length)} בניינים עד ${fmt.km(bld.near)} מהנקודה נכללו בחישוב.` : `אין בניינים עם גובה ידוע עד ${fmt.km(bld.near)} מהנקודה.`) +
+    : (bld.list.length ? `${n0(bld.list.length)} בניינים עד ${fmt.km(bld.near)} מהנקודה נכללו בחישוב.` + modelsLine(bld.list.filter((b) => b.parts).length, bld.list.length) : `אין בניינים עם גובה ידוע עד ${fmt.km(bld.near)} מהנקודה.`) +
       (num("vs-r") * 1000 > bld.near ? " מעבר לזה רק הקרקע חוסמת." : "") +
       (bld.unknown.length ? `<br>ל-${n0(bld.unknown.length)} בניינים נוספים אין גובה ידוע, והם <b>לא</b> בחישוב.` : "") +
-      noFloorsLine(bld) + roofLine(r.at, r.ground, "vs-obs", "הנקודה", dir === "to" ? 0 : 1.7));
+      noFloorsLine(bld) + noModelsLine(bld) + roofLine(r.at, r.ground, "vs-obs", "הנקודה", dir === "to" ? 0 : 1.7));
 });
 
 // ---------- line of sight ----------
@@ -224,7 +228,7 @@ const runLos = latestOnly(async (fast) => {
         const x = (b.c[0] - ax) * kx, y = (b.c[1] - ay) * M_LAT, t = len ? (x * vx + y * vy) / len : 0;
         return Math.abs(len ? (x * vy - y * vx) / len : x) < 300 && t > -300 && t < len + 300 && Math.min(t, len - t) <= LINE_M;
       };
-      args.blds = [...bld.list, ...bld.unknown].filter(close).map(({ poly, top }) => ({ poly, top }));
+      args.blds = flat([...bld.list, ...bld.unknown].filter(close));
     }
   }
   const r = await call("los", args);
@@ -252,10 +256,10 @@ const runLos = latestOnly(async (fast) => {
     : `אין קו ראייה. הקו נחסם${r.isBld ? (r.isBld[r.blocked] ? " על ידי בניין" : " על ידי הקרקע") : ""} במרחק ${fmt.km(r.dist[r.blocked])} מנקודה א, בגובה ${fmt.m(r.ele[r.blocked])}`;
   setNote("los", !useB ? "" : !bld ? "בזמן הגרירה: לפי הקרקע בלבד. הבניינים ייכנסו לחישוב כשתעזבו את הסמן."
     : bld.failed ? FAILED
-    : `הקו עובר מעל ${n0(r.nOver)} בניינים עם גובה ידוע, והם נכללו בחישוב.` +
-      (r.nUnknown ? ` ל-${n0(r.nUnknown)} נוספים אין גובה ידוע, והם <b>לא</b> בחישוב.` : "") +
+    : (r.nOver === 1 ? "הקו עובר מעל בניין אחד עם גובה ידוע, והוא נכלל בחישוב." : `הקו עובר מעל ${n0(r.nOver)} בניינים עם גובה ידוע, והם נכללו בחישוב.`) + modelsLine(r.nModels, r.nOver) +
+      (r.nUnknown === 1 ? " לעוד בניין אחד אין גובה ידוע, והוא <b>לא</b> בחישוב." : r.nUnknown ? ` ל-${n0(r.nUnknown)} נוספים אין גובה ידוע, והם <b>לא</b> בחישוב.` : "") +
       (len > 2 * LINE_M ? `<br>בניינים נבדקו עד ${fmt.km(LINE_M)} מכל קצה. באמצע הקו רק הקרקע חוסמת.` : "") +
-      noFloorsLine(bld) + roofLine(r.at.a, r.groundA, "los-ha", "נקודה א", 1.7) + roofLine(r.at.b, r.groundB, "los-hb", "נקודה ב", 1.7));
+      noFloorsLine(bld) + noModelsLine(bld) + roofLine(r.at.a, r.groundA, "los-ha", "נקודה א", 1.7) + roofLine(r.at.b, r.groundB, "los-hb", "נקודה ב", 1.7));
   profileLos();
 });
 
