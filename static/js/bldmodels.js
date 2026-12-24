@@ -216,15 +216,16 @@ function pick(pt) {
 // filter that hides the twin takes its neighbours too: they are put back from the tile (x-bm-rest).
 const HIDE = ["building-3d", "x-bld"], kept = {};
 const REST = "x-bm-rest";
+const twins = (md) => [md.tw, ...(md.tx || [])].filter(Boolean);     // tx: more buildings of the base map that the model covers
 const inRing = ([x, y], g) => { let s = false; for (let i = 0, j = g.length - 1; i < g.length; j = i++) if ((g[i][1] > y) !== (g[j][1] > y) && x < ((g[j][0] - g[i][0]) * (y - g[i][1])) / (g[j][1] - g[i][1]) + g[i][0]) s = !s; return s; };
 const done = new Map();       // z14 tile -> its features, once read
 async function neighbours(near) {
   const n = 2 ** 14, N = 4096 * n, tiles = new Map();
   const px = ([lng, lat]) => [((lng + 180) / 360) * N, ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * N];
   const ll = ([x, y]) => [(x / N) * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * 180) / Math.PI];
-  const key = (p) => p.map((v) => Math.floor(v / 4096)).join("/"), want = new Set([...near].filter((q) => q.tw).map((q) => key(px(q.tw))).filter((k) => !done.has(k)));
+  const key = (p) => p.map((v) => Math.floor(v / 4096)).join("/"), want = new Set([...near].flatMap(twins).map((q) => key(px(q))).filter((k) => !done.has(k)));
   if (!want.size) return false;
-  for (const md of models.filter((q) => q.tw)) { const p = px(md.tw), k = key(p); if (want.has(k)) tiles.set(k, [...(tiles.get(k) || []), p]); }
+  for (const t of models.flatMap(twins)) { const p = px(t), k = key(p); if (want.has(k)) tiles.set(k, [...(tiles.get(k) || []), p]); }
   const url = map.getSource("openmaptiles").tiles[0];
   await Promise.all([...tiles].map(async ([k, pts]) => {
     const [x, y] = k.split("/").map(Number), feats = [], r = await fetch(url.replace("{z}", 14).replace("{x}", x).replace("{y}", y)).catch(() => null);
@@ -258,7 +259,7 @@ function hideTwins(hide) {
   for (const id of HIDE) if (map.getLayer(id)) {
     if (hide && !(id in kept)) {
       kept[id] = map.getFilter(id) || null;
-      const away = [">", ["distance", { type: "MultiPoint", coordinates: models.filter((md) => md.tw).map((md) => md.tw) }], 0];
+      const away = [">", ["distance", { type: "MultiPoint", coordinates: models.flatMap(twins) }], 0];
       map.setFilter(id, kept[id] ? ["all", kept[id], away] : away);
     } else if (!hide && id in kept) { map.setFilter(id, kept[id]); delete kept[id]; }
   }
