@@ -1372,6 +1372,10 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 .bm-card table{width:100%;border-spacing:0 3px}
 .bm-card td:first-child{color:var(--muted);white-space:nowrap;padding-inline-end:10px;vertical-align:top}
 .bm-card table a{color:var(--accent)}
+.bm-dl{margin:8px 0}
+.bm-dl .btn{min-height:32px;padding:3px 12px;font-size:13px}
+.bm-dl .fine{margin:5px 0 0}
+@media (max-width:760px){.bm-dl .btn{min-height:44px}}
 /* asking for a building model (modelreq.js) */
 #mr-open[hidden],#pf-more[hidden]{display:none}
 .mr-box{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13.5px}

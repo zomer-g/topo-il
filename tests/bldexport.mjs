@@ -1,0 +1,28 @@
+// node tests/bldexport.mjs : every live model as GLB, STL and GeoJSON; solids closed, volumes right, files well formed
+import fs from "fs";
+import { glb, stl, geojson, solids } from "../static/js/bldexport.js";
+const src = fs.readFileSync("static/js/bldmodels.js", "utf8"), a = src.indexOf("const cross ="), b = src.indexOf("function mesh(");
+const { ears, joined } = new Function(src.slice(a, b) + ";return {ears,joined}")(), tri = (r) => ears(joined(r));
+const A = (r) => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+let n = 0, open = 0, vol = 0, bad = 0, max = 0;
+for (const m of JSON.parse(fs.readFileSync("static/data/building-models.json", "utf8")).m) {
+  solids(m, tri).forEach((s, i) => {
+    n++;
+    const f = m.f[i], want = (A(f.r[0]) - f.r.slice(1).reduce((x, h) => x + A(h), 0)) * (f.t - f.b), E = new Map();
+    let v = 0;
+    for (const [p, q, r] of s.tris) {
+      v += (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6;
+      for (const [x, y] of [[p, q], [q, r], [r, p]]) { const k = x + "|" + y, o = y + "|" + x; if (E.get(o)) E.set(o, E.get(o) - 1); else E.set(k, (E.get(k) || 0) + 1); }
+    }
+    if ([...E.values()].some(Boolean)) open++;
+    if (Math.abs(v - want) > .01 * Math.abs(want) + 1) { vol++; if (vol < 6) console.log("volume", m.id, i, f.k, want.toFixed(1), v.toFixed(1)); }
+  });
+  const col = { upper: [.9, .8, .7] }, g = glb(m, tri, col, "x"), d = new DataView(g), t = stl(m, tri), j = JSON.parse(geojson(m, "x"));
+  const L = d.getUint32(12, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(g, 20, L)));
+  max = Math.max(max, g.byteLength, t.byteLength);
+  if (d.getUint32(0, true) !== 0x46546c67 || d.getUint32(8, true) !== g.byteLength || J.buffers[0].byteLength !== g.byteLength - 28 - L || J.accessors.some((x) => (x.min || []).some((v) => !isFinite(v)))) { bad++; console.log("glb", m.id); }
+  if (t.byteLength !== 84 + 50 * new DataView(t).getUint32(80, true)) { bad++; console.log("stl", m.id); }
+  if (j.features.length !== m.f.length || j.features.some((f) => f.geometry.coordinates.some((r) => String(r[0]) !== String(r.at(-1))))) { bad++; console.log("geojson", m.id); }
+}
+console.log(n, "solids,", open, "not closed,", vol, "volumes off,", bad, "bad files, largest", Math.round(max / 1024), "KB");
+if (vol || bad) process.exit(1);

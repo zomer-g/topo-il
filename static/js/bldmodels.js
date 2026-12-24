@@ -11,7 +11,7 @@
 // About a hundred models over all Jerusalem: only those in view are drawn and get their neighbours back, and from
 // afar each is a dot (x-bm-pt).
 // Link: bm=on:1 (r:x draws the same floors as fill-extrusion, for the comparison only).
-import { $, geojson } from "./util.js";
+import { $, geojson, notify } from "./util.js";
 import { touch } from "./state.js";
 import { decodePolygons } from "./mvt.js";
 
@@ -347,8 +347,22 @@ export function onMapClick(e) {
     ${md.st ? `<tr><td>סטטוס בתיק</td><td>${md.st}</td></tr>` : ""}
     <tr><td>איך נבנה</td><td>לפי תוכנית הבניין, בתהליך שמשלב מודל שפה (AI) וקוד. <a href="/help#models" target="_blank">התהליך</a></td></tr></table>
     ${md.more ? `<p class="fine">${md.more}</p>` : ""}
+    <div class="bm-dl"><b>הורדת המודל</b> <button type="button" class="btn ghost" data-x="glb" title="לתוכנות תלת-ממד">GLB</button> <button type="button" class="btn ghost" data-x="stl" title="להדפסה בתלת-ממד">STL</button> <button type="button" class="btn ghost" data-x="geojson" title="הקומות על המפה, לתוכנות GIS">GeoJSON</button>
+      <p class="fine">GLB לתוכנות תלת-ממד, STL להדפסה (המידות במטרים, אז תוכנת הדפסה שקוראת מילימטרים תציג <bdi>1:1000</bdi>), GeoJSON לתוכנות GIS. בשימוש במודל ציינו את המקור.</p></div>
     <a class="btn ghost" href="mailto:guy@z-g.co.il?subject=${encodeURIComponent("טעות במודל בניין: " + md.name + " (" + md.id + ")")}">דיווח על טעות או בקשת הסרה</a>`;
+  for (const q of box.querySelectorAll("[data-x]")) q.onclick = () => save(md, q.dataset.x);
   return true;
+}
+async function save(md, x) {
+  try {
+    const E = await import("./bldexport.js"), tri = (r) => ears(joined(r)), src = `${md.url ? "מינהל התכנון, תוכנית" : "ארכיון תיקי הבניין של עיריית ירושלים, תיק"} ${md.tik || "טיוטה"} (${source(md)})`;
+    const data = x === "glb" ? E.glb(md, tri, COL, src) : x === "stl" ? E.stl(md, tri) : E.geojson(md, src);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([data], { type: { glb: "model/gltf-binary", stl: "model/stl", geojson: "application/geo+json" }[x] }));
+    a.download = `omap-${md.id.replace(/[^\w.-]/g, "")}.${x}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  } catch { notify("ההורדה לא הצליחה. נסו שוב.", { error: true }); }
 }
 export const getState = () => (on ? { on: 1, r: how === "x" ? "x" : null, d: draft && "r" + draft } : null);
 export async function setState(o) { how = o.r === "x" ? "x" : "m"; draft = /^r[0-9a-f]{16}$/.test(o.d) ? o.d.slice(1) : null; await show(true); }
