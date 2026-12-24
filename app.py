@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import acdb, aircraft, analysis, ask, ask_bench, feedback, landing, mcp, modelgen, modelreq, overtab, places, plugins, radar, router, tagit, terms, weather, xauth
+from server import acdb, aircraft, analysis, ask, ask_bench, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, router, tagit, terms, weather, xauth
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI()
@@ -632,17 +632,53 @@ async def model_budget(request: Request):
 @app.get("/api/admin/models/{rid}/work")
 async def model_work(rid: str, request: Request):
     _mr_user(request, admin=True)
-    return await _mr_call(lambda: (modelreq.one(rid), modelgen.view(rid))[1])
+    # the job is read first: it ends only after its draft is written
+    return await _mr_call(lambda: (modelreq.one(rid), {"job": modeljobs.view(rid), **modelgen.view(rid)})[1])
+
+
+@app.get("/api/admin/models/{rid}/sheets")
+async def model_sheets(rid: str, request: Request):
+    _mr_user(request, admin=True)
+    return await _mr_call(lambda: (modelreq.one(rid), modeljobs.sheets(rid))[1])
 
 
 @app.post("/api/admin/models/{rid}/{what}")
 async def model_step(rid: str, what: str, request: Request):
     _same_origin(request)
     _mr_user(request, admin=True)
-    fn = {"build": modelgen.start, "adjust": modelgen.adjust, "publish": modelgen.publish}.get(what)
+    fn = {"build": modelgen.start, "adjust": modelgen.adjust, "publish": modelgen.publish,
+          "worker": modeljobs.ask, "marks": modeljobs.mark, "worker-stop": lambda r, _: modeljobs.stop(r)}.get(what)
     if not fn:
         raise HTTPException(404)
-    return await _mr_call(fn, rid, await _mr_body(request, 20_000_000 if what == "build" else 8000))
+    return await _mr_call(fn, rid, await _mr_body(request, {"build": 20_000_000, "worker": 40000}.get(what, 8000)))
+
+
+# the modelling worker in GOVSCRAPER (server/modeljobs.py): its own key, no cookies
+def _mw_key(request):
+    if not modeljobs.allowed(request.headers.get("authorization")):
+        raise HTTPException(401, "bad worker key")
+
+
+@app.get("/api/models/worker/waiting")
+async def model_worker_waiting(request: Request):
+    _mw_key(request)
+    return await _mr_call(modeljobs.waiting)
+
+
+@app.post("/api/models/worker/claim")
+async def model_worker_claim(request: Request):
+    _mw_key(request)
+    return await _mr_call(modeljobs.claim, await _mr_body(request))
+
+
+@app.post("/api/models/worker/{rid}/{what}")
+async def model_worker_step(rid: str, what: str, request: Request):
+    _mw_key(request)
+    fn = {"beat": modeljobs.beat, "fail": modeljobs.fail, "sheets": modeljobs.pictures, "reserve": modeljobs.reserve,
+          "settle": modeljobs.settle, "result": modeljobs.result}.get(what)
+    if not fn or not re.fullmatch(r"[0-9a-f]{16}", rid, re.ASCII):
+        raise HTTPException(404)
+    return await _mr_call(fn, rid, await _mr_body(request, {"sheets": 24_000_000, "result": 1_000_000}.get(what, 8000)))
 
 
 @app.post("/api/admin/model-remove/{mid}")

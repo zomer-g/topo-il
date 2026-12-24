@@ -257,6 +257,20 @@ def answer_text(r):
     return "".join(out)
 
 
+def spec(scale):
+    """What the worker in GOVSCRAPER asks the language model: the same model, words and schema as here (server/modeljobs.py)."""
+    return {"model": MODEL, "price": PRICE, "img_tokens": IMG_TOKENS, "max_out": MAX_OUT, "think": THINK, "max_crops": MAX_CROPS,
+            "prompt": PROMPT.replace("{scale}", str(scale)), "schema": lean(SCHEMA)}
+
+
+def judge(d, names):
+    """Refuses an answer that no model can be built from."""
+    bad = check(d, SCHEMA) or sanity(d, names)
+    if bad:
+        print("modelgen: answer refused:", bad, flush=True)
+        raise Refused("אי אפשר לבנות מודל מהתשובה של מודל השפה. בדקו שכל תוכנית קומה סומנה.")
+
+
 def ask(rid, crops, scale):
     """One paid call. (the numbers, what it cost); raises Refused with a text for Guy."""
     parts = [{"type": "text", "text": PROMPT.replace("{scale}", str(scale))}]
@@ -290,10 +304,7 @@ def ask(rid, crops, scale):
         d = json.loads(answer_text(r))
     except ValueError:
         raise Refused("מודל השפה לא החזיר תשובה שלמה. אפשר לנסות שוב, או לסמן פחות חיתוכים.")
-    bad = check(d, SCHEMA) or sanity(d, {c["name"] for c in crops})
-    if bad:
-        print("modelgen: answer refused:", bad, flush=True)
-        raise Refused("אי אפשר לבנות מודל מהתשובה של מודל השפה. בדקו שכל תוכנית קומה סומנה במסגרת משלה.")
+    judge(d, {c["name"] for c in crops})
     return d, usd
 
 
@@ -532,6 +543,49 @@ def _num(v, lo, hi):
     return float(v)
 
 
+def outline(foot):
+    """The building's outline on the base map, metres round the point; None when the map has no building there."""
+    if foot is None:
+        return None
+    if not isinstance(foot, list) or not 3 <= len(foot) <= 500 or any(not isinstance(p, list) or len(p) != 2 for p in foot):
+        raise Refused("מתאר הבניין לא תקין.")
+    return tidy([[_num(v, -400, 400) for v in p] for p in foot])
+
+
+def fresh(r):
+    """A draft that has nothing in it yet."""
+    street = re.sub(r"\s+\d+\S*$", "", r["addr"]) if r["kind"] == "house" else r["addr"]        # a private home carries no house number
+    return {"id": r["id"], "st": "running", "t": round(time.time()), "at": r["at"], "tik": r["tik"], "name": f"{modelreq.KINDS[r['kind']] if r['kind'] != 'other' else 'בניין'}, {street or 'ירושלים'}"}
+
+
+def lay(w, d, size, foot, ground):
+    """The checked answer -> the floors, and their place on the map, in the draft w."""
+    w["f"], w["notes"] = build(d, size)
+    w["problems"] = [str(p)[:200] for p in d["problems"][:8]]
+    w["put"], w["iou"], w["twice"] = fit(w["f"], foot) if foot else ([0, 0, 0], None, True)
+    z = d.get("absolute_zero_m")
+    w["zest"] = not (z and abs(z - ground) <= 12)
+    w["zero"] = ground - max(-15, min(15, d["ground_level_m"] or 0)) if w["zest"] else z
+    hit = foot and inside(np.zeros((1, 2)), foot)[0]
+    w["tw"] = w["at"] if hit else None
+    w["adj"] = {"dx": 0, "dy": 0, "rot": 0, "dz": 0}
+    w["st"] = "ready"
+
+
+def accept(rid, d, size, foot, ground, usd, tik):
+    """An answer the worker brought: judged and laid on the map like one asked for here."""
+    judge(d, set(size))
+    w = dict(fresh(modelreq.one(rid)), tik=tik, usd=round(usd, 4))
+    try:
+        lay(w, d, size, foot, ground)
+    except Refused:
+        raise
+    except Exception as e:
+        print("modelgen: build failed", type(e).__name__, flush=True)
+        raise Refused("בניית המודל נכשלה.")
+    _put(WORK + rid + ".json", w)
+
+
 def start(rid, d):
     """Checks what came from the browser and starts the call in a thread."""
     if not os.environ.get("GEMINI_API_KEY"):
@@ -550,14 +604,9 @@ def start(rid, d):
         if len(m) != 2 or raw[:3] != b"\xff\xd8\xff" or len(raw) > MAX_JPG:
             raise Refused("חיתוך לא תקין או גדול מדי.")
         crops.append({"name": f"p{i + 1}", "m": m, "jpg": c["jpg"]})
-    foot = d.get("foot")
-    if foot is not None:
-        if not isinstance(foot, list) or not 3 <= len(foot) <= 500 or any(not isinstance(p, list) or len(p) != 2 for p in foot):
-            raise Refused("מתאר הבניין לא תקין.")
-        foot = tidy([[_num(v, -400, 400) for v in p] for p in foot])
+    foot = outline(d.get("foot"))
     ground, scale = _num(d.get("ground"), -450, 1300), int(_num(d.get("scale"), 20, 500))
-    street = re.sub(r"\s+\d+\S*$", "", r["addr"]) if r["kind"] == "house" else r["addr"]        # a private home carries no house number
-    w = {"id": rid, "st": "running", "t": round(time.time()), "at": r["at"], "tik": r["tik"], "name": f"{modelreq.KINDS[r['kind']] if r['kind'] != 'other' else 'בניין'}, {street or 'ירושלים'}"}
+    w = fresh(r)
     with _lock:
         if _running:
             raise Refused("מודל אחר נבנה עכשיו. נסו שוב בעוד דקה.", 409)
@@ -578,17 +627,7 @@ def _run(w, crops, foot, ground, scale, old):
         try:
             d, usd = ask(w["id"], crops, scale)
             w["usd"] = round(usd, 4)
-            size = {c["name"]: c["m"] for c in crops}
-            w["f"], w["notes"] = build(d, size)
-            w["problems"] = [str(p)[:200] for p in d["problems"][:8]]
-            w["put"], w["iou"], w["twice"] = fit(w["f"], foot) if foot else ([0, 0, 0], None, True)
-            z = d.get("absolute_zero_m")
-            w["zest"] = not (z and abs(z - ground) <= 12)
-            w["zero"] = ground - max(-15, min(15, d["ground_level_m"] or 0)) if w["zest"] else z
-            hit = foot and inside(np.zeros((1, 2)), foot)[0]
-            w["tw"] = w["at"] if hit else None
-            w["adj"] = {"dx": 0, "dy": 0, "rot": 0, "dz": 0}
-            w["st"] = "ready"
+            lay(w, d, {c["name"]: c["m"] for c in crops}, foot, ground)
         except Refused as e:
             w.update(st="failed", err=str(e))
         except Unavailable:
@@ -643,4 +682,6 @@ def publish(rid, d):
 
 def drop(rid):
     """With the request goes its draft. A model that is on the map stays."""
+    from server import modeljobs
+    modeljobs.drop(rid)
     _del(WORK + rid + ".json")

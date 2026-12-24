@@ -111,7 +111,7 @@ class Build(Base):
     def test_doors(self):
         import app
         c = Client(app.app)
-        self.assertEqual(c.get(f"/api/admin/models/{self.id}/work").json(), {"st": "none"})
+        self.assertEqual(c.get(f"/api/admin/models/{self.id}/work").json()["st"], "none")
         self.assertEqual(c.get("/api/admin/models/nope/work").status_code, 404)
         self.assertEqual(len(c.get("/api/building-models").json()["m"]), len(json.load(open("static/data/building-models.json", encoding="utf-8"))["m"]))
         for who in ("guest@example.com", ""):

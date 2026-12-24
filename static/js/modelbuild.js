@@ -49,10 +49,10 @@ async function ground(at, foot) {
 export async function open(box, r, ui) {
   const { el, btn, call } = ui, w = await call(`/api/admin/models/${r.id}/work`), money = await call("/api/admin/model-budget");
   if (!w || !money) { box.textContent = "לא נטען. נסו שוב."; return; }
-  const say = el("p", { className: "m", role: "status" }), out = el("div"), files = el("div");
-  box.replaceChildren(el("p", { className: "m", textContent: money.on ? `הוצאות מודל השפה: החודש $${money.spent.month.toFixed(2)} מתוך $${money.cap.month}, היום $${money.spent.day.toFixed(2)} מתוך $${money.cap.day}.` : "אין מפתח למודל השפה בשרת." }), out, files, say, btn("סגירה", "q", () => (box.hidden = true)));
+  const say = el("p", { className: "m", role: "status" }), out = el("div"), files = el("div"), far = el("div");
+  box.replaceChildren(el("p", { className: "m", textContent: money.on || w.job.on ? `הוצאות מודל השפה: החודש $${money.spent.month.toFixed(2)} מתוך $${money.cap.month}, היום $${money.spent.day.toFixed(2)} מתוך $${money.cap.day}.` : "אין מפתח למודל השפה בשרת." }), out, far, files, say, btn("סגירה", "q", () => (box.hidden = true)));
   if (w.st === "running") wait(); else state(w);
-  if (money.on) picker();
+  if (w.job.on) { robot(w.job); if (money.on) files.append(btn("בנייה מקובץ במחשב הזה", "q", picker)); } else if (money.on) picker();
 
   function state(s) {
     if (s.err) say.textContent = s.err;
@@ -66,6 +66,64 @@ export async function open(box, r, ui) {
       say.textContent = `מודל השפה קורא את השרטוט${s ? `, ${s.secs} שניות` : ""}. זה לוקח בדרך כלל פחות מדקה.`;
       await new Promise((ok) => setTimeout(ok, 2500));
     }
+  }
+
+  // ---- the worker (GOVSCRAPER, server/modeljobs.py): it reads the drawing from the archive, Guy marks what may leave, it builds ----
+  function robot(j) {
+    const again = async () => { const s = await call(`/api/admin/models/${r.id}/work`); if (!box.isConnected || !s) return; if (s.job.st === "none" && s.st === "ready") { far.replaceChildren(); say.textContent = s.usd ? `עלות: $${s.usd.toFixed(2)}.` : ""; draft(s); } else robot(s.job); };
+    const act = async (what, body) => { say.textContent = ""; if (await call(`/api/admin/models/${r.id}/${what}`, body)) await again(); };
+    const p = (t) => el("p", { className: "m", textContent: t }), quiet = j.seen === null || j.seen > 600;
+    const end = () => btn("ביטול העבודה של ה-worker", "q", () => act("worker-stop", {}));
+    if (j.st === "wait" || j.st === "busy") {
+      far.replaceChildren(p(j.st === "wait" ? `ממתין ל-worker, תיק ${j.tik}.${quiet ? " ה-worker לא פנה לאתר ב-10 הדקות האחרונות. בדקו שהוא רץ." : ""}` : `ה-worker ${j.say}${j.note ? ": " + j.note : ""}...`), end());
+      setTimeout(() => { if (box.isConnected && !box.hidden) again(); }, 5000);
+      return;
+    }
+    if (j.st === "mark") { marks(j, act, end); return; }
+    const tik = el("input", { value: j.tik || r.tik || "", placeholder: "2016/0223.00", dir: "ltr", ariaLabel: "מספר תיק הבניין", style: "font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:150px" });
+    far.replaceChildren(...(j.err ? [el("p", { className: "err", textContent: j.err })] : []), p("ה-worker מוריד את התוכנית מתיק הבניין שבארכיון העירייה. אחר כך מסמנים כאן מה מותר לשלוח, והוא בונה את המודל."),
+      el("div", { className: "bar" }, el("label", {}, "תיק בניין ", tik), btn("שליחה ל-worker", "p", async (e) => {
+        e.target.disabled = true;
+        say.textContent = "קורא את מתאר הבניין והקרקע...";
+        let foot, low;
+        try { foot = await outline(r.at); low = await ground(r.at, foot); } catch { say.textContent = "מתאר הבניין או מודל הקרקע לא נטענו. נסו שוב."; e.target.disabled = false; return; }
+        await act("worker", { tik: tik.value.trim(), foot, ground: low });
+        e.target.disabled = false;
+      })), ...(j.st === "failed" && j.doc ? [btn("חזרה לסימון הגיליון", "", () => marks(j, act, end))] : []));
+  }
+  async function marks(j, act, end) {
+    const d = await call(`/api/admin/models/${r.id}/sheets`);
+    if (!d) return;
+    const M = {}, go = btn("שליחת החלקים המסומנים", "p", () => { go.disabled = true; act("marks", { marks: M, scale: +scale.value }).then(sync); });
+    const scale = el("select", { ariaLabel: "קנה המידה של התוכניות" }, ...[100, 50, 200].map((v) => el("option", { value: v, textContent: "קנה מידה 1:" + v })));
+    const sync = () => { const n = Object.values(M).flat().length; go.disabled = !n; go.textContent = n === 1 ? "שליחת החלק המסומן" : n ? `שליחת ${n} חלקים מסומנים` : "שליחת החלקים המסומנים"; };
+    const pics = d.sheets.map((s) => {
+      const im = el("img", { src: "data:image/jpeg;base64," + s.jpg, alt: `גיליון ${s.key}, ${Math.round(s.cm[0])} על ${Math.round(s.cm[1])} ס"מ`, draggable: false, style: "display:block;max-width:none" }), hold = el("div", {}, im);
+      hold.onpointerdown = (e) => {
+        if (e.button || e.target.tagName === "BUTTON") return;
+        e.preventDefault();
+        const at = (q) => { const R = im.getBoundingClientRect(); return [Math.min(1, Math.max(0, (q.clientX - R.left) / R.width)), Math.min(1, Math.max(0, (q.clientY - R.top) / R.height))]; }, [x, y] = at(e), box_ = el("i"), pane = hold.parentElement;
+        let b = [x, y, x, y], last = e;
+        hold.append(box_); hold.setPointerCapture(e.pointerId);
+        const move = hold.onpointermove = (q) => { last = q; const [u, v] = at(q); b = [Math.min(x, u), Math.min(y, v), Math.max(x, u), Math.max(y, v)]; Object.assign(box_.style, { left: b[0] * 100 + "%", top: b[1] * 100 + "%", width: (b[2] - b[0]) * 100 + "%", height: (b[3] - b[1]) * 100 + "%" }); };
+        const roll = setInterval(() => {                 // a frame wider than the window: the sheet rolls under the pointer
+          const P = pane.getBoundingClientRect(), dx = last.clientX > P.right - 24 ? 14 : last.clientX < P.left + 24 ? -14 : 0;
+          if (dx) { pane.scrollLeft += dx; move(last); }
+        }, 30);
+        hold.onpointerup = hold.onpointercancel = (q) => {
+          clearInterval(roll);
+          hold.onpointermove = hold.onpointerup = hold.onpointercancel = null;
+          if (q.type === "pointercancel" || b[2] - b[0] < .01 || b[3] - b[1] < .01) { box_.remove(); return; }
+          (M[s.key] ||= []).push(b);
+          box_.append(el("button", { type: "button", textContent: "×", ariaLabel: "הסרת הסימון", style: "position:absolute;top:2px;right:2px;min-height:28px;padding:0 9px", onclick: () => { M[s.key].splice(M[s.key].indexOf(b), 1); if (!M[s.key].length) delete M[s.key]; box_.remove(); sync(); } }));
+          sync();
+        };
+      };
+      const pane = el("div", { className: "sheet draw" }, hold), go_ = (d) => pane.scrollBy({ left: d * pane.clientWidth * .8, behavior: "smooth" });
+      return el("div", { style: "margin-bottom:10px" }, pane, el("div", { className: "bar" }, btn("ימינה בגיליון", "q", () => go_(1)), btn("שמאלה בגיליון", "q", () => go_(-1))));
+    });
+    far.replaceChildren(el("p", { className: "m", textContent: `${j.doc?.[0]?.name || "התוכנית"}${j.doc?.[0]?.date ? ", " + j.doc[0].date : ""}. סמנו במסגרות את תוכניות הקומות והחתכים, גם כמה מסגרות וכמה גיליונות. רק מה שבתוך המסגרות נשלח למודל השפה. השאירו בחוץ את הטופס, הטבלאות עם שמות, החותמות והחתימות. התצוגה מטושטשת בכוונה.` }), ...pics, el("div", { className: "bar" }, scale, go, end()));
+    sync();
   }
 
   // ---- the drawing ----
