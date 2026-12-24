@@ -198,6 +198,65 @@ def versioned_asset(ver: str, kind: str, name: str):
     return FileResponse(path, headers={"Cache-Control": cache})
 
 
+# What the map page would otherwise find out one step at a time (docs/perf-audit.md): all the modules
+# main.js imports (each was found only once its importer had arrived, about a second on a first visit),
+# /api/meta (asked only after them), and the terrain tile under the opening view's centre, from which
+# main.js (openAtGround) puts the camera above the ground from the first frame.
+_mods = {"ver": None, "list": []}
+
+
+def _modules():
+    v = asset_version()
+    if _mods["ver"] != v:
+        seen, todo = [], ["main.js"]
+        while todo:
+            f = todo.pop(0)
+            if f in seen:
+                continue
+            p = os.path.join(BASE, "static", "js", f)
+            if not os.path.isfile(p):
+                continue
+            seen.append(f)
+            with open(p, encoding="utf-8") as fh:
+                todo += re.findall(r"""^\s*(?:import|export)\b[^;'"]*?["']\./([\w.-]+\.js)["']""", fh.read(), flags=re.M)
+        _mods.update(ver=v, list=seen)
+    return v, _mods["list"]
+
+
+MAP_LOAD = '<div id="map-load" role="status"><i></i>המפה נטענת...</div>\n'
+
+DEM_AHEAD = """<script>
+(function () {
+  var m = window.TOPO_META = %s, q = new URLSearchParams(location.search), h = /[#&]map=([\\d.]+)\\/(-?[\\d.]+)\\/(-?[\\d.]+)/.exec(location.hash);
+  if (!h || q.get("t") === "0") return;
+  var z = Math.max(m.minzoom, Math.min(12, Math.floor(+h[1]))), n = Math.pow(2, z), s = Math.sin(+h[2] * Math.PI / 180);   // 12: the terrain source ends there (main.js)
+  var x = (+h[3] + 180) / 360 * n, y = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n;
+  if (!(x >= 0 && x < n && y >= 0 && y < n)) return;
+  window.TOPO_GROUND = fetch(m.dem_url.replace("{z}", z).replace("{x}", Math.floor(x)).replace("{y}", Math.floor(y))).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(createImageBitmap).then(function (b) {
+    var c = document.createElement("canvas"), g = c.getContext("2d");
+    c.width = c.height = 1;
+    g.drawImage(b, Math.floor(x %% 1 * b.width), Math.floor(y %% 1 * b.height), 1, 1, 0, 0, 1, 1);
+    var d = g.getImageData(0, 0, 1, 1).data, e = d[0] * 256 + d[1] + d[2] / 256 - 32768;
+    return e < -1000 || d[2] === 1 ? null : e;      // blue 1: no data (sea)
+  }).catch(function () { return null; });
+})();
+</script>
+"""
+
+
+def _head_start(html):
+    """Goes before the stylesheets, after the script that picks a clean link's view."""
+    v, mods = _modules()
+    out = '<link rel="preload" as="script" href="/static/vendor/maplibre-gl.js">\n'
+    out += "".join(f'<link rel="modulepreload" href="/v/{v}/js/{f}">\n' for f in mods)
+    out += '<link rel="preload" as="fetch" crossorigin href="https://tiles.openfreemap.org/styles/liberty">\n'
+    try:
+        out += DEM_AHEAD % json.dumps(meta()).replace("<", "\\u003c")
+    except Exception as e:      # no tiles yet: the page asks /api/meta itself, as before
+        print("head start: no meta:", type(e).__name__)
+    return html.replace('<link rel="stylesheet" href="/static/vendor/maplibre-gl.css">', out + '<link rel="stylesheet" href="/static/vendor/maplibre-gl.css">', 1)
+
+
 @app.get("/")
 def index(request: Request):
     with open(os.path.join(BASE, "static", "index.html"), encoding="utf-8") as fh:
@@ -205,6 +264,7 @@ def index(request: Request):
     # oEmbed discovery for this very view (the #map= camera never reaches the server)
     page = f"https://{CANONICAL}/" + (f"?{request.url.query}" if request.url.query else "")
     html = html.replace('<link rel="canonical"', f'<link rel="alternate" type="application/json+oembed" href="https://{CANONICAL}/oembed?url={quote(page, safe="")}" title="מפה לעם">\n<link rel="canonical"', 1)
+    html = _head_start(html)
     v = asset_version()
     html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)
     h = {"Cache-Control": "no-cache"}
@@ -255,7 +315,10 @@ def embed(request: Request):
         later = re.search(r'<script src="/static/vendor/maplibre-gl\.js"></script>\n.*?<script type="module" src="/static/js/main\.js"></script>\n', html, flags=re.S)
         if not later:
             raise HTTPException(500, "embed page template changed")
+        html = html.replace(MAP_LOAD, "")      # nothing loads before the click
         html = html.replace(later[0], f'<template id="embed-later">\n{later[0]}</template>\n')
+    else:
+        html = _head_start(html)
     v = asset_version()
     html = re.sub(r'(src|href)="/static/(js|css)/([\w.-]+\.(?:js|css))"', lambda m: f'{m[1]}="/v/{v}/{m[2]}/{m[3]}"', html)
     return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})

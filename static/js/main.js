@@ -66,7 +66,8 @@ const esriSourceP = EMBED ? Promise.resolve(null) : fetch("https://server.arcgis
   { signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((d) => d.copyrightText).catch(() => null);
 const satAttr = (src) => 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | ' + src;
 // start the three startup fetches together instead of one after the other
-const metaP = fetch("/api/meta").then((r) => r.json());
+// (the page itself carries it, app.py _head_start; a page without it asks)
+const metaP = window.TOPO_META ? Promise.resolve(window.TOPO_META) : fetch("/api/meta").then((r) => r.json());
 const libertyP = fetch("https://tiles.openfreemap.org/styles/liberty").then((r) => r.json());
 // Yearly cloud-free Sentinel-2 mosaics by EOX (WMTS, 10 m, so detail ends near z14).
 // 2016 is CC BY 4.0, 2017 on CC BY-NC-SA 4.0: free for this non-commercial site, with
@@ -281,10 +282,44 @@ function noMap(gl) {
 <p>בדיקה מהירה: <a href="https://get.webgl.org/" target="_blank" rel="noopener">get.webgl.org</a></p>`
     : `<h2>המפה לא נטענה</h2><p>משהו השתבש בטעינת המפה. נסו לרענן את הדף או לפתוח אותו בדפדפן אחר.</p>`;
   $("map").appendChild(el);
+  $("map-load")?.remove();
   document.body.classList.add("nomap-on");   // the map controls have nothing to work on
 }
 const hasGL = (() => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch (e) { return false; } })();
 if (!hasGL) { noMap(true); throw new Error("no WebGL"); }
+// The map opens with its centre at sea level and learns the ground's height only from the terrain tiles.
+// A close view of high ground (Jerusalem, 780 m, times 1.5) then spends the whole load with its camera
+// inside the hill: an empty or smeared screen until the first "idle", 5 to 8 seconds. So the head script
+// (app.py _head_start) fetches the one terrain tile under the centre, and the camera starts at its height.
+async function openAtGround() {
+  if (!window.TOPO_GROUND || !_st.terrain) return;
+  const c0 = map.getCenter(), h = await window.TOPO_GROUND;
+  if (h == null) return;
+  const lift = () => {
+    // a viewer who already moved, or a tool that did, has a camera of their own
+    const c = map.getCenter();
+    if (!opening) { map.off("terrain", lift); map.off("moveend", lift); return; }
+    if (map.isMoving() || Math.abs(map.transform.elevation) > 1 || Math.abs(c.lng - c0.lng) + Math.abs(c.lat - c0.lat) > 1e-4) return;
+    const up = map.transform.clone();
+    up.setElevation(h * (map.terrain ? map.terrain.exaggeration : _st.terrain.exaggeration));
+    map._applyUpdatedTransform(up);
+    map._update();
+    performance.mark("ground");
+  };
+  // setTerrain and jumpTo read the height under the centre from tiles that are not here yet, and set 0
+  map.on("terrain", lift); map.on("moveend", lift);
+  lift();
+}
+// "המפה נטענת..." until the first tile of the map itself (not only of the terrain) is in
+function loadNote() {
+  const el = $("map-load");
+  if (!el) return;
+  const end = () => { map.off("sourcedata", on); clearTimeout(t); el.remove(); };
+  const on = (e) => { if (e.tile && !["terrain", "shade", "contours"].includes(e.sourceId)) map.once("render", end); };
+  const t = setTimeout(end, 20000);
+  map.on("sourcedata", on);
+}
+let opening = true;   // see settleCenter
 let map;
 try {
 map = new maplibregl.Map({
@@ -298,6 +333,8 @@ map = new maplibregl.Map({
 });
 } catch (e) { noMap(/webgl/i.test(e && e.message)); throw e; }
 window.__map = map; performance.mark("map-ctor");
+openAtGround();
+loadNote();
 map.once("idle", () => performance.mark("first-idle"));   // the first full draw (perfbox.js, C3)
 const scale = new maplibregl.ScaleControl({ unit: "metric" });
 map.addControl(scale, "bottom-left");
@@ -528,7 +565,6 @@ $("exag").onchange = () => settleCenter();
 // and the map only now learns how high the ground there is. Sliding the centre then would open a
 // tilted link over high ground more than a kilometre off (the Knesset, on a slow line), so the
 // camera goes up instead and the centre stays.
-let opening = true;
 map.on("movestart", (e) => { if (e.originalEvent) opening = false; });
 function settleCenter(ev) {
   // the flight sets the centre itself (see cameraOptions in flight.js)

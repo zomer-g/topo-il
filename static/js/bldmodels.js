@@ -20,8 +20,29 @@ const M_LAT = 110900;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let draft = null, map, on = false, how = "m", models = null, layer = null, sel = null;
 
-export function init(m) { map = m; map.on("styledata", restVis); map.on("moveend", () => { if (on) putBack(); }); }
+export function init(m) { map = m; map.on("sourcedata", onTerrainTile); map.on("styledata", restVis); map.on("moveend", () => { tilesIn++; if (on) putBack(); }); }
 const exag = () => (map.terrain ? map.terrain.exaggeration : 1);
+// The lowest ground under each outline. Not map.queryTerrainElevation: it works out all the tiles of the
+// view anew for every point, and with 291 models that took 4 of the first 7 seconds of a page. The heights
+// are kept and read again only after terrain tiles arrive, at most every 300 ms (GROUND_MS) while they do.
+const GROUND_MS = 300;
+let tilesIn = 1, groundAt = 0, groundV = 0, groundK = 0;
+function onTerrainTile(e) { if (e.sourceId === "terrain" && e.tile) tilesIn++; }
+/** Called once a frame: true once the kept heights are out of date and may be read again. */
+function groundTick(k) {
+  if (groundV === tilesIn && groundK === k) return;
+  const wait = groundAt + GROUND_MS - performance.now();
+  if (wait > 0 && groundK === k) { setTimeout(() => map.triggerRepaint(), wait + 5); return; }
+  groundAt = performance.now(); groundV = tilesIn; groundK = k;
+}
+function groundUnder(md) {
+  if (md.gv === groundV && md.gk === groundK && md.gr === md.ring && md.ga === md.at) return md.low0;
+  const z = map.terrain.tileManager.maxzoom;
+  let low = Infinity;
+  for (const p of md.ring) { const [lng, lat] = toLL(md, p), e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(lng, lat), z); if (e != null) low = Math.min(low, e); }
+  md.gv = groundV; md.gk = groundK; md.gr = md.ring; md.ga = md.at;
+  return (md.low0 = low);
+}
 /** The models in or near the view; a wide margin, since a tall building shows before its foot does. */
 function inView() {
   const b = map.getBounds(), [w, s, e, n] = [b.getWest() - .003, b.getSouth() - .003, b.getEast() + .003, b.getNorth() + .003];
@@ -141,11 +162,11 @@ function mul(a, b) {
   return o;
 }
 function makeLayer() {
-  let gl, pr;
+  let gl, pr, loc = {};
   return {
     id: "x-bm-3d", type: "custom", renderingMode: "3d",
     onAdd(m, g) {
-      gl = g; pr = gl.createProgram();
+      gl = g; pr = gl.createProgram(); loc = {};
       for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(pr, h); }
       gl.linkProgram(pr);
       for (const md of models) md.buf = null;
@@ -154,15 +175,15 @@ function makeLayer() {
       const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, k = exag();
       gl.useProgram(pr);
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
-      const at = (n) => gl.getAttribLocation(pr, n), u = (n) => gl.getUniformLocation(pr, n);
+      const at = (n) => (loc[n] ??= gl.getAttribLocation(pr, n)), u = (n) => (loc[n] ??= gl.getUniformLocation(pr, n));
       if (map.getZoom() < 14) return;
       gl.uniform3f(u("u_sun"), ...sunDir);
       const seen = inView();
+      if (map.terrain) groundTick(k);
       for (const md of models) {
         if (!seen.has(md)) { md.M = null; continue; }
         // the lowest ground under the outline, in the drawing's levels; read again when it changes (tiles arrive)
-        let low = Infinity;
-        if (map.terrain) for (const p of md.ring) { const e = map.queryTerrainElevation(toLL(md, p)); if (e != null) low = Math.min(low, e); }
+        const low = map.terrain ? groundUnder(md) : Infinity;
         // with 3D off the ground is flat at 0: the building stands with its ground floor on it
         const zero = map.terrain ? md.zero * k : -Math.min(...md.main.filter((f) => f.k !== "basement").map((f) => f.b));
         // the terrain's tile is not here yet (the ground reads 0): a model now would hang high over it on endless walls

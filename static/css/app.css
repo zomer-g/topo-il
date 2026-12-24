@@ -12,7 +12,13 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;overflow:hidden;color:var(--fg)}
-#map{position:absolute;inset:0}
+#map{position:absolute;inset:0;background:#f4f0ea}
+/* until the first map tiles are in (main.js loadNote): not a blank page */
+#map-load{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:10px;padding:9px 16px;border-radius:20px;background:rgba(255,255,255,.92);color:#334155;font-size:14px;box-shadow:0 1px 6px rgba(0,0,0,.12);pointer-events:none;animation:map-load-in .3s .3s both}
+#map-load i{width:15px;height:15px;border-radius:50%;border:2px solid #cbd5e1;border-top-color:#1f5f7a;animation:map-load-turn .9s linear infinite}
+@keyframes map-load-in{from{opacity:0}}@keyframes map-load-turn{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){#map-load i{animation:none}}
+.embed-boxed #map-load{display:none}
 button{font:inherit;color:inherit;cursor:pointer}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
