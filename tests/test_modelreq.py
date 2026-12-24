@@ -103,7 +103,9 @@ class Rules(Base):
 
     def test_already_modelled(self):
         for m in mr.models():
-            self.assertEqual(self.refused(409, mr.create, "a@x.com", "1", {"at": m["at"], "kind": "flats"}).extra["model"], m["id"])
+            r = next(f for f in m["f"] if f["k"] != "balcony")["r"][0]          # inside a part: the middle of a group of pavilions may stand between them
+            at = [m["at"][0] + (min(p[0] for p in r) + max(p[0] for p in r)) / 2 / 94630, m["at"][1] + (min(p[1] for p in r) + max(p[1] for p in r)) / 2 / 110900]
+            self.assertIn(self.refused(409, mr.create, "a@x.com", "1", {"at": at, "kind": "flats"}).extra["model"], {x["id"] for x in mr.models()})      # a wing may stand on its neighbour's podium
 
     def test_join_and_privacy(self):
         a, _ = mr.create("a@x.com", "1", req(note="סוד"))
