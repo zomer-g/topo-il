@@ -10,6 +10,12 @@
   const DL = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2];
   const OUT = 8, NONE = 255;      // flows off the grid / not assigned yet
   let S = null;                   // the last computed grid
+  const FIX_CELL = 300;           // m: in larger cells the canals and reservoirs are left out
+  // metres from a cell to the one its water goes to (a neighbour, or farther by canal crossing or in a reservoir)
+  function stepM(i, d, W, rowM) {
+    const y = (i / W) | 0, dx = Math.abs(d % W - i % W), dy = Math.abs(((d / W) | 0) - y);
+    return (dx <= 1 && dy <= 1 ? (dx && dy ? Math.SQRT2 : 1) : Math.hypot(dx, dy)) * rowM[y];
+  }
 
   // binary min-heap of cell indices keyed by elevation
   function heap(cap) {
@@ -59,8 +65,146 @@
     return max;
   }
 
+  // ---------- canals and reservoirs (the Golan) ----------
+  // The surface alone is wrong where canals carry water from one basin to another and
+  // reservoirs stop it. FIX holds plugins/data/golan-water.geojson (pipeline/33_golan_water.py):
+  // canals to follow (u "route", points in the order of the flow, some continued by a schematic
+  // link), four chutes that cross over the Keshet canal ("cross") and reservoirs where the flow
+  // ends. The rules are those of the Nature and Parks Authority's guide to the layers.
+  let FIX = null;
+  handlers.drainageFix = ({ features }) => {
+    const pick = (k) => features.filter((f) => f.properties.k === k);
+    const next = new Map(pick("l").map((f) => [f.properties.from_id, f.geometry.coordinates]));
+    const line = (f) => ({ id: f.properties.id, pts: f.geometry.coordinates });
+    FIX = {
+      routes: pick("c").filter((f) => f.properties.u === "route").map((f) => ({ ...line(f), to: f.properties.to_id, pts: f.geometry.coordinates.concat(next.get(f.properties.id) || []) })),
+      cross: pick("c").filter((f) => f.properties.u === "cross").map(line),
+      sinks: pick("r").filter((f) => f.properties.st).map((f) => ({ id: f.properties.id, rings: f.geometry.coordinates })),
+    };
+    const all = [...FIX.routes.flatMap((c) => c.pts), ...FIX.sinks.flatMap((r) => r.rings[0])];
+    FIX.bbox = [Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1]))];
+  };
+  const inRings = (rings, x, y) => {
+    let r = false;
+    for (const R of rings) for (let i = 0, j = R.length - 1; i < R.length; j = i++)
+      if ((R[i][1] > y) !== (R[j][1] > y) && x < (R[j][0] - R[i][0]) * (y - R[i][1]) / (R[j][1] - R[i][1]) + R[i][0]) r = !r;
+    return r;
+  };
+  // the cells under a line, each sharing a side with the next: over a diagonal step water would
+  // slip across the canal. A path that comes back to a cell drops the loop between.
+  function cellPath(pts) {
+    const c = [], at = new Map();
+    const push = (x, y) => {
+      const k = x + "," + y;
+      if (at.has(k)) { for (const q of c.splice(at.get(k) + 1)) at.delete(q[0] + "," + q[1]); return; }
+      at.set(k, c.length); c.push([x, y]);
+    };
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 20));
+      for (let k = 0; k <= n; k++) {
+        const x = Math.floor(ax + (bx - ax) * k / n), y = Math.floor(ay + (by - ay) * k / n), l = c[c.length - 1];
+        if (l && l[0] !== x && l[1] !== y) push(x, l[1]);
+        push(x, y);
+      }
+    }
+    return c;
+  }
+  // cells in topological order, and their number: fewer than the valid cells means a loop
+  function topo(down, valid, order) {
+    const N = down.length, indeg = new Int32Array(N);
+    for (let i = 0; i < N; i++) if (down[i] >= 0) indeg[down[i]]++;
+    let h = 0, t = 0;
+    for (let i = 0; i < N; i++) if (valid[i] && !indeg[i]) order[t++] = i;
+    while (h < t) { const d = down[order[h++]]; if (d >= 0 && --indeg[d] === 0) order[t++] = d; }
+    return t;
+  }
+  // Changes `down` in place; returns the reservoirs as [{ id, cell, rings (grid pixels) }],
+  // or null when the area has none of it. crossings: also carry the chutes over the canal.
+  // direct: send the end of a canal straight to its reservoir. In cells of 100 m and more the
+  // ground between the two is lost, and the water would turn back to the canal in a loop.
+  // A canal that leads to another canal then ends at the first cell they share.
+  function engineer({ W, H, z, x0, y0, valid, rowA, rowM, nValid }, down, { crossings, direct }) {
+    const px = (pts) => pts.map(([a, b]) => { const p = lngLatToPx(a, b, z); return [p[0] - x0, p[1] - y0]; });
+    const cell = (x, y) => x >= 0 && y >= 0 && x < W && y < H && valid[y * W + x] ? y * W + x : -1;
+    const sinks = [], jobs = [];
+    for (const r of FIX.sinks) {
+      const rings = r.rings.map(px), xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]), cs = [];
+      for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(H - 1, Math.max(...ys)); y++)
+        for (let x = Math.max(0, Math.floor(Math.min(...xs))); x <= Math.min(W - 1, Math.max(...xs)); x++)
+          if (valid[y * W + x] && inRings(rings, x + 0.5, y + 0.5)) cs.push([x, y]);
+      if (!cs.length && direct && FIX.routes.some((c) => c.to === r.id)) {   // smaller than a cell
+        const q = [Math.floor((Math.min(...xs) + Math.max(...xs)) / 2), Math.floor((Math.min(...ys) + Math.max(...ys)) / 2)];
+        if (cell(...q) >= 0) cs.push(q);
+      }
+      if (!cs.length) continue;
+      const mx = cs.reduce((s, q) => s + q[0], 0) / cs.length, my = cs.reduce((s, q) => s + q[1], 0) / cs.length;
+      let o = cs[0], bd = Infinity;
+      for (const q of cs) { const d = (q[0] - mx) ** 2 + (q[1] - my) ** 2; if (d < bd) { bd = d; o = q; } }
+      sinks.push({ id: r.id, cell: o[1] * W + o[0], rings });
+      jobs.push(cs.map((q) => q[1] * W + q[0]));
+    }
+    const stop = (dn) => jobs.forEach((cs, n) => { for (const c of cs) dn[c] = sinks[n].cell; dn[sinks[n].cell] = -1; });
+    let base = null;       // the area draining to every cell without the canals, to find where the chutes meet the canal
+    if (crossings) {
+      const dn = down.slice(), order = new Int32Array(nValid);
+      stop(dn);
+      const n = topo(dn, valid, order);
+      base = new Float32Array(W * H);
+      for (let q = 0; q < n; q++) { const i = order[q]; base[i] += rowA[(i / W) | 0]; if (dn[i] >= 0) base[dn[i]] += base[i]; }
+    }
+    const paths = new Map(FIX.routes.map((c) => [c.id, cellPath(px(c.pts))]));
+    let used = 0;
+    for (const c of FIX.routes) {
+      let cp = paths.get(c.id);
+      const into = direct && (paths.get(c.to) || (FIX.cross.some((q) => q.id === c.to) && paths.get("C0")));
+      if (into) {     // it ends where it meets the canal it leads to (Keshet, for one that would cross it)
+        const on = new Set(into.map(String)), k = cp.findIndex((q) => on.has(String(q)));
+        if (k >= 0) cp = cp.slice(0, k + 1);
+      }
+      let on = false;
+      // the last cell keeps its own direction; a next cell outside the area is a way out
+      for (let i = 0; i < cp.length - 1; i++) {
+        const a = cell(...cp[i]);
+        if (a >= 0) { down[a] = cell(...cp[i + 1]); on = true; }
+      }
+      if (on) used++;
+      const end = cell(...cp[cp.length - 1]), t = direct && sinks.find((q) => q.id === c.to);
+      if (t && end >= 0) down[end] = t.cell;
+    }
+    stop(down);
+    if (crossings) {
+      const keshet = new Set((paths.get("C0") || []).map((q) => cell(...q)).filter((i) => i >= 0));
+      for (const c of FIX.cross) {
+        const p = px(c.pts), a = p[0], b = p[p.length - 1], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+        let from = -1;
+        if (c.id === "C8") {   // the canal C7 brings the water to this one
+          const cp = (paths.get("C7") || []).map((q) => cell(...q));
+          for (const i of cp) if (i >= 0 && !keshet.has(i)) from = i;
+        } else {
+          const y = Math.floor(my);
+          if (y < 0 || y >= H) continue;
+          const r = 160 / rowM[y], R = Math.ceil(r);
+          for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+            const X = Math.floor(mx) + dx, Y = y + dy, i = cell(X, Y);
+            if (i < 0 || Math.hypot(X + 0.5 - mx, Y + 0.5 - my) > r || keshet.has(i) || !keshet.has(down[i])) continue;
+            if (from < 0 || base[i] > base[from]) from = i;
+          }
+        }
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (from < 0 || !len) continue;
+        let to = -1;           // the lower end, or the first cell past the canal in the same direction
+        for (let k = 0; k < 40; k++) {
+          to = cell(Math.floor(b[0] + (b[0] - a[0]) / len * k * 0.5), Math.floor(b[1] + (b[1] - a[1]) / len * k * 0.5));
+          if (to < 0 || !keshet.has(to)) break;
+        }
+        if (to >= 0 && to !== from && !keshet.has(to)) down[from] = to;
+      }
+    }
+    return used || sinks.length ? { sinks, canals: used } : null;
+  }
+
   // keepS: compute a grid without making it the current one (for the whole catchment)
-  async function compute({ bounds, polygon, water, maxPx = 1100, keepS = false }, progress) {
+  async function compute({ bounds, polygon, water, maxPx = 1100, keepS = false, fix = false }, progress) {
     const t0 = Date.now();
     const [w, s, e, n] = bounds;
     let z = MAXZ, a, b;
@@ -241,36 +385,52 @@
     }
     progress(0.7);
 
-    // 4. accumulation and longest upstream flow path, in topological order
-    const OFF = DX.map((dx, k) => DY[k] * W + dx);
-    const acc = new Float32Array(N), L = new Float32Array(N), indeg = new Uint8Array(N), order = new Int32Array(nValid);
-    for (let i = 0; i < N; i++) {
-      if (!valid[i]) continue;
-      acc[i] = rowA[(i / W) | 0];
-      if (dir[i] < 8) indeg[i + OFF[dir[i]]]++;
+    // where every cell's water goes: the neighbour it drains to, -1 out of the area. Canals
+    // and reservoirs change it, and may send water to a cell that is not a neighbour.
+    const down = new Int32Array(N).fill(-1);
+    for (let i = 0; i < N; i++) if (valid[i] && dir[i] < 8) down[i] = i + DY[dir[i]] * W + DX[dir[i]];
+    const order = new Int32Array(nValid);
+    let qt = -1, eng = null;
+    if (fix && FIX && rowM[H >> 1] <= FIX_CELL && w < FIX.bbox[2] && e > FIX.bbox[0] && s < FIX.bbox[3] && n > FIX.bbox[1]) {
+      const plain = down.slice(), grid = { W, H, z, x0: g.x0, y0: g.y0, valid, rowA, rowM, nValid };
+      for (const how of [{ crossings: true }, {}, { direct: true }]) {
+        eng = engineer(grid, down, how);
+        qt = topo(down, valid, order);
+        if (qt === nValid) break;
+        down.set(plain); eng = null; qt = -1;     // a loop: again without the crossings, then with direct ends, then without any of it
+      }
     }
-    let qh = 0, qt = 0;
-    for (let i = 0; i < N; i++) if (valid[i] && !indeg[i]) order[qt++] = i;
-    while (qh < qt) {
-      const i = order[qh++], k = dir[i];
-      if (k >= 8) continue;
-      const d = i + OFF[k];
+    if (qt < 0) qt = topo(down, valid, order);
+
+    // 4. accumulation and longest upstream flow path, in topological order
+    const acc = new Float32Array(N), L = new Float32Array(N);
+    for (let i = 0; i < N; i++) if (valid[i]) acc[i] = rowA[(i / W) | 0];
+    for (let q = 0; q < qt; q++) {
+      const i = order[q], d = down[i];
+      if (d < 0) continue;
       acc[d] += acc[i];
-      const l = L[i] + DL[k] * rowM[(i / W) | 0];
+      const l = L[i] + stepM(i, d, W, rowM);
       if (l > L[d]) L[d] = l;
-      if (--indeg[d] === 0) order[qt++] = d;
+    }
+    // cells that send their water past their neighbours, by the cell it goes to
+    const far = new Map();
+    if (eng) for (let i = 0; i < N; i++) {
+      const d = down[i];
+      if (d < 0 || (Math.abs(d % W - i % W) <= 1 && Math.abs(((d / W) | 0) - ((i / W) | 0)) <= 1)) continue;
+      if (far.has(d)) far.get(d).push(i); else far.set(d, [i]);
     }
     // final outlet of every cell (to tell main divides from minor ones)
     const root = new Int32Array(N);
-    for (let q = qt - 1; q >= 0; q--) { const i = order[q], k = dir[i]; root[i] = k < 8 ? root[i + OFF[k]] : i; }
+    for (let q = qt - 1; q >= 0; q--) { const i = order[q], d = down[i]; root[i] = d >= 0 ? root[d] : i; }
     progress(0.85);
 
     let area = 0;
     for (let i = 0; i < N; i++) if (valid[i]) area += rowA[(i / W) | 0];
-    const st = { z, x0: g.x0, y0: g.y0, W, H, raw, dem, valid, dir, acc, L, order: order.subarray(0, qt), root, rowM, OFF, polygon: !!polygon };
+    const st = { z, x0: g.x0, y0: g.y0, W, H, raw, dem, valid, down, far, sinks: eng ? eng.sinks : [], acc, L, order: order.subarray(0, qt), root, rowM, polygon: !!polygon };
     if (!keepS) S = st;
     const tl = pxToLngLat(g.x0, g.y0, z), br = pxToLngLat(g.x0 + W, g.y0 + H, z);
     return { W, H, z, cellM: rowM[H >> 1], areaKm2: area / 1e6, flatFrac: nFlat / nValid, ms: Date.now() - t0,
+             fix: eng && { canals: eng.canals, sinks: eng.sinks.length },
              bbox: [tl[0], br[1], br[0], tl[1]], ...(keepS ? { st } : {}) };
   }
 
@@ -351,7 +511,7 @@
   const PALETTE = [[78, 121, 167], [242, 142, 43], [89, 161, 79], [225, 87, 89], [176, 122, 161], [237, 201, 72], [118, 183, 178], [156, 117, 95]];
   async function network({ streamKm2, basinKm2, hier = false, level = 2 }) {
     if (!S) throw new Error("אין חישוב");
-    const { W, H, valid, dir, acc, order, OFF, root } = S, N = W * H;
+    const { W, H, valid, down, acc, order, root } = S, N = W * H;
     const thr = streamKm2 * 1e6, Tb = Math.max(thr, basinKm2 * 1e6);
     const cx = (i) => i % W + 0.5, cy = (i) => Math.floor(i / W) + 0.5;
 
@@ -362,19 +522,18 @@
     // drainage of the stem they join. Systems smaller than Tb get rank 0.
     const bestUp = new Int32Array(N).fill(-1);
     for (const i of order) {
-      if (dir[i] >= 8) continue;
-      const d = i + OFF[dir[i]];
+      const d = down[i];
+      if (d < 0) continue;
       if (bestUp[d] < 0 || acc[i] > acc[bestUp[d]]) bestUp[d] = i;
     }
     const rank = new Uint8Array(N), br = new Int32Array(N), brArea = [0], perRank = new Array(12).fill(0);
     const stem = new Uint8Array(N);   // on the main stem of its branch (not a small inflow)
     for (let q = order.length - 1; q >= 0; q--) {
-      const i = order[q], k = dir[i];
-      if (k >= 8) {
+      const i = order[q], d = down[i];
+      if (d < 0) {
         if (acc[i] >= Tb) { rank[i] = 1; br[i] = brArea.push(acc[i]) - 1; perRank[1]++; stem[i] = 1; }
         continue;
       }
-      const d = i + OFF[k];
       if (!rank[d]) continue;
       if (bestUp[d] !== i && acc[i] >= Tb && rank[d] < 250) {
         rank[i] = rank[d] + 1; br[i] = brArea.push(acc[i]) - 1; stem[i] = 1;
@@ -384,16 +543,16 @@
     S.rank = rank;
 
     // streams: Strahler order, then one line per link (source or junction to the next junction)
-    const ord = new Uint8Array(N), cnt = new Uint8Array(N), up = new Uint8Array(N);
-    for (const i of order) if (acc[i] >= thr && dir[i] < 8) up[i + OFF[dir[i]]]++;
+    const ord = new Uint8Array(N), cnt = new Int32Array(N), up = new Int32Array(N);
+    for (const i of order) if (acc[i] >= thr && down[i] >= 0) up[down[i]]++;
     let maxOrd = 0;
     for (const i of order) {
       if (acc[i] < thr) continue;
       const o = ord[i] === 0 ? 1 : cnt[i] >= 2 ? ord[i] + 1 : ord[i];
       ord[i] = o;
       if (o > maxOrd) maxOrd = o;
-      if (dir[i] < 8) {
-        const d = i + OFF[dir[i]];
+      const d = down[i];
+      if (d >= 0) {
         if (o > ord[d]) { ord[d] = o; cnt[d] = 1; } else if (o === ord[d]) cnt[d]++;
       }
     }
@@ -404,10 +563,9 @@
       const pts = [[cx(i), cy(i)]];
       let c = i;
       for (;;) {
-        const k = dir[c];
-        if (k >= 8) break;
-        const d = c + OFF[k];
-        streamLen += DL[k] * S.rowM[(c / W) | 0];
+        const d = down[c];
+        if (d < 0) break;
+        streamLen += stepM(c, d, W, S.rowM);
         pts.push([cx(d), cy(d)]);
         if (up[d] !== 1) break;
         c = d;
@@ -431,7 +589,7 @@
         for (let q = order.length - 1; q >= 0; q--) {
           const i = order[q], r = rank[i];
           if (r < j) continue;
-          l[i] = r === j ? br[i] : l[i + OFF[dir[i]]];
+          l[i] = r === j ? br[i] : l[down[i]];
         }
         labs.push(l);
       }
@@ -450,17 +608,18 @@
       nb = perRank.slice(1, level + 1).reduce((a, b) => a + b, 0);
     } else {
       // by size: the catchment of every link of the network at the basin threshold
-      const upB = new Uint8Array(N);
-      for (const i of order) if (acc[i] >= Tb && dir[i] < 8) upB[i + OFF[dir[i]]]++;
+      const upB = new Int32Array(N);
+      for (const i of order) if (acc[i] >= Tb && down[i] >= 0) upB[down[i]]++;
       for (const i of order) {
         if (acc[i] < Tb) continue;
         if (!lab[i]) lab[i] = ++nb;
-        if (dir[i] < 8) { const d = i + OFF[dir[i]]; if (upB[d] === 1) lab[d] = lab[i]; }
+        const d = down[i];
+        if (d >= 0 && upB[d] === 1) lab[d] = lab[i];
       }
       for (let q = order.length - 1; q >= 0; q--) {
         const i = order[q];
         if (acc[i] >= Tb) continue;
-        lab[i] = dir[i] < 8 ? lab[i + OFF[dir[i]]] : 0;
+        lab[i] = down[i] >= 0 ? lab[down[i]] : 0;
       }
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const i = y * W + x, a = lab[i];
@@ -544,7 +703,7 @@
   // river, not a gully beside it); past it, the nearest stream up to snapM
   function catchSync({ lng, lat, streamKm2, snapM = 80, nearM = 0, minAcc = 0 }) {
     if (!S) throw new Error("אין חישוב");
-    const { W, H, valid, dir, acc, L, dem, raw, rowM, OFF } = S;
+    const { W, H, valid, down, far, sinks, acc, L, dem, raw, rowM } = S;
     const p = lngLatToPx(lng, lat, S.z);
     let x = Math.floor(p[0] - S.x0), y = Math.floor(p[1] - S.y0);
     if (x < 0 || y < 0 || x >= W || y >= H || !valid[y * W + x]) return { outside: true };
@@ -563,6 +722,9 @@
       if (d2 <= rn * rn && acc[j] > accN) { accN = acc[j]; oN = j; }
     }
     if (oN >= 0) o = oN;
+    // a click in a reservoir: all that drains into it
+    const res = sinks.find((q) => inRings(q.rings, p[0] - S.x0, p[1] - S.y0));
+    if (res) o = res.cell;
     x = o % W; y = (o - x) / W;
     // upstream cells: those whose flow leads to o
     const mask = new Uint8Array(W * H), st = [o];
@@ -578,8 +740,9 @@
         if (nx < 0 || ny < 0 || nx >= W || ny >= H) { if (c !== o) truncated = true; continue; }
         const ni = ny * W + nx;
         if (!valid[ni]) { if (c !== o && !Number.isNaN(raw[ni])) truncated = true; continue; }
-        if (!mask[ni] && dir[ni] < 8 && ni + OFF[dir[ni]] === c) { mask[ni] = 1; st.push(ni); }
+        if (!mask[ni] && down[ni] === c) { mask[ni] = 1; st.push(ni); }
       }
+      for (const ni of far.get(c) || []) if (!mask[ni]) { mask[ni] = 1; st.push(ni); }
     }
     // the longest flow path, followed upstream from the outlet
     const path = [[x + 0.5, y + 0.5]];
@@ -591,10 +754,11 @@
         const nx = cx + DX[k], ny = cy + DY[k];
         if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
         const ni = ny * W + nx;
-        if (!valid[ni] || dir[ni] >= 8 || ni + OFF[dir[ni]] !== c) continue;
-        const l = L[ni] + DL[dir[ni]] * rowM[ny];
+        if (!valid[ni] || down[ni] !== c) continue;
+        const l = L[ni] + stepM(ni, c, W, rowM);
         if (l > best) { best = l; bn = ni; }
       }
+      for (const ni of far.get(c) || []) { const l = L[ni] + stepM(ni, c, W, rowM); if (l > best) { best = l; bn = ni; } }
       if (bn < 0) break;
       c = bn;
       path.push([c % W + 0.5, Math.floor(c / W) + 0.5]);
@@ -619,7 +783,7 @@
     const src = path[0], srcE = dem[Math.floor(src[1]) * W + Math.floor(src[0])];
     const tl = pxToLngLat(S.x0 + bx0, S.y0 + by0, S.z), br = pxToLngLat(S.x0 + bx1 + 1, S.y0 + by1 + 1, S.z);
     return {
-      outlet: toLL(x + 0.5, y + 0.5), rank: S.rank ? S.rank[o] : 0, areaKm2: acc[o] / 1e6, cells, longestM: L[o], outletE: dem[o], maxE,
+      outlet: toLL(x + 0.5, y + 0.5), rank: S.rank ? S.rank[o] : 0, areaKm2: acc[o] / 1e6, cells, res: res ? res.id : null, longestM: L[o], outletE: dem[o], maxE,
       reliefM: maxE - dem[o], pathSlope: L[o] > 0 ? (srcE - dem[o]) / L[o] : 0, truncated,
       bbox: [tl[0], br[1], br[0], tl[1]],
       outline: { type: "FeatureCollection", features: chain(E, VW).map((l) => lineFeat(l, {}, 2)) },
@@ -638,10 +802,10 @@
   // wider (coarser cells), until it no longer reaches their edge.
   const GROW_MAX = 6, GROW_DEG = 1.6;
   const grow = ([w, s, e, n]) => { const dw = (e - w) * 0.8 + 0.02, dh = (n - s) * 0.8 + 0.02; return [w - dw, s - dh, e + dw, n + dh]; };
-  async function whole({ lng, lat, minAcc, bbox, water }, progress) {
+  async function whole({ lng, lat, minAcc, bbox, water, fix }, progress) {
     let b = grow(bbox), r = null;
     for (let k = 0; k < GROW_MAX; k++) {
-      const g = await compute({ bounds: b, water, maxPx: 1400, keepS: true }, (f) => progress(Math.min(0.99, (k + f) / 3)));
+      const g = await compute({ bounds: b, water, maxPx: 1400, keepS: true, fix }, (f) => progress(Math.min(0.99, (k + f) / 3)));
       const rr = await catchment({ lng, lat, snapM: 300, minAcc: minAcc * 0.8 }, g.st);
       if (rr.outside) break;
       r = rr; r.cellM = g.cellM;

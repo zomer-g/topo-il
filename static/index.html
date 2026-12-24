@@ -657,8 +657,9 @@
     <h2>ניקוז</h2>
     <p class="hint">נחלים, אגני ניקוז וקווי פרשת מים. לחצו על המפה כדי לסמן את כל האגן שמתנקז לנקודה, עם כל המקורות שלו (היא נצמדת לנחל הקרוב). אם האגן נמשך מעבר לאזור שחושב, הוא מושלם בנפרד והתרשים נשאר כמו שהוא.</p>
     <div class="stats" id="dr-catch" hidden>
-      <b>האגן שמתנקז לנקודה</b>
+      <b id="dr-catch-h">האגן שמתנקז לנקודה</b>
       <dl id="dr-catch-stats"></dl>
+      <p class="fine" id="dr-catch-res" hidden>המאגר מוצג כסוף הזרימה. בפועל, כשהוא מלא המים עשויים לגלוש ולהמשיך במורד.</p>
       <p class="fine" id="dr-trunc" hidden><span id="dr-trunc-t"></span>
         <button class="btn ghost" id="dr-expand" hidden>הצגת האגן כולו במפה</button></p>
     </div>
@@ -699,6 +700,14 @@
       <label class="chk inline"><input type="checkbox" id="dr-l-basins" checked> אגנים</label>
       <label class="chk inline"><input type="checkbox" id="dr-l-divides" checked> פרשת מים</label>
     </div>
+    <div id="dr-gw-box" hidden>
+      <label class="chk"><input type="checkbox" id="dr-gw" checked> תעלות ומאגרים בגולן</label>
+      <p class="fine dr-tight" id="dr-gw-note"></p>
+      <div id="dr-gw-leg" hidden>
+        <div class="legend"><span class="k"><i class="ln" style="background:#00897b"></i>תעלה פעילה</span><span class="k"><i class="ln" style="background:repeating-linear-gradient(90deg,#00897b 0 5px,transparent 5px 8px)"></i>חיבור סכמטי</span><span class="k"><i style="background:#4dd0e1;border:1px solid #00695c"></i>מאגר</span><span class="k"><i style="background:#b0bec5;border:1px solid #78909c"></i>לא נכלל בחישוב</span></div>
+        <p class="fine dr-tight">לחיצה על מאגר מציגה את כל השטח שמתנקז אליו. מקור: רשות הטבע והגנים, לפי דוח נהרא ופשטיה 2011, עדכון 12/2026.</p>
+      </div>
+    </div>
     <p class="fine" id="dr-net" hidden></p>
     <div id="dr-leg-hier" hidden>
       <div class="legend"><span>ראשוני, ליד המוצא</span><span class="ramp">
@@ -712,7 +721,7 @@
       <p class="fine" id="dr-hier-note" hidden>בחלוקה ההיררכית הנחל הראשי ממשיך במעלה הזרם אל היובל עם שטח הניקוז הגדול ביותר.
         יובל ששטח הניקוז שלו לפחות "יובל מזערי" פותח אגן בדרגה הבאה, ויובלים קטנים יותר נספרים כניקוז ישיר של הנחל שאליו הם נשפכים ומקבלים את הגוון שלו.
         "ראשוני" הוא כל מערכת שיוצאת מהאזור שחושב. כדי לקבל את האגנים הראשיים של הארץ (אל הים התיכון, ים המלח או ים סוף) צריך לחשב אזור שמכיל אותם במלואם.</p>
-      <p class="fine">הזרימה מחושבת על פני הקרקע בלבד: מילוי שקעים, יישור משטחים שטוחים (המודל בנוי מקווי גובה כל 5 מ', ולכן יש בו רבים) וכיוון זרימה לאחד משמונה השכנים.
+      <p class="fine">הזרימה מחושבת על פני הקרקע, וברמת הגולן גם לפי תעלות ההטיה והמאגרים: מילוי שקעים, יישור משטחים שטוחים (המודל בנוי מקווי גובה כל 5 מ', ולכן יש בו רבים) וכיוון זרימה לאחד משמונה השכנים.
         בערים הניקוז עובר בצינורות ובתעלות, ובמודל הגבהים אין בניינים, כך שבשטח בנוי התוצאה מתארת את הטופוגרפיה ולא את מסלול המים בפועל.
         במישורים, נחלים קטנים פחות מדויקים.</p>
     </details>

@@ -1,0 +1,71 @@
+{
+  "id": "golan-water",
+  "name": "תעלות ומאגרים בגולן",
+  "description": "תעלות ההטיה, המאגרים ומתקני החלוקה וההקפצה ברמת הגולן: נפח, שנת הקמה, שטח האגן, לאן המים עוברים, מה סוכם על חלוקת המים ומה נמצא בשטח. לפי הדוח והמפה של נהרא ופשטיה מ-2011, בעדכון רשות הטבע והגנים. אותן תעלות ואותם מאגרים מתקנים את חישוב האגנים בכלי הניקוז.",
+  "tags": ["מאגר", "תעלה", "גולן", "ניקוז", "מים", "הטיה", "אגן היקוות", "תעלת קשת", "רשות הטבע והגנים", "הידרולוגיה"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "רשות הטבע והגנים, לפי דוח נהרא ופשטיה 2011, עדכון 12/2026", "url": "https://www.parks.org.il/"},
+  "license": "permission",
+  "license_url": "https://omap.org.il/help#drainage",
+  "credit": "תעלות ומאגרים בגולן: רשות הטבע והגנים, לפי דוח נהרא ופשטיה 2011, עדכון 12/2026",
+  "embed": false,
+  "updated": "2026-12",
+  "group": "water",
+  "profiles": ["hydro", "agri", "env"],
+  "data": {"type": "geojson", "url": "data/golan-water.geojson"},
+  "layers": [
+    {"type": "fill", "filter": ["==", ["get", "k"], "r"], "paint": {
+      "fill-color": ["case", ["==", ["get", "st"], 1], "#4dd0e1", "#b0bec5"], "fill-opacity": 0.75, "fill-outline-color": "#00695c"
+    }},
+    {"type": "line", "filter": ["==", ["get", "k"], "c"], "paint": {
+      "line-color": ["match", ["get", "u"], ["route", "cross"], "#00897b", "#78909c"],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.6, 14, 4]
+    }},
+    {"type": "line", "filter": ["==", ["get", "k"], "l"], "paint": {
+      "line-color": "#00897b", "line-dasharray": [2, 1.5], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.4, 14, 3]
+    }},
+    {"type": "circle", "filter": ["==", ["get", "k"], "f"], "minzoom": 10, "paint": {
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 6],
+      "circle-color": "#ef6c00", "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.4
+    }},
+    {"type": "symbol", "filter": ["==", ["get", "k"], "r"], "minzoom": 11, "layout": {
+      "text-field": ["get", "name"], "text-size": 12
+    }, "paint": {"text-color": "#004d40", "text-halo-color": "#ffffff", "text-halo-width": 1.5}},
+    {"type": "symbol", "filter": ["==", ["get", "k"], "c"], "minzoom": 12, "layout": {
+      "text-field": ["coalesce", ["get", "name"], ""], "text-size": 11.5, "symbol-placement": "line", "text-offset": [0, -0.9]
+    }, "paint": {"text-color": "#00695c", "text-halo-color": "#ffffff", "text-halo-width": 1.5}}
+  ],
+  "legend": [
+    {"color": "#4dd0e1", "label": "מאגר", "kind": "fill"},
+    {"color": "#b0bec5", "label": "מאגר שאינו בשימוש", "kind": "fill"},
+    {"color": "#00897b", "label": "תעלה פעילה (מקווקו: חיבור סכמטי)", "kind": "line"},
+    {"color": "#78909c", "label": "תעלה חלקית, לא פעילה או לא ידועה", "kind": "line"},
+    {"color": "#ef6c00", "label": "מתקן חלוקה, הקפצה או מעבר", "kind": "circle"}
+  ],
+  "card": {
+    "title": "name",
+    "fallback": "תעלה או מתקן ללא שם",
+    "fields": [
+      {"field": "kt", "label": "סוג"},
+      {"field": "use", "label": "בחישוב הניקוז"},
+      {"field": "to", "label": "מוביל אל"},
+      {"field": "water", "label": "מים"},
+      {"field": "vol", "label": "נפח", "unit": "מיליון מ\"ק"},
+      {"field": "year", "label": "שנת הקמה"},
+      {"field": "elev", "label": "גובה", "unit": "מ'"},
+      {"field": "basin", "label": "שטח אגן לפי הדוח", "unit": "קמ\"ר"},
+      {"field": "len", "label": "אורך במפה", "unit": "ק\"מ"},
+      {"field": "len_rep", "label": "אורך לפי הדוח", "unit": "ק\"מ"},
+      {"field": "out", "label": "המוצא אל"},
+      {"field": "river", "label": "נחל במורד"},
+      {"field": "desc", "label": "תיאור"},
+      {"field": "rule", "label": "כלל הזרימה"},
+      {"field": "agree", "label": "מה סוכם"},
+      {"field": "perf", "label": "מה נמצא בשטח"},
+      {"field": "rec", "label": "המלצות הדוח"},
+      {"field": "note", "label": "הערות"},
+      {"field": "src", "label": "מקור הקו או הנקודה"},
+      {"field": "id", "label": "מספר בשכבה"}
+    ]
+  }
+}

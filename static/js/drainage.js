@@ -6,12 +6,14 @@ import { touch } from "./state.js";
 import { ladder } from "./numedit.js";
 
 const BEFORE = "waterway_line_label";
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const STREAM_KM2 = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 250];
 const BASIN_KM2 = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 const KM2 = (v) => v < 0.1
   ? Math.round(v * 1000).toLocaleString("he-IL") + " דונם"
   : v.toLocaleString("he-IL", { maximumFractionDigits: v < 1 ? 2 : v < 10 ? 1 : 0 }) + ' קמ"ר';
-const LAYERS = ["x-dr-basins", "x-dr-catch", "x-dr-divides", "x-dr-streams", "x-dr-catch-line", "x-dr-path", "x-dr-draw-fill", "x-dr-draw-line", "x-dr-draw-pt"];
+const LAYERS = ["x-dr-basins", "x-dr-catch", "x-dr-divides", "x-dr-streams", "x-dr-catch-line", "x-dr-path", "x-dr-draw-fill", "x-dr-draw-line", "x-dr-draw-pt",
+  "x-dr-gw-res", "x-dr-gw-edge", "x-dr-gw-line", "x-dr-gw-lbl"];
 
 let map, active = false, area = "view", grid = null, net = null, lastCatch = null;
 let draw = null;           // { kind: "rect"|"poly", pts: [[lng,lat],...] } while drawing
@@ -48,6 +50,7 @@ export function init(m) {
     refreshNet();
   }));
   $("dr-expand").onclick = fitWhole;
+  $("dr-gw").onchange = redo;
   map.on("dblclick", (e) => { if (active && draw && draw.kind === "poly") { e.preventDefault(); finishPoly(); } });
   map.on("mousemove", (e) => { if (active && draw && draw.pts.length) drawPreview([e.lngLat.lng, e.lngLat.lat]); });
   labels();
@@ -151,6 +154,57 @@ function viewBounds() {
 }
 const before = () => (map.getLayer(BEFORE) ? BEFORE : undefined);
 
+// ---------- canals and reservoirs in the Golan ----------
+// Canals there carry water from one basin to another and reservoirs stop it, so the
+// surface alone gives wrong basins. The worker gets the layer once (drainageFix) and
+// follows it when the switch is on. The same file is the plugin golan-water.
+const GOLAN = [35.6, 32.74, 35.88, 33.24], GW_URL = "/plugins/data/golan-water.geojson";
+let gw = null, gwLoad = null;
+const inGolan = ([w, s, e, n]) => w < GOLAN[2] && e > GOLAN[0] && s < GOLAN[3] && n > GOLAN[1];
+const gwOn = (b) => $("dr-gw").checked && inGolan(b);
+function loadGw() {
+  return gwLoad ||= (async () => {
+    const r = await fetch(GW_URL, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const fc = await r.json();
+    await call("drainageFix", { features: fc.features });
+    gw = fc;
+  })().catch((e) => { gwLoad = null; throw e; });
+}
+// the same area again after the switch changed, with the thresholds and the point as they were
+function redo() {
+  if (!region) { touch(); return; }
+  const reg = { ...region }, c = lastCatch, s = $("dr-s").value, b = $("dr-b").value;
+  keepThr = { reg, f: () => { $("dr-s").value = s; $("dr-b").value = b; labels(); } };
+  run(reg, c ? () => traceCatchment(c, true) : null);
+}
+function drawGw() {
+  $("dr-gw-box").hidden = !region || !inGolan(region.bounds);
+  $("dr-gw-leg").hidden = !(grid && grid.fix);
+  if (!gw || !grid.fix || map.getSource("x-dr-gw")) return;
+  map.addSource("x-dr-gw", { type: "geojson", data: { ...gw, features: gw.features.filter((f) => f.properties.k !== "f") },
+    attribution: "תעלות ומאגרים בגולן: רשות הטבע והגנים" });
+  const live = ["any", ["in", ["get", "u"], ["literal", ["route", "cross"]]], ["==", ["get", "k"], "l"], ["==", ["get", "st"], 1]];
+  const area = ["==", ["get", "k"], "r"], line = ["!=", ["get", "k"], "r"];
+  const add = (l) => map.addLayer({ source: "x-dr-gw", ...l }, before());
+  add({ id: "x-dr-gw-res", type: "fill", filter: area, paint: { "fill-color": ["case", live, "#4dd0e1", "#b0bec5"], "fill-opacity": 0.75 } });
+  add({ id: "x-dr-gw-edge", type: "line", filter: area, paint: { "line-color": ["case", live, "#00695c", "#78909c"], "line-width": 1.4 } });
+  add({ id: "x-dr-gw-line", type: "line", filter: line, layout: { "line-join": "round", "line-cap": "butt" },
+    paint: { "line-color": ["case", live, "#00897b", "#78909c"], "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.6, 14, 4],
+             "line-dasharray": ["case", ["==", ["get", "k"], "l"], ["literal", [2, 1.5]], ["literal", [1, 0]]] } });
+  map.addLayer({ source: "x-dr-gw", id: "x-dr-gw-lbl", type: "symbol", minzoom: 11.5, filter: area,
+    layout: { "text-field": ["get", "name"], "text-font": ["Noto Sans Regular"], "text-size": 12 },
+    paint: { "text-color": "#004d40", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } });
+}
+// what the layer knows of a reservoir, above the numbers of its catchment
+function resHtml(id) {
+  const f = gw && gw.features.find((x) => x.properties.id === id), p = f && f.properties;
+  if (!p) return "";
+  const row = (k, v, unit = "") => (v == null ? "" : `<dt>${k}</dt><dd>${esc(String(v))}${unit}</dd>`);
+  return row("נפח", p.vol, " מיליון מ\"ק") + row("מים", p.water) + row("שנת הקמה", p.year) + row("המוצא אל", p.out)
+    + row("שטח האגן בדוח מ-2011", p.basin, ' קמ"ר');
+}
+
 // ---------- computation ----------
 // Sea and lakes of at least 3 km² from the basemap tiles in view (small
 // "lakes" there are mostly fish ponds and reservoirs, which the flow crosses)
@@ -181,15 +235,21 @@ function computeView() { run({ bounds: viewBounds() }); }
 const run = latestOnly(async (reg, then) => {
   const prog = $("dr-prog");
   prog.hidden = false; prog.firstElementChild.style.width = "0";
-  $("dr-run").disabled = true;
+  $("dr-run").disabled = $("dr-gw").disabled = true;
   try {
-    grid = await call("drainage", { ...reg, water: waterPolygons(reg.bounds), maxPx: 1400 }, (f) => (prog.firstElementChild.style.width = Math.round(f * 100) + "%"));
+    let fix = gwOn(reg.bounds), noGw = false;
+    if (fix) try { await loadGw(); } catch (e) { console.warn("golan water", e); fix = false; noGw = true; }
+    grid = await call("drainage", { ...reg, water: waterPolygons(reg.bounds), maxPx: 1400, fix }, (f) => (prog.firstElementChild.style.width = Math.round(f * 100) + "%"));
     region = reg;
     clearCatch();
     autoThresholds();
     $("dr-info").hidden = false;
     $("dr-info").textContent = `שטח ${KM2(grid.areaKm2)}, תא ${Math.round(grid.cellM)} מ', ` +
       `${Math.round(grid.flatFrac * 100)}% מהתאים שטוחים ויושרו. חישוב ${(grid.ms / 1000).toFixed(1)} שנ'.`;
+    $("dr-gw-note").textContent = noGw ? "נתוני התעלות והמאגרים לא נטענו, והחישוב הוא לפי פני הקרקע בלבד."
+      : !fix ? "החישוב לפי פני הקרקע בלבד, בלי התעלות והמאגרים."
+      : !grid.fix ? "האזור גדול מדי לתעלות ולמאגרים, והחישוב הוא לפי פני הקרקע בלבד. התקרבו וחשבו שוב."
+      : `החישוב כולל ${grid.fix.canals} תעלות ו-${grid.fix.sinks} מאגרים.` + (grid.cellM > 100 ? " באזור גדול כזה אגנים של מאגרים קטנים לא מדויקים." : "");
     await refreshNet();
     if (then) await then();
     touch();   // the area and the catchment are part of the link
@@ -197,7 +257,7 @@ const run = latestOnly(async (reg, then) => {
     toast("החישוב נכשל: " + e.message, { type: "error" });
   } finally {
     prog.hidden = true;
-    $("dr-run").disabled = false;
+    $("dr-run").disabled = $("dr-gw").disabled = false;
   }
 });
 
@@ -244,6 +304,7 @@ const refreshNet = latestOnly(async () => {
     paint: { "line-color": "#1565c0",  // set per mode below
              "line-width": ["interpolate", ["linear"], ["ln", ["max", 0.01, ["get", "a"]]], -3, 0.7, 0, 1.4, 3, 2.6, 6, 4.6, 8, 6] },
   }], before());
+  drawGw();
   // the catchment layers stay above the network
   for (const id of ["x-dr-catch", "x-dr-catch-line", "x-dr-path", "x-dr-draw-fill", "x-dr-draw-line", "x-dr-draw-pt"])
     if (map.getLayer(id)) map.moveLayer(id, before());
@@ -270,6 +331,7 @@ function showLayers() {
   vis("x-dr-basins", $("dr-l-basins").checked);
   vis("x-dr-divides", $("dr-l-divides").checked);
   for (const id of ["x-dr-catch", "x-dr-catch-line", "x-dr-path", "x-dr-draw-fill", "x-dr-draw-line", "x-dr-draw-pt"]) vis(id, true);
+  for (const id of ["x-dr-gw-res", "x-dr-gw-edge", "x-dr-gw-line", "x-dr-gw-lbl"]) vis(id, !!(grid && grid.fix));
   if (outletMarker && lastCatch) outletMarker.addTo(map);
 }
 
@@ -298,9 +360,13 @@ function drawCatch(r) {
   showLayers();
   const slope = r.pathSlope * 100;
   $("dr-catch").hidden = false;
+  const res = r.res && gw && gw.features.find((f) => f.properties.id === r.res);
+  $("dr-catch-h").textContent = res ? "האגן שמתנקז אל " + res.properties.name : "האגן שמתנקז לנקודה";
+  $("dr-catch-res").hidden = !res;
   $("dr-catch-stats").innerHTML =
     `<dt>שטח</dt><dd>${KM2(r.areaKm2)}</dd>` +
     (r.rank ? `<dt>דרגה בהיררכיה</dt><dd>נחל ${rankName(r.rank)}</dd>` : "") +
+    (res ? resHtml(r.res) : "") +
     `<dt>מסלול הזרימה הארוך</dt><dd>${fmt.km(r.longestM)}</dd>` +
     `<dt>הפרש גובה באגן</dt><dd>${fmt.m(r.reliefM)}</dd>` +
     `<dt>גובה המוצא</dt><dd>${fmt.m(r.outletE)}</dd>` +
@@ -327,7 +393,7 @@ async function traceCatchment(ll, quiet) {
   try {
     const [bw, bs, be, bn] = r.bbox;
     w = await call("drainageWhole", { lng: r.outlet[0], lat: r.outlet[1], minAcc: r.areaKm2 * 1e6, bbox: r.bbox,
-      water: waterPolygons([bw - 1, bs - 1, be + 1, bn + 1]) });
+      water: waterPolygons([bw - 1, bs - 1, be + 1, bn + 1]), fix: !!grid.fix });
   } catch (e) { console.warn("drainage whole", e); }
   if (seq !== catchSeq) return;
   if (!w || w.areaKm2 <= r.areaKm2) { note("האגן נמשך אל מחוץ לאזור שחושב, ולכן הוא חלקי."); return; }
@@ -359,7 +425,9 @@ function fitWhole() {
 // The link holds the computed area itself (its corners, or the drawn polygon),
 // not just the camera: screens differ, so "the area in view" would not match.
 // r: SW and NE corners, pg: polygon, c: the clicked catchment point,
-// s / b: threshold steps, h / lv: hierarchy and its level, ly: hidden layers.
+// s / b: threshold steps, h / lv: hierarchy and its level, ly: hidden layers,
+// gw: with the canals and reservoirs of the Golan (a link of an area there without it,
+// as every link from before they were added, opens on the surface alone).
 const pt = ([lng, lat]) => ({ lng, lat });
 export function getState() {
   const o = { s: +$("dr-s").value, b: +$("dr-b").value,
@@ -371,6 +439,7 @@ export function getState() {
   if (lastCatch) o.c = pt(lastCatch);
   const off = [["dr-l-streams", "s"], ["dr-l-basins", "b"], ["dr-l-divides", "d"]].filter(([id]) => !$(id).checked).map(([, k]) => k).join("");
   if (off) o.ly = off;
+  if (region && gwOn(region.bounds)) o.gw = 1;
   return o;
 }
 let keepThr = null;        // thresholds from a link, applied instead of the automatic ones
@@ -396,6 +465,7 @@ export async function setState(o, ctx = {}) {
     applyThr(); refreshNet();
     return;
   }
+  if (inGolan(reg.bounds)) $("dr-gw").checked = !!o.gw;
   if (!ctx.camera) {
     const [w, s, e, n] = reg.bounds;
     map.fitBounds([[w, s], [e, n]], { padding: matchMedia("(max-width: 760px)").matches ? 30 : { top: 60, bottom: 90, left: 70, right: 360 }, duration: 0 });
