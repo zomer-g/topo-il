@@ -63,17 +63,38 @@ async function read() {
   models.forEach(ready);
 }
 /** The models as volumes for the viewshed and line of sight (buildings.js), whether the layer is on or not:
- *  [{ id, c, tw, bb, parts: [{ poly, top }], air: [{ poly, b, top }] }], levels in metres above sea level. Balconies
+ *  [{ id, c, tw, bb, parts: [{ poly, b, top }], air: [{ poly, b, top }] }], levels in metres above sea level. Balconies
  *  (open, with air below) are apart in air, for the shadows; basements are left out (they reach under the yard
- *  and the neighbours). */
+ *  and the neighbours). A part's b is its bottom, as drawn; without one it goes down to the ground: the lowest floors,
+ *  ground floors (stepped up a slope) and those on a basement. */
 export async function volumes() {
   await load();
   return models.map((md) => {
-    const parts = md.f.filter((f) => f.k !== "balcony" && f.k !== "basement").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), top: md.zero + f.t }));
+    const parts = md.f.filter((f) => f.k !== "balcony" && f.k !== "basement").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), b: f.b > md.base && f.k !== "ground" && !onBasement(md, f) ? md.zero + f.b : undefined, top: md.zero + f.t }));
     const all = parts.flatMap((p) => p.poly[0]), xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
     const air = md.f.filter((f) => f.k === "balcony").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), b: md.zero + f.b, top: md.zero + f.t }));
     return { id: md.id, c: md.mid, tw: md.tw, parts, air, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
   }).filter((v) => v.parts.length);
+}
+// most of the floor lies right on basement floors (by a grid of points)
+function onBasement(md, f) {
+  const under = md.f.filter((g) => g.k === "basement" && g.t > f.b - 1 && g.b < f.b);
+  if (!under.length) return false;
+  const inside = ([x, y], rings) => {
+    let c = false;
+    for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++)
+      if (r[i][1] > y !== r[j][1] > y && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
+    return c;
+  };
+  const xs = f.r[0].map((p) => p[0]), ys = f.r[0].map((p) => p[1]), N = 16, x0 = Math.min(...xs), y0 = Math.min(...ys);
+  let all = 0, on = 0;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const p = [x0 + (i + .5) / N * (Math.max(...xs) - x0), y0 + (j + .5) / N * (Math.max(...ys) - y0)];
+    if (!inside(p, f.r)) continue;
+    all++;
+    if (under.some((g) => inside(p, g.r))) on++;
+  }
+  return on * 2 > all;
 }
 function ready(md) {
   md.main = md.f.filter((f) => f.k !== "balcony");

@@ -180,10 +180,12 @@ async function lineOfSight(a, b, hA, hB, blds) {
   // (a building whose height is not known, top null, is only counted)
   let ele = land, isBld = null, at = null, nOver = 0, nUnknown = 0;
   const over = new Set();                  // models the line passes over (each is several parts)
+  let cols = null, hits = null;            // samples in a model with air under or between its floors: see column()
   if (blds) {
     ele = land.slice(); isBld = new Array(land.length).fill(false);
     at = { a: buildingAt(a[0], a[1], blds), b: buildingAt(b[0], b[1], blds) };
-    const ownA = ownBuilding(a[0], a[1], land[0] + hA, blds), ownB = ownBuilding(b[0], b[1], land[land.length - 1] + hB, blds);
+    const ownA = ownBuilding(a[0], a[1], land[0], hA, blds), ownB = ownBuilding(b[0], b[1], land[land.length - 1], hB, blds);
+    hits = new Map(); cols = new Array(land.length);
     for (const bd of blds) {
       if (ownA(bd) || ownB(bd)) continue;   // the building an end stands in
       const cr = crossings(a, b, bd.poly);
@@ -194,8 +196,14 @@ async function lineOfSight(a, b, hA, hB, blds) {
         let i0 = Math.ceil(t0 * last), i1 = Math.floor(t1 * last);
         if (i0 > i1) i0 = i1 = Math.round((t0 + t1) / 2 * last);   // thinner than a step: still blocks
         for (let i = Math.max(1, i0); i <= Math.min(last - 1, i1); i++)
-          if (!(ele[i] >= bd.top) && !inCut(pts[i][0], pts[i][1], bd)) { ele[i] = bd.top; isBld[i] = true; }
+          if (bd.id) hits.has(i) ? hits.get(i).push([bd.b ?? -Infinity, bd.top]) : hits.set(i, [[bd.b ?? -Infinity, bd.top]]);
+          else if (!(ele[i] >= bd.top) && !inCut(pts[i][0], pts[i][1], bd)) { ele[i] = bd.top; isBld[i] = true; }
       }
+    }
+    for (const [i, h] of hits) {
+      const c = column(ele[i], h);
+      if (c.top > (Number.isNaN(ele[i]) ? 0 : ele[i])) { ele[i] = c.top; isBld[i] = true; }
+      if (c.air) cols[i] = c;
     }
     nOver += over.size;
   }
@@ -203,27 +211,34 @@ async function lineOfSight(a, b, hA, hB, blds) {
   const curv = d => d * d / (2 * EARTH) * (1 - REFRACTION);
   const eyeA = ele[0] + hA, tgtB = ele[n - 1] + hB;
   // curvature is taken off the terrain (as seen from A) rather than bending the line
-  let blocked = -1, maxSlope = -Infinity;
+  let blocked = -1, through = false;
   const seen = new Array(n).fill(true);   // ground at each sample visible from A
+  const sky = new Horizon();
   for (let i = 1; i < n; i++) {
     const d = dist[i];
     const h = (Number.isNaN(ele[i]) ? 0 : ele[i]) - curv(d);
     const s = (h - eyeA) / d;
-    seen[i] = s >= maxSlope;
-    if (s > maxSlope) maxSlope = s;
+    seen[i] = sky.sees(s);
+    if (cols && cols[i]) sky.column(cols[i], d, (dist[i] - dist[i - 1]) / 2, curv(d), eyeA);
+    else sky.up(s);
   }
   const sB = (tgtB - curv(D) - eyeA) / D;
   for (let i = 1; i < n - 1; i++) {
     const h = (Number.isNaN(ele[i]) ? 0 : ele[i]) - curv(dist[i]);
-    if ((h - eyeA) / dist[i] > sB) { blocked = i; break; }
+    if (!((h - eyeA) / dist[i] > sB)) continue;
+    const c = cols && cols[i], y = eyeA + sB * dist[i] + curv(dist[i]);     // the line's height here
+    if (c && y >= c.solid && !inFloor(c, y)) { through = true; continue; }  // it passes in the air under a floor
+    blocked = i; break;
   }
   // the sight line itself, drawn over the terrain profile (with curvature added back)
   const line = dist.map(d => eyeA + sB * d + curv(d));
-  return { pts, dist, ele, land, isBld, seen, line, blocked, visible: blocked < 0, distance: D, eyeA, tgtB, groundA: ele[0], groundB: ele[n - 1], at, nOver, nUnknown, nModels: over.size };
+  return { pts, dist, ele, land, isBld, seen, line, blocked, visible: blocked < 0, distance: D, eyeA, tgtB, groundA: ele[0], groundB: ele[n - 1], at, nOver, nUnknown, nModels: over.size,
+    through: through && blocked < 0, open: cols && cols.some(Boolean) ? cols.map((c) => c && gaps(c)) : null };
 }
 
 // ---------- buildings: footprints with a roof height ({ poly: [outer, hole...], top }) ----------
-// A model made from drawings comes as several parts (its floors) with one `id`; `cut` on an ordinary
+// A model made from drawings comes as several parts (its floors) with one `id`, each from its own bottom `b` up
+// (no b: down to the ground), so there may be air under a floor (an opening, a passage, a bridge); `cut` on an ordinary
 // building: outlines of models that reach into it, where it does not count.
 function inPoly(x, y, poly) {
   let inside = false;
@@ -241,11 +256,66 @@ function buildingAt(x, y, blds) {
 }
 const inCut = (x, y, b) => !!b.cut && b.cut.some((r) => inPoly(x, y, [r]));
 // Which buildings do not block a point because it stands in them. A model does block from its own
-// roof: its floors are known one by one, so a higher part of it, or the roof's edge, hides as it does there.
-function ownBuilding(x, y, eye, blds) {
-  const top = new Map();
-  for (const b of blds) if (b.id && inPoly(x, y, b.poly)) top.set(b.id, Math.max(b.top, top.get(b.id) ?? -Infinity));
-  return (b) => (b.id ? top.get(b.id) > eye : inPoly(x, y, b.poly) && !inCut(x, y, b));
+// roof, and from the open air under one of its floors: its floors are known one by one, so a higher part of it,
+// or the roof's edge, hides as it does there.
+function ownBuilding(x, y, ground, h, blds) {
+  const at = new Map(), eye = (Number.isNaN(ground) ? 0 : ground) + h;
+  for (const b of blds) if (b.id && inPoly(x, y, b.poly)) at.has(b.id) ? at.get(b.id).push([b.b ?? -Infinity, b.top]) : at.set(b.id, [[b.b ?? -Infinity, b.top]]);
+  const own = new Set();
+  for (const [id, hits] of at) { const c = column(ground, hits); if (eye < c.solid || inFloor(c, eye)) own.add(id); }
+  return (b) => (b.id ? own.has(b.id) : inPoly(x, y, b.poly) && !inCut(x, y, b));
+}
+// What stands on one spot: solid from the ground up to `solid`, then the floors that hang over air,
+// air: [bottom, top, bottom, top...] (null when there are none). A slit under GAP metres is a drawing's
+// rounding or a slab, and under GROUND_GAP over the ground, the ground's own error: both count as closed.
+const GAP = 1, GROUND_GAP = 2;
+function column(ground, hits) {
+  if (Number.isNaN(ground)) ground = 0;
+  hits.sort((p, q) => p[0] - q[0]);
+  let solid = ground, air = null;
+  for (const [b, t] of hits) {
+    if (air) { const k = air.length - 1; if (b - air[k] <= GAP) { if (t > air[k]) air[k] = t; } else air.push(b, t); }
+    else if (b - solid <= (solid > ground ? GAP : GROUND_GAP)) { if (t > solid) solid = t; }
+    else if (t > solid) air = [b, t];
+  }
+  return { solid, air, top: air ? air[air.length - 1] : solid };
+}
+const inFloor = (c, y) => { if (c.air) for (let k = 0; k < c.air.length; k += 2) if (y > c.air[k] && y < c.air[k + 1]) return true; return false; };
+const gaps = (c) => { const out = []; for (let k = 0, from = c.solid; k < c.air.length; from = c.air[k + 1], k += 2) out.push([from, c.air[k]]); return out; };
+// What a ray has met so far, as slopes from the eye: everything up to `max` is hidden, and so are the stretches in
+// `bands` above it (floors with air under them); between them one sees through.
+class Horizon {
+  constructor(max = -Infinity, bands = null) { this.max = max; this.bands = bands; }
+  sees(s) {
+    if (!(s >= this.max)) return false;
+    if (this.bands) for (const [lo, hi] of this.bands) if (s > lo && s < hi) return false;
+    return true;
+  }
+  up(s) { if (s > this.max) { this.max = s; if (this.bands) this.close(); } }
+  close() {                                // bands that the solid part has reached
+    for (let again = true; again; ) {
+      again = false;
+      this.bands = this.bands.filter(([lo, hi]) => { if (lo > this.max) return true; if (hi > this.max) { this.max = hi; again = true; } return false; });
+    }
+    if (!this.bands.length) this.bands = null;
+  }
+  band(lo, hi) {
+    if (hi <= this.max) return;
+    if (lo <= this.max) { this.up(hi); return; }
+    const keep = [];
+    for (const q of this.bands || []) if (q[1] < lo || q[0] > hi) keep.push(q); else { lo = Math.min(lo, q[0]); hi = Math.max(hi, q[1]); }
+    keep.push([lo, hi]);
+    this.bands = keep;
+  }
+  // a column() at distance d, half a step deep each way (so that a floor seen from below has no cracks)
+  column(c, d, half, drop, eye) {
+    this.up((c.solid - drop - eye) / d);
+    const p = Math.max(d - half, half / 2, 0.1), q = d + half;
+    for (let k = 0; k < c.air.length; k += 2) {
+      const b = c.air[k] - drop - eye, t = c.air[k + 1] - drop - eye;
+      this.band(b / (b > 0 ? q : p), t / (t > 0 ? p : q));
+    }
+  }
 }
 // the stretches of the segment a-b inside a polygon, as [from, to] fractions of its length
 function crossings(a, b, poly) {
@@ -262,25 +332,59 @@ function crossings(a, b, poly) {
   for (let i = 0; i + 1 < ts.length; i += 2) if (ts[i + 1] > 0 && ts[i] < 1) out.push([Math.max(0, ts[i]), Math.min(1, ts[i + 1])]);
   return out;
 }
-// raise a grid's cells to the roofs of the buildings over them (cell centres, even-odd)
+// raise a grid's cells to the roofs of the buildings over them (cell centres, even-odd); cells where a model
+// has air under a floor also get their column() in g.cols
 function rasterRoofs(g, z, blds) {
-  for (const b of blds) {
-    const { poly, top } = b;
-    const rings = poly.map((r) => r.map(([lng, lat]) => { const p = lngLatToPx(lng, lat, z); return [p[0] - g.x0 - 0.5, p[1] - g.y0 - 0.5]; }));
-    let y0 = Infinity, y1 = -Infinity;
-    for (const [, y] of rings[0]) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-    for (let y = Math.max(0, Math.ceil(y0)); y <= Math.min(g.H - 1, Math.floor(y1)); y++) {
-      const xs = [];
-      for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-        const [xa, ya] = r[j], [xb, yb] = r[i];
-        if (ya > y !== yb > y) xs.push(xa + (xb - xa) * (y - ya) / (yb - ya));
-      }
-      xs.sort((m, n) => m - n);
-      for (let k = 0; k + 1 < xs.length; k += 2)
-        for (let x = Math.max(0, Math.ceil(xs[k])), e = Math.min(g.W - 1, Math.floor(xs[k + 1])); x <= e; x++) {
-          const i = y * g.W + x;
-          if (!(g.data[i] >= top) && !(b.cut && inCut(...pxToLngLat(g.x0 + x + 0.5, g.y0 + y + 0.5, z), b))) g.data[i] = top;
-        }
+  const hits = new Map();
+  // ordinary buildings first: a model's floors stand over them
+  for (const b of blds) if (!b.id) eachCell(g, z, b.poly, (i, x, y) => {
+    if (!(g.data[i] >= b.top) && !(b.cut && inCut(...pxToLngLat(g.x0 + x + 0.5, g.y0 + y + 0.5, z), b))) g.data[i] = b.top;
+  });
+  for (const b of blds) if (b.id) {
+    const h = [b.b ?? -Infinity, b.top];
+    const add = (i) => { const c = hits.get(i); c ? c.push(h) : hits.set(i, [h]); };
+    eachCell(g, z, b.poly, add);
+    thinCells(g, z, b.poly, add);
+  }
+  for (const [i, h] of hits) {
+    const c = column(g.data[i], h);
+    if (!(g.data[i] >= c.top)) g.data[i] = c.top;
+    if (c.air) (g.cols = g.cols || new Map()).set(i, c);
+  }
+}
+function eachCell(g, z, poly, cb) {
+  const rings = poly.map((r) => r.map(([lng, lat]) => { const p = lngLatToPx(lng, lat, z); return [p[0] - g.x0 - 0.5, p[1] - g.y0 - 0.5]; }));
+  let y0 = Infinity, y1 = -Infinity;
+  for (const [, y] of rings[0]) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  for (let y = Math.max(0, Math.ceil(y0)); y <= Math.min(g.H - 1, Math.floor(y1)); y++) {
+    const xs = [];
+    for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xa, ya] = r[j], [xb, yb] = r[i];
+      if (ya > y !== yb > y) xs.push(xa + (xb - xa) * (y - ya) / (yb - ya));
+    }
+    xs.sort((m, n) => m - n);
+    for (let k = 0; k + 1 < xs.length; k += 2)
+      for (let x = Math.max(0, Math.ceil(xs[k])), e = Math.min(g.W - 1, Math.floor(xs[k + 1])); x <= e; x++) cb(y * g.W + x, x, y);
+  }
+}
+
+// a parapet is thinner than a cell and falls between the cells' centres: take every cell it runs through
+function thinCells(g, z, poly, cb) {
+  const mpp = metersPerPx(poly[0][0][1], z), done = new Set();
+  let area = 0, len = 0;
+  const rings = poly.map((r) => r.map(([lng, lat]) => { const p = lngLatToPx(lng, lat, z); return [p[0] - g.x0, p[1] - g.y0]; }));
+  rings.forEach((r, n) => {
+    let a = 0;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) { a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; len += Math.hypot(r[i][0] - r[j][0], r[i][1] - r[j][1]); }
+    area += (n ? -1 : 1) * Math.abs(a) / 2;
+  });
+  if (2 * area / len * mpp > 1) return;    // its mean width, in metres
+  for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xa, ya] = r[j], dx = r[i][0] - xa, dy = r[i][1] - ya, n = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 4));
+    for (let k = 0; k <= n; k++) {
+      const x = Math.floor(xa + dx * k / n), y = Math.floor(ya + dy * k / n), c = y * g.W + x;
+      if (x < 0 || y < 0 || x >= g.W || y >= g.H || done.has(c)) continue;
+      done.add(c); cb(c);
     }
   }
 }
@@ -289,10 +393,11 @@ function rasterRoofs(g, z, blds) {
 // Ray casting from the observer to every cell on the border of the square of
 // side 2R: along each ray we keep the steepest angle to the horizon so far; a
 // cell is visible when the angle to (ground + target height) is at least that.
+// Cells with air under a floor (g.cols) hide only what is behind the floor itself (Horizon.bands).
 // With `near` (the fine grid with buildings around the observer), a ray first climbs over what
 // stands there, and only cells beyond its radius are written.
 function castViewshed(g, ox, oy, R, eye, tgtH, mpp, out, val = 1, near = null) {
-  const { W, H, data } = g;
+  const { W, H, data, cols } = g;
   const curvK = (1 - REFRACTION) / (2 * EARTH);
   const cx = ox - g.x0, cy = oy - g.y0;
   const border = [];
@@ -305,10 +410,10 @@ function castViewshed(g, ox, oy, R, eye, tgtH, mpp, out, val = 1, near = null) {
     const dx = ex - cx, dy = ey - cy, steps = Math.max(Math.abs(dx), Math.abs(dy));
     if (steps < 1) continue;
     const sx = dx / steps, sy = dy / steps, stepM = Math.hypot(sx, sy) * mpp;
-    let maxS = -Infinity, k0 = 1;
+    let k0 = 1, sky = new Horizon();
     if (near) {
       const len = Math.hypot(sx, sy);
-      maxS = steepest(near, sx / len, sy / len, eye);
+      sky = steepest(near, sx / len, sy / len, eye);
       k0 = Math.max(1, Math.floor(near.R * near.mpp / stepM));
     }
     for (let k = k0; k <= steps; k++) {
@@ -324,32 +429,34 @@ function castViewshed(g, ox, oy, R, eye, tgtH, mpp, out, val = 1, near = null) {
       const sGround = (h - drop - eye) / d;
       if (out) {
         const sT = (h + tgtH - drop - eye) / d;
-        if (sT >= maxS) { if (out[i] !== val) out[i] = val; }
+        if (sky.sees(sT)) { if (out[i] !== val) out[i] = val; }
         else if (out[i] === 0) out[i] = 2;  // seen by a ray as hidden (keeps "inside radius")
       } else {
         total++;
-        if ((h + tgtH - drop - eye) / d >= maxS) count++;
+        if (sky.sees((h + tgtH - drop - eye) / d)) count++;
       }
-      if (sGround > maxS) maxS = sGround;
+      const c = cols && cols.get(i);
+      if (c) sky.column(c, d, stepM / 2, drop, eye);
+      else sky.up(sGround);
     }
   }
   return { count, total };
 }
 
-// the steepest angle (as a slope) along one direction over the whole near grid
+// what one direction meets over the whole near grid (a Horizon)
 function steepest({ g, cx, cy, R, mpp }, ux, uy, eye) {
-  const { W, H, data } = g, curvK = (1 - REFRACTION) / (2 * EARTH);
-  const s = 1 / Math.max(Math.abs(ux), Math.abs(uy)), n = Math.floor(R / s);
-  let maxS = -Infinity;
+  const { W, H, data, cols } = g, curvK = (1 - REFRACTION) / (2 * EARTH);
+  const s = 1 / Math.max(Math.abs(ux), Math.abs(uy)), n = Math.floor(R / s), sky = new Horizon();
   for (let k = 1; k <= n; k++) {
     const ix = Math.round(cx + ux * s * k), iy = Math.round(cy + uy * s * k);
     if (ix < 0 || iy < 0 || ix >= W || iy >= H) break;
     let h = data[iy * W + ix];
     if (Number.isNaN(h)) h = 0;
-    const d = k * s * mpp, sl = (h - d * d * curvK - eye) / d;
-    if (sl > maxS) maxS = sl;
+    const d = k * s * mpp, drop = d * d * curvK, c = cols && cols.get(iy * W + ix);
+    if (c) sky.column(c, d, s * mpp / 2, drop, eye);
+    else sky.up((h - drop - eye) / d);
   }
-  return maxS;
+  return sky;
 }
 
 // Viewshed with buildings: a fine grid (about 2 m) of the terrain and the roofs up to
@@ -367,7 +474,7 @@ async function viewshedBuildings({ lng, lat, obsH, tgtH, radius, fast, blds, nea
   let ground = bilinear(dem, ox * f, oy * f);
   if (Number.isNaN(ground)) ground = 0;
   // the building the point stands in does not block it
-  const eye = ground + obsH, own = ownBuilding(lng, lat, eye, blds);
+  const eye = ground + obsH, own = ownBuilding(lng, lat, ground, obsH, blds);
   rasterRoofs(g, zn, blds.filter((b) => !own(b)));
   const vis = new Uint8Array(S * S);
   castViewshed(g, ox - 0.5, oy - 0.5, R, eye, tgtH, mpp, vis);

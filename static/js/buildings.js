@@ -374,7 +374,9 @@ async function withShapes(list, bounds) {
   const shapes = [];
   const g = await Promise.all(mine.map(footing));
   mine.forEach((v, i) => [...v.parts, ...v.air].forEach((p, k) => {
-    const h = p.top - g[i][k], b = p.b === undefined ? 0 : Math.max(0, p.b - g[i][k]);
+    const h = p.top - g[i][k], up = p.b === undefined ? 0 : p.b - g[i][k];
+    // a little into the floor below, so that no line of light shows between two floors; right over the ground it is closed
+    const b = up > 2 ? up - 0.3 : 0;
     if (h > b && Number.isFinite(h)) shapes.push({ type: "Feature", properties: { h, b, model: v.id }, geometry: { type: "Polygon", coordinates: p.poly } });
   }));
   return { drawn, shapes, n: mine.length };
@@ -382,7 +384,7 @@ async function withShapes(list, bounds) {
 
 /** Buildings in those tiles: { list: [{ poly, c, h, ground, top }] with a known height, unknown:
  *  [{ poly, c, top: null }], noFloors } (noFloors: tiles whose floors did not load). A model is in the list as
- *  { id, c, parts: [{ poly, top }] }, and what it stands for is not; noModels: they did not load.
+ *  { id, c, parts: [{ poly, b, top }] }, and what it stands for is not; noModels: they did not load.
  *  With cached: true, null unless all are here already. */
 export async function obstacles(tiles, { cached = false } = {}) {
   if (cached && (!vols || tiles.some((k) => !(obsTiles.get(k) || {}).v))) return null;

@@ -252,7 +252,7 @@ const runLos = latestOnly(async (fast) => {
   v.hidden = false;
   v.className = "notice " + (r.visible ? "ok" : "error");
   v.innerHTML = r.visible
-    ? `יש קו ראייה בין הנקודות (${fmt.km(r.distance)})`
+    ? `יש קו ראייה בין הנקודות (${fmt.km(r.distance)})${r.through ? ". הקו עובר דרך פתח או מתחת לקומה של בניין" : ""}`
     : `אין קו ראייה. הקו נחסם${r.isBld ? (r.isBld[r.blocked] ? " על ידי בניין" : " על ידי הקרקע") : ""} במרחק ${fmt.km(r.dist[r.blocked])} מנקודה א, בגובה ${fmt.m(r.ele[r.blocked])}`;
   setNote("los", !useB ? "" : !bld ? "בזמן הגרירה: לפי הקרקע בלבד. הבניינים ייכנסו לחישוב כשתעזבו את הסמן."
     : bld.failed ? FAILED
@@ -266,7 +266,7 @@ const runLos = latestOnly(async (fast) => {
 function profileLos() {
   const r = los.res;
   showProfile({
-    title: "פרופיל קו ראייה", dist: r.dist, ele: r.ele, land: r.isBld ? r.land : null, line: r.line, blockedIdx: r.blocked,
+    title: "פרופיל קו ראייה", dist: r.dist, ele: r.ele, land: r.isBld ? r.land : null, open: r.open, line: r.line, blockedIdx: r.blocked,
     summary: `${fmt.km(r.distance)} · א: ${fmt.m(r.eyeA)} · ב: ${fmt.m(r.tgtB)}`,
     onHover: (i) => {
       if (i < 0) { los.hover && los.hover.remove(); return; }
