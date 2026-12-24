@@ -6,7 +6,7 @@ whole city), place/cards (parcels) and pub.json, the decisions made by eye for e
 outline it stands on), itm or at (a point), turn, note, zero, drop. Without a decision it proposes the best-fitting
 building on the parcel. No names of people are written, except the public name of a building.
 """
-import json, math, os, re, sys
+import glob, json, math, os, re, sys
 from concurrent.futures import ProcessPoolExecutor
 from shapely.affinity import rotate, translate
 from shapely.geometry import Point, Polygon, shape
@@ -149,7 +149,7 @@ STATE = {"הופק-הוצא היתר בניה": "הופק או הוצא היתר
 
 
 def entry(k, r):
-    m, D, f = META[k], PUB[k], f"{P}/out/{k}-extract-gemini-helium-1.json"
+    m, D, f = META[k], PUB[k], next(iter(glob.glob(f"{P}/out/{k}-extract-*.json")), "")
     hand = D.get("src") == "trace"
     e = {} if hand or not os.path.exists(f) else load(f)
     c, fl = r["c"], []
@@ -168,7 +168,7 @@ def entry(k, r):
     for b in sorted(f["b"] for f in up if f["k"] != "roof_room"):
         if not lv or b - lv[-1] > 1.6: lv.append(b)
     floors = D["floors"] if "floors" in D else max(len(lv), min(int(e.get("floors_above_ground") or 0), round((max(f["t"] for f in up) - low) / 2.6)))
-    d = dict(at=ll(*c), f=fl, id="p-" + k, name=D["name"], tik=m["t"], year=int(k[:4]), zero=round(a if written else h - g, 2), src=D.get("src", "ai"), place=r["how"], place_m=r["acc"],
+    d = dict(at=ll(*c), f=fl, id="p-" + k, name=D["name"], tik=m["t"], year=int(k[:4]), zero=round(a if written else h - g, 2), place=r["how"], place_m=r["acc"],
              area=[round(D["area"], 1) if "area" in D else round(unary_union([q for p, q in r["fl"] if p["kind"] in ("ground", "upper")]).area, 1) if hand else main["a"], None], floors=floors, below=int(any(f["k"] == "basement" for f in fl)), st=STATE.get(m["st"], m["st"].replace("בניה", "בנייה")), tw=ll(*r["tw"]) if r["tw"] and not D.get("notwin") else None)
     if not written: d["zest"] = 1
     if D.get("note"): d["more"] = D["note"]
@@ -193,6 +193,7 @@ if __name__ == "__main__":
     old, new = load(out), [entry(k, R[k]) for k in sorted(R)]
     mine = {m["id"] for m in new} | {"p-" + k for k in META if k not in R and "p-" + k in {m["id"] for m in load(out)["m"]}}
     old["m"] = [m for m in old["m"] if m["id"] not in mine] + new
+    for m in old["m"]: m.pop("src", None)  # how a building was read is not published (Guy, 2026-12-24)
     with open(out, "w", encoding="utf-8", newline="\n") as f: json.dump(old, f, ensure_ascii=False, separators=(",", ":"))
     print(len(old["m"]), "models,", os.path.getsize(out) // 1024, "KB")
     for m in new: print(m["id"], m["name"], m["floors"], m["area"][0], m["zero"], "est" if m.get("zest") else f"{m['zero'] - GROUND[m['id'][2:]]:+.1f}", m["place"], m["place_m"], "-" if m["tw"] else "no twin", m.get("more", ""), sep=" | ")

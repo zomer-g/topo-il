@@ -16,14 +16,15 @@ from shapely.geometry import Polygon, shape
 fitz.TOOLS.mupdf_display_errors(False)
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT, OSM, OUT, PIPE, IDS = sys.argv[1:6]
+CHOSEN = json.load(open(ROOT + "/models/chosen.json"))      # {letter: the output used}; stays outside git
 src = open(PIPE + "/07_nodata.py", encoding="utf-8").read()
 ns = {"np": np}
 exec(src[src.index("A, F_W, F_G ="):src.index("    return E, Nn") + len("    return E, Nn")], ns)
 to_itm = ns["wgs_to_itm"]
 
 # survey map on the sheet (fractions), two grid lines each way read off the drawing: value and place in the 1800 px crop
-MAPS = {"F": dict(file="2016-0223.dwfx", box=(.534, .075, .672, .765), E=((217025, 60.5), (217200, 1582.0)), N=((630675, 261.0), (630575, 1130.5)), model="F-vector"),
-        "E": dict(file="2016-0074.dwfx", box=(.413, .535, .542, .975), E=((221225, 81.5), (221325, 1477.0)), N=((636875, 453.0), (636825, 1151.0)), model="E-vector")}
+MAPS = {"F": dict(file="2016-0223.dwfx", box=(.534, .075, .672, .765), E=((217025, 60.5), (217200, 1582.0)), N=((630675, 261.0), (630575, 1130.5)), model="F"),
+        "E": dict(file="2016-0074.dwfx", box=(.413, .535, .542, .975), E=((221225, 81.5), (221325, 1477.0)), N=((636875, 453.0), (636825, 1151.0)), model="E")}
 
 
 def inv(E, N):
@@ -108,7 +109,7 @@ for k, m in MAPS.items():
     if k not in IDS:
         continue
     print(k)
-    fc = json.load(open(f"{ROOT}/models/{m['model']}.geojson", encoding="utf-8"))
+    fc = json.load(open(f"{ROOT}/models/{CHOSEN[m['model']]}.geojson", encoding="utf-8"))
     g = [f for f in fc["features"] if f["properties"]["kind"] == "ground"][0]
     p = shape(g["geometry"])
     p = max(p.geoms, key=lambda q: q.area) if hasattr(p, "geoms") else p

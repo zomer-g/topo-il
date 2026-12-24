@@ -1,4 +1,4 @@
-"""python -m unittest tests.test_modelgen : from cut-outs to a model on the map with a made-up Gemini; no network, no money."""
+"""python -m unittest tests.test_modelgen : from cut-outs to a model on the map with a made-up language model; no network, no money."""
 import base64, io, json, os, time, unittest, urllib.error
 from unittest import mock
 

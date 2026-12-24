@@ -1,13 +1,13 @@
 """From the cut-outs of a permit drawing to a building model on the map, for Guy's screen (/admin/models).
 
 The browser opens the PDF (static/js/modelbuild.js); only the frames Guy marks come here, as JPEG, and they are not
-kept. Gemini answers with numbers (outlines, levels), never with geometry files; the floors are built here in plain
+kept. The language model answers with numbers (outlines, levels), never with geometry files; the floors are built here in plain
 numpy. The model is laid on the building's outline on the base map, shown to Guy as a draft, and goes on the map
 when he presses the button. The pilot behind it: pipeline/building_models on the pilot branch.
 
 Money: only an admin starts a call, one at a time. Before a call its highest possible price is written to the ledger
 in storage, and when that would pass a cap, or the ledger cannot be written, nothing is sent. A call that broke off
-stays at that highest price, and is never repeated by itself. GEMINI_API_KEY is only sent to Google, never logged.
+stays at that highest price, and is never repeated by itself. The key is only sent to the model's own service, never logged.
 
 Storage: model-work/<request id>.json (the draft; deleted with the request), model-work/_ledger.json,
 building-models/<model id>.json (on the map, nothing personal). Locally under MODELREQ_DIR/gen.
@@ -274,14 +274,14 @@ def ask(rid, crops, scale):
         with urllib.request.urlopen(req, timeout=300) as r:
             r = json.loads(r.read())
     except urllib.error.HTTPError as e:
-        print("modelgen: gemini http", e.code, flush=True)
+        print("modelgen: model http", e.code, flush=True)
         if e.code < 500:                              # refused before any work: not charged
             settle(rid, row, 0)
-        raise Refused({400: "Gemini דחה את הבקשה. לפעמים זה סינון שגוי, ואפשר לנסות שוב.", 401: "מפתח Gemini לא התקבל.", 403: "מפתח Gemini לא התקבל.",
-                       429: "Gemini עמוס, או שהמכסה של המפתח נגמרה."}.get(e.code, f"Gemini החזיר שגיאה ({e.code})."))
+        raise Refused({400: "מודל השפה דחה את הבקשה. לפעמים זה סינון שגוי, ואפשר לנסות שוב.", 401: "מפתח מודל השפה לא התקבל.", 403: "מפתח מודל השפה לא התקבל.",
+                       429: "מודל השפה עמוס, או שהמכסה של המפתח נגמרה."}.get(e.code, f"מודל השפה החזיר שגיאה ({e.code})."))
     except Exception as e:
-        print("modelgen: gemini", type(e).__name__, flush=True)
-        raise Refused("הקריאה ל-Gemini נקטעה. ייתכן שחויבה, ולכן נרשמה במחיר המרבי.")
+        print("modelgen: model", type(e).__name__, flush=True)
+        raise Refused("הקריאה למודל השפה נקטעה. ייתכן שחויבה, ולכן נרשמה במחיר המרבי.")
     u = r.get("usage") or {}
     i, o, th = (u.get(k) or 0 for k in ("total_input_tokens", "total_output_tokens", "total_thought_tokens"))
     usd = (i * PRICE[0] + (o + th) * PRICE[1]) / 1e6 if i else worst
@@ -289,11 +289,11 @@ def ask(rid, crops, scale):
     try:
         d = json.loads(answer_text(r))
     except ValueError:
-        raise Refused("Gemini לא החזיר תשובה שלמה. אפשר לנסות שוב, או לסמן פחות חיתוכים.")
+        raise Refused("מודל השפה לא החזיר תשובה שלמה. אפשר לנסות שוב, או לסמן פחות חיתוכים.")
     bad = check(d, SCHEMA) or sanity(d, {c["name"] for c in crops})
     if bad:
         print("modelgen: answer refused:", bad, flush=True)
-        raise Refused("אי אפשר לבנות מודל מהתשובה של Gemini. בדקו שכל תוכנית קומה סומנה במסגרת משלה.")
+        raise Refused("אי אפשר לבנות מודל מהתשובה של מודל השפה. בדקו שכל תוכנית קומה סומנה במסגרת משלה.")
     return d, usd
 
 
@@ -419,7 +419,7 @@ def align(fl):
 
 
 def build(d, size):
-    """Gemini's numbers -> {f: floors in local metres (y up on the sheet), notes for Guy}."""
+    """The model's numbers -> {f: floors in local metres (y up on the sheet), notes for Guy}."""
     k, fl, notes = sheet_scale(d, size), [], []
     if k != 1:
         notes.append(f"המידות הכתובות גדולות פי {k:.2f} מגודל הגיליון, והמודל תוקן לפיהן.")
@@ -510,7 +510,7 @@ def model(w):
     lat, lng = w["at"][1] + y / M_LAT, w["at"][0] + x / (111320 * math.cos(math.radians(w["at"][1])))
     main = [f for f in w["f"] if f["k"] != "balcony"]
     return {"at": [round(lng, 7), round(lat, 7)], "f": [dict(f, r=[place(f["r"])]) for f in w["f"]], "id": "r-" + w["id"], "name": w["name"], "tik": w["tik"],
-            "year": int(w["tik"][:4]) if w["tik"] else None, "zero": round(w["zero"] + a["dz"], 2), **({"zest": 1} if w["zest"] else {}), "src": "ai", "place": "osm" if w["iou"] is not None else "hand",
+            "year": int(w["tik"][:4]) if w["tik"] else None, "zero": round(w["zero"] + a["dz"], 2), **({"zest": 1} if w["zest"] else {}), "place": "osm" if w["iou"] is not None else "hand",
             "area": [main_ring(w["f"])["a"], None], "floors": len({f["b"] for f in main if f["k"] in ("ground", "upper")}) or 1,
             **({"below": 1} if any(f["k"] == "basement" for f in main) else {}), "tw": w["tw"]}
 
@@ -535,7 +535,7 @@ def _num(v, lo, hi):
 def start(rid, d):
     """Checks what came from the browser and starts the call in a thread."""
     if not os.environ.get("GEMINI_API_KEY"):
-        raise Refused("אין מפתח Gemini בשרת.", 503)
+        raise Refused("אין מפתח מודל השפה בשרת.", 503)
     r = modelreq.one(rid)
     if r["st"] != "approved":
         raise Refused("קודם מאשרים את הבקשה.")

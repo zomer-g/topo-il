@@ -14,8 +14,11 @@ root, pf, pb, pe, pr, env, pipe, out = sys.argv[1:9]
 F, B = json.load(open(pf))["F"], json.load(open(pb))["B"]
 
 
+CHOSEN = json.load(open(root + "/models/chosen.json"))      # {letter: the output used}; stays outside git
+
+
 def parts(name):
-    fc = json.load(open(f"{root}/models/{name}.geojson", encoding="utf-8"))
+    fc = json.load(open(f"{root}/models/{CHOSEN[name]}.geojson", encoding="utf-8"))
     for f in fc["features"]:
         g = shape(f["geometry"])
         for q in (g.geoms if hasattr(g, "geoms") else [g]):
@@ -34,18 +37,18 @@ def pack(name, tr, anchor_itm, anchor_ll, cap=None):
 
 
 v, c = F["move"], F["about"]
-sy = pack("F-vector", lambda q: translate(rotate(q, v[2], origin=c), v[0], v[1]), F["ref_itm"][0], F["ref_wgs"][0])
+sy = pack("F", lambda q: translate(rotate(q, v[2], origin=c), v[0], v[1]), F["ref_itm"][0], F["ref_wgs"][0])
 # the kindergarten: the model's outline laid on the building of the placed site plan
-g = max((q for p, q in parts("B-gemini-4-neon-1") if p["kind"] != "balcony"), key=lambda q: q.area)
+g = max((q for p, q in parts("B") if p["kind"] != "balcony"), key=lambda q: q.area)
 t, c = Polygon(B["ref_itm"]), g.centroid
 mv = lambda q, w: translate(rotate(q, w[2], origin=c), w[0], w[1])
 iou = lambda w: mv(g, w).intersection(t).area / mv(g, w).union(t).area
 s0 = (t.centroid.x - c.x, t.centroid.y - c.y, 6)
 r = min((minimize(lambda w: -iou(w), (*s0[:2], a), method="Nelder-Mead", options={"xatol": .01, "fatol": 1e-4}) for a in (6, 186)), key=lambda r: r.fun)
 print("kindergarten model on its site plan, IoU", round(-r.fun, 3), "rotation", round(r.x[2], 1))
-kg = pack("B-gemini-4-neon-1", lambda q: mv(q, r.x), B["ref_itm"][0], B["ref_wgs"][0])
-sy.update(id="p-2016-0223", name="בית כנסת, רחוב תורה ועבודה", tik="2016/0223.00", year=2016, zero=813.7, src="vector", place="grid", place_m=.1, area=[456.7, 456.7], floors=3)
-kg.update(id="p-1971-1250", name="גן ילדים, רחוב אצ\"ל", tik="1971/1250.00", year=1971, zero=815.0, src="scan", place="parcel", place_m=2.6, area=[210.5, 210.4], floors=1)
+kg = pack("B", lambda q: mv(q, r.x), B["ref_itm"][0], B["ref_wgs"][0])
+sy.update(id="p-2016-0223", name="בית כנסת, רחוב תורה ועבודה", tik="2016/0223.00", year=2016, zero=813.7, place="grid", place_m=.1, area=[456.7, 456.7], floors=3)
+kg.update(id="p-1971-1250", name="גן ילדים, רחוב אצ\"ל", tik="1971/1250.00", year=1971, zero=815.0, place="parcel", place_m=2.6, area=[210.5, 210.4], floors=1)
 for m, s in ((sy, "הבקשה נסגרה"), (kg, "הבקשה נסגרה")):
     m["st"] = s
 
@@ -68,15 +71,15 @@ def inv(E, N):
 rest, e = json.load(open(pr)), json.load(open(pe))["E"]
 v, c = e["move"], e["about"]
 at = lambda q: translate(rotate(q, v[2], origin=c), v[0], v[1])
-put = {"E-vector": at}
-for k, n in (("C", "C-gemini-helium-1"), ("D", "D-gemini-helium-1"), ("G", "G-vector"), ("H", "H-gemini-helium-1")):
-    put[n] = lambda q, r=rest[k]: translate(rotate(q, r["turn"], origin=(0, 0)), *r["o"])
+put = {"E": at}
+for k in "CDGH":
+    put[k] = lambda q, r=rest[k]: translate(rotate(q, r["turn"], origin=(0, 0)), *r["o"])
 MORE = [
-    ("D-gemini-helium-1", dict(id="p-2010-0872", name="בניין דירות, רחוב רמב\"ן 47", tik="2010/0872.00", year=2010, zero=791.58, src="scan", place="grid", place_m=.3, area=[231.7, 243.8], floors=3, below=1, st="הופק או הוצא היתר בנייה", more="מעל הקומה העליונה יש חדר גג קטן."), None),
-    ("G-vector", dict(id="p-2019-0611", name="מגדל מגורים, רחוב החרושת 11", tik="2019/0611.00", year=2019, zero=752.5, src="vector", place="parcel", place_m=.5, area=[545.5, None], floors=10, st="הופק או הוצא היתר בנייה", more="המודל מתחיל בקומה הראשונה. קומת הקרקע והמרתפים בקובץ אחר, ולכן החלק שמתחת מוצג רק כהמשך של הקירות."), None),
-    ("H-gemini-helium-1", dict(id="p-101-1135102", name="תוכנית הרחבה, רחוב גורדון 4", tik="101-1135102", url="https://mavat.iplan.gov.il/SV4/1/1005253684/310", year=2025, zero=811.8, src="scan", place="grid", place_m=.4, area=[621.6, None], floors=4, below=1, st="הפקדה להתנגדויות", tag="מצב מוצע בתוכנית, לא היתר ולא מה שעומד בשטח"), 11.7),
-    ("C-gemini-helium-1", dict(id="p-1968-0122", name="בניין מדורג, רחוב שחר 6", tik="1968/0122.00", year=1968, zero=754.4, zest=1, src="scan", place="parcel", place_m=1.5, area=[173.8, 167.0], floors=3, below=1, st="הוכנה טיוטת היתר בנייה", more="בקומה התחתונה השטח במודל גדול בכ-31% מהכתוב בשרטוט, ובמרתף זוהה רק חלק אחד מתוך שניים."), None),
-    ("E-vector", dict(id="p-2016-0074", name="בית מגורים, בית חנינא", tik="2016/0074.00", year=2016, zero=766.66, src="vector", place="grid", place_m=.1, area=[218.6, 216.5], floors=2, below=1, st="הופק או הוצא היתר בנייה", more="חדר המדרגות שעל הגג לא במודל."), None),
+    ("D", dict(id="p-2010-0872", name="בניין דירות, רחוב רמב\"ן 47", tik="2010/0872.00", year=2010, zero=791.58, place="grid", place_m=.3, area=[231.7, 243.8], floors=3, below=1, st="הופק או הוצא היתר בנייה", more="מעל הקומה העליונה יש חדר גג קטן."), None),
+    ("G", dict(id="p-2019-0611", name="מגדל מגורים, רחוב החרושת 11", tik="2019/0611.00", year=2019, zero=752.5, place="parcel", place_m=.5, area=[545.5, None], floors=10, st="הופק או הוצא היתר בנייה", more="המודל מתחיל בקומה הראשונה. קומת הקרקע והמרתפים בקובץ אחר, ולכן החלק שמתחת מוצג רק כהמשך של הקירות."), None),
+    ("H", dict(id="p-101-1135102", name="תוכנית הרחבה, רחוב גורדון 4", tik="101-1135102", url="https://mavat.iplan.gov.il/SV4/1/1005253684/310", year=2025, zero=811.8, place="grid", place_m=.4, area=[621.6, None], floors=4, below=1, st="הפקדה להתנגדויות", tag="מצב מוצע בתוכנית, לא היתר ולא מה שעומד בשטח"), 11.7),
+    ("C", dict(id="p-1968-0122", name="בניין מדורג, רחוב שחר 6", tik="1968/0122.00", year=1968, zero=754.4, zest=1, place="parcel", place_m=1.5, area=[173.8, 167.0], floors=3, below=1, st="הוכנה טיוטת היתר בנייה", more="בקומה התחתונה השטח במודל גדול בכ-31% מהכתוב בשרטוט, ובמרתף זוהה רק חלק אחד מתוך שניים."), None),
+    ("E", dict(id="p-2016-0074", name="בית מגורים, בית חנינא", tik="2016/0074.00", year=2016, zero=766.66, place="grid", place_m=.1, area=[218.6, 216.5], floors=2, below=1, st="הופק או הוצא היתר בנייה", more="חדר המדרגות שעל הגג לא במודל."), None),
 ]
 OSM = json.load(open(env))
 ms = [sy, kg]

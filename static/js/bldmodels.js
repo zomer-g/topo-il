@@ -331,7 +331,7 @@ export function onMapClick(e) {
     <tr><td>מיקום</td><td>${PLACE[md.place]}${md.place_m ? `, דיוק כ-${num(md.place_m)} מ'` : ""}</td></tr>
     <tr><td>מקור</td><td><a href="${source(md)}" target="_blank" rel="noopener">${md.url ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>
     ${md.st ? `<tr><td>סטטוס בתיק</td><td>${md.st}</td></tr>` : ""}
-    <tr><td>איך נבנה</td><td>${md.src === "ai" ? "שרטוט שנקרא ב-AI (Gemini), והקומות נבנו מהתשובה בקוד" : md.src === "scan" ? "סריקה שנקראה ב-AI (Gemini)" : md.src === "trace" ? "Claude (מודל AI) קרא את התוכניות והחתכים, והנפח נבנה מהמידות בקוד" : "קובץ וקטורי: קווי המתאר נקראו בקוד, הגבהים מהכתוב בשרטוט"}. <a href="/help#models" target="_blank">התהליך</a></td></tr></table>
+    <tr><td>איך נבנה</td><td>לפי תוכנית הבניין, בתהליך שמשלב מודל שפה (AI) וקוד. <a href="/help#models" target="_blank">התהליך</a></td></tr></table>
     ${md.more ? `<p class="fine">${md.more}</p>` : ""}
     <a class="btn ghost" href="mailto:guy@z-g.co.il?subject=${encodeURIComponent("טעות במודל בניין: " + md.name + " (" + md.id + ")")}">דיווח על טעות או בקשת הסרה</a>`;
   return true;

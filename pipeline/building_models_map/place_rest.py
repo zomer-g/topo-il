@@ -57,7 +57,7 @@ g, e2 = fit([(15.9, -22.6), (35.1, -22.6)], f(up([(570, 1014), (940, 875)], 20.7
 R["C"] = ((g, dict(e, turn=e2["turn"], wall=e2["left_m"])),)
 E = json.load(open(env))
 res = {}
-FILES = {"C": "C-gemini-helium-1", "D": "D-gemini-helium-1", "G": "G-vector", "H": "H-gemini-helium-1"}
+FILES = json.load(open(root + "/models/chosen.json"))        # {letter: the output used}; stays outside git
 for name, (t, *shift) in R.items():
     f, info = t
     o = np.array(shift[0]) if shift else np.zeros(2)

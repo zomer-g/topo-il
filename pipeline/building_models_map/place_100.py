@@ -8,7 +8,7 @@ private home carries no house number.
 How: the model's outline is fitted to the building of the base map that stands there; where none stands, it goes at
 the surveyed point, or in the parcel, and the card says how sure the place is.
 """
-import csv, json, math, os, sys
+import csv, glob, json, math, os, sys
 from concurrent.futures import ProcessPoolExecutor
 from shapely.affinity import rotate, translate
 from shapely.geometry import Point, Polygon, shape
@@ -186,7 +186,7 @@ STATE = {"הופק-הוצא היתר בניה": "הופק או הוצא היתר
 
 def entry(k, r, row):
     m, (x0, y0, kx) = META[k], r["o"]
-    e = load(f"{P}/out/{k}-extract-gemini-helium-1.json")
+    e = load(glob.glob(f"{P}/out/{k}-extract-*.json")[0])
     c = r["c"]
     ll = lambda p: [round(x0 + p[0] / kx, 7), round(y0 + p[1] / M_LAT, 7)]
     fl = []
@@ -213,7 +213,7 @@ def entry(k, r, row):
     kind = ("בית מגורים" if home and floors <= 5 else "בית כנסת" if "תפילה" in use else "גן ילדים" if "גן ילדים" in use else "בית ספר" if k == "1980-0968" else "מרכז יום" if k == "2015-0612"
             else "מבנה ציבור" if "ציבורי" in use and "מגורים" not in use else "בניין מסחרי" if use == "מסחר" else "בניין מגורים ומסחר" if "מסחר" in use else "בניין דירות")
     more = [t for t in (FLAW[row["reason"]] if row["result"] == "partial" else "", r["note"]) if t]
-    d = dict(at=ll(c), f=fl, id="p-" + k, name=f"{kind}, {addr}", tik=m["tik"], year=int(k[:4]), zero=round(a if written else h - g, 2), src="ai", place=r["how"],
+    d = dict(at=ll(c), f=fl, id="p-" + k, name=f"{kind}, {addr}", tik=m["tik"], year=int(k[:4]), zero=round(a if written else h - g, 2), place=r["how"],
              place_m=r["acc"], area=[main["a"], None], floors=floors, below=int(any(f["k"] == "basement" for f in fl)), st=STATE.get(m["status"], m["status"].replace("בניה", "בנייה")), tw=ll(r["tw"]) if r["tw"] else None)
     if not written: d["zest"] = 1
     if more: d["more"] = " ".join(more)
@@ -234,6 +234,7 @@ if __name__ == "__main__":
     new = [entry(k, R[k], rows[k]) for k in sorted(R)]
     have = {m["id"] for m in new}
     old["m"] = [m for m in old["m"] if m["id"] not in have] + new
+    for m in old["m"]: m.pop("src", None)  # how a building was read is not published (Guy, 2026-12-24)
     with open(out, "w", encoding="utf-8", newline="\n") as f: json.dump(old, f, ensure_ascii=False, separators=(",", ":"))
     print(len(old["m"]), "models,", os.path.getsize(out) // 1024, "KB")
     for m in new: print(m["id"], m["name"], m["floors"], m["area"][0], m["zero"], "est" if m.get("zest") else "", m["place"], m["place_m"], "-" if m["tw"] else "no twin", m.get("more", ""), sep=" | ")

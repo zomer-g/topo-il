@@ -50,7 +50,7 @@ export async function open(box, r, ui) {
   const { el, btn, call } = ui, w = await call(`/api/admin/models/${r.id}/work`), money = await call("/api/admin/model-budget");
   if (!w || !money) { box.textContent = "לא נטען. נסו שוב."; return; }
   const say = el("p", { className: "m", role: "status" }), out = el("div"), files = el("div");
-  box.replaceChildren(el("p", { className: "m", textContent: money.on ? `הוצאות Gemini: החודש $${money.spent.month.toFixed(2)} מתוך $${money.cap.month}, היום $${money.spent.day.toFixed(2)} מתוך $${money.cap.day}.` : "אין מפתח Gemini בשרת." }), out, files, say, btn("סגירה", "q", () => (box.hidden = true)));
+  box.replaceChildren(el("p", { className: "m", textContent: money.on ? `הוצאות מודל השפה: החודש $${money.spent.month.toFixed(2)} מתוך $${money.cap.month}, היום $${money.spent.day.toFixed(2)} מתוך $${money.cap.day}.` : "אין מפתח למודל השפה בשרת." }), out, files, say, btn("סגירה", "q", () => (box.hidden = true)));
   if (w.st === "running") wait(); else state(w);
   if (money.on) picker();
 
@@ -63,7 +63,7 @@ export async function open(box, r, ui) {
       const s = await call(`/api/admin/models/${r.id}/work`);
       if (!box.isConnected) return;
       if (s && s.st !== "running") { say.textContent = s.usd ? `עלות הקריאה: $${s.usd.toFixed(2)}.` : ""; state(s); return; }
-      say.textContent = `Gemini קורא את השרטוט${s ? `, ${s.secs} שניות` : ""}. זה לוקח בדרך כלל פחות מדקה.`;
+      say.textContent = `מודל השפה קורא את השרטוט${s ? `, ${s.secs} שניות` : ""}. זה לוקח בדרך כלל פחות מדקה.`;
       await new Promise((ok) => setTimeout(ok, 2500));
     }
   }
@@ -80,7 +80,7 @@ export async function open(box, r, ui) {
     go.disabled = true;
     pages.onchange = () => draw(+pages.value);
     tools.append(pages, scale, bCrop, bBlack, btn("הגדלה", "", () => { zoom = Math.min(6, zoom * 1.5); size(); }), btn("הקטנה", "", () => { zoom = Math.max(.25, zoom / 1.5); size(); }));
-    files.replaceChildren(el("p", { className: "m", textContent: "פותחים את קובץ ה-PDF של התוכנית, ומסמנים מסגרת סביב כל תוכנית קומה, וגם סביב חתך אחד עם מפלסים. הקובץ נשאר במחשב שלך, ורק מה שבמסגרות נשלח ל-Gemini: בלי טופס, שמות, חתימות וחותמות. קובצי DWFX עדיין לא נתמכים כאן." }), file, tools, sheet, thumbs, go);
+    files.replaceChildren(el("p", { className: "m", textContent: "פותחים את קובץ ה-PDF של התוכנית, ומסמנים מסגרת סביב כל תוכנית קומה, וגם סביב חתך אחד עם מפלסים. הקובץ נשאר במחשב שלך, ורק מה שבמסגרות נשלח למודל השפה: בלי טופס, שמות, חתימות וחותמות. קובצי DWFX עדיין לא נתמכים כאן." }), file, tools, sheet, thumbs, go);
     mode = ""; pick("crop");
 
     file.onchange = async () => {
@@ -175,7 +175,7 @@ export async function open(box, r, ui) {
     const tik = el("input", { value: s.tik || "", placeholder: "2016/0223.00", dir: "ltr", ariaLabel: "מספר תיק הבניין", style: "font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:150px" });
     const notes = [s.iou === null ? "הבניין לא נמצא במפת הרקע, ולכן צריך למקם את המודל ידנית." : s.iou < .7 ? "המודל לא מתאים היטב למתאר הבניין במפה. כדאי להזיז או לסובב." : "", s.twice ? "אי אפשר לדעת מהצורה לאיזה כיוון הבניין פונה. אם הכיוון הפוך, מסובבים ב-90 או 180 מעלות." : "", ...(s.notes || [])].filter(Boolean);
     out.replaceChildren(el("h3", { textContent: "הטיוטה במפה" }), ...notes.map((n) => el("p", { className: "m", textContent: n })),
-      ...(s.problems || []).length ? [el("details", {}, el("summary", { textContent: "מה Gemini לא הצליח לקרוא" }), ...s.problems.map((n) => el("p", { className: "m", textContent: n })))] : [],
+      ...(s.problems || []).length ? [el("details", {}, el("summary", { textContent: "מה מודל השפה לא הצליח לקרוא" }), ...s.problems.map((n) => el("p", { className: "m", textContent: n })))] : [],
       el("div", { className: "nums" }, ...row("מזרחה, מ'", "dx", "−", "+", .5), ...row("צפונה, מ'", "dy", "−", "+", .5), ...row("סיבוב, מעלות", "rot", "−", "+", 1), ...row("גובה, מ'", "dz", "−", "+", .5)),
       el("div", { className: "bar" }, btn("סיבוב ב-90 מעלות", "", () => put("rot", 90))),
       el("div", { className: "bar" }, el("label", {}, "תיק בניין ", tik), btn("הצגה באתר", "p", async (e) => {
