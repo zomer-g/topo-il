@@ -104,8 +104,10 @@ function joined([out, ...holes]) {
     left.forEach((h, k) => v.forEach((p, i) => h.forEach((q, j) => C.push([Math.hypot(p[0] - q[0], p[1] - q[1]), k, i, j]))));
     C.sort((a, b) => a[0] - b[0]);
     const clear = ([, k, i, j]) => {
-      const p = v[i], q = left[k][j];
-      return all.every((r) => r.every((a, m) => {
+      const p = v[i], q = left[k][j], o = v[(i + v.length - 1) % v.length], n = v[(i + 1) % v.length];
+      // a point used by an earlier cut stands twice in v: the cut goes from the copy whose inner side faces the hole
+      const l = cross(o, p, q) > 0, m = cross(p, n, q) > 0;
+      return (cross(o, p, n) > 0 ? l && m : l || m) && all.every((r) => r.every((a, m) => {
         const b = r[(m + 1) % r.length];
         return a === p || b === p || a === q || b === q || cross(p, q, a) * cross(p, q, b) > 0 || cross(a, b, p) * cross(a, b, q) > 0;
       }));
