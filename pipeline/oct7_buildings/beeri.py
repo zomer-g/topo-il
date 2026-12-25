@@ -115,7 +115,15 @@ STEPS = [
     {"file": "800115", "year": 1980, "high": 3.73, "gis": {
         262: (0, [-4.2, 2.7, 9.6], [-.6, 1.3, 3, 4.6]), 261: (0, [-4.1, 3, 10.2], [.6, 2.1, 3.4, 5.2]),
         220: (0, [-5, 1.9, 9], [.8, 2.7, 4.3, 6.2])}},
+    {"file": "880074", "year": 1988, "high": 3.84, "gis": {
+        20: (0, [-4.7, 2.3, 9.3], [1.2, 3.1, 5.1, 6.9]), 5: (0, [-3.5, 3.6, 10.5], [1, 3, 4.8, 6.5]),
+        7: (0, [-4.2, 2.5, 9.5], [.4, 2.4, 4.4, 6.4]), 181: (0, [-5.5, 1.3, 8.4], [.8, 2.7, 4.5, 6]),
+        219: (0, [-4.8, 2, 9.2], [1.5, 3.5, 5.7, 7.3]), 217: (0, [-6, .7, 7.9], [3.3, 5, 6.5, 8.7])},
+     "more": "התוכנית היא לתוספת חדר מדרום לכל דירה, והחתך שלה מראה גם את הבתים שהיו קיימים. החלק הצפוני אינו בתוכנית: המקום שלו הוא לפי התצלום מ-2022, והגובה שלו משוער לפי שיפוע הגג."},
 ]
+# A room added on the south of every home, the same in requests 880073, 880074 and 900085, and seen on the photo at all 17 rows.
+# From the home's west wall and its south wall: 2.95 to 7.95 m east, 4.1 deep; 2.50 inside is written, the roof measured
+ROOM = (2.95, 7.95, 4.1, 2.75, 3.35)
 
 
 def stepped(ring, turn, walls, ridges, high, south=7.5, north=4.6, low=2.7, slope=.17):
@@ -131,6 +139,11 @@ def stepped(ring, turn, walls, ridges, high, south=7.5, north=4.6, low=2.7, slop
             f.append(("roof", low, low + (high - low) * (i + .5) / 4, band(-south * (1 - i / 4), -south * (1 - (i + 1) / 4))))
         for i in range(2):
             f.append(("roof", low, high - slope * north * (i + .5) / 2, band(north * i / 2, north * (i + 1) / 2)))
+        a, b, deep, t0, t1 = ROOM
+        room = lambda v0, v1: [at(x0 + a, v0), at(x0 + b, v0), at(x0 + b, v1), at(x0 + a, v1)]
+        f.append(("ground", 0, t0, room(-south - deep, -south)))
+        for i in range(3):
+            f.append(("roof", t0, t0 + (t1 - t0) * (i + .5) / 3, room(-south - deep * (i + 1) / 3, -south - deep * i / 3)))
     return f
 
 
@@ -149,12 +162,15 @@ def cross(corner, turn, parts, eave):
     return f
 
 
-def sloped(corner, turn, walls, roofs):
+def sloped(corner, turn, walls, roofs, mirror=False, storeys=()):
     """The plan's own metres from the south-west corner of its walls. walls: (x0, y0, x1, y1, top); roofs, falling north or south:
-    (x0, x1, y0, height there, y1, height there, bottom), a bottom of None being an overhang 0.25 thick. Slopes are drawn in steps"""
+    (x0, x1, y0, height there, y1, height there, bottom), a bottom of None being an overhang 0.25 thick. Slopes are drawn in steps.
+    mirror: the plan turned over, its x running west; storeys: the levels of the floors above the ground floor"""
     c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
-    box = lambda x0, y0, x1, y1: [[corner[0] + x * c - y * s, corner[1] + x * s + y * c] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
-    f = [("ground", 0, t, box(x0, y0, x1, y1)) for x0, y0, x1, y1, t in walls]
+    m = -1 if mirror else 1
+    box = lambda x0, y0, x1, y1: [[corner[0] + m * x * c - y * s, corner[1] + m * x * s + y * c] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    f = [("upper" if i else "ground", lo, hi, box(x0, y0, x1, y1)) for x0, y0, x1, y1, t in walls
+         for i, (lo, hi) in enumerate(zip((0, *storeys), (*storeys, t)))]
     for x0, x1, y0, h0, y1, h1, b in roofs:
         n = max(1, round(abs(h1 - h0) / .22))
         for i in range(n):
@@ -163,14 +179,65 @@ def sloped(corner, turn, walls, roofs):
     return f
 
 
+def hall(mid, turn, wall, eaves, apex, levels, steps=8):
+    """A six-sided hall: walls set back under a wide band, a low rim, and a six-sided pyramid roof drawn in steps.
+    wall, eaves: from the middle to the corners; apex: metres east and north of the middle; levels: (band, roof edge, rim, top)"""
+    ring = lambda r, q=0: [[mid[0] + apex[0] * q + r * (1 - q) * math.cos(math.radians(turn + a)), mid[1] + apex[1] * q + r * (1 - q) * math.sin(math.radians(turn + a))] for a in range(0, 360, 60)]
+    band, edge, rim, top = levels
+    out, inn = ring(eaves), ring(eaves - .5)
+    f = [("ground", 0, band, ring(wall)), ("upper", band, edge, out)]
+    f += [("roof", edge, rim, [out[i], out[(i + 1) % 6], inn[(i + 1) % 6], inn[i]]) for i in range(6)]
+    return f + [("roof", edge + (top - edge) * i / steps, edge + (top - edge) * (i + 1) / steps, ring(eaves - .5, (i + .5) / steps)) for i in range(steps)]
+
+
+def two_sides(boxes):
+    """The same boxes on both sides of the house's middle line"""
+    return [b for x0, x1, *r in boxes for b in ((x0, x1, *r), (-x1, -x0, *r))]
+
+
+# Houses built many times from one plan, each set on its own roof on the 2022 photo. The plan's own metres: x along the house, y away
+# from the entrance side; `at` gives, for the outline's place in gis.json, where x = y = 0 stands and the turn in degrees.
+# Two-family house, 22.34 m long: lengths and the flat roof over the middle rooms (2.90, its rim 3.70) are written, the slopes measured.
+PAIR = {
+    "walls": [(-11.17, 3.5, 11.17, 8.69, 3.9), (-3.6, 8.69, 3.6, 11.69, 2.75), (3.8, 0, 6.6, 3.5, 3.4), (6.6, 0, 8.67, 1.9, 3.4), (-6.6, 0, -3.8, 3.5, 3.4), (-8.67, 0, -6.6, 1.9, 3.4),
+              (-3.8, -.2, 3.8, 3.5, 2.9), (-3.8, -.2, 3.8, 0, 3.7), (-3.8, 0, -3.6, 3.5, 3.7), (3.6, 0, 3.8, 3.5, 3.7)],
+    "roofs": [(-11.17, 11.17, 3.5, 6.15, 8.69, 4.15, 3.9), (-3.6, 3.6, 8.69, 4.15, 11.69, 3.0, 2.75), (-3.6, 3.6, 11.69, 3.0, 12.19, 2.8, None)]
+             + two_sides([(3.6, 11.17, 8.69, 4.15, 9.19, 3.96, None), (3.8, 8.67, 0, 3.64, 3.5, 5.03, 3.4), (3.8, 8.67, -.5, 3.44, 0, 3.64, None)])}
+# Two-family house, 26.16 m long: lengths, ridges 6.28 and 5.35, flat roofs 3.81, slopes 46% and 30% and the open shades' edge 2.51 are written
+WEST = {
+    "walls": [(-11.2, 2.7, 11.2, 8.72, 3.3), (-2.3, 1.48, 2.3, 2.7, 3.3)] + [(a, y0, b, y1, 3.81) for a, b, y0, y1 in two_sides([(9.94, 13.08, .3, 6.25), (4.71, 9.94, 0, 2.7)])]
+             + [(a, 11.6, b, 11.8, 2.4) for a, b in two_sides([(4.9, 5.1), (10.2, 10.4)])],
+    "roofs": [(-5.33, 5.33, .9, 4.35, 5.1, 6.28, 3.3), (-5.33, 5.33, 9.3, 4.35, 5.1, 6.28, 3.3)]
+             + two_sides([(5.33, 11.7, 2.7, 4.25, 5.1, 5.35, 3.3), (5.33, 11.7, 8.72, 3.69, 5.1, 5.35, 3.3), (5.33, 11.7, 9.3, 3.42, 8.72, 3.69, None), (4.73, 10.57, 8.72, 3.38, 11.95, 2.51, None)])}
+# Two rooms, 7.84 x 6.32 m and 2.60 inside are written, the roof falling away from the entrance is measured
+ROOMS = {"walls": [(0, 0, 7.84, 6.32, 2.8), (0, -1, .22, 0, 2.6), (3.82, -1, 4.02, 0, 2.6), (7.62, -1, 7.84, 0, 2.6)],
+         "roofs": [(0, 7.84, 0, 4.0, 6.32, 2.95, 2.8), (0, 7.84, 6.32, 2.95, 6.82, 2.87, None), (0, 7.84, -2.55, 2.75, 0, 2.75, None)]}
+SAME = [
+    {"file": "980451", "year": 1998, "shape": PAIR, "lift": .15, "at": {69: (151789.0, 592524.1, 45.2), 67: (151766.6, 592500.0, 45.2), 39: (151744.3, 592476.9, 45.4), 55: (151798.6, 592507.4, 225.2), 65: (151775.5, 592482.7, 225.2), 59: (151753.6, 592459.6, 225.6), 57: (151825.2, 592473.1, 45.4), 63: (151802.7, 592450.2, 45.2), 61: (151779.5, 592426.3, 45.2), 53: (151854.1, 592477.6, 223.8), 52: (151831.3, 592453.6, 223.3), 64: (151810.2, 592429.9, 223.8), 62: (151784.0, 592408.2, 223.5), 74: (151738.2, 592403.2, 41.1), 60: (151758.2, 592382.3, 222.7)}},
+    {"file": "20000111", "year": 2000, "shape": PAIR, "lift": .15, "at": {43: (151846.7, 592583.0, 44.5), 46: (151822.6, 592562.7, 44.5), 42: (151861.1, 592571.2, 224.2), 40: (151842.4, 592547.8, 224.2), 41: (151892.2, 592540.6, 44.2), 56: (151870.8, 592517.5, 44.2), 58: (151906.7, 592530.1, 224.5), 54: (151884.1, 592505.3, 224.5)}},
+    {"file": "20000463", "year": 2000, "shape": PAIR, "lift": .15, "at": {68: (151657.7, 592494.7, 358), 38: (151660.0, 592481.3, 201.1)}},
+    {"file": "20030231", "year": 2003, "shape": WEST, "lift": .17, "at": {216: (151369.0, 592801.0, 0.4), 3: (151296.4, 592781.4, 180.5), 4: (151330.1, 592782.6, 182.4), 215: (151365.6, 592782.5, 180.9), 0: (151293.0, 592742.1, -1.8), 2: (151328.1, 592742.8, 1.6), 1: (151362.0, 592742.5, 0), 16: (151292.6, 592721.9, 181.5), 15: (151326.5, 592722.2, 181.7), 14: (151360.7, 592722.7, 180.5), 13: (151291.6, 592683.3, 1.3), 12: (151326.8, 592682.7, 1.2), 11: (151291.4, 592663.6, 181.5)}},
+    {"file": "20040012", "year": 2004, "shape": WEST, "lift": .17, "at": {233: (151286.9, 592516.9, -0.5), 234: (151319.6, 592517.3, -0.9), 256: (151284.9, 592494.8, 178.1)}},
+    # its map has eleven houses; six were matched on the photo
+    {"file": "980390", "year": 1998, "shape": ROOMS, "lift": .1, "at": {253: (151372.1, 592472.4, 44), 255: (151380.2, 592478.1, 0), 254: (151389.3, 592479.2, -46), 271: (151371.1, 592462.2, 90), 268: (151348.5, 592446.5, 53), 267: (151348.4, 592435.3, 90)}},
+]
+
+
 def houses(gis):
+    for t in SAME:
+        for i, (x, y, turn) in t["at"].items():
+            e, n = (sum(p[k] for p in gis[i]) / len(gis[i]) for k in (0, 1))
+            yield {"id": f"neg-beeri-{e:.0f}-{n:.0f}", "name": "מבנה, קיבוץ בארי", "file": t["file"], "year": t["year"], "era": "oct7", "lift": t["lift"],
+                   "area": round(sum((x1 - x0) * (y1 - y0) for x0, y0, x1, y1, top in t["shape"]["walls"] if x1 - x0 > 1 and y1 - y0 > 1)),
+                   "f": sloped([x, y], turn, t["shape"]["walls"], t["shape"]["roofs"]),
+                   "more": "כמה בניינים נבנו לפי אותה תוכנית. המידות והגבהים הם ממנה, והמיקום לפי התצלום מ-2022. הגג המשופע מצויר במדרגות. סככות ותוספות מאוחרות לא מוצגות."}
     for t in STEPS:
         for i, (turn, walls, ridges) in t["gis"].items():
             r = gis[i]
             e, n = (sum(p[k] for p in r) / len(r) for k in (0, 1))
             yield {"id": f"neg-beeri-{e:.0f}-{n:.0f}", "name": "מבנה, קיבוץ בארי", "file": t["file"], "year": t["year"], "era": "oct7", "storeys": 1,
-                   "area": round((walls[-1] - walls[0] + 13.9) * 12.1), "f": stepped(r, turn, walls, ridges, t["high"]),
-                   "more": "החלק הדרומי הוא לפי תוכנית ההגשה. החלק הצפוני נוסף אחריה ותוכניתו לא נמצאה: המקום שלו הוא לפי התצלום מ-2022, והגובה שלו משוער לפי שיפוע הגג. תוספות קטנות מדרום לא מוצגות."}
+                   "area": round((walls[-1] - walls[0] + 13.9) * 12.1 + 4 * 20.5), "f": stepped(r, turn, walls, ridges, t["high"]),
+                   "more": t.get("more") or "הבתים הם לפי תוכנית ההגשה, והחדרים שנוספו מדרום לפי תוכניות 880073 ו-900085. החלק הצפוני נוסף אחרי התוכנית ותוכניתו לא נמצאה: המקום שלו הוא לפי התצלום מ-2022, והגובה שלו משוער לפי שיפוע הגג."}
     for t in TYPES + ROWS:
         for i in t["gis"]:
             r = gis[i]
@@ -219,6 +286,28 @@ BUILDINGS = [
                    [(-.2, 10.71, 0, 2.66, 2.35, 3.2, 2.6), (-.2, 10.71, 4.7, 2.66, 2.35, 3.2, 2.6), (-.2, 10.71, -.35, 2.58, 0, 2.66, None), (-.2, 10.71, 5.05, 2.58, 4.7, 2.66, None)]),
        "more": "שני בניינים נבנו לפי אותה תוכנית. המידות והגבהים הם ממנה, והמיקום לפי התצלום מ-2022. תוספות מאוחרות לא מוצגות."}
       for i, corner, turn in (("151509-592441", [151504.7, 592436.4], -1.5), ("151510-592421", [151508.0, 592417.3], -1))],
+    # two-storey houses after their enlargement; the plan's lengths and the floor at 2.76 are written, the roof (one ridge along the
+    # north wall of the older part) measured. Outlines 184, 82 and 9, the last one mirrored. 185 and 186 are on the plan too but were built otherwise
+    *[{"id": "neg-beeri-" + i, "name": "מבנה, קיבוץ בארי", "file": "830184", "year": 1983, "area": 340, "era": "oct7", "lift": .35, "storeys": 2,
+       "f": sloped(corner, turn, [(-1.3, 5.5, 6.3, 10.1, 5.85), (0, 0, 12.3, 5.5, 5.8), (5.9, -4.7, 13.4, 0, 5.2), (-4.1, 3.2, -1.3, 8.6, 6.0), (13.4, -3.4, 16.2, 2.1, 5.35)],
+                   [(-1.3, 6.3, 5.5, 6.5, 10.1, 5.85, 5.85), (0, 12.3, 0, 5.8, 5.5, 6.5, 5.8), (5.9, 13.4, -4.7, 5.2, 0, 5.8, 5.2), (13.4, 16.2, -3.4, 5.37, 2.1, 6.07, 5.35),
+                    (-4.1, -1.3, 3.2, 6.2, 5.5, 6.5, 6.0), (-4.1, -1.3, 5.5, 6.5, 8.6, 6.08, 6.0)], mirror, (2.76,)),
+       "more": "המידות והגבהים הם מתוכנית ההרחבה מ-1983, שנעשתה לכמה בתים מאותו דגם, והמיקום לפי התצלום מ-2022. תוספות מאוחרות לא מוצגות."}
+      for i, corner, turn, mirror in (("151534-592744", [151529.8, 592739.6], -6, False), ("151518-592730", [151514.7, 592726.2], -4, False), ("151489-592731", [151499.4, 592728.1], 4, True))],
+    # rows of four one-storey homes: 21.00 x 5.50 m, the eastern half 0.80 to the north and its floor 0.40 higher are written, the roof measured. Outlines 207, 189, 192, 193, 194
+    *[{"id": "neg-beeri-" + i, "name": "מבנה, קיבוץ בארי", "file": "830182", "year": 1983, "area": 116, "era": "oct7", "lift": .2,
+       "f": sloped(corner, turn, [(0, 0, 10.4, 5.5, 3.0), (10.4, .8, 21, 6.3, 3.4)], [(0, 10.4, 0, 3.0, 5.5, 3.6, 3.0), (10.4, 21, .8, 3.4, 6.3, 4.0, 3.4)]),
+       "more": "כמה שורות בתים נבנו לפי אותה תוכנית. המידות והגבהים הם ממנה, והמיקום לפי התצלום מ-2022. סככות ותוספות מאוחרות לא מוצגות."}
+      for i, corner, turn in (("151562-592924", [151553.5, 592920.4], 0), ("151598-592918", [151588.5, 592914.4], 0), ("151597-592937", [151588.2, 592933.1], 4), ("151598-592952", [151589.9, 592948.4], -2), ("151612-592904", [151601.7, 592900.0], 3))],
+    # the hall: heights 2.50, 0.50, 4.00 and 3.00 are written, and 26.58 m between two walls. On the plan the top of the roof stands 5 m east of the middle; the photo shows it near the middle. Outline 123
+    {"id": "neg-beeri-151764-592751", "name": "בית העם, קיבוץ בארי", "file": "680104", "year": 1968, "area": 610, "era": "oct7",
+     "f": hall([151764.6, 592750.0], -3.5, 15.35, 16.5, (.7, -2.5), (3.0, 6.5, 7.0, 10.0)),
+     "more": "המידות והגבהים הם מתוכנית ההגשה, והמיקום לפי התצלום מ-2022. בתוכנית שיא הגג קרוב יותר למזרח; כאן הוא במקום שבו הוא נראה בתצלום. הגגון שבכניסה לא מוצג."},
+    # four bays open to the east: 16.45 x 11.90 m, walls 4.98 and 5.82, roof 6.29 to 7.56 are written. Outline 138
+    {"id": "neg-beeri-152032-592755", "name": "סככה חקלאית, קיבוץ בארי", "file": "890064", "year": 1989, "area": 199, "era": "oct7",
+     "f": sloped([152028.8, 592753.9], -82.5, [(0, 0, 16.45, .2, 5.82)] + [(x, .2, x + .2, 11.9, 4.98) for x in (0, 4, 8, 12, 16.25)],
+                 [(-.25, 16.7, -.7, 6.29, 12.8, 7.56, None)]),
+     "more": "המידות והגבהים כתובים בתוכנית ההגשה, והמיקום לפי התצלום מ-2022. הסככה פתוחה למזרח. הרחבה מאוחרת מצפון, שאינה בתוכנית, לא מוצגת."},
 ]
 
 
@@ -233,10 +322,13 @@ def main(ground, gis, out):
     g = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(g)
     ms = []
+    todo = []
     for b in BUILDINGS + list(houses(json.load(open(gis)))):
         pts = [p for f in b["f"] for p in f[3]]
-        mid = [(min(p[i] for p in pts) + max(p[i] for p in pts)) / 2 for i in (0, 1)]
-        ll = lnglat([mid] + pts)
+        todo.append((b, [[(min(p[i] for p in pts) + max(p[i] for p in pts)) / 2 for i in (0, 1)]] + pts))
+    ready = iter(lnglat([p for _, pts in todo for p in pts]))      # one call for all: starting node is the slow part
+    for b, pts in todo:
+        ll = [next(ready) for _ in pts]
         lng, lat = ll[0]
         kx, ky = 111320 * math.cos(math.radians(lat)), 110900      # as the site turns metres back into degrees
         loc = iter([[round((x - lng) * kx, 2), round((y - lat) * ky, 2)] for x, y in ll[1:]])
