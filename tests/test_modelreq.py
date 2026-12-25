@@ -106,7 +106,7 @@ class Rules(Base):
         once = mock.patch.object(mr, "models", return_value=every)              # the file is read once, not twice a model
         once.start(), self.addCleanup(once.stop)
         for m in every:
-            if m.get("vol"):                                                    # outside Jerusalem: no requests there
+            if m["id"].startswith("neg-"):                                                    # outside Jerusalem: no requests there
                 continue
             r = next(f for f in m["f"] if f["k"] != "balcony")["r"][0]          # inside a part: the middle of a group of pavilions may stand between them
             at = [m["at"][0] + (min(p[0] for p in r) + max(p[0] for p in r)) / 2 / 94630, m["at"][1] + (min(p[1] for p in r) + max(p[1] for p in r)) / 2 / 110900]

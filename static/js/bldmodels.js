@@ -46,16 +46,17 @@ function groundUnder(md) {
 // Models of the Western Negev communities (vol: an outer volume from an outline, not a permit drawing) are not
 // shown beside the October 7 tool or layer. Looked at once a frame, so oct7.js needs to know nothing of it.
 let calm = false;
+const negev = (m) => m.id.startsWith("neg-");
 function calmTick() {
   const c = document.body.dataset.mode === "oct7" || !!($("ly-o7") && $("ly-o7").checked);
   if (c === calm) return;
   calm = c;
-  setTimeout(() => { if (!on) return; const md = calm && models.find((m) => m.id === sel); if (md && md.vol) { sel = null; $("bm-card").hidden = true; } dotFilter(); hideTwins(false); hideTwins(true); map.triggerRepaint(); });
+  setTimeout(() => { if (!on) return; const md = calm && models.find((m) => m.id === sel); if (md && negev(md)) { sel = null; $("bm-card").hidden = true; } dotFilter(); hideTwins(false); hideTwins(true); map.triggerRepaint(); });
 }
 /** The models in or near the view; a wide margin, since a tall building shows before its foot does. */
 function inView() {
   const b = map.getBounds(), [w, s, e, n] = [b.getWest() - .003, b.getSouth() - .003, b.getEast() + .003, b.getNorth() + .003];
-  return new Set((models || []).filter((m) => !(calm && m.vol) && m.mid[0] > w && m.mid[0] < e && m.mid[1] > s && m.mid[1] < n));
+  return new Set((models || []).filter((m) => !(calm && negev(m)) && m.mid[0] > w && m.mid[0] < e && m.mid[1] > s && m.mid[1] < n));
 }
 const toLL = (md, [x, y]) => [md.at[0] + x / (111320 * Math.cos((md.at[1] * Math.PI) / 180)), md.at[1] + y / M_LAT];
 
@@ -316,7 +317,7 @@ function hideTwins(hide) {
   for (const id of HIDE) if (map.getLayer(id)) {
     if (hide && !(id in kept)) {
       kept[id] = map.getFilter(id) || null;
-      const away = [">", ["distance", { type: "MultiPoint", coordinates: models.filter((m) => !(calm && m.vol)).flatMap(twins) }], 0];
+      const away = [">", ["distance", { type: "MultiPoint", coordinates: models.filter((m) => !(calm && negev(m))).flatMap(twins) }], 0];
       map.setFilter(id, kept[id] ? ["all", kept[id], away] : away);
     } else if (!hide && id in kept) { map.setFilter(id, kept[id]); delete kept[id]; }
   }
@@ -386,7 +387,7 @@ export async function open(id) {
 const DOT = "x-bm-pt";
 function dots() {
   if (map.getSource(DOT)) return;
-  geojson(map, DOT, { type: "FeatureCollection", features: models.map((m) => ({ type: "Feature", properties: { id: m.id, vol: m.vol ? 1 : 0 }, geometry: { type: "Point", coordinates: m.mid } })) },
+  geojson(map, DOT, { type: "FeatureCollection", features: models.map((m) => ({ type: "Feature", properties: { id: m.id, vol: negev(m) ? 1 : 0 }, geometry: { type: "Point", coordinates: m.mid } })) },
     [{ id: DOT, type: "circle", maxzoom: 15, paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 2.5, 13, 6], "circle-color": "#b5651d", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
       "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0], "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0] } }]);
   dotFilter();
@@ -406,8 +407,8 @@ const source = (md) => md.url || `https://ykpubdata.jerusalem.muni.il/#/Details?
 const link = ([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)} ↗</a>`;
 const srcRow = (md) => md.vol
   ? `<tr><td>מצב המבנה</td><td>${esc(md.vol.asof)}</td></tr><tr><td>מקור המתאר</td><td>${link(md.vol.outline)}</td></tr><tr><td>מקור הגבהים</td><td>${link(md.vol.heights)}</td></tr>`
-  : `<tr><td>מקור</td><td><a href="${source(md)}" target="_blank" rel="noopener">${md.url ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`;
-const srcText = (md) => (md.vol ? `מתאר: ${md.vol.outline.join(", ")}. גבהים: ${md.vol.heights.join(", ")}` : `${md.url ? "מינהל התכנון, תוכנית" : "ארכיון תיקי הבניין של עיריית ירושלים, תיק"} ${md.tik || "טיוטה"} (${source(md)})`);
+  : `<tr><td>מקור</td><td><a href="${source(md)}" target="_blank" rel="noopener">${md.url && !negev(md) ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${negev(md) ? "הארכיון ההנדסי של הוועדה המקומית לתכנון ובנייה נגב מערבי" : md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`;
+const srcText = (md) => (md.vol ? `מתאר: ${md.vol.outline.join(", ")}. גבהים: ${md.vol.heights.join(", ")}` : `${negev(md) ? "הארכיון ההנדסי של הוועדה המקומית לתכנון ובנייה נגב מערבי, תיק" : md.url ? "מינהל התכנון, תוכנית" : "ארכיון תיקי הבניין של עיריית ירושלים, תיק"} ${md.tik || "טיוטה"} (${source(md)})`);
 const num = (v, d = 1) => `<bdi>${v.toLocaleString("he-IL", { maximumFractionDigits: d })}</bdi>`;
 export function onMapClick(e) {
   if (on && map.getZoom() < 14 && map.getLayer(DOT)) {
