@@ -149,6 +149,20 @@ def cross(corner, turn, parts, eave):
     return f
 
 
+def sloped(corner, turn, walls, roofs):
+    """The plan's own metres from the south-west corner of its walls. walls: (x0, y0, x1, y1, top); roofs, falling north or south:
+    (x0, x1, y0, height there, y1, height there, bottom), a bottom of None being an overhang 0.25 thick. Slopes are drawn in steps"""
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    box = lambda x0, y0, x1, y1: [[corner[0] + x * c - y * s, corner[1] + x * s + y * c] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+    f = [("ground", 0, t, box(x0, y0, x1, y1)) for x0, y0, x1, y1, t in walls]
+    for x0, x1, y0, h0, y1, h1, b in roofs:
+        n = max(1, round(abs(h1 - h0) / .22))
+        for i in range(n):
+            t = h0 + (h1 - h0) * (i + .5) / n
+            f.append(("roof", t - .25 if b is None else b, t, box(x0, y0 + (y1 - y0) * i / n, x1, y0 + (y1 - y0) * (i + 1) / n)))
+    return f
+
+
 def houses(gis):
     for t in STEPS:
         for i, (turn, walls, ridges) in t["gis"].items():
@@ -182,6 +196,29 @@ BUILDINGS = [
     {"id": "neg-beeri-151556-592549", "name": "מבנה, קיבוץ בארי", "file": "740061", "year": 1974, "area": 252, "era": "oct7", "lift": .9,
      "f": cross([151547.0, 592538.4], -2.5, [(7.4, 0, 14.5, 19.35, True, 3.95), (0, 6.55, 7.4, 12.65, False, 3.8), (14.5, 11.05, 24.22, 17.15, False, 3.8)], 3.0),
      "more": "המידות והגבהים הם מתוכנית ההגשה, והמיקום לפי התצלום מ-2022. הרצפה גבוהה מהקרקע ב-0.9 מ' לפי התוכנית. תוספת מאוחרת מדרום מזרח, שאינה בתוכנית, לא מוצגת."},
+    # 21.80 x 12.35 m, the roof 20% with its ridge 4.80 from the north wall, are written; the ridge's height is measured. Outline 115
+    {"id": "neg-beeri-151587-592528", "name": "מבנה, קיבוץ בארי", "file": "730059", "year": 1973, "area": 241, "era": "oct7", "lift": .2,
+     "f": sloped([151578.8, 592519.6], -2, [(0, 2.75, 21.8, 12.35, 3.3)] + [(a, 0, b, 2.75, 2.75) for a, b in ((3.9, 7.45), (11, 14.65), (18.2, 21.8))],
+                 [(0, 21.8, 2.75, 3.34, 7.55, 4.3, 3.3), (0, 21.8, 12.35, 3.34, 7.55, 4.3, 3.3), (0, 21.8, 12.85, 3.24, 12.35, 3.34, None), (0, 21.8, -.5, 2.69, 0, 2.79, None)]
+                 + [(a, b, 0, 2.79, 2.75, 3.34, 2.75 if i % 2 else None) for i, (a, b) in enumerate(((0, 3.9), (3.9, 7.45), (7.45, 11), (11, 14.65), (14.65, 18.2), (18.2, 21.8)))]),
+     "more": "המידות ושיפוע הגג הם מתוכנית ההגשה, והמיקום לפי התצלום מ-2022. הגג המשופע מצויר במדרגות."},
+    # 14.52 x 4.92 m and 2.50 inside are written, the ridge measured. The roof on the photo is 7.7 wide, on the plan 6.0. Outline 90
+    {"id": "neg-beeri-151612-592510", "name": "מבנה, קיבוץ בארי", "file": "720044", "year": 1972, "area": 71, "era": "oct7", "lift": .25,
+     "f": sloped([151607.8, 592507.2], -1.5, [(0, 0, 14.52, 4.92, 2.5)],
+                 [(-.3, 14.82, 0, 2.62, 2.46, 3.36, 2.5), (-.3, 14.82, 4.92, 2.62, 2.46, 3.36, 2.5), (-.3, 14.82, -1.4, 2.2, 0, 2.62, None), (-.3, 14.82, 6.3, 2.2, 4.92, 2.62, None)]),
+     "more": "הקירות והגבהים הם מתוכנית ההגשה, והמיקום לפי התצלום מ-2022. הגג בתצלום רחב בכ-1.7 מ' מהגג שבתוכנית, והוא מוצג ברוחב שבתצלום; ייתכן שגם הקירות הורחבו. תוספת קטנה ממערב לא מוצגת."},
+    # the old dining hall: 17.84 x 6.10 for the 1972 part is written, the rest measured on plan and section. On the photo the north slope runs along the whole building. Outline 48
+    {"id": "neg-beeri-151725-592649", "name": "מבנה, קיבוץ בארי", "file": "720052", "year": 1972, "area": 450, "era": "oct7", "lift": .3,
+     "f": sloped([151712.65, 592641.8], -.6, [(0, 0, 29.8, 15.1, 2.9)],
+                 [(0, 29.8, 0, 3.0, 3.67, 4.65, 2.9), (0, 29.8, 15.1, 2.92, 5.5, 4.72, 2.9), (0, 29.8, 3.67, 4.7, 5.5, 4.7, 2.9),
+                  (0, 29.8, -.9, 2.6, 0, 3.0, None), (0, 29.8, 15.4, 2.86, 15.1, 2.92, None), (0, 29.8, 3.07, 4.8, 4.62, 5.53, 4.7), (0, 29.8, 6.15, 4.8, 4.62, 5.53, 4.7)]),
+     "more": "לפי התוכנית שימש המבנה ב-1972 חדר אוכל, והיא מראה את הרחבתו צפונה. הגבהים מהחתך והמיקום לפי התצלום מ-2022. בתוכנית ההרחבה מגיעה עד 17.84 מ' מהקיר המערבי; בתצלום הגג הצפוני נמשך לאורך כל המבנה, וכך הוא מוצג."},
+    # two equal houses, 10.51 x 4.70 m and 2.60 inside written, the ridge measured. Outlines 222 and 223
+    *[{"id": "neg-beeri-" + i, "name": "מבנה, קיבוץ בארי", "file": "710046", "year": 1971, "area": 49, "era": "oct7", "lift": .35,
+       "f": sloped(corner, turn, [(0, 0, 10.51, 4.7, 2.6)],
+                   [(-.2, 10.71, 0, 2.66, 2.35, 3.2, 2.6), (-.2, 10.71, 4.7, 2.66, 2.35, 3.2, 2.6), (-.2, 10.71, -.35, 2.58, 0, 2.66, None), (-.2, 10.71, 5.05, 2.58, 4.7, 2.66, None)]),
+       "more": "שני בניינים נבנו לפי אותה תוכנית. המידות והגבהים הם ממנה, והמיקום לפי התצלום מ-2022. תוספות מאוחרות לא מוצגות."}
+      for i, corner, turn in (("151509-592441", [151504.7, 592436.4], -1.5), ("151510-592421", [151508.0, 592417.3], -1))],
 ]
 
 
