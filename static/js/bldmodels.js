@@ -218,8 +218,9 @@ function makeLayer() {
         const low = map.terrain ? groundUnder(md) : Infinity;
         // with 3D off the ground is flat at 0: the building stands with its ground floor on it
         const zero = map.terrain ? md.zero * k : -Math.min(...md.main.filter((f) => f.k !== "basement").map((f) => f.b));
-        // the terrain's tile is not here yet (the ground reads 0): a model now would hang high over it on endless walls
-        if (map.terrain && (!Number.isFinite(low) || low < zero + (md.low - 80) * k)) { md.M = null; continue; }
+        // the terrain's tile is not here yet (the ground reads exactly 0): a model now would hang high over it on endless walls;
+        // the 80 m alone missed buildings that stand lower than that above the sea
+        if (map.terrain && (!Number.isFinite(low) || low < zero + (md.low - 80) * k || (low === 0 && zero + md.low * k > 8))) { md.M = null; continue; }
         const floor = Number.isFinite(low) ? Math.floor((low - zero - .5) * 2) / 2 : md.low;
         if (!md.buf || md.floor !== floor) {
           const { T, E } = mesh(md, floor);
