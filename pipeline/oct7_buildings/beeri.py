@@ -2,7 +2,7 @@
 
     python pipeline/oct7_buildings/beeri.py <ground.py> <gis.json> <out.json>
 
-Outlines: the buildings layer of the committee's map, ITM, checked on its 2022 photo. Heights: the approved plans in
+Outlines: the buildings layer of the committee's map, ITM, moved to the roofs on its 2022 photo. Heights: the approved plans in
 its engineering archive (ngm.bartech-net.co.il), metres above the plan's 0.00. The 0.00 is set on our ground height
 at the middle of the building. A sloped roof is drawn as steps. `era` says whether the building stood on 7.10.2023
 (oct7), came later (later), or was already gone (gone); `demolished_after` marks one taken down since.
@@ -98,27 +98,90 @@ ROWS = [
 ]
 
 
+# The committee's outlines were drawn by hand and lie up to 4 m off the roofs, each by its own amount: metres east and
+# north to the roof on the committee's 2022 photo, which agrees with the Survey of Israel's 2015 photo to half a metre.
+SHIFT = {**{i: (3.2, -1.2) for i in TYPES[0]["gis"]}, **{i: (2.6, -1.6) for i in TYPES[1]["gis"]}, 246: (3.5, -1.3), 199: (.8, -2.7), 195: (2.8, -3), 201: (3.4, -1)}
+
+# Rows of four stepped one-storey homes. The section gives a single-pitch roof falling south at 17%; the photo shows its high
+# edge now as a ridge, with a later part on the north whose plan has no file (request 820188). Read off the photo: the middle
+# of the outline, the turn in degrees, the walls between the homes (east of the middle) and each home's ridge (north of it).
+STEPS = [
+    {"file": "750098", "year": 1975, "high": 3.98, "gis": {
+        18: (0, [-3.2, 3.5, 10.5], [0, 2, 4, 6]), 238: (0, [-5.2, 1.7, 8.7], [-.2, 1.8, 3.8, 5.8]),
+        237: (4.6, [-7, 0, 7], [.7, 2.4, 4.2, 6.2]), 241: (0, [-8, -1.2, 6], [-1.8, .2, 2, 4])}},
+    {"file": "780127", "year": 1978, "high": 3.84, "gis": {
+        236: (0, [-5.2, 1.7, 9], [-3, -1.1, .7, 2.3]), 239: (0, [-4.4, 2.7, 9.8], [.9, 2.7, 4.5, 6.4]),
+        235: (0, [-6.7, .4, 7.8], [-3.6, -1.9, -.1, 1.6]), 264: (0, [-3.3, 3.5, 10.3], [-.7, 1.2, 3.2, 4.9])}},
+    {"file": "800115", "year": 1980, "high": 3.73, "gis": {
+        262: (0, [-4.2, 2.7, 9.6], [-.6, 1.3, 3, 4.6]), 261: (0, [-4.1, 3, 10.2], [.6, 2.1, 3.4, 5.2]),
+        220: (0, [-5, 1.9, 9], [.8, 2.7, 4.3, 6.2])}},
+]
+
+
+def stepped(ring, turn, walls, ridges, high, south=7.5, north=4.6, low=2.7, slope=.17):
+    mid = [(min(p[i] for p in ring) + max(p[i] for p in ring)) / 2 for i in (0, 1)]
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    f = []
+    for x0, x1, y in zip([walls[0] - 6.95] + walls, walls + [walls[-1] + 6.95], ridges):
+        m = (x0 + x1) / 2
+        at = lambda x, v: [mid[0] + m + (x - m) * c - v * s, mid[1] + y + (x - m) * s + v * c]
+        band = lambda v0, v1: [at(x0, v0), at(x1, v0), at(x1, v1), at(x0, v1)]
+        f.append(("ground", 0, low, band(-south, north)))
+        for i in range(4):
+            f.append(("roof", low, low + (high - low) * (i + .5) / 4, band(-south * (1 - i / 4), -south * (1 - (i + 1) / 4))))
+        for i in range(2):
+            f.append(("roof", low, high - slope * north * (i + .5) / 2, band(north * i / 2, north * (i + 1) / 2)))
+    return f
+
+
+def cross(corner, turn, parts, eave):
+    """Wings with two-sided roofs, the plan's own metres from its south-west corner: (x0, y0, x1, y1, ridge runs north, ridge height)"""
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    at = lambda x, y: [corner[0] + x * c - y * s, corner[1] + x * s + y * c]
+    f = []
+    for x0, y0, x1, y1, ns, top in parts:
+        f.append(("ground", 0, eave, [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)]))
+        for i in range(6):
+            a, b, t = i / 6, (i + 1) / 6, eave + (top - eave) * (1 - abs((i + .5) / 3 - 1))
+            q = [(x0 + (x1 - x0) * a, y0), (x0 + (x1 - x0) * b, y0), (x0 + (x1 - x0) * b, y1), (x0 + (x1 - x0) * a, y1)] if ns else \
+                [(x0, y0 + (y1 - y0) * a), (x1, y0 + (y1 - y0) * a), (x1, y0 + (y1 - y0) * b), (x0, y0 + (y1 - y0) * b)]
+            f.append(("roof", eave, t, [at(*p) for p in q]))
+    return f
+
+
 def houses(gis):
+    for t in STEPS:
+        for i, (turn, walls, ridges) in t["gis"].items():
+            r = gis[i]
+            e, n = (sum(p[k] for p in r) / len(r) for k in (0, 1))
+            yield {"id": f"neg-beeri-{e:.0f}-{n:.0f}", "name": "מבנה, קיבוץ בארי", "file": t["file"], "year": t["year"], "era": "oct7", "storeys": 1,
+                   "area": round((walls[-1] - walls[0] + 13.9) * 12.1), "f": stepped(r, turn, walls, ridges, t["high"]),
+                   "more": "החלק הדרומי הוא לפי תוכנית ההגשה. החלק הצפוני נוסף אחריה ותוכניתו לא נמצאה: המקום שלו הוא לפי התצלום מ-2022, והגובה שלו משוער לפי שיפוע הגג. תוספות קטנות מדרום לא מוצגות."}
     for t in TYPES + ROWS:
         for i in t["gis"]:
             r = gis[i]
             e, n = (sum(p[k] for p in r) / len(r) for k in (0, 1))
+            r = [[p[0] + SHIFT[i][0], p[1] + SHIFT[i][1]] for p in r]
             yield {"id": f"neg-beeri-{e:.0f}-{n:.0f}", "name": "מבנה, קיבוץ בארי", "file": t["file"], "year": t["year"], "era": "oct7", "storeys": len(t.get("floors", [0])),
                    "area": round(abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:] + r[:1]))) / 2),
                    "f": flat(r, t["tops"]) if "tops" in t else gable(r, t["floors"], t["eave"], t["ridge"], t["share"]),
-                   "more": t.get("more") or "כמה בניינים נבנו לפי אותה תוכנית. המתאר הוא ממפת הוועדה והגבהים מהחתך שבתוכנית, ותוספות מאוחרות עשויות להיות חסרות."}
+                   "more": t.get("more") or "כמה בניינים נבנו לפי אותה תוכנית. המתאר הוא ממפת הוועדה והגבהים מהחתך שבתוכנית, המיקום לפי התצלום מ-2022. תוספות מאוחרות עשויות להיות חסרות."}
 
 
 # the high side faces east: the plan's north is on its right and its section steps down towards the west
 BUILDINGS = [
     {"id": "neg-beeri-tractor-shed", "name": "סככת טרקטורים, קיבוץ בארי", "file": "760113", "year": 1976, "area": 336, "era": "oct7",
-     "f": shed([[151912.3, 592894.2], [151919.3, 592922.0], [151907.2, 592925.2], [151900.0, 592897.3]], 7.0, 4.9, 1.1,
+     "f": shed([[151913.3, 592894.2], [151920.3, 592922.0], [151908.2, 592925.2], [151901.0, 592897.3]], 7.0, 4.9, 1.1,
                [(u, v) for u in (.03, .5, .97) for v in (.05, .72)]),
      "more": "הגג המשופע מצויר במדרגות. הסככה פתוחה מצדדיה לפי התוכנית, וייתכן שנסגרה בחלקה מאז."},
     # 9.30 x 9.875 m and +4.50 are written; its place is the roof on the 2022 photo, where the plan's site map has it. A lower part added on the west is not on the plan
     {"id": "neg-beeri-151797-592663", "name": "מבנה, קיבוץ בארי", "file": "820185", "year": 1982, "area": 92, "era": "oct7",
      "f": [("ground", 0, 4.5, [[151792.6, 592658.3], [151792.6, 592668.2], [151801.9, 592668.2], [151801.9, 592658.3]])],
      "more": "המידות והגובה כתובים בתוכנית, והמיקום הוא לפי התצלום מ-2022. תוספת נמוכה ממערב, שאינה בתוכנית, לא מוצגת."},
+    # its floor is written 0.90 above the ground; walls 2.80 inside, eave and ridges measured; 24.22 x 19.35 m are written
+    {"id": "neg-beeri-151556-592549", "name": "מבנה, קיבוץ בארי", "file": "740061", "year": 1974, "area": 252, "era": "oct7", "lift": .9,
+     "f": cross([151547.0, 592538.4], -2.5, [(7.4, 0, 14.5, 19.35, True, 3.95), (0, 6.55, 7.4, 12.65, False, 3.8), (14.5, 11.05, 24.22, 17.15, False, 3.8)], 3.0),
+     "more": "המידות והגבהים הם מתוכנית ההגשה, והמיקום לפי התצלום מ-2022. הרצפה גבוהה מהקרקע ב-0.9 מ' לפי התוכנית. תוספת מאוחרת מדרום מזרח, שאינה בתוכנית, לא מוצגת."},
 ]
 
 
@@ -147,7 +210,7 @@ def main(ground, gis, out):
             q, a = (q[::-1] if a > 0 else q), abs(a)               # the map lights walls of clockwise outlines
             fs.append({"k": k, "b": round(lo, 2), "t": round(hi, 2), "a": round(a, 1), "r": [q]})
         ms.append({"at": [round(lng, 7), round(lat, 7)], "f": fs, "id": b["id"], "name": b["name"], "tik": b["file"], "url": FILE + b["file"],
-                   "year": b["year"], "zero": round(g.h(lng, lat), 1), "zest": True, "place": "gis", "place_m": 2, "area": [b["area"], None],
+                   "year": b["year"], "zero": round(g.h(lng, lat) + b.get("lift", 0), 1), "zest": True, "place": "gis", "place_m": 2, "area": [b["area"], None],
                    "floors": b.get("storeys", 1), "below": 0, "era": b["era"], "more": b["more"]})
     json.dump({"city": "הנגב המערבי", "archive": "הוועדה המקומית לתכנון ובנייה נגב מערבי", "m": ms}, open(out, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, separators=(",", ":"))
     for m in ms:

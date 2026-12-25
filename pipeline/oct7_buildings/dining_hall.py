@@ -57,12 +57,12 @@ def main(out, ground):
         f.append(floor("roof", LOW, t, strip(at(lo), at(hi), 3.65)))
     built = round(area(hall) + area(service) + area(annex))
     md = {"at": [round(LNG, 7), round(LAT, 7)], "f": f, "id": "neg-beeri-dining-hall", "name": "חדר האוכל, קיבוץ בארי",
-          "tik": "", "url": GIS, "year": 1983, "zero": round(ground, 1), "zest": True, "place": "gis", "place_m": 1,
-          "area": [built, None], "floors": 1, "below": 0, "tag": "מעטפת חיצונית לפי מתאר, לא לפי תוכנית היתר",
+          "tik": "790186", "url": URL, "year": 1983, "zero": round(ground, 1), "zest": True, "place": "gis", "place_m": 1,
+          "area": [built, None], "floors": 1, "below": 0, "tag": "מודל לפי תוכנית ההגשה, לא לפי מה שנבנה",
           "vol": {"asof": "לפי צילום אוויר מ-2022",
                   "outline": ["שכבת המבנים, הוועדה המקומית נגב מערבי", GIS],
                   "heights": ["חתכי תוכנית ההגשה מ-1979, תיק 790186, הוועדה המקומית נגב מערבי", URL]},
-          "more": "הגבהים הם לפי התוכנית, ולא לפי מדידה של המבנה עצמו. גובה האגף המזרחי הקטן והחלק המוגבה של תעלת האוויר נמדדו מהשרטוט. "
+          "more": "הגבהים כתובים בחתכים של תוכנית ההגשה, והמתאר הוא של המבנה כפי שהוא במפת הוועדה. המבנה עצמו לא נמדד. גובה האגף המזרחי הקטן והחלק המוגבה של תעלת האוויר נמדדו מהשרטוט. "
                   "פנים המבנה לא מוצג."}
     json.dump({"city": "הנגב המערבי", "archive": "הוועדה המקומית לתכנון ובנייה נגב מערבי", "m": [md]}, open(out, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, separators=(",", ":"))
     print(built, "m2,", len(f), "parts")
