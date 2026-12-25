@@ -1,12 +1,15 @@
 // Pilot (docs/building-models-in-map.md): building models made from permit drawings.
-// Data: static/data/building-models.json (pipeline/building_models_map/pack.py): floors as rings
+// Data (pipeline/building_models_map/pack.py): floors as rings
 // in metres east and north of a point, levels from the drawing's 0.00, and that 0.00 above sea level.
 // Drawn by a custom WebGL layer, because MapLibre's fill-extrusion cannot show a drawing's levels on
 // 3D ground: it adds the ground under each polygon's own middle, so floors of different shapes slide
 // apart on a slope, and it takes no negative base, so no basements.
 // The place of 0.00 follows the terrain's exaggeration, the building's own height does not (as the
 // ordinary buildings). The lowest walls go down to the lowest ground under them.
-// Models built on Guy's screen (server/modelgen.py) come with the pilot's in /api/building-models. bm=d:r<request id>
+// The map reads the models a few at a time (all of them as one file: bldall.js): at first only a name, a
+// point and a radius of each (entry), and the geometry is taken from the list for the models near the middle of the view (want), or near a
+// viewshed (volumes). A model without .f has not been read yet: it is a dot, and its building stays as on the base map.
+// Models built on Guy's screen (server/modelgen.py) come with the others. bm=d:r<request id>
 // shows one's draft too (the r keeps an id of digits from being read as a number), for an admin only: /admin/models opens the map this way in a frame and sends its corrections.
 // About a hundred models over all Jerusalem: only those in view are drawn and get their neighbours back, and from
 // afar each is a dot (x-bm-pt).
@@ -14,13 +17,14 @@
 import { $, geojson, notify } from "./util.js";
 import { touch } from "./state.js";
 import { decodePolygons } from "./mvt.js";
+import { HOME, citiesOf, fillCities, hand, source, sourceText, wire } from "./bldall.js";
 
 const COL = { basement: [.6, .6, .63], ground: [.86, .74, .6], upper: [.93, .85, .74], roof_room: [.82, .7, .66], balcony: [.6, .74, .8] };
 const M_LAT = 110900;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let draft = null, map, on = false, how = "m", models = null, layer = null, sel = null;
 
-export function init(m) { map = m; map.on("sourcedata", onTerrainTile); map.on("styledata", restVis); map.on("moveend", () => { tilesIn++; if (on) putBack(); }); }
+export function init(m) { map = m; map.on("sourcedata", onTerrainTile); map.on("styledata", restVis); map.on("moveend", () => { tilesIn++; if (on) fill(); }); }
 const exag = () => (map.terrain ? map.terrain.exaggeration : 1);
 // The lowest ground under each outline. Not map.queryTerrainElevation: it works out all the tiles of the
 // view anew for every point, and with 291 models that took 4 of the first 7 seconds of a page. The heights
@@ -43,20 +47,26 @@ function groundUnder(md) {
   md.gv = groundV; md.gk = groundK; md.gr = md.ring; md.ga = md.at;
   return (md.low0 = low);
 }
-// Models of the Western Negev communities (vol: an outer volume from an outline, not a permit drawing) are not
-// shown beside the October 7 tool or layer. Looked at once a frame, so oct7.js needs to know nothing of it.
+// Models of the communities attacked on 7 October (Western Negev, Hof Ashkelon) are not shown beside the October 7 tool or layer. Looked at once a
+// frame, so oct7.js needs to know nothing of it.
+const OCT7 = ["הנגב המערבי", "חוף אשקלון"];
 let calm = false;
-const negev = (m) => m.id.startsWith("neg-");
+const away = (m) => calm && OCT7.includes(m.city);
 function calmTick() {
   const c = document.body.dataset.mode === "oct7" || !!($("ly-o7") && $("ly-o7").checked);
   if (c === calm) return;
   calm = c;
-  setTimeout(() => { if (!on) return; const md = calm && models.find((m) => m.id === sel); if (md && negev(md)) { sel = null; $("bm-card").hidden = true; } dotFilter(); hideTwins(false); hideTwins(true); map.triggerRepaint(); });
+  setTimeout(() => {
+    if (!on) return;
+    const md = models.find((m) => m.id === sel);
+    if (md && away(md)) { sel = null; $("bm-card").hidden = true; }
+    dotFilter(); hideTwins(false); hideTwins(true); map.triggerRepaint();
+  });
 }
 /** The models in or near the view; a wide margin, since a tall building shows before its foot does. */
 function inView() {
   const b = map.getBounds(), [w, s, e, n] = [b.getWest() - .003, b.getSouth() - .003, b.getEast() + .003, b.getNorth() + .003];
-  return new Set((models || []).filter((m) => !(calm && negev(m)) && m.mid[0] > w && m.mid[0] < e && m.mid[1] > s && m.mid[1] < n));
+  return new Set((models || []).filter((m) => m.f && !away(m) && m.mid[0] > w && m.mid[0] < e && m.mid[1] > s && m.mid[1] < n));
 }
 const toLL = (md, [x, y]) => [md.at[0] + x / (111320 * Math.cos((md.at[1] * Math.PI) / 180)), md.at[1] + y / M_LAT];
 
@@ -65,26 +75,102 @@ const load = () => (loading = loading || read().catch((e) => { loading = null; t
 async function read() {
   const r0 = await fetch("/api/building-models");
   if (!r0.ok) throw new Error("models " + r0.status);
-  models = (await r0.json()).m;
+  const all = (await r0.json()).m;
+  whole = new Map(all.map((m) => [m.id, m]));
+  models = all.map(entry);
   if (draft) {
     const r = await fetch(`/api/admin/models/${encodeURIComponent(draft)}/work`).then((q) => (q.ok ? q.json() : null)).catch(() => null);
-    if (r && r.model) { models = models.filter((m) => m.id !== r.model.id); models.push(r.model); }
+    if (r && r.model) { models = models.filter((m) => m.id !== r.model.id); models.push(r.model); ready(r.model); }
   }
-  models.forEach(ready);
 }
-/** The models as volumes for the viewshed and line of sight (buildings.js), whether the layer is on or not:
- *  [{ id, c, tw, bb, parts: [{ poly, b, top }], air: [{ poly, b, top }] }], levels in metres above sea level. Balconies
- *  (open, with air below) are apart in air, for the shadows; basements are left out (they reach under the yard
- *  and the neighbours). A part's b is its bottom, as drawn; without one it goes down to the ground: the lowest floors,
- *  ground floors (stepped up a slope) and those on a basement. */
-export async function volumes() {
+// ---------- the geometry, a few models at a time ----------
+const BATCH = 20, LOAD_Z = 15;                  // models at a time; from this zoom
+let whole = new Map();                          // id -> the model as the server gave it
+/** What finds a model before it is drawn: the middle of its largest floor, and its reach from there in metres. */
+function entry(m) {
+  const r = m.f.filter((f) => f.k !== "balcony").reduce((a, f) => (f.a > a.a ? f : a)).r[0];
+  const x = r.reduce((s, p) => s + p[0], 0) / r.length, y = r.reduce((s, p) => s + p[1], 0) / r.length;
+  const far = Math.max(...m.f.flatMap((f) => f.r[0].map((p) => Math.hypot(p[0] - x, p[1] - y))));
+  return { id: m.id, name: m.name, year: m.year, mid: toLL(m, [x, y]), r: Math.ceil(far), city: m.city };
+}
+const coming = new Map();                       // id -> the request it is in
+/** Reads the geometry of these models, once each. Fails when the network does; the next move asks again. */
+async function want(list) {
+  const need = list.filter((m) => !m.f && !coming.has(m.id)), wait = new Set(list.map((m) => coming.get(m.id)).filter(Boolean));
+  for (let i = 0; i < need.length; i += BATCH) {
+    const part = need.slice(i, i + BATCH), p = ask(part).finally(() => part.forEach((m) => coming.delete(m.id)));
+    part.forEach((m) => coming.set(m.id, p));
+    wait.add(p);
+  }
+  const done = await Promise.allSettled(wait), bad = done.find((d) => d.status === "rejected");
+  if (bad) throw bad.reason;
+}
+async function ask(part) {
+  for (const m of part) { const md = whole.get(m.id); if (md && !m.f) ready(Object.assign(m, md)); }
+}
+/** The models this view needs, the nearest to its middle first. */
+function forView() {
+  if (map.getZoom() < LOAD_Z) return [];
+  const b = map.getBounds(), c = map.getCenter(), k = Math.cos((c.lat * Math.PI) / 180), far = (m) => Math.hypot((m.mid[0] - c.lng) * k, m.mid[1] - c.lat);
+  // a tilted map sees far: past about a screen's length from the middle the buildings are small, and stay a dot
+  const { clientWidth: W, clientHeight: H } = map.getCanvas(), reach = Math.hypot(W, H) * 78271.5 * k / 2 ** map.getZoom() / M_LAT;
+  return models.filter((m) => far(m) < reach && m.mid[0] > b.getWest() - .003 && m.mid[0] < b.getEast() + .003 && m.mid[1] > b.getSouth() - .003 && m.mid[1] < b.getNorth() + .003)
+    .sort((p, q) => far(p) - far(q));
+}
+/** Reads what the view needs and draws it. */
+async function fill() {
+  if (map.getZoom() >= LOAD_Z) {
+    const near = forView();
+    if (near.some((m) => !m.f)) {
+      await want(near).catch(() => {});
+      if (!on) return;
+    }
+  }
+  drawn();
+}
+let shown = "";        // the loaded models the map was last told about
+function drawn() {
+  const ids = models.filter((m) => m.f).map((m) => m.id).join();
+  if (ids !== shown) {
+    shown = ids;
+    if (how === "x") extrusion();
+    hideTwins(true);
+    if (map.getLayer(WAIT)) map.setFilter(WAIT, waiting());
+    map.triggerRepaint();
+  }
+  putBack();
+}
+/** The models within `m` metres of any of the points, as volumes for the viewshed and line of sight (buildings.js), whether
+ *  the layer is on or not: { short: how many of them did not come, list: [{ id, c, tw, bb, parts: [{ poly, b, top }],
+ *  air: [{ poly, b, top }] }] }, levels in metres above sea level. Balconies (open, with air below) are apart in air, for
+ *  the shadows; basements are left out (they reach under the yard and the neighbours). A part's b is its bottom, as drawn;
+ *  without one it goes down to the ground: the lowest floors, ground floors (stepped up a slope) and those on a basement. */
+export async function volumes(pts, m) {
   await load();
-  return models.map((md) => {
-    const parts = md.f.filter((f) => f.k !== "balcony" && f.k !== "basement").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), b: f.b > md.base && f.k !== "ground" && !onBasement(md, f) ? md.zero + f.b : undefined, top: md.zero + f.t }));
-    const all = parts.flatMap((p) => p.poly[0]), xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
-    const air = md.f.filter((f) => f.k === "balcony").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), b: md.zero + f.b, top: md.zero + f.t }));
-    return { id: md.id, c: md.mid, tw: md.tw, parts, air, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
-  }).filter((v) => v.parts.length);
+  await want(near(pts, m)).catch(() => {});
+  if (on) drawn();
+  return got(pts, m);
+}
+/** The same at once, null when some still have to be asked for (dragging). */
+export function volumesNow(pts, m) {
+  return models && near(pts, m).every((q) => q.f) ? got(pts, m) : null;
+}
+/** The same for what is on screen (light and shadow): the models the layer would draw there. */
+export async function volumesInView() {
+  await load();
+  const near = forView();
+  await want(near).catch(() => {});
+  if (on) drawn();
+  return { short: near.filter((q) => !q.f).length, list: vol([...inView()]) };
+}
+const AROUND = 60;       // metres: a base-map building inside the distance may reach out of it to a model
+const near = (pts, m) => models.filter((q) => {
+  const k = 111320 * Math.cos((q.mid[1] * Math.PI) / 180), d = m + AROUND + (q.r || 100);
+  return pts.some((p) => Math.hypot((p[0] - q.mid[0]) * k, (p[1] - q.mid[1]) * M_LAT) <= d);
+});
+function got(pts, m) {
+  const all = near(pts, m), have = all.filter((q) => q.f);
+  return { short: all.length - have.length, list: vol(have) };
 }
 // most of the floor lies right on basement floors (by a grid of points)
 function onBasement(md, f) {
@@ -105,6 +191,14 @@ function onBasement(md, f) {
     if (under.some((g) => inside(p, g.r))) on++;
   }
   return on * 2 > all;
+}
+// kept as `solid`: a model's own `vol` says where its outline and heights came from
+const vol = (list) => list.map((md) => (md.solid = md.solid || volume(md))).filter((v) => v.parts.length);
+function volume(md) {
+  const parts = md.f.filter((f) => f.k !== "balcony" && f.k !== "basement").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), b: f.b > md.base && f.k !== "ground" && !onBasement(md, f) ? md.zero + f.b : undefined, top: md.zero + f.t }));
+  const all = parts.flatMap((p) => p.poly[0]), xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const air = md.f.filter((f) => f.k === "balcony").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), b: md.zero + f.b, top: md.zero + f.t }));
+  return { id: md.id, c: md.mid, tw: md.tw, parts, air, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
 }
 function ready(md) {
   md.main = md.f.filter((f) => f.k !== "balcony");
@@ -277,24 +371,30 @@ const HIDE = ["building-3d", "x-bld"], kept = {};
 const REST = "x-bm-rest";
 const twins = (md) => [md.tw, ...(md.tx || [])].filter(Boolean);     // tx: more buildings of the base map that the model covers
 const inRing = ([x, y], g) => { let s = false; for (let i = 0, j = g.length - 1; i < g.length; j = i++) if ((g[i][1] > y) !== (g[j][1] > y) && x < ((g[j][0] - g[i][0]) * (y - g[i][1])) / (g[j][1] - g[i][1]) + g[i][0]) s = !s; return s; };
-const done = new Map();       // z14 tile -> its features, once read
+const done = new Map();       // z14 tile -> { polys: its buildings, n: how many twins it was sorted by, feats: what to put back }
 async function neighbours(near) {
   const n = 2 ** 14, N = 4096 * n, tiles = new Map();
   const px = ([lng, lat]) => [((lng + 180) / 360) * N, ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * N];
   const ll = ([x, y]) => [(x / N) * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * 180) / Math.PI];
-  const key = (p) => p.map((v) => Math.floor(v / 4096)).join("/"), want = new Set([...near].flatMap(twins).map((q) => key(px(q))).filter((k) => !done.has(k)));
-  if (!want.size) return false;
-  for (const t of models.flatMap(twins)) { const p = px(t), k = key(p); if (want.has(k)) tiles.set(k, [...(tiles.get(k) || []), p]); }
+  const key = (p) => p.map((v) => Math.floor(v / 4096)).join("/"), mine = new Set([...near].flatMap(twins).map((q) => key(px(q))));
+  for (const t of models.filter((q) => q.f).flatMap(twins)) { const p = px(t), k = key(p); if (mine.has(k)) tiles.set(k, [...(tiles.get(k) || []), p]); }
+  for (const [k, pts] of tiles) if (done.has(k) && done.get(k).n === pts.length) tiles.delete(k);      // sorted by all the models read there
+  if (!tiles.size) return false;
   const url = map.getSource("openmaptiles").tiles[0];
   await Promise.all([...tiles].map(async ([k, pts]) => {
-    const [x, y] = k.split("/").map(Number), feats = [], r = await fetch(url.replace("{z}", 14).replace("{x}", x).replace("{y}", y)).catch(() => null);
-    if (!r || !r.ok) return;
-    for (const f of decodePolygons(await r.arrayBuffer(), ["building"], 14, x, y)) {
+    const [x, y] = k.split("/").map(Number), feats = [];
+    let polys = done.get(k) && done.get(k).polys;
+    if (!polys) {
+      const r = await fetch(url.replace("{z}", 14).replace("{x}", x).replace("{y}", y)).catch(() => null);
+      if (!r || !r.ok) return;
+      polys = decodePolygons(await r.arrayBuffer(), ["building"], 14, x, y);
+    }
+    for (const f of polys) {
       const own = f.polys.filter((g) => pts.some((p) => inRing(p, g[0])));
       if (own.length && !f.props.hide_3d) for (const g of f.polys) if (!own.includes(g))
         feats.push({ type: "Feature", properties: { h: +f.props.render_height || 0, b: +f.props.render_min_height || 0 }, geometry: { type: "Polygon", coordinates: g.map((q) => q.map(ll)) } });
     }
-    done.set(k, feats);
+    if (!done.has(k) || done.get(k).n < pts.length) done.set(k, { n: pts.length, polys, feats });
   }));
   return true;
 }
@@ -302,7 +402,7 @@ async function putBack() {
   if (!models || map.getZoom() < 13.5) return;
   const news = await neighbours(inView()).catch(() => false);
   if (!on || !map.getLayer("building-3d") || !done.size) return;
-  const rest = { type: "FeatureCollection", features: [...done.values()].flat() };
+  const rest = { type: "FeatureCollection", features: [...done.values()].flatMap((d) => d.feats) };
   if (map.getSource(REST)) { if (news) map.getSource(REST).setData(rest); }
   else geojson(map, REST, rest, [{ id: REST, type: "fill-extrusion", minzoom: 14, paint: {
     "fill-extrusion-color": map.getPaintProperty("building-3d", "fill-extrusion-color"), "fill-extrusion-opacity": map.getPaintProperty("building-3d", "fill-extrusion-opacity") ?? 1,
@@ -316,15 +416,16 @@ function restVis() {      // follows the 3D buildings switch
 }
 function hideTwins(hide) {
   for (const id of HIDE) if (map.getLayer(id)) {
-    if (hide && !(id in kept)) {
-      kept[id] = map.getFilter(id) || null;
-      const away = [">", ["distance", { type: "MultiPoint", coordinates: models.filter((m) => !(calm && negev(m))).flatMap(twins) }], 0];
-      map.setFilter(id, kept[id] ? ["all", kept[id], away] : away);
+    const at = hide ? models.filter((md) => md.f && !away(md)).flatMap(twins) : [];
+    if (at.length) {
+      if (!(id in kept)) kept[id] = map.getFilter(id) || null;
+      const apart = [">", ["distance", { type: "MultiPoint", coordinates: at }], 0];
+      map.setFilter(id, kept[id] ? ["all", kept[id], apart] : apart);
     } else if (!hide && id in kept) { map.setFilter(id, kept[id]); delete kept[id]; }
   }
 }
 function extrusion() {      // the other way to draw, for the comparison in the report
-  const fc = { type: "FeatureCollection", features: models.flatMap((md) => md.f.map((f) => ({ type: "Feature",
+  const fc = { type: "FeatureCollection", features: models.filter((md) => md.f).flatMap((md) => md.f.map((f) => ({ type: "Feature",
     properties: { b: f.b, t: f.t, c: "rgb(" + (COL[f.k] || COL.upper).map((v) => Math.round(v * 255)).join(",") + ")" },
     geometry: { type: "Polygon", coordinates: f.r.map((r) => [...r, r[0]].map((p) => toLL(md, p))) } }))) };
   geojson(map, "x-bm", fc, [{ id: "x-bm", type: "fill-extrusion", paint: { "fill-extrusion-color": ["get", "c"], "fill-extrusion-base": ["get", "b"], "fill-extrusion-height": ["get", "t"] } }]);
@@ -352,10 +453,10 @@ export async function show(v) {
     if (how === "x") extrusion(); else if (!map.getLayer("x-bm-3d")) map.addLayer(layer = layer || makeLayer());
     dots();
     list();
-    hideTwins(true);
-    putBack();
+    shown = "";
+    fill();
   } else {
-    for (const id of [lent ? "" : "x-bm-3d", "x-bm", DOT, REST]) if (id && map.getLayer(id)) map.removeLayer(id);
+    for (const id of [lent ? "" : "x-bm-3d", "x-bm", DOT, WAIT, REST]) if (id && map.getLayer(id)) map.removeLayer(id);
     for (const id of ["x-bm", DOT, REST]) if (map.getSource(id)) map.removeSource(id);
     if (models) hideTwins(false);
     $("bm-card").hidden = true;
@@ -369,6 +470,7 @@ export async function show(v) {
 // before the terrain ends up under it. A drag, a wheel or another flight on the way cancels the tilt.
 let trip = 0;
 function flyTo(md) {
+  want([md]).catch(() => {});       // on the way there
   const id = ++trip, stop = (e) => { if (e.originalEvent) trip++; };
   map.on("movestart", stop);
   map.flyTo({ center: md.mid, zoom: 16.5, pitch: 0, bearing: 0, speed: 1.6, maxDuration: 6000 });
@@ -384,36 +486,52 @@ export async function open(id) {
   const md = models.find((m) => m.id === id);
   if (md) flyTo(md);
 }
+/** From the tools list: the layer on, and the map over Jerusalem when no model is in view. */
+export async function fromTools() {
+  await show(true);
+  const b = map.getBounds();
+  if (map.getZoom() < 10 || !models.some((m) => b.contains(m.mid))) map.flyTo({ center: [35.215, 31.778], zoom: 13, pitch: 0, bearing: 0, maxDuration: 5000 });
+}
 // the models are easy to miss on a national map: dots from afar, and a list to fly by
-const DOT = "x-bm-pt";
+const DOT = "x-bm-pt", WAIT = "x-bm-wait";       // WAIT: from up close, the models not read yet
+const waiting = () => ["!", ["in", ["get", "id"], ["literal", models.filter((m) => m.f || away(m)).map((m) => m.id)]]];
+function dotFilter() {
+  if (map.getLayer(DOT)) map.setFilter(DOT, calm ? ["!", ["in", ["get", "city"], ["literal", OCT7]]] : null);
+  if (map.getLayer(WAIT)) map.setFilter(WAIT, waiting());
+}
 function dots() {
   if (map.getSource(DOT)) return;
-  geojson(map, DOT, { type: "FeatureCollection", features: models.map((m) => ({ type: "Feature", properties: { id: m.id, vol: negev(m) ? 1 : 0 }, geometry: { type: "Point", coordinates: m.mid } })) },
+  geojson(map, DOT, { type: "FeatureCollection", features: models.map((m) => ({ type: "Feature", properties: { id: m.id, city: m.city || HOME }, geometry: { type: "Point", coordinates: m.mid } })) },
     [{ id: DOT, type: "circle", maxzoom: 15, paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 2.5, 13, 6], "circle-color": "#b5651d", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
-      "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0], "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0] } }]);
+      "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0], "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0] } },
+    { id: WAIT, type: "circle", minzoom: 14, filter: waiting(), paint: { "circle-radius": 6, "circle-color": "#b5651d", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } }]);
   dotFilter();
 }
-const dotFilter = () => { if (map.getLayer(DOT)) map.setFilter(DOT, calm ? ["==", ["get", "vol"], 0] : null); };
 function list() {
   const s = document.createElement("select"), ms = [...models].sort((a, b) => a.name.localeCompare(b.name, "he") || a.year - b.year);
   s.id = "bm-pick"; s.setAttribute("aria-label", "מעבר לבניין");
-  s.append(new Option(`מעבר לאחד מ-${ms.length} הבניינים`, ""), ...ms.map((m) => new Option(m.name + (m.year ? ` (${m.year})` : ""), m.id)));
+  s.append(new Option(`מעבר לאחד מ-${ms.length} הבניינים`, ""));
+  const cities = citiesOf(ms);
+  for (const c of cities) {
+    const to = cities.length > 1 ? Object.assign(document.createElement("optgroup"), { label: c }) : s;
+    to.append(...ms.filter((m) => (m.city || HOME) === c).map((m) => new Option(m.name + (m.year ? ` (${m.year})` : ""), m.id)));
+    if (to !== s) s.append(to);
+  }
   s.onchange = () => { const md = models.find((m) => m.id === s.value); if (md) flyTo(md); };
   $("bm-go").replaceChildren(s);
+  fillCities($("bm-all-city"), ms);
+  wire($("bm-all"), $("bm-all-city"), () => notify("ההורדה לא הצליחה. נסו שוב.", { type: "error" }));
 }
 // ---------- card ----------
 const PLACE = { grid: "לפי רשת הקואורדינטות שבמפת המדידה", parcel: "לפי גבולות החלקה", osm: "הותאם למתאר הבניין במפת הרקע, המיקום והכיוון משוערים", hand: "סומן ידנית, משוער", gis: "לפי שכבת המבנים שממנה נלקח המתאר" };
-// the file's page in the municipality's public archive: every model must show where it came from
-const source = (md) => md.url || `https://ykpubdata.jerusalem.muni.il/#/Details?TikNum=${md.tik}&SystemCode=26400046&Page=ArchivInfo`;
 const link = ([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)} ↗</a>`;
-const srcRow = (md) => md.vol
-  ? `${md.tik ? `<tr><td>תוכנית</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">תיק בניין <bdi>${esc(md.tik)}</bdi> ↗</a>, הארכיון ההנדסי של הוועדה המקומית לתכנון ובנייה נגב מערבי</td></tr>` : ""}<tr><td>מצב המבנה</td><td>${esc(md.vol.asof)}</td></tr><tr><td>מקור המתאר</td><td>${link(md.vol.outline)}</td></tr><tr><td>מקור הגבהים</td><td>${link(md.vol.heights)}</td></tr>`
-  : `<tr><td>מקור</td><td><a href="${source(md)}" target="_blank" rel="noopener">${md.url && !negev(md) ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${negev(md) ? "הארכיון ההנדסי של הוועדה המקומית לתכנון ובנייה נגב מערבי" : md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`;
-const srcText = (md) => (md.vol ? `מתאר: ${md.vol.outline.join(", ")}. גבהים: ${md.vol.heights.join(", ")}` : `${negev(md) ? "הארכיון ההנדסי של הוועדה המקומית לתכנון ובנייה נגב מערבי, תיק" : md.url ? "מינהל התכנון, תוכנית" : "ארכיון תיקי הבניין של עיריית ירושלים, תיק"} ${md.tik || "טיוטה"} (${source(md)})`);
+const sourceRows = (md) => (md.vol
+  ? `${md.tik ? `<tr><td>תוכנית</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">תיק בניין <bdi>${esc(md.tik)}</bdi> ↗</a>, ${esc(md.archive)}</td></tr>` : ""}<tr><td>מצב המבנה</td><td>${esc(md.vol.asof)}</td></tr><tr><td>מקור המתאר</td><td>${link(md.vol.outline)}</td></tr><tr><td>מקור הגבהים</td><td>${link(md.vol.heights)}</td></tr>`
+  : `<tr><td>מקור</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">${md.url && !md.city ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${md.city ? esc(md.archive) : md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`);
 const num = (v, d = 1) => `<bdi>${v.toLocaleString("he-IL", { maximumFractionDigits: d })}</bdi>`;
 export function onMapClick(e) {
-  if (on && map.getZoom() < 14 && map.getLayer(DOT)) {
-    const { x, y } = e.point, d = map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: [DOT] })[0], m = d && models.find((q) => q.id === d.properties.id);
+  if (on && map.getLayer(DOT)) {
+    const { x, y } = e.point, d = map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: [map.getZoom() < 14 ? DOT : WAIT] })[0], m = d && models.find((q) => q.id === d.properties.id);
     if (m) { $("bm-card").hidden = true; flyTo(m); return true; }
   }
   const md = on && how === "m" && map.getZoom() >= 14 ? pick(e.point) : null, box = $("bm-card");
@@ -426,7 +544,7 @@ export function onMapClick(e) {
     <tr><td>שטח קומה</td><td>${num(md.area[0])} מ"ר${md.area[1] ? ` (${num(md.area[1])} לפי השרטוט)` : ""}</td></tr>
     <tr><td>מפלס הכניסה</td><td>${num(md.zero, 2)} מ' מעל פני הים${md.zest ? " (משוער, לפי מודל הקרקע)" : ""}</td></tr>
     <tr><td>מיקום</td><td>${PLACE[md.place]}${md.place_m ? `, דיוק כ-${num(md.place_m)} מ'` : ""}</td></tr>
-    ${srcRow(md)}
+    ${sourceRows(md)}
     ${md.st ? `<tr><td>סטטוס בתיק</td><td>${md.st}</td></tr>` : ""}
     <tr><td>איך נבנה</td><td>${md.vol && !md.tik ? "מהמתאר ומהגבהים שלמעלה" : "לפי תוכנית הבניין"}, בתהליך שמשלב מודל שפה (AI) וקוד. <a href="/help#models" target="_blank">התהליך</a></td></tr></table>
     ${md.more ? `<p class="fine">${md.more}</p>` : ""}
@@ -438,14 +556,10 @@ export function onMapClick(e) {
 }
 async function save(md, x) {
   try {
-    const E = await import("./bldexport.js"), tri = (r) => ears(joined(r)), src = srcText(md);
+    const E = await import("./bldexport.js"), tri = (r) => ears(joined(r)), src = sourceText(md);
     const data = x === "glb" ? E.glb(md, tri, COL, src) : x === "stl" ? E.stl(md, tri) : E.geojson(md, src);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([data], { type: { glb: "model/gltf-binary", stl: "model/stl", geojson: "application/geo+json" }[x] }));
-    a.download = `omap-${md.id.replace(/[^\w.-]/g, "")}.${x}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-  } catch { notify("ההורדה לא הצליחה. נסו שוב.", { error: true }); }
+    hand(data, { glb: "model/gltf-binary", stl: "model/stl", geojson: "application/geo+json" }[x], `omap-${md.id.replace(/[^\w.-]/g, "")}.${x}`);
+  } catch { notify("ההורדה לא הצליחה. נסו שוב.", { type: "error" }); }
 }
 export const getState = () => (on ? { on: 1, r: how === "x" ? "x" : null, d: draft && "r" + draft } : null);
 export async function setState(o) { how = o.r === "x" ? "x" : "m"; draft = /^r[0-9a-f]{16}$/.test(o.d) ? o.d.slice(1) : null; await show(true); }

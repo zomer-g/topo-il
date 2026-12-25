@@ -50,9 +50,9 @@ export async function open(box, r, ui) {
   const { el, btn, call } = ui, w = await call(`/api/admin/models/${r.id}/work`), money = await call("/api/admin/model-budget");
   if (!w || !money) { box.textContent = "לא נטען. נסו שוב."; return; }
   const say = el("p", { className: "m", role: "status" }), out = el("div"), files = el("div"), far = el("div");
-  box.replaceChildren(el("p", { className: "m", textContent: money.on || w.job.on ? `הוצאות מודל השפה: החודש $${money.spent.month.toFixed(2)} מתוך $${money.cap.month}, היום $${money.spent.day.toFixed(2)} מתוך $${money.cap.day}.` : "אין מפתח למודל השפה בשרת." }), out, far, files, say, btn("סגירה", "q", () => (box.hidden = true)));
+  box.replaceChildren(el("p", { className: "m", textContent: (money.on || w.job.on) && !money.spent ? "סכום ההוצאות לא נטען מגרסאות לעם." : money.on || w.job.on ? `הוצאות מודל השפה: החודש $${money.spent.month.toFixed(2)} מתוך $${money.cap.month}, היום $${money.spent.day.toFixed(2)} מתוך $${money.cap.day}.` : "אין מפתח למודל השפה בשרת." }), out, far, files, say, btn("סגירה", "q", () => (box.hidden = true)));
   if (w.st === "running") wait(); else state(w);
-  if (w.job.on) { robot(w.job); if (money.on) files.append(btn("בנייה מקובץ במחשב הזה", "q", picker)); } else if (money.on) picker();
+  if (w.job.on) robot(w.job); else if (money.on) picker();      // with the worker, only through it: the plan file is kept with the model
 
   function state(s) {
     if (s.err) say.textContent = s.err;
@@ -68,20 +68,20 @@ export async function open(box, r, ui) {
     }
   }
 
-  // ---- the worker (GOVSCRAPER, server/modeljobs.py): it reads the drawing from the archive, Guy marks what may leave, it builds ----
+  // ---- the worker (GOVSCRAPER, through the queue in OVER, server/modeljobs.py): it reads the drawing from the archive, Guy marks what may leave, it builds ----
   function robot(j) {
     const again = async () => { const s = await call(`/api/admin/models/${r.id}/work`); if (!box.isConnected || !s) return; if (s.job.st === "none" && s.st === "ready") { far.replaceChildren(); say.textContent = s.usd ? `עלות: $${s.usd.toFixed(2)}.` : ""; draft(s); } else robot(s.job); };
     const act = async (what, body) => { say.textContent = ""; if (await call(`/api/admin/models/${r.id}/${what}`, body)) await again(); };
     const p = (t) => el("p", { className: "m", textContent: t }), quiet = j.seen === null || j.seen > 600;
     const end = () => btn("ביטול העבודה של ה-worker", "q", () => act("worker-stop", {}));
     if (j.st === "wait" || j.st === "busy") {
-      far.replaceChildren(p(j.st === "wait" ? `ממתין ל-worker, תיק ${j.tik}.${quiet ? " ה-worker לא פנה לאתר ב-10 הדקות האחרונות. בדקו שהוא רץ." : ""}` : `ה-worker ${j.say}${j.note ? ": " + j.note : ""}...`), end());
+      far.replaceChildren(p(j.st === "wait" ? `ממתין ל-worker, תיק ${j.tik}.${quiet ? " ה-worker לא פנה לגרסאות לעם ב-10 הדקות האחרונות. בדקו שהוא רץ." : ""}` : `ה-worker ${j.say}${j.note ? ": " + j.note : ""}...`), end());
       setTimeout(() => { if (box.isConnected && !box.hidden) again(); }, 5000);
       return;
     }
     if (j.st === "mark") { marks(j, act, end); return; }
     const tik = el("input", { value: j.tik || r.tik || "", placeholder: "2016/0223.00", dir: "ltr", ariaLabel: "מספר תיק הבניין", style: "font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:150px" });
-    far.replaceChildren(...(j.err ? [el("p", { className: "err", textContent: j.err })] : []), p("ה-worker מוריד את התוכנית מתיק הבניין שבארכיון העירייה. אחר כך מסמנים כאן מה מותר לשלוח, והוא בונה את המודל."),
+    far.replaceChildren(...(j.err ? [el("p", { className: "err", textContent: j.err })] : []), p("ה-worker מוריד את התוכנית מתיק הבניין שבארכיון העירייה. אחר כך מסמנים כאן מה מותר לשלוח למודל השפה, והוא שומר את התוכנית בגרסאות לעם ובונה את המודל."),
       el("div", { className: "bar" }, el("label", {}, "תיק בניין ", tik), btn("שליחה ל-worker", "p", async (e) => {
         e.target.disabled = true;
         say.textContent = "קורא את מתאר הבניין והקרקע...";

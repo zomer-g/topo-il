@@ -12,7 +12,7 @@ import { $, geojson, emptyFC, call, latestOnly } from "./util.js";
 import { touch } from "./state.js";
 import * as card from "./parcelcard.js";
 import { decodePolygons } from "./mvt.js";
-import { volumes, lend } from "./bldmodels.js";
+import { volumes, volumesNow, volumesInView, lend } from "./bldmodels.js";
 
 const OVER = localStorage.getItem("bld-api") || "https://www.over.org.il";
 const FLOORS_API = OVER + "/api/buildings/floors/15";
@@ -44,8 +44,8 @@ let hidden = false;
 let lender = null;
 const on = () => active || !!lender;
 
-/** Lend the buildings to another mode: cb(list of features, { models, noModels }) after each rebuild; null to
- *  stop. h is the top above the ground in metres, b (when there) the bottom; a geometry may be a MultiPolygon.
+/** Lend the buildings to another mode: cb(list of features, { models, noModels }) after each rebuild (noModels: how
+ *  many models in view did not load, true for all); null to stop. h is the top above the ground in metres, b (when there) the bottom; a geometry may be a MultiPolygon.
  *  While lent, buildings that have a model are the model, floor by floor (withShapes). */
 export function borrow(cb) {
   lender = cb || null;
@@ -270,7 +270,7 @@ async function floorsTile(x, y) {
 }
 
 /** The z15 tiles ("x/y") within `m` metres of any of the points. */
-export function tilesNear(points, m) {
+function tilesNear(points, m) {
   const n = 2 ** PZ, out = new Set();
   for (const [lng, lat] of points) {
     const px = ((lng + 180) / 360) * n, r = (lat * Math.PI) / 180;
@@ -289,8 +289,10 @@ export function tilesNear(points, m) {
 // model covers for the most part is the same building and is dropped; one that reaches well
 // beyond it (a model of one wing, a neighbour touched by a metre or two) stays outside it only.
 const SAME = 0.5;                // share of the footprint under the model
-let vols = null;                 // the models' volumes, once read
-const against = new WeakMap();   // building -> its place against the models
+let vols = [];                   // the volumes of the models around the last run
+let against = new WeakMap();     // building -> its place against them
+function setVols(list) { if (list.length !== vols.length || list.some((v, i) => v !== vols[i])) { vols = list; against = new WeakMap(); } }
+const boxOf = (k) => { const [x, y] = k.split("/").map(Number); return [tile2lng(x, PZ), tile2lat(y + 1, PZ), tile2lng(x + 1, PZ), tile2lat(y, PZ)]; };
 function share(poly, v) {        // of the polygon's area, by a grid of points
   const xs = poly[0].map((p) => p[0]), ys = poly[0].map((p) => p[1]), N = 24;
   const x0 = Math.min(...xs), y0 = Math.min(...ys), dx = (Math.max(...xs) - x0) / N, dy = (Math.max(...ys) - y0) / N;
@@ -317,7 +319,7 @@ function place(b) {
 function withModels(out, tiles) {
   const fit = (list) => list.flatMap((b) => { const a = place(b); return !a ? [b] : a.same ? [] : [{ ...b, cut: a.cut }]; });
   // by its whole extent, not its middle: a large one may reach into these tiles from the next
-  const box = tiles.map((k) => { const [x, y] = k.split("/").map(Number); return [tile2lng(x, PZ), tile2lat(y + 1, PZ), tile2lng(x + 1, PZ), tile2lat(y, PZ)]; });
+  const box = tiles.map(boxOf);
   const mine = vols.filter(({ bb }) => box.some((t) => bb[0] < t[2] && bb[2] > t[0] && bb[1] < t[3] && bb[3] > t[1]));
   return { ...out, list: fit(out.list).concat(mine), unknown: fit(out.unknown) };
 }
@@ -361,8 +363,9 @@ function footing(v) {
   return feet.get(v);
 }
 async function withShapes(list, bounds) {
-  if (!vols) await volumes().then((v) => { vols = v; }, () => {});
-  if (!vols) return { drawn: list, shapes: [], n: 0, noModels: true };
+  const got = await volumesInView().catch(() => null);
+  if (!got) return { drawn: list, shapes: [], n: 0, noModels: true };
+  setVols(got.list);      // and used at once: the viewshed keeps its own there
   const [[w, s], [e, n]] = bounds;
   const mine = vols.filter(({ bb }) => bb[0] < e && bb[2] > w && bb[1] < n && bb[3] > s);
   const drawn = list.flatMap((f) => {
@@ -379,16 +382,19 @@ async function withShapes(list, bounds) {
     const b = up > 2 ? up - 0.3 : 0;
     if (h > b && Number.isFinite(h)) shapes.push({ type: "Feature", properties: { h, b, model: v.id }, geometry: { type: "Polygon", coordinates: p.poly } });
   }));
-  return { drawn, shapes, n: mine.length };
+  return { drawn, shapes, n: mine.length, noModels: got.short };
 }
 
-/** Buildings in those tiles: { list: [{ poly, c, h, ground, top }] with a known height, unknown:
+/** Buildings in the tiles within `m` metres of any of the points: { list: [{ poly, c, h, ground, top }] with a known height, unknown:
  *  [{ poly, c, top: null }], noFloors } (noFloors: tiles whose floors did not load). A model is in the list as
- *  { id, c, parts: [{ poly, b, top }] }, and what it stands for is not; noModels: they did not load.
+ *  { id, c, parts: [{ poly, b, top }] }, and what it stands for is not; noModels: how many models there did not load.
+ *  Models are asked for only within that distance.
  *  With cached: true, null unless all are here already. */
-export async function obstacles(tiles, { cached = false } = {}) {
-  if (cached && (!vols || tiles.some((k) => !(obsTiles.get(k) || {}).v))) return null;
-  const models = vols ? null : volumes().then((v) => { vols = v; }, () => {});
+export async function obstacles(pts, m, { cached = false } = {}) {
+  const tiles = tilesNear(pts, m);
+  const now = cached ? volumesNow(pts, m) : null;
+  if (cached && (!now || tiles.some((k) => !(obsTiles.get(k) || {}).v))) return null;
+  const models = now || volumes(pts, m).catch(() => null);
   const queue = tiles.slice(), got = [];
   let failed = null;
   const next = async () => {
@@ -409,8 +415,9 @@ export async function obstacles(tiles, { cached = false } = {}) {
   while (obsTiles.size > 80) obsTiles.delete(obsTiles.keys().next().value);
   const out = { list: [], unknown: [], noFloors: 0 };
   for (const t of got) { for (const b of t.list) out.list.push(b); for (const b of t.unknown) out.unknown.push(b); out.noFloors += t.noFloors ? 1 : 0; }
-  await models;
-  return vols ? withModels(out, tiles) : { ...out, noModels: true };
+  const v = await models;
+  setVols(v ? v.list : []);
+  return { ...withModels(out, tiles), noModels: v ? v.short : true };
 }
 
 // ---------- build the layer ----------
@@ -487,7 +494,7 @@ async function build() {
   const own = lender && await withShapes(blds, b);
   if (!on()) return;
   const now = lender && own;    // lent when the build began and still
-  if (now && !now.noModels) lend(true);
+  if (now && now.noModels !== true) lend(true);
   setFC({ type: "FeatureCollection", features: now ? now.drawn : blds });
   paint();
   legend();

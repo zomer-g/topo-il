@@ -1,4 +1,4 @@
-// Asking for a model of a building in Jerusalem (server/modelreq.py): a button in the point card, a short
+// Asking for a model of a building in a city we model (server/modelreq.py): a button in the point card, a short
 // form in its place, and "my requests" in the layer's settings. Open to all, the browser's own cookie says
 // whose request it is. With MODELREQ_SIGNIN on the server, sending needs a sign-in (401), which leaves the page: /models/request?at= brings the person back to the same building with the form open (?mr=1).
 // Nothing is sent before the person presses send. Never in an embed.
@@ -28,13 +28,14 @@ export function init(m, opts) {
   if (/(?:^|;\s*)omap_mradm=1/.test(document.cookie)) $("menu-models").hidden = false;
 }
 
-/** Is the point inside the city? The boundary (GovMap 125) is read on the first click near Jerusalem; the server checks the same file. */
-let city = null;
-async function inCity(p) {
-  if (p.lng < 35.08 || p.lng > 35.28 || p.lat < 31.7 || p.lat > 31.89) return false;
-  city ||= fetch("/static/data/jerusalem-boundary.json").then((r) => (r.ok ? r.json() : Promise.reject())).catch(() => { city = null; return { polys: [] }; });
+/** The city we model that the point is in, or undefined. The boundaries (GovMap 125) are read on the first click near one of them; the server checks the same file. */
+const NEAR = [[35.12, 31.7, 35.27, 31.89], [34.73, 32.02, 34.86, 32.15], [34.94, 32.75, 35.08, 32.85], [34.73, 31.19, 34.86, 31.33]];     // Jerusalem, Tel Aviv, Haifa, Beer Sheva
+let cities = null, here = null;
+async function cityAt(p) {
+  if (!NEAR.some(([w, s, e, n]) => p.lng > w && p.lng < e && p.lat > s && p.lat < n)) return;
+  cities ||= fetch("/static/data/model-cities.json").then((r) => (r.ok ? r.json() : Promise.reject())).catch(() => { cities = null; return { cities: [] }; });
   const q = [p.lng, p.lat];
-  return (await city).polys.some(([out, ...holes]) => inRing(q, out) && !holes.some((h) => inRing(q, h)));
+  return (await cities).cities.find((c) => c.polys.some(([out, ...holes]) => inRing(q, out) && !holes.some((h) => inRing(q, h))));
 }
 
 /** From the point card: the point, or null when it goes. */
@@ -44,7 +45,9 @@ export async function place(p) {
   close();
   ll = null;
   $("mr-open").hidden = true;
-  if (!p || !(await inCity(p)) || my !== turn) return;
+  const c = p && await cityAt(p);
+  if (!c || my !== turn) return;
+  here = c;
   ll = $("bm-card").hidden ? p : null;     // not on a model that is showing
   $("mr-open").hidden = !ll;
   if (ll && want) { want = false; openForm(); }
@@ -100,7 +103,7 @@ async function openForm() {
   box.innerHTML = `<form><b>בקשת מודל תלת-ממדי</b>
     <p class="fine"><span id="mr-which">מחפשים את קווי הבניין...</span> המודל נבנה מתוכנית ההיתר, ומנהל האתר בוחר אילו בקשות לאשר.</p>
     <fieldset><legend>סוג הבניין</legend>${KINDS.map(([k, n]) => `<label><input type="radio" name="kind" value="${k}" required> ${n}</label>`).join("")}</fieldset>
-    <label class="mr-f">מספר תיק בניין, אם ידוע <input name="tik" dir="ltr" maxlength="16" placeholder="2016/0223" autocomplete="off"></label>
+    <label class="mr-f">מספר תיק בניין, אם ידוע <input name="tik" dir="ltr" maxlength="16" placeholder="${esc(here.eg)}" autocomplete="off"></label>
     <label class="mr-f">הערה, לא חובה <textarea name="note" rows="2" maxlength="300" placeholder="בלי שמות, טלפונים ופרטים אישיים"></textarea></label>
     <p class="fine">${me.email ? `הבקשה נשמרת עם הכתובת <bdi>${esc(me.email)}</bdi>, ורק מנהל האתר רואה אותה.` : "לא צריך להירשם. הבקשה מקושרת לדפדפן הזה, ורק מנהל האתר רואה אותה."} <a href="/about#privacy" target="_blank">פרטיות</a></p>
     <p class="mr-err" role="alert" hidden></p>
@@ -119,6 +122,7 @@ async function openForm() {
     if (r.error) {
       err.hidden = false;
       err.textContent = r.error;
+      if (r.signin) { const a = document.createElement("a"); a.className = "btn ghost"; a.href = `/models/request?at=${p.lng.toFixed(6)},${p.lat.toFixed(6)}`; a.textContent = "כניסה והמשך"; err.append(" ", a); }
       if (r.model) { const s = document.createElement("button"); s.type = "button"; s.className = "btn ghost"; s.textContent = "הצגה במפה"; s.onclick = () => bldmodels.open(r.model); err.append(" ", s); }
       return;
     }
@@ -134,7 +138,7 @@ async function mine(box) {
   box.hidden = false;
   box.textContent = "רגע...";
   const r = await call(API);
-  if (r.code === 401) { box.innerHTML = '<p class="fine">הבקשות מוצגות אחרי כניסה. לוחצים על בניין בירושלים, ואז על "בקשת מודל תלת-ממדי".</p>'; return; }
+  if (r.code === 401) { box.innerHTML = '<p class="fine">הבקשות מוצגות אחרי כניסה. לוחצים על בניין בירושלים, בתל אביב-יפו, בחיפה או בבאר שבע, ואז על "בקשת מודל תלת-ממדי".</p>'; return; }
   if (r.error) { box.innerHTML = `<p class="mr-err" role="alert">${esc(r.error)}</p>`; return; }
   if (!r.items.length) { box.innerHTML = `<p class="fine">אין כאן בקשות.${r.email ? "" : " רואים רק בקשות שנשלחו מהדפדפן הזה."}</p>`; return; }
   box.innerHTML = `<b>הבקשות שלי</b><ul class="mr-list">${r.items.map((i) => `<li data-id="${esc(i.id)}"><div><b>${esc(i.addr || "בניין בלי כתובת")}</b> <span class="mr-st mr-${esc(i.st)}">${esc(i.status)}</span></div>

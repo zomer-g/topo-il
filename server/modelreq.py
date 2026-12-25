@@ -1,4 +1,4 @@
-"""Requests by visitors to model a building in Jerusalem from its permit drawings, and Guy's handling of them.
+"""Requests by visitors to model a building, in a city we model, from its permit drawings, and Guy's handling of them.
 
 A request is one JSON object in storage, model-requests/<id>.json (locally a folder, MODELREQ_DIR), so two
 processes during a deploy never overwrite each other's list. A write that fails raises Unavailable: nobody is
@@ -21,7 +21,6 @@ BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KINDS = {"public": "מבנה ציבור", "flats": "בניין מגורים", "house": "בית פרטי", "other": "אחר"}
 STATUS = {"new": "ממתינה", "approved": "אושרה", "done": "המודל במפה", "rejected": "לא אושרה"}
 PER_DAY, MAX_OPEN, KEEP_DAYS, SAME_M, NOTE_MAX, ALSO_MAX, IP_DAY = 10, 100, 90, 15, 300, 200, 20
-BOX = (35.08, 31.70, 35.28, 31.89)          # a quick look, then the city boundary (in_city)
 OVER = os.environ.get("OVER_API", "https://www.over.org.il/api").rstrip("/")
 DAY = 86400
 
@@ -142,15 +141,57 @@ def dist(a, b):
     return math.hypot((b[0] - a[0]) * k * math.cos((a[1] + b[1]) / 2 * k), (b[1] - a[1]) * k) * 6371000
 
 
+DATA = os.path.join(BASE, "static", "data", "building-models.json")
+_file = (None, [])
+CITIES = {"telaviv": "tlv-", "haifa": "hfa-", "beersheva": "b7-", "negev": "neg-", "hof-ashkelon": "hof-"}      # building-models-<city>.json, each written by its own session
+
+
 def models():
-    """Every model on the map: the pilot's file, the Western Negev one (outer volumes, pipeline/oct7_buildings) and
-    those built on Guy's screen."""
+    """Every model on the map: the published file and those built on Guy's screen. Read-only: the lists are shared."""
+    global _file
     from server import modelgen
-    out = []
-    for n in ("building-models.json", "building-models-negev.json"):
-        with open(os.path.join(BASE, "static", "data", n), encoding="utf-8") as f:
-            out += json.load(f)["m"]
-    return out + modelgen.published()
+    paths = [DATA] + [DATA[:-5] + f"-{c}.json" for c in CITIES]
+    t = [os.stat(p).st_mtime_ns if os.path.exists(p) else 0 for p in paths]      # 0: a copy of the code without the data
+    if _file[0] != t:
+        out = []
+        if t[0]:
+            with open(DATA, encoding="utf-8") as f:
+                out = json.load(f)["m"]
+        for c, p, on in zip(CITIES, paths[1:], t[1:]):
+            out = out + (_city(p, CITIES[c]) if on else [])
+        _file = (t, out)
+    return _file[1] + modelgen.published()
+
+
+def _vol(m):
+    """An outer volume from an outline, not from a plan: it names where its outline and its heights came from instead of a file number."""
+    v = m.get("vol")
+    return bool(v and v["asof"] and all(len(v[k]) == 2 and v[k][1].startswith("https://") for k in ("outline", "heights")) and not re.search(r'[<>"]', v["asof"] + "".join(v["outline"] + v["heights"])))
+
+
+def _city(path, prefix):
+    """The models of another city, each with its city and archive. A bad one, or a bad file, is left out and logged."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        city, archive, ms = d["city"], d["archive"], d["m"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print("models:", os.path.basename(path), "not read:", type(e).__name__, flush=True)
+        return []
+    out, seen = [], set()
+    for m in ms:
+        try:
+            text = [city, archive, m["id"], m["name"], m["tik"], m["url"], m.get("more") or "", m.get("tag") or "", m.get("st") or ""]
+            ok = m["id"].startswith(prefix) and m["id"] not in seen and m["url"].startswith("https://") and (m["tik"] or _vol(m)) and not re.search(r'[<>"]', "".join(text))
+            ok = ok and len(m["at"]) == 2 and m["f"] and isinstance(m["zero"], (int, float)) and any(f["k"] not in ("balcony", "basement") for f in m["f"])
+        except (KeyError, TypeError, AttributeError):
+            ok = False
+        if ok:
+            seen.add(m["id"])
+            out.append({**m, "city": city, "archive": archive})
+        else:
+            print("models:", os.path.basename(path), "left out:", str(m.get("id") if isinstance(m, dict) else m)[:60], flush=True)
+    return out
 
 
 def modelled(at):
@@ -167,12 +208,21 @@ def modelled(at):
     return None
 
 
-def in_city(at, _c={}):
-    """Inside Jerusalem's municipal boundary (GovMap 125, pipeline/building_models_map/city.py). Not by the parcel:
-    in parts of the centre the register has none near the point."""
+def cities(_c=[]):
+    """The cities whose permit archives we model from, with their boundaries. One file with the page's button."""
     if not _c:
-        with open(os.path.join(BASE, "static", "data", "jerusalem-boundary.json"), encoding="utf-8") as f:
-            _c["p"] = json.load(f)["polys"]
+        with open(os.path.join(BASE, "static", "data", "model-cities.json"), encoding="utf-8") as f:
+            _c.extend(json.load(f)["cities"])
+    return _c
+
+
+def city_of(r):
+    return r.get("city") or "jerusalem"          # requests from before the other cities carry none
+
+
+def in_city(at):
+    """The city whose municipal boundary (GovMap 125, pipeline/building_models_map/city.py) holds the point, or None.
+    Not by the parcel: in parts of Jerusalem's centre the register has none near the point."""
 
     def ring(r):
         s, (x, y) = False, at
@@ -180,7 +230,7 @@ def in_city(at, _c={}):
             if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
                 s = not s
         return s
-    return any(ring(p[0]) and not any(ring(h) for h in p[1:]) for p in _c["p"])
+    return next((c for c in cities() if any(ring(p[0]) and not any(ring(h) for h in p[1:]) for p in c["polys"])), None)
 
 
 def place(at):
@@ -248,21 +298,28 @@ def _at(v):
         lng, lat = (round(float(x), 6) for x in v)
     except (TypeError, ValueError):
         raise Refused("חסר מיקום של בניין.")
-    if not (BOX[0] <= lng <= BOX[2] and BOX[1] <= lat <= BOX[3] and in_city([lng, lat])):      # also refuses nan
-        raise Refused("כרגע אפשר לבקש מודל רק לבניינים בירושלים.")
-    return [lng, lat]
+    city = in_city([lng, lat])          # nan is in no city
+    if not city:
+        names = [c["name"] for c in cities()]
+        raise Refused(f"כרגע אפשר לבקש מודל רק לבניינים בערים האלה: {', '.join(names)}.")
+    return [lng, lat], city
 
 
-def create(email, ip, d):
-    """A new request, or joining an open one for the same building. (public form, joined?)"""
+def tik_ok(city, tik):
+    """A building file number as the city's archive writes it: 2016/0223 in Jerusalem, digits elsewhere."""
+    return bool(re.fullmatch(r"\d{4}/\d{1,5}(\.\d{1,2})?" if city["id"] == "jerusalem" else r"\d[\d/-]{2,14}", tik, re.ASCII))
+
+
+def create(email, ip, d, free=False):
+    """A new request, or joining an open one for the same building. (public form, joined?) `free`: a signed-in admin, no quotas."""
     if not isinstance(d, dict):
         raise Refused("בקשה לא תקינה.")
-    at = _at(d.get("at"))
+    at, city = _at(d.get("at"))
     kind, tik, note = d.get("kind"), str(d.get("tik") or "").strip(), re.sub(r"\s+", " ", str(d.get("note") or "")).strip()
     if kind not in KINDS:
         raise Refused("בחרו סוג בניין.")
-    if tik and not re.fullmatch(r"\d{4}/\d{1,5}(\.\d{1,2})?", tik, re.ASCII):
-        raise Refused("מספר תיק בניין נראה כך: 2016/0223 או 2016/0223.00.")
+    if tik and not tik_ok(city, tik):
+        raise Refused(f"מספר תיק בניין ב{city['name']} נראה כך: {city['eg']}.")
     if len(note) > NOTE_MAX:
         raise Refused(f"ההערה ארוכה מדי (עד {NOTE_MAX} תווים).")
     if "@" in note or len(re.sub(r"[\s\-().+]", "", " ".join(re.findall(r"[\d][\d\s\-().+]{7,}\d", note)))) >= 9:
@@ -270,8 +327,9 @@ def create(email, ip, d):
     has = modelled(at)
     if has:
         raise Refused(f"כבר יש במפה מודל לבניין הזה: {has['name']}.", 409, model=has["id"])
-    _rate("ip:" + ip)
-    _rate("em:" + email)
+    if not free:
+        _rate("ip:" + ip)
+        _rate("em:" + email)
     p = place(at) or {"addr": "", "g": None, "h": None}
     sync()
     with _lock:
@@ -284,12 +342,13 @@ def create(email, ip, d):
                     r = dict(r, also=r["also"] + [{"email": email, "t": int(now)}])
                     _put(r)
                 return public(r, email), True
-        if sum(r["email"] == email and now - r["t"] < DAY for r in _items.values()) >= PER_DAY:
+        if not free and sum(r["email"] == email and now - r["t"] < DAY for r in _items.values()) >= PER_DAY:
             raise Refused(f"אפשר לבקש עד {PER_DAY} בניינים ביממה.", 429)
-        if sum(r["st"] == "new" for r in _items.values()) >= MAX_OPEN:
+        if not free and sum(r["st"] == "new" for r in _items.values()) >= MAX_OPEN:
             raise Refused("יש כרגע יותר מדי בקשות שממתינות. נסו שוב בעוד כמה ימים.", 429)
-        _rate("new:" + ip, IP_DAY, DAY)          # a cookie is easy to drop, so new requests are counted by address too
-        r = {"id": secrets.token_hex(8), "t": int(now), "email": email, "at": at, "kind": kind, "tik": tik, "note": note,
+        if not free:
+            _rate("new:" + ip, IP_DAY, DAY)          # a cookie is easy to drop, so new requests are counted by address too
+        r = {"id": secrets.token_hex(8), "t": int(now), "email": email, "at": at, "city": city["id"], "kind": kind, "tik": tik, "note": note,
              "addr": p["addr"], "g": p["g"], "h": p["h"], "st": "new", "also": []}
         _put(r)
         return public(r, email), False
@@ -327,7 +386,7 @@ def exists(i):
 def everything():
     sync()
     with _lock:
-        return {"items": sorted(_items.values(), key=lambda r: -r["t"]), "kinds": KINDS, "status": STATUS,
+        return {"items": sorted(_items.values(), key=lambda r: -r["t"]), "kinds": KINDS, "status": STATUS, "cities": {c["id"]: c["name"] for c in cities()},
                 "models": [{"id": m["id"], "name": m["name"], **({"own": 1} if m["id"].startswith("r-") else {})} for m in models()], "keep_days": KEEP_DAYS}
 
 

@@ -1379,6 +1379,8 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 .bm-card td:first-child{color:var(--muted);white-space:nowrap;padding-inline-end:10px;vertical-align:top}
 .bm-card table a{color:var(--accent)}
 .bm-dl{margin:8px 0}
+.bm-all{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+.bm-all select{flex:1 1 120px;min-width:0;min-height:36px}
 .bm-dl .btn{min-height:32px;padding:3px 12px;font-size:13px}
 .bm-dl .fine{margin:5px 0 0}
 @media (max-width:760px){.bm-dl .btn{min-height:44px}}

@@ -281,7 +281,7 @@ export const PROFILES = {
     org: "GIS ירושלים",
     area: [35.08, 31.70, 35.27, 31.89],
     home: "12.6/31.778/35.215/0/0",
-    tools: ["bld", "sun", "sight", "measure", "re"],
+    tools: ["bm", "bld", "sun", "sight", "measure", "re"],
     layers: [["ly-bm", "מודלים לפי תוכניות היתר"], "ly-bld",
       ["ov:parcelref_76f0e069", "תיקי רישוי ובנייה (ארכיון ההנדסה)"],
       ["ov:append_jerusalem_gis_layer_7ae3aeb0_1f30b0d2", "גבולות תב\"ע"],

@@ -791,6 +791,12 @@ function recentDraw() {
   $("tl-recent-box").hidden = !box.children.length;
   wireTools(box);
 }
+// a layer's row at the top of the pane, under the search button and chips that stay in place
+function toLayer(id) {
+  $(id).closest("label").scrollIntoView({ block: "start" });
+  const under = $("ly-top").getBoundingClientRect().bottom + 6 - $(id).closest("label").getBoundingClientRect().top;
+  if (under > 0) sheet.scrollTop -= under;
+}
 // shortcuts in the tools list that are not modes
 const ACTS = {
   section() {
@@ -809,8 +815,12 @@ const ACTS = {
   },
   export() { showPane("export"); },
   // the two data layers: turn on, and show their settings in the layers pane
-  re() { layerMod("realestate", true); showPane("layers"); layerpanel.openGroupOf("ly-re"); $("ly-re").closest("label").scrollIntoView({ block: "start" }); },
-  bld() { layerMod("buildings", true); showPane("layers"); layerpanel.openGroupOf("ly-bld"); $("ly-bld").closest("label").scrollIntoView({ block: "start" }); },
+  re() { layerMod("realestate", true); showPane("layers"); layerpanel.openGroupOf("ly-re"); toLayer("ly-re"); },
+  bld() { layerMod("buildings", true); showPane("layers"); layerpanel.openGroupOf("ly-bld"); toLayer("ly-bld"); },
+  bm() {
+    showPane("layers"); layerpanel.openGroupOf("ly-bm");
+    bldmodels.fromTools().catch(() => notify("המודלים לא נטענו. נסו שוב.", { error: true })).then(() => toLayer("ly-bm"));
+  },
   cam() { $("btn-cam").click(); showPane("mode"); },
   // a GIS layer from a file on this device (filelayers.js): the layers pane at "השכבות שלי", and the file picker
   filelayer() { showPane("layers"); const g = $("lg-mine"); if (g) { g.open = true; $("fl-foot")?.scrollIntoView({ block: "center" }); } filelayers.pick(); },
@@ -1404,7 +1414,7 @@ for (const [k, [mod]] of Object.entries(LAYER_MODS)) state.register(k, {
 }, { mode: false });
 state.register("sec", section, { mode: false });
 // prototype: models from permit drawings, never in an embed (docs/building-models-in-map.md)
-if (EMBED) $("ly-bm").closest("label").remove();
+if (EMBED) { $("ly-bm").closest("label").remove(); document.querySelector('.tl-item[data-act="bm"]').remove(); }
 else { bldmodels.init(map); modelreq.init(map, { raise(ll) { if (phone.matches) { sheetSet("half"); keepVisible(ll); } } }); state.register("bm", bldmodels, { mode: false }); $("ly-bm").onchange = (e) => bldmodels.show(e.target.checked); }
 $("btn-share").onclick = state.share;
 if (!EMBED) embedcode.init();

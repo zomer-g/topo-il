@@ -11,6 +11,9 @@ stays at that highest price, and is never repeated by itself. The key is only se
 
 Storage: model-work/<request id>.json (the draft; deleted with the request), model-work/_ledger.json,
 building-models/<model id>.json (on the map, nothing personal). Locally under MODELREQ_DIR/gen.
+
+Once OVER_MODELS_KEY is set, buildings are made only through the worker and OVER (server/modeljobs.py): every published
+model must have its plan file in OVER, and the PDF opened in the browser here is never stored.
 """
 import base64, json, math, os, re, threading, time, urllib.error, urllib.request
 
@@ -118,9 +121,12 @@ def published(max_age=60):
 
 
 def unpublish(mid):
+    from server import modeljobs
+    if not any(m["id"] == mid for m in published(0)):
+        raise Refused("המודל לא נמצא.", 404)
+    if modeljobs.on():
+        modeljobs.unpublish(mid)
     with _lock:
-        if not any(m["id"] == mid for m in published(0)):
-            raise Refused("המודל לא נמצא.", 404)
         _del(DONE + mid + ".json")
         _pub.pop(mid, None)
 
@@ -161,6 +167,13 @@ def settle(rid, t, usd):
 
 
 def budget():
+    from server import modeljobs
+    if modeljobs.on():                                # the worker's spending is on OVER's books
+        try:
+            b = modeljobs.budget()
+            return {"on": False, "cap": b["cap"], "spent": b["spent"]}
+        except (Refused, Unavailable):
+            return {"on": False, "cap": CAP, "spent": None}
     return {"on": bool(os.environ.get("GEMINI_API_KEY")), "cap": CAP, "spent": spent(_get(LEDGER) or [])}
 
 
@@ -572,10 +585,10 @@ def lay(w, d, size, foot, ground):
     w["st"] = "ready"
 
 
-def accept(rid, d, size, foot, ground, usd, tik):
+def accept(rid, d, size, foot, ground, usd, tik, plans):
     """An answer the worker brought: judged and laid on the map like one asked for here."""
     judge(d, set(size))
-    w = dict(fresh(modelreq.one(rid)), tik=tik, usd=round(usd, 4))
+    w = dict(fresh(modelreq.one(rid)), tik=tik, usd=round(usd, 4), plans=plans)
     try:
         lay(w, d, size, foot, ground)
     except Refused:
@@ -586,13 +599,23 @@ def accept(rid, d, size, foot, ground, usd, tik):
     _put(WORK + rid + ".json", w)
 
 
+def here(r):
+    """Only Jerusalem's archive is read here. The other cities' models come from their own modelling sessions."""
+    if modelreq.city_of(r) != "jerusalem":
+        raise Refused("כאן בונים רק בניינים בירושלים. בערים האחרות המודל נבנה בתהליך של העיר, ואז בוחרים אותו ב\"המודל במפה\".")
+
+
 def start(rid, d):
     """Checks what came from the browser and starts the call in a thread."""
+    from server import modeljobs
+    if modeljobs.on():
+        raise Refused("בונים דרך ה-worker, כדי שקובץ התוכנית יישמר בגרסאות לעם עם המודל.")
     if not os.environ.get("GEMINI_API_KEY"):
         raise Refused("אין מפתח מודל השפה בשרת.", 503)
     r = modelreq.one(rid)
     if r["st"] != "approved":
         raise Refused("קודם מאשרים את הבקשה.")
+    here(r)
     if not isinstance(d, dict) or not isinstance(d.get("crops"), list) or not 1 <= len(d["crops"]) <= MAX_CROPS:
         raise Refused(f"סמנו בין חיתוך אחד ל-{MAX_CROPS} חיתוכים.")
     crops = []
@@ -664,15 +687,22 @@ def publish(rid, d):
     tik = str((d if isinstance(d, dict) else {}).get("tik") or "").strip()
     if not re.fullmatch(r"\d{4}/\d{1,5}(\.\d{1,2})?", tik, re.ASCII):
         raise Refused("כדי להציג את המודל צריך את מספר תיק הבניין, למשל 2016/0223.00. הוא מופיע בכרטיס כמקור.")
-    a, _, b = tik.partition("/")
-    n, _, s = b.partition(".")
+    from server import modeljobs
+    tik = modeljobs.tik(tik)
     with _lock:
         w = _get(WORK + rid + ".json")
         if not w or w["st"] != "ready":
             raise Refused("אין טיוטה.", 404)
         modelreq.one(rid)
-        w["tik"] = f"{a}/{n.zfill(4)}.{(s or '00').zfill(2)}"
+        if modeljobs.on():
+            if not w.get("plans"):
+                raise Refused("לטיוטה הזו אין קובץ תוכנית בגרסאות לעם. שלחו את הבניין ל-worker, ואז הציגו באתר.")
+            if tik != w["tik"]:
+                raise Refused(f"המודל נבנה מתיק {w['tik']}. כדי להציג אותו מתיק אחר, שלחו את התיק האחר ל-worker.")
+        w["tik"] = tik
         m = model(w)
+        if modeljobs.on():                            # first there, with its plan; when that fails nothing is shown here
+            modeljobs.publish(m, w["plans"])
         _put(DONE + m["id"] + ".json", m)
         _pub[m["id"]] = m
         _put(WORK + rid + ".json", w)

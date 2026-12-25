@@ -5,6 +5,7 @@ from unittest import mock
 from server import modelreq as mr
 
 AT = [35.2122, 31.77417 + .002]         # near a modelled building, not on it
+MODELLED = mr.modelled
 P = {"addr": "רמב\"ן 47", "g": 30025, "h": 14}
 
 
@@ -54,11 +55,13 @@ class Base(unittest.TestCase):
         os.environ.pop("S3_BUCKET", None)
         self.place = mock.patch.object(mr, "place", return_value=P)
         self.place.start()
+        self.free = mock.patch.object(mr, "modelled", return_value=None)      # models are added near these points all the time
+        self.free.start()
         mr._items.clear(), mr._tags.clear(), mr._hits.clear()
         mr._read_at = 0
 
     def tearDown(self):
-        self.place.stop(), self.env.stop()
+        self.free.stop(), self.place.stop(), self.env.stop()
         shutil.rmtree(self.dir)
 
     def refused(self, code, fn, *a):
@@ -79,7 +82,7 @@ class Rules(Base):
 
     def test_bad_input(self):
         for d in ({}, None, req(kind="castle"), req(tik="12"), req(tik="2016/1/../x"), req(note="x" * 301), req(note="054-123 4567"),
-                  req(note="a@b.co"), {"at": ["nan", 31.7], "kind": "flats"}, {"at": [34.78, 32.08], "kind": "flats"}, {"at": 5, "kind": "flats"}):
+                  req(note="a@b.co"), {"at": ["nan", 31.7], "kind": "flats"}, {"at": [34.65, 31.80], "kind": "flats"}, {"at": 5, "kind": "flats"}):
             self.refused(400, mr.create, "a@x.com", "1", d)
         self.assertEqual([f for f in os.listdir(self.dir) if f != "gen"], [])
 
@@ -99,15 +102,26 @@ class Rules(Base):
         finally:
             self.place.start()
         for at in ([35.2190, 31.7850], [35.2400, 31.8210], [35.1900, 31.7330], [35.2210, 31.7790]):
-            self.assertTrue(mr.in_city(at))
+            self.assertEqual(mr.in_city(at)["id"], "jerusalem")
 
+    def test_cities(self):
+        from server import modelgen, modeljobs
+        for at, city, good, bad in (([34.7805, 32.0800], "telaviv", "0008-016", "2016/x"), ([34.9896, 32.7940], "haifa", "991360", "99"), ([34.7913, 31.2518], "beersheva", "1010030", "abc")):
+            self.assertIn(mr.in_city(at)["name"], str(self.refused(400, mr.create, "a@x.com", "1", {"at": at, "kind": "flats", "tik": bad})))
+            with mock.patch.object(mr, "modelled", return_value=None):
+                r, _ = mr.create("a@x.com", "1", {"at": at, "kind": "flats", "tik": good})
+            self.assertEqual((mr.one(r["id"])["city"], mr.one(r["id"])["tik"]), (city, good))
+            mr.decide(r["id"], {"st": "approved"})                      # modelled by the city's own process, not here
+            with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "x"}):
+                self.assertIn("ירושלים", str(self.refused(400, modelgen.start, r["id"], {})))
+            self.assertIn("ירושלים", str(self.refused(400, modeljobs.ask, r["id"], {"tik": good})))
+        for at in ([34.8110, 32.0840], [35.0380, 32.7670], [34.60, 31.80], [float("nan"), 32]):      # Ramat Gan, Nesher, nowhere
+            self.assertIsNone(mr.in_city(at))
+        self.assertEqual(mr.city_of({}), "jerusalem")
+
+    @mock.patch.object(mr, "modelled", MODELLED)                 # the real one
     def test_already_modelled(self):
-        every = mr.models()
-        once = mock.patch.object(mr, "models", return_value=every)              # the file is read once, not twice a model
-        once.start(), self.addCleanup(once.stop)
-        for m in every:
-            if m["id"].startswith("neg-"):                                                    # outside Jerusalem: no requests there
-                continue
+        for m in (x for x in mr.models() if not x.get("city")):          # requests are for Jerusalem only
             r = next(f for f in m["f"] if f["k"] != "balcony")["r"][0]          # inside a part: the middle of a group of pavilions may stand between them
             at = [m["at"][0] + (min(p[0] for p in r) + max(p[0] for p in r)) / 2 / 94630, m["at"][1] + (min(p[1] for p in r) + max(p[1] for p in r)) / 2 / 110900]
             self.assertIn(self.refused(409, mr.create, "a@x.com", "1", {"at": at, "kind": "flats"}).extra["model"], {x["id"] for x in mr.models()})      # a wing may stand on its neighbour's podium
@@ -142,7 +156,7 @@ class Rules(Base):
             self.refused(429, mr.create, "n@x.com", "9", req(14))
 
     def test_failed_save_is_not_a_success(self):
-        with mock.patch.object(mr, "open", side_effect=OSError, create=True), mock.patch.object(mr, "modelled", return_value=None):
+        with mock.patch.object(mr, "open", side_effect=OSError, create=True):
             with self.assertRaises(mr.Unavailable):
                 mr.create("a@x.com", "1", req())
         self.assertEqual(mr.mine("a@x.com"), [])
@@ -203,6 +217,21 @@ class Api(Base):
         self.who = "a@x.com"
         self.assertEqual(c.get("/api/models/requests").json()["items"][0]["msg"], "לא עכשיו")
         self.assertEqual(c.post(f"/api/models/requests/{i}/cancel", json={}).json(), {"ok": True})
+
+    def test_admin_has_no_quota(self):
+        del os.environ["MODELREQ_SIGNIN"]
+        c, me = self.c, {"Cookie": "omap_mr=" + "a" * 32}
+        ask = lambda k, h=me: c.post("/api/models/requests", json=req(k), headers=h)
+        with mock.patch.multiple(mr, PER_DAY=2, IP_DAY=4, MAX_OPEN=6):
+            self.assertEqual([ask(k).status_code for k in range(3)], [200, 200, 429])
+            hint = {"Cookie": me["Cookie"] + "; omap_mradm=1"}                      # the hint alone lifts nothing
+            self.assertTrue(ask(3, hint).json()["signin"])
+            self.assertIn("/xhost-auth/login", c.get("/models/request?at=35.215,31.776", headers=hint).headers["location"])
+            self.who = "a@x.com"
+            self.assertEqual(ask(3).status_code, 429)
+            self.who = "boss@example.com"
+            self.assertEqual([ask(k).status_code for k in range(3, 14)], [200] * 11)
+            self.assertIn("mr=1", c.get("/models/request?at=35.215,31.776", headers=hint).headers["location"])
 
     def test_open_to_all(self):
         del os.environ["MODELREQ_SIGNIN"]

@@ -1,128 +1,153 @@
-"""python -m unittest tests.test_modeljobs : the queue for the modelling worker, from Guy's press to a draft; no network, no money."""
-import os, time, unittest
+"""python -m unittest tests.test_modeljobs : Guy's screen against the queue in OVER, from his press to a published model; no network, no money.
+OVER's half has tests of its own (tests/test_building_jobs.py there); here it is a stand-in that answers in its shapes."""
+import io, json, os, unittest, urllib.error
 from unittest import mock
 
 from server import modelgen as mg, modeljobs as mj, modelreq as mr
 from tests.test_modelgen import FOOT, JPG, answer
 from tests.test_modelreq import Base, Client, req
 
-KEY = "k" * 32
-DOC = [{"url": "https://jerarchivews.jerusalem.muni.il/api/items/E11F0FA0-9C6F-454A-A257-9905080A37C5", "name": "הרמוניקה", "date": "1/2/2016", "fmt": "dwfx"}]
-SHEET = {"key": "a_p0", "w_cm": 250, "h_cm": 90, "jpg": JPG}
+MARKS = {"marks": {"a_p0": [[0, 0, .6, 1]]}, "scale": 100}
+
+
+class Over:
+    """OVER's site-side routes, and `fail`: the status it answers everything with, or an exception."""
+    def __init__(self):
+        self.job, self.models, self.sent, self.fail = None, {}, [], None
+
+    def open(self, r, timeout=None):
+        body = json.loads(r.data) if r.data else None
+        method, path = r.get_method(), r.full_url.split("/api", 1)[1]
+        self.sent.append((method, path, body, dict(r.header_items())))
+        if isinstance(self.fail, Exception):
+            raise self.fail
+        if self.fail:
+            raise urllib.error.HTTPError(r.full_url, self.fail, "", {}, io.BytesIO(json.dumps({"detail": "סיבה"}).encode()))
+        return io.BytesIO(json.dumps(self.answer(method, path, body)).encode())
+
+    def answer(self, method, path, body):
+        if path.startswith("/building-models/"):
+            if method == "PUT":
+                self.models[body["model"]["id"]] = body
+            elif not self.models.pop(path.split("/")[2].split("?")[0], None):
+                raise urllib.error.HTTPError(path, 404, "", {}, io.BytesIO(b"{}"))
+            return {}
+        if path.endswith("/budget"):
+            return {"cap": {"building": .5, "day": 2, "month": 15}, "spent": {"building": 0, "day": .07, "month": .07}, "seen": 5}
+        if method == "PUT":
+            self.job = {"st": "wait", "step": "read", "seen": 5, "err": None, "note": None, "doc": None, "usd": 0, "plans": [], **body}
+        elif method == "DELETE":
+            self.job = None
+        elif path.endswith("/marks"):
+            self.job.update(body, st="wait", step="model")
+        elif path.endswith("/refuse"):
+            self.job.update(st="failed", err=body["err"])
+        elif path.endswith("/sheets"):
+            return {"sheets": [{"key": "a_p0", "cm": [250, 90], "jpg": JPG}]}
+        return self.job or {"st": "none", "seen": 5}
 
 
 class Jobs(Base):
     def setUp(self):
         super().setUp()
-        os.environ.update(MODEL_WORKER_KEY=KEY, XAUTH_DEV_EMAIL="boss@example.com")
+        os.environ.update(OVER_MODELS_KEY="over-secret", XAUTH_DEV_EMAIL="boss@example.com", GEMINI_API_KEY="gem")
         os.environ.pop("XHOSTD_HOSTNAME", None)
         mg._pub.clear()
         mg._pub_at = 0
+        self.over = Over()
+        self.net = mock.patch.object(mj, "_open_url", self.over.open)
+        self.net.start()
         self.id = mr.create("secret-person", "1", req(note="הערה פרטית"))[0]["id"]
         mr.decide(self.id, {"st": "approved"})
 
-    def read(self):
+    def tearDown(self):
+        self.net.stop()
+        super().tearDown()
+
+    def answered(self, a=None, plans=("P1",)):
         mj.ask(self.id, {"tik": "2016/223", "foot": FOOT, "ground": 779})
-        j = mj.claim({})["job"]
-        mj.pictures(self.id, {"lease": j["lease"], "sheets": [SHEET], "doc": DOC})
-        return j
+        self.over.job.update(st="mark", doc=[{"name": "הרמוניקה"}])
+        mj.mark(self.id, MARKS)
+        self.over.job.update(st="answer", answer=answer() if a is None else a, crops=[{"name": "p1", "m": [25, 25]}], usd=.07, plans=list(plans))
 
-    def model(self):
-        self.read()
-        mj.mark(self.id, {"marks": {"a_p0": [[0, 0, .6, 1]]}, "scale": 100})
-        return mj.claim({})["job"]
+    def test_way_to_a_published_model(self):
+        v = mj.ask(self.id, {"tik": "2016/223", "foot": FOOT, "ground": 779})
+        self.assertEqual((v["st"], v["tik"], v["say"]), ("wait", "2016/0223.00", mj.STEPS["read"]))
+        self.assertNotIn("context", v)
+        self.answered()
+        j = self.over.job
+        self.assertEqual((j["city"], j["marks"], j["ask"]["model"], j["context"]["ground"]), ("jerusalem", MARKS["marks"], mg.MODEL, 779))
+        self.assertEqual(mj.view(self.id)["st"], "none")                    # the look made the draft, and the job is over
+        self.assertIsNone(self.over.job)
+        w = mg.view(self.id)
+        self.assertEqual((w["st"], w["usd"], w["tik"]), ("ready", .07, "2016/0223.00"))
+        self.assertGreater(w["iou"], .9)
+        self.assertIn("2016/0223.00", str(self.refused(400, mg.publish, self.id, {"tik": "2017/1"})))
+        i = mg.publish(self.id, {"tik": w["tik"]})["id"]
+        self.assertEqual(self.over.models[i]["plans"], [{"plan_id": "P1"}])
+        self.assertEqual(self.over.models[i]["model"], mg.published(0)[0])
+        said = json.dumps([s[:3] for s in self.over.sent], ensure_ascii=False)
+        self.assertNotIn("secret-person", said); self.assertNotIn("פרטית", said)
+        self.assertTrue(all(s[3]["X-api-key"] == "over-secret" for s in self.over.sent))
+        mg.unpublish(i)
+        self.assertEqual((self.over.models, mg.published(0)), ({}, []))
 
-    def test_way_to_a_draft(self):
-        first = self.read()
-        self.assertEqual((first["step"], first["tik"]), ("read", "2016/0223.00"))
-        self.assertNotIn("ask", first)
-        self.assertIsNone(mj.claim({})["job"])                       # waits for Guy
-        self.assertEqual(mj.view(self.id)["st"], "mark")
-        self.refused(400, mj.mark, self.id, {"marks": {"zz": [[0, 0, 1, 1]]}, "scale": 100})
-        self.refused(400, mj.mark, self.id, {"marks": {}, "scale": 100})
-        self.refused(400, mj.mark, self.id, {"marks": {"a_p0": [[.6, 0, .5, 1]]}, "scale": 100})
-        mj.mark(self.id, {"marks": {"a_p0": [[0, 0, .6, 1]]}, "scale": 100})
-        j = mj.claim({})["job"]
-        self.assertEqual((j["step"], j["marks"], j["doc"]), ("model", {"a_p0": [[0, 0, .6, 1]]}, DOC))
-        self.assertEqual(j["ask"]["model"], mg.MODEL)
-        self.assertNotIn("secret-person", str(j)); self.assertNotIn("פרטית", str(j))
-        L = {"lease": j["lease"]}
-        self.refused(409, mj.reserve, self.id, {"lease": "x", "usd": .1})
-        row = mj.reserve(self.id, {**L, "usd": .2})["row"]
-        self.assertAlmostEqual(mg.budget()["spent"]["day"], .2)
-        mj.settle(self.id, {**L, "row": row, "usd": .07})
-        self.assertAlmostEqual(mg.budget()["spent"]["day"], .07)
-        self.assertEqual(mj.result(self.id, {**L, "answer": answer(), "crops": [{"name": "p1", "m": [25, 25]}]}), {"ok": True})
-        v = mg.view(self.id)
-        self.assertEqual((v["st"], v["usd"], v["tik"]), ("ready", .07, "2016/0223.00"))
-        self.assertGreater(v["iou"], .9)
-        self.assertEqual(mj.view(self.id)["st"], "none")
-        self.assertEqual(mj.sheets(self.id), {"sheets": []})
-        self.assertTrue(mg.publish(self.id, {"tik": v["tik"]})["id"])
+    def test_nothing_is_shown_without_its_plan(self):
+        self.answered(plans=())
+        mj.view(self.id)
+        self.refused(400, mg.publish, self.id, {"tik": "2016/223"})
+        self.refused(400, mg.start, self.id, {})                            # nor is a building made from a file that is not kept
+        self.answered()
+        mj.view(self.id)
+        self.over.fail = 422
+        self.assertEqual(str(self.refused(400, mg.publish, self.id, {"tik": "2016/223"})), "סיבה")
+        self.over.fail = OSError()
+        with self.assertRaises(mr.Unavailable):
+            mg.publish(self.id, {"tik": "2016/223"})
+        self.assertEqual((mg.published(0), mr.one(self.id)["st"]), ([], "approved"))
 
-    def test_caps_and_bad_answers(self):
-        j = self.model(); L = {"lease": j["lease"]}
-        mj.reserve(self.id, {**L, "usd": .3})
-        self.assertIn("התקרה", str(self.refused(429, mj.reserve, self.id, {**L, "usd": .3})))
-        self.refused(400, mj.reserve, self.id, {**L, "usd": 5})
-        self.refused(400, mj.settle, self.id, {**L, "row": 1, "usd": 0})
-        self.refused(400, mj.result, self.id, {**L, "answer": answer(), "crops": []})
-        self.assertFalse(mj.result(self.id, {**L, "answer": {"floors": []}, "crops": [{"name": "p1", "m": [25, 25]}]})["ok"])
-        self.assertEqual((mj.view(self.id)["st"], mg.view(self.id)["st"]), ("failed", "none"))
-        mj.mark(self.id, {"marks": {"a_p0": [[0, 0, .5, 1]]}, "scale": 50})             # marked again without reading again
-        self.assertEqual(mj.claim({})["job"]["scale"], 50)
+    def test_an_answer_no_model_can_be_made_of(self):
+        self.answered({"floors": []})
+        v = mj.view(self.id)
+        self.assertEqual((v["st"], self.over.job["st"], mg.view(self.id)["st"]), ("failed", "failed", "none"))
+        self.assertTrue(v["doc"])                                           # so the sheets can be marked again
 
-    def test_silent_worker(self):
-        mj.ask(self.id, {"tik": "2016/223", "foot": None, "ground": 779})
-        for n in range(mj.TRIES):
-            self.assertEqual(mj.waiting()["waiting"], 1)
-            old = mj.claim({})["job"]
-            self.assertEqual(mj.waiting()["waiting"], 0)
-            j = mj._job(self.id); mj._save(dict(j, beat=time.time() - mj.LEASE - 1))
-        self.assertEqual(mj.view(self.id)["st"], "failed")
-        self.refused(409, mj.beat, self.id, {"lease": old["lease"]})
-        j = self.model()                                              # a paid step is not done again by itself
-        mj.reserve(self.id, {"lease": j["lease"], "usd": .1})
-        mj._save(dict(mj._job(self.id), beat=0))
-        self.assertEqual(mj.waiting()["waiting"], 0)
-        self.assertEqual(mj.view(self.id)["st"], "failed")
-        self.assertAlmostEqual(mg.budget()["spent"]["day"], .1)
-
-    def test_goes_with_the_request(self):
-        self.read()
-        mr.cancel("secret-person", self.id)
-        self.assertEqual((mj._job(self.id), mj.sheets(self.id)), (None, {"sheets": []}))
+    def test_over_is_down(self):
+        for f in (OSError(), 500, 502):
+            self.over.fail = f
+            self.assertEqual(mj.view(self.id)["st"], "failed")
+            with self.assertRaises(mr.Unavailable):
+                mj.ask(self.id, {"tik": "2016/223", "foot": None, "ground": 1})
+            self.assertIsNone(mg.budget()["spent"])
+        self.over.fail = 403
+        self.refused(503, mj.ask, self.id, {"tik": "2016/223", "foot": None, "ground": 1})
+        mr.cancel("secret-person", self.id)                                 # a person's cancel does not wait for OVER
         self.refused(404, mj.ask, self.id, {"tik": "2016/223", "ground": 1})
 
-    def test_what_the_worker_may_send(self):
-        mj.ask(self.id, {"tik": "2016/223", "foot": FOOT, "ground": 779})
-        L = {"lease": mj.claim({})["job"]["lease"]}
-        for bad in ({"sheets": []}, {"sheets": [dict(SHEET, key="../x")]}, {"sheets": [dict(SHEET, jpg="PHN2Zz4=")]}, {"doc": []}, {"doc": [dict(DOC[0], url="https://evil.example/x")]}):
-            self.refused(400, mj.pictures, self.id, {**L, "sheets": [SHEET], "doc": DOC, **bad})
-        self.refused(400, mj.reserve, self.id, {**L, "usd": .1})      # reading costs nothing
-        self.assertEqual(mj.view(self.id)["st"], "busy")
+    def test_goes_with_the_request(self):
+        mj.ask(self.id, {"tik": "2016/223", "foot": None, "ground": 779})
+        mr.cancel("secret-person", self.id)
+        self.assertIsNone(self.over.job)
 
     def test_doors(self):
         import app
-        c, H = Client(app.app), {"Authorization": "Bearer " + KEY}
-        W = "/api/models/worker/"
-        self.assertEqual(c.get(W + "waiting", headers=H).json(), {"waiting": 0})
-        for h in ({}, {"Authorization": "Bearer " + "x" * 32}, {"Authorization": KEY}):
-            self.assertEqual(c.get(W + "waiting", headers=h).status_code, 401)
-            self.assertEqual(c.post(W + "claim", json={}, headers=h).status_code, 401)
-            self.assertEqual(c.post(W + self.id + "/result", json={}, headers=h).status_code, 401)
-        self.assertEqual(c.post(W + self.id + "/zap", json={}, headers=H).status_code, 404)
-        self.assertEqual(c.post(f"/api/admin/models/{self.id}/worker", json={"tik": "2016/223", "foot": FOOT, "ground": 779}).json()["st"], "wait")
-        self.assertEqual(c.post(W + "claim", json={}, headers=H).json()["job"]["id"], self.id)
-        self.assertEqual(c.get(f"/api/admin/models/{self.id}/work").json()["job"]["st"], "busy")
-        for k in ("", "short"):                                        # no key on the server: nothing opens, not even with an empty one
-            os.environ["MODEL_WORKER_KEY"] = k
-            self.assertEqual(c.get(W + "waiting", headers={"Authorization": "Bearer " + k}).status_code, 401)
-            self.assertEqual(c.post(f"/api/admin/models/{self.id}/worker", json={"tik": "2016/223", "ground": 1}).status_code, 503)
+        c, U = Client(app.app), f"/api/admin/models/{self.id}/"
+        self.assertEqual(c.post(U + "worker", json={"tik": "2016/223", "foot": FOOT, "ground": 779}).json()["st"], "wait")
+        self.assertEqual(c.get(U + "work").json()["job"]["st"], "wait")
+        self.assertEqual(c.get(U + "sheets").json()["sheets"][0]["key"], "a_p0")
+        self.assertEqual(c.get("/api/admin/model-budget").json()["spent"]["day"], .07)
+        self.assertNotIn("over-secret", c.get(U + "work").text)
+        self.assertEqual(c.post(U + "worker-stop", json={}).json()["st"], "none")
+        self.assertIn(c.post("/api/models/worker/claim", json={}).status_code, (404, 405))   # the worker does not come here any more
+        os.environ["OVER_MODELS_KEY"] = ""                                  # no key on the server: off, and nothing is sent
+        n = len(self.over.sent)
+        self.assertEqual(c.post(U + "worker", json={"tik": "2016/223", "ground": 1}).status_code, 503)
+        self.assertFalse(c.get(U + "work").json()["job"]["on"])
+        self.assertEqual(len(self.over.sent), n)
         os.environ["XAUTH_DEV_EMAIL"] = "guest@example.com"
         for u in ("worker", "marks", "worker-stop"):
-            self.assertEqual(c.post(f"/api/admin/models/{self.id}/{u}", json={}).status_code, 403)
-        self.assertEqual(c.get(f"/api/admin/models/{self.id}/sheets").status_code, 403)
+            self.assertEqual(c.post(U + u, json={}).status_code, 403)
+        self.assertEqual(c.get(U + "sheets").status_code, 403)
 
 
 if __name__ == "__main__":

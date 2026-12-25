@@ -3,7 +3,7 @@ import base64, io, json, os, time, unittest, urllib.error
 from unittest import mock
 
 from server import modelgen as mg, modelreq as mr
-from tests.test_modelreq import Base, Client, req
+from tests.test_modelreq import MODELLED, Base, Client, req
 
 JPG = base64.b64encode(b"\xff\xd8\xff" + b"0" * 50).decode()
 FOOT = [[-10, -6], [10, -6], [10, 2], [2, 2], [2, 6], [-10, 6]]           # an L: 208 m2
@@ -26,6 +26,7 @@ def reply(d, i=5000, o=2000):
 class Build(Base):
     def setUp(self):
         super().setUp()
+        os.environ.pop("OVER_MODELS_KEY", None)
         os.environ["GEMINI_API_KEY"] = "secret-key"
         os.environ["XAUTH_DEV_EMAIL"] = "boss@example.com"
         os.environ.pop("XHOSTD_HOSTNAME", None)
@@ -66,7 +67,8 @@ class Build(Base):
         mid = mg.publish(self.id, {"tik": "2016/223"})["id"]
         self.assertEqual(mg.published(0)[0]["tik"], "2016/0223.00")
         self.assertEqual(mr.one(self.id)["model"], mid)
-        self.assertEqual(mr.modelled(mr.one(self.id)["at"])["id"], mid)
+        with mock.patch.object(mr, "models", return_value=[m for m in mr.models() if m["id"] == mid]):       # it is on the map, and found at its place
+            self.assertEqual(MODELLED(mr.one(self.id)["at"])["id"], mid)
         mr.remove(self.id)
         self.assertEqual(mg.view(self.id), {"st": "none"})               # the draft goes with the request, the model stays
         self.assertEqual(len(mg.published(0)), 1)
@@ -113,7 +115,7 @@ class Build(Base):
         c = Client(app.app)
         self.assertEqual(c.get(f"/api/admin/models/{self.id}/work").json()["st"], "none")
         self.assertEqual(c.get("/api/admin/models/nope/work").status_code, 404)
-        self.assertEqual(len(c.get("/api/building-models").json()["m"]), sum(len(json.load(open(f"static/data/{n}.json", encoding="utf-8"))["m"]) for n in ("building-models", "building-models-negev")))
+        self.assertEqual(len(c.get("/api/building-models").json()["m"]), len(mr.models()))
         for who in ("guest@example.com", ""):
             os.environ["XAUTH_DEV_EMAIL"] = who
             code = 403 if who else 401

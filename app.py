@@ -610,7 +610,7 @@ def models_request(request: Request, at: str = ""):
     m = re.fullmatch(r"(-?\d{1,3}\.\d{1,6}),(-?\d{1,2}\.\d{1,6})", at, re.ASCII)
     if not m:
         return RedirectResponse("/", status_code=303, headers=NOSTORE)
-    if modelreq.signin() and not xauth.user(request):
+    if (modelreq.signin() or request.cookies.get(MR_COOKIE)) and not xauth.user(request):
         return RedirectResponse(xauth.login_url("/models/request?at=" + at), status_code=303, headers=NOSTORE)
     lng, lat = m.groups()
     return RedirectResponse(f"/?explore=p:{lat},{lng}&mr=1#map=18/{lat}/{lng}", status_code=303, headers=NOSTORE)
@@ -627,7 +627,11 @@ async def models_create(request: Request):
     _same_origin(request)
     who, token = _mr_who(request, make=True)
     body = await _mr_body(request)
-    r = await _mr_call(lambda: dict(zip(("item", "joined"), modelreq.create(who, client_ip(request), body))))
+    u = xauth.user(request)
+    free = bool(u and ask.is_admin(u["email"]))          # Guy asks as much as he likes (2026-12-25), once signed in
+    r = await _mr_call(lambda: dict(zip(("item", "joined"), modelreq.create(who, client_ip(request), body, free))))
+    if r.status_code == 429 and request.cookies.get(MR_COOKIE):          # an admin's browser whose sign-in ran out
+        r = JSONResponse({"error": "המגבלה לא חלה על מנהל האתר, אבל הכניסה שלך פגה.", "signin": True}, status_code=429, headers=NOSTORE)
     if token and r.status_code == 200:
         r.set_cookie(MR_WHO, token, max_age=365 * 86400, httponly=True, samesite="lax", path="/api/models",
                      secure=request.url.scheme == "https" or bool(os.environ.get("XHOSTD_HOSTNAME")))
@@ -714,34 +718,6 @@ async def model_step(rid: str, what: str, request: Request):
     if not fn:
         raise HTTPException(404)
     return await _mr_call(fn, rid, await _mr_body(request, {"build": 20_000_000, "worker": 40000}.get(what, 8000)))
-
-
-# the modelling worker in GOVSCRAPER (server/modeljobs.py): its own key, no cookies
-def _mw_key(request):
-    if not modeljobs.allowed(request.headers.get("authorization")):
-        raise HTTPException(401, "bad worker key")
-
-
-@app.get("/api/models/worker/waiting")
-async def model_worker_waiting(request: Request):
-    _mw_key(request)
-    return await _mr_call(modeljobs.waiting)
-
-
-@app.post("/api/models/worker/claim")
-async def model_worker_claim(request: Request):
-    _mw_key(request)
-    return await _mr_call(modeljobs.claim, await _mr_body(request))
-
-
-@app.post("/api/models/worker/{rid}/{what}")
-async def model_worker_step(rid: str, what: str, request: Request):
-    _mw_key(request)
-    fn = {"beat": modeljobs.beat, "fail": modeljobs.fail, "sheets": modeljobs.pictures, "reserve": modeljobs.reserve,
-          "settle": modeljobs.settle, "result": modeljobs.result}.get(what)
-    if not fn or not re.fullmatch(r"[0-9a-f]{16}", rid, re.ASCII):
-        raise HTTPException(404)
-    return await _mr_call(fn, rid, await _mr_body(request, {"sheets": 24_000_000, "result": 1_000_000}.get(what, 8000)))
 
 
 @app.post("/api/admin/model-remove/{mid}")

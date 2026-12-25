@@ -234,9 +234,10 @@ function lendBuildings() {
 function lent(list, { models = 0, noModels } = {}) {
   blds = list;
   const s = showSun(), n = $("sun-bm");
-  n.textContent = noModels ? "המודלים התלת-ממדיים לא נטענו, והצל לפי הגובה המשוער של הבניינים."
-    : models === 1 ? "בניין אחד כאן מוצג לפי מודל תלת-ממדי, וגם הצל שלו."
-      : `${models} בניינים כאן מוצגים לפי מודל תלת-ממדי, וגם הצל שלהם.`;
+  n.textContent = noModels === true ? "המודלים התלת-ממדיים לא נטענו, והצל לפי הגובה המשוער של הבניינים."
+    : [models === 1 ? "בניין אחד כאן מוצג לפי מודל תלת-ממדי, וגם הצל שלו."
+      : models ? `${models} בניינים כאן מוצגים לפי מודל תלת-ממדי, וגם הצל שלהם.` : "",
+    noModels === 1 ? "מודל אחד לא נטען, והצל שם לפי הגובה המשוער." : noModels ? `${noModels} מודלים לא נטענו, והצל שם לפי הגובה המשוער.` : ""].filter(Boolean).join(" ");
   n.hidden = !noModels && !models;
   drawBuildings(s);
 }

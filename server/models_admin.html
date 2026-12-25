@@ -40,7 +40,7 @@ dialog{border:0;border-radius:12px;max-width:96vw;padding:10px}dialog img{max-wi
 <header><h1>בקשות למודלים</h1><a href="/?bm=on:1">למפה</a></header>
 <div id="wrap">
   <main>
-    <p class="note">אחרי אישור לוחצים "בניית המודל" ושולחים את תיק הבניין ל-worker, שמוריד את התוכנית מהארכיון. מסמנים מה מותר לשלוח, והוא בונה את המודל. אפשר גם לפתוח כאן קובץ PDF מהמחשב. המודל מופיע במפה רק אחרי "הצגה באתר". לא נשלח דוא"ל למבקשים.</p>
+    <p class="note">אחרי אישור לוחצים "בניית המודל" ושולחים את תיק הבניין ל-worker, שמוריד את התוכנית מהארכיון. מסמנים מה מותר לשלוח, והוא בונה את המודל. המודל מופיע במפה רק אחרי "הצגה באתר", ואז גם הוא וגם קובץ התוכנית נשמרים בגרסאות לעם, עם קישור להורדה. לא נשלח דוא"ל למבקשים.</p>
     <div class="bar" id="tabs" role="group" aria-label="סינון לפי מצב"></div>
     <p id="msg" class="err" role="alert" hidden></p>
     <details id="own" class="more" hidden></details>
@@ -50,6 +50,13 @@ dialog{border:0;border-radius:12px;max-width:96vw;padding:10px}dialog img{max-wi
 </div>
 <script>
 const $ = (i) => document.getElementById(i), el = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; };
+const ARCH = {      // each city's archive: its page of one building file, and its front page
+  jerusalem: [(t) => `https://ykpubdata.jerusalem.muni.il/#/Details?TikNum=${encodeURIComponent(t.includes(".") ? t : t + ".00").replace("%2F", "/")}&SystemCode=26400046&Page=ArchivInfo`, "https://ykpubdata.jerusalem.muni.il/"],
+  telaviv: [null, "https://handasa.tel-aviv.gov.il/"],
+  haifa: [(t) => "https://haifa.complot.co.il/tikbinyan/#building/" + encodeURIComponent(t), "https://haifa.complot.co.il/tikbinyan/"],
+  beersheva: [(t) => "https://br7.complot.co.il/iturbakashot/#building/" + encodeURIComponent(t), "https://br7.complot.co.il/iturbakashot/"],
+};
+const cityOf = (r) => r.city || "jerusalem";
 const TABS = ["new", "approved", "done", "rejected"], day = (t) => new Date(t * 1000).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
 let D = null, tab = "new", sel = null;
 async function call(url, body) {
@@ -77,7 +84,7 @@ function card(r) {
   const [x, y] = r.at, n = 1 + r.also.length, more = el("div", { className: "more", hidden: true });
   const ask = (...c) => { more.hidden = false; more.replaceChildren(...c, btn("ביטול", "q", () => (more.hidden = true))); const f = more.querySelector("textarea,select"); if (f) f.focus(); };
   const a = el("article", {}, el("h2", {}, r.addr || "בניין בלי כתובת", " ", el("span", { className: "st " + r.st, textContent: D.status[r.st] })),
-    el("p", { className: "m" }, `${D.kinds[r.kind]} · ${r.g ? `גוש ${r.g} חלקה ${r.h}` : "בלי גוש וחלקה"}${r.tik ? " · תיק " : ""}`, el("bdi", { textContent: r.tik })),
+    el("p", { className: "m" }, `${D.cities[cityOf(r)]} · ${D.kinds[r.kind]} · ${r.g ? `גוש ${r.g} חלקה ${r.h}` : "בלי גוש וחלקה"}${r.tik ? " · תיק " : ""}`, el("bdi", { textContent: r.tik })),
     el("p", { className: "m" }, `${day(r.t)} · `, el("bdi", { textContent: r.email.startsWith("anon:") ? "בלי הרשמה (" + r.email.slice(5, 11) + ")" : r.email }), n > 1 ? ` · ${n} אנשים ביקשו` : ""));
   a.dataset.id = r.id;
   if (r.note) a.append(el("div", { className: "t", textContent: r.note }));
@@ -88,7 +95,8 @@ function card(r) {
     const s = el("select", { ariaLabel: "המודל במפה" }, el("option", { value: "", textContent: "בחרו מודל" }), ...D.models.map((m) => el("option", { value: m.id, textContent: m.name })));
     ask(s, btn("שמירה", "p", () => set(r, "done", "", s.value)));
   }));
-  if (r.st === "approved") acts.append(btn("בניית המודל", "p", async () => {
+  if (r.st === "approved" && cityOf(r) !== "jerusalem") a.append(el("p", { className: "m", textContent: "המודל נבנה בתהליך של העיר. מורידים את הרשימה למעלה, וכשהמודל עולה בוחרים אותו ב\"המודל במפה\"." }));
+  if (r.st === "approved" && cityOf(r) === "jerusalem") acts.append(btn("בניית המודל", "p", async () => {
     show(r);
     more.hidden = false; more.textContent = "טוען...";
     try { (await import("/static/js/modelbuild.js")).open(more, r, { el, btn, call, frame: (src) => { $("map").replaceChildren(el("iframe", { title: "הטיוטה במפה", src })); return $("map").firstChild; }, reload: load0 }); } catch { more.textContent = "הכלי לא נטען. נסו שוב."; }
@@ -99,14 +107,14 @@ function card(r) {
   }));
   if (r.st !== "new") acts.append(btn("החזרה לממתינות", "q", () => set(r, "new", "")));
   acts.append(btn("הצגה כאן", "", () => show(r)), link("במפה", `/?b=sat&bm=on:1&explore=p:${y},${x}#map=18/${y}/${x}`),
-    r.tik ? link("תיק הבניין", `https://ykpubdata.jerusalem.muni.il/#/Details?TikNum=${encodeURIComponent(r.tik.includes(".") ? r.tik : r.tik + ".00").replace("%2F", "/")}&SystemCode=26400046&Page=ArchivInfo`) : link("ארכיון העירייה", "https://ykpubdata.jerusalem.muni.il/"),
+    r.tik && ARCH[cityOf(r)][0] ? link("תיק הבניין", ARCH[cityOf(r)][0](r.tik)) : link("ארכיון העירייה", ARCH[cityOf(r)][1]),
     btn("מחיקה", "q", () => ask(el("p", { className: "m", textContent: "הבקשה תימחק לתמיד, והמבקש לא יראה אותה יותר." }), btn("מחיקה לתמיד", "p", async () => { await call(`/api/admin/models/${r.id}/delete`, {}); load0(); }))));
   a.append(acts, more);
   a.classList.toggle("on", r.id === sel);
   return a;
 }
 function save() {      // for the modelling scripts: the buildings only, nobody's address
-  const out = D.items.filter((r) => r.st === "approved").map(({ id, at, kind, tik, addr, g, h }) => ({ id, at, kind, tik, addr, g, h }));
+  const out = D.items.filter((r) => r.st === "approved").map((r) => ({ id: r.id, city: cityOf(r), at: r.at, kind: r.kind, tik: r.tik, addr: r.addr, g: r.g, h: r.h }));
   const u = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
   el("a", { href: u, download: "approved-models.json" }).click();
   setTimeout(() => URL.revokeObjectURL(u), 1000);

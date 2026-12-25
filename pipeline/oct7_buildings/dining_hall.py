@@ -1,6 +1,6 @@
 """Be'eri dining hall: a model of the outer volume (docs/oct7-buildings-research.md).
 
-    python pipeline/oct7_buildings/dining_hall.py server/private/building-models-negev.json <ground m above sea level>
+    python pipeline/oct7_buildings/dining_hall.py static/data/building-models-negev.json <ground m above sea level>
 
 Outline: the buildings layer of the Western Negev planning committee's map (mg1.gis-net.co.il/NegevMaaraviGis),
 read off the screen at 1:500 (map centre and scale from the map itself), good to about half a metre.

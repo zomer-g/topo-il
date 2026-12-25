@@ -304,11 +304,12 @@
       <div class="legend re-legend" id="bld-legend"></div>
       <p class="fine">מקורות: קווי הבניינים מ-OpenStreetMap (דרך מפת הבסיס), מספר הקומות מגזטיר הנכסים של רשות המסים וחלקות הקדסטר, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>, וגובה הקרקע ממודל הגבהים של האתר (הנקודה הנמוכה מתחת לבניין). גובה הבניין מוערך: 3 מ' לקומה ועוד 1.5 מ'. מספר הקומות הוא המרבי בחלקה, כך שבחלקה עם כמה בניינים כולם מקבלים אותו.</p>
     </div>
-    <label class="chk" title="מודלי נפח של בניינים, קומה אחרי קומה, לפי תוכניות היתר. יותר ממאתיים בניינים בירושלים"><input type="checkbox" id="ly-bm" data-name="מודלים לפי היתר"> מודלים לפי תוכניות היתר</label>
+    <label class="chk" title="מודלי נפח של בניינים, קומה אחרי קומה, לפי תוכניות היתר. יותר מ-900 בניינים, רובם בירושלים"><input type="checkbox" id="ly-bm" data-name="מודלים לפי היתר"> מודלים לפי תוכניות היתר</label>
     <div id="ly-bm-opts" class="sat-opts" hidden>
-      <p class="fine">מודלים לפי תוכנית, לא לפי מה שנבנה. יותר ממאתיים בניינים בירושלים, וחדר האוכל בקיבוץ בארי לפי מתאר. מעבר לבניין:</p>
+      <p class="fine">מודלים לפי תוכנית, לא לפי מה שנבנה. יותר מ-900 בניינים, רובם בירושלים. חדר האוכל בקיבוץ בארי הוא לפי מתאר, והכרטיס שלו אומר זאת. מעבר לבניין:</p>
       <div class="bm-go" id="bm-go"></div>
-      <p class="fine">המקור כתוב בכרטיס של כל בניין. רוצים בניין נוסף בירושלים? לחצו עליו במפה, ואז על "בקשת מודל תלת-ממדי".</p>
+      <div class="bm-all"><label for="bm-all-city">הורדת מודלים:</label> <select id="bm-all-city"></select> <button type="button" class="btn ghost" id="bm-all" title="כל הקומות של הבניינים שנבחרו, עם הגבהים והמקור, בקובץ GeoJSON אחד לתוכנות מיפוי">הורדה (GeoJSON)</button></div>
+      <p class="fine">המקור כתוב בכרטיס של כל בניין. רוצים בניין נוסף בירושלים, בתל אביב-יפו, בחיפה או בבאר שבע? לחצו עליו במפה, ואז על "בקשת מודל תלת-ממדי".</p>
       <button type="button" class="btn ghost" id="mr-mine-btn">הבקשות שלי</button>
       <div id="mr-mine" class="mr-box" hidden></div>
     </div>
@@ -492,6 +493,7 @@
     <div class="tl-grid">
       <button class="tl-item" data-act="re" title="מחירי דיור: שכבה בחלונית השכבות"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>נדל"ן</button>
       <button class="tl-item" data-act="bld" title="גובה בניינים וכרטיס חלקה: שכבה בחלונית השכבות"><svg viewBox="0 0 24 24"><path d="M4 21V8l6-3v16M10 21V3l10 4v14M2 21h20M13 9h4M13 13h4M13 17h4"/></svg>בניינים</button>
+      <button class="tl-item" data-act="bm" title="מודלים תלת-ממדיים של בניינים בירושלים, קומה אחרי קומה, לפי תוכניות היתר (היתרי בנייה). מעבר לבניין, הורדת מודל או כל המודלים"><svg viewBox="0 0 24 24"><path d="m12 2 8 4v12l-8 4-8-4V6z"/><path d="m4 6 8 4 8-4M12 10v12M4 10l8 4 8-4M4 14l8 4 8-4"/></svg>מודלי בניינים</button>
     </div>
     <h3 class="sub">זמן, ייצוא ותצוגה</h3>
     <div class="tl-grid">

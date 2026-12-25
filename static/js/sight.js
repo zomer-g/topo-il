@@ -115,17 +115,17 @@ const M_LAT = 110540, mLng = (lat) => 111320 * Math.cos(lat * Math.PI / 180);
 
 /** The buildings for one run: { list, unknown, noFloors }, or null (dragging over a place not
  *  loaded yet, or a failure, with `failed` in the note). */
-async function loadBld(t, tiles, fast) {
-  if (fast) return buildings.obstacles(tiles, { cached: true });
+async function loadBld(t, pts, m, fast) {
+  if (fast) return buildings.obstacles(pts, m, { cached: true });
   const slow = setTimeout(() => setNote(t, "טוען את הבניינים..."), 200);
-  try { return await buildings.obstacles(tiles); }
+  try { return await buildings.obstacles(pts, m); }
   catch (e) { return { failed: true }; }
   finally { clearTimeout(slow); }
 }
 // for the worker: a model goes as its floors, each with its own roof
 const flat = (list) => list.flatMap((b) => (b.parts ? b.parts.map((p) => ({ ...p, id: b.id })) : [{ poly: b.poly, top: b.top, cut: b.cut }]));
 const modelsLine = (n, all) => (n ? ` ${all === 1 ? "הוא" : n === 1 ? "אחד מהם" : `${n0(n)} מהם`} לפי מודל תלת ממדי מתוכנית ההיתר.` : "");
-const noModelsLine = (b) => (b.noModels ? "<br>המודלים התלת ממדיים לא נטענו, ולכן החישוב לפי הגובה המשוער בלבד. נסו שוב בעוד רגע." : "");
+const noModelsLine = (b) => (b.noModels ? `<br>${b.noModels === true ? "המודלים התלת ממדיים לא נטענו, ולכן" : `${n0(b.noModels)} מהמודלים התלת ממדיים שבסביבה לא נטענו, ולכן אצלם`}` + " החישוב לפי הגובה המשוער בלבד. נסו שוב בעוד רגע." : "");
 // "the point is on a building": heights stay from the ground; a button lifts to the roof
 function roofLine(at, ground, input, label, add) {
   if (!at) return "";
@@ -153,7 +153,7 @@ const run = latestOnly(async (fast) => {
   let bld = null;
   if (useB) {
     const near = Math.min(NEAR_M, num("vs-r") * 1000);
-    bld = await loadBld("viewshed", buildings.tilesNear([[mine.lng, mine.lat]], near), fast);
+    bld = await loadBld("viewshed", [[mine.lng, mine.lat]], near, fast);
     if (!obs || useB !== withBld()) return;
     if (bld && !bld.failed) {
       const kx = mLng(mine.lat), inside = (b) => Math.hypot((b.c[0] - mine.lng) * kx, (b.c[1] - mine.lat) * M_LAT) <= near;
@@ -219,8 +219,7 @@ const runLos = latestOnly(async (fast) => {
     len = Math.hypot(vx, vy);
     const pts = [], n = Math.max(1, Math.ceil(len / 100));
     for (let i = 0; i <= n; i++) if (Math.min(i, n - i) * len / n <= LINE_M) pts.push([ax + (args.b[0] - ax) * i / n, ay + (args.b[1] - ay) * i / n]);
-    const tiles = buildings.tilesNear(pts, 80);
-    bld = await loadBld("los", tiles, fast);
+    bld = await loadBld("los", pts, 80, fast);
     if (!los.a || !los.b || useB !== withBld()) return;
     if (bld && !bld.failed) {
       // only what may touch the line (a building's middle up to 300 m from it)

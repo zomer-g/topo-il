@@ -1,14 +1,17 @@
-"""The municipal boundary of Jerusalem, for the "ask for a model" button and the server's check of a request.
+"""The municipal boundaries of the cities we model, for the "ask for a model" button and the server's check of a request.
 
-python -I pipeline/building_models_map/city.py static/data/jerusalem-boundary.json
+python -I pipeline/building_models_map/city.py static/data/model-cities.json
 
 From OVER's mirror of GovMap layer 125 (municipal boundaries), thinned to about 3 m, rings (outer, then holes)
-as [lng, lat] at 5 decimals. By the boundary and not by the parcel under the point: in parts of the city centre
+as [lng, lat] at 5 decimals. A new city: a line in CITIES here, its archive in server/models_admin.html, its box in
+static/js/modelreq.js. `eg` is what a building file number looks like there. By the boundary and not by the parcel under the point: in parts of the city centre
 the parcel register has nothing within 150 m, and the button was missing there.
 """
 import json, math, sys, urllib.request
 
-URL = "https://www.over.org.il/api/tables/govmap_125_eddf0e6e_53d1b1e3/features?bbox=35.20,31.77,35.22,31.79&limit=20"
+URL = "https://www.over.org.il/api/tables/govmap_125_eddf0e6e_53d1b1e3/features?limit=20&bbox="
+CITIES = [("jerusalem", "ירושלים", "3000", "35.20,31.77,35.22,31.79", "2016/0223"), ("telaviv", "תל אביב-יפו", "5000", "34.77,32.06,34.79,32.08", "00080160"),
+          ("haifa", "חיפה", "4000", "34.98,32.79,35.00,32.81", "991360"), ("beersheva", "באר שבע", "9000", "34.79,31.24,34.80,31.25", "1010030")]
 TOL = 3.0
 
 
@@ -38,12 +41,13 @@ def thin(r):
     return [[round(r[i][0], 5), round(r[i][1], 5)] for i in sorted(keep)]
 
 
-req = urllib.request.Request(URL, headers={"User-Agent": "omap.org.il (+https://omap.org.il/about)"})
-f = next(f for f in json.load(urllib.request.urlopen(req, timeout=60))["features"] if f["properties"]["cr_pnim"] == "3000")
-g = f["geometry"]
-polys = [[thin(r) for r in p] for p in ([g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"])]
+out = []
+for key, name, code, box, eg in CITIES:
+    req = urllib.request.Request(URL + box, headers={"User-Agent": "omap.org.il (+https://omap.org.il/about)"})
+    g = next(f for f in json.load(urllib.request.urlopen(req, timeout=60))["features"] if f["properties"]["cr_pnim"] == code)["geometry"]
+    polys = [[thin(r) for r in p] for p in ([g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"])]
+    xy = [c for p in polys for r in p for c in r]
+    out.append({"id": key, "name": name, "eg": eg, "polys": polys})
+    print(key, len(polys), len(xy), [min(x for x, _ in xy), min(y for _, y in xy), max(x for x, _ in xy), max(y for _, y in xy)])
 with open(sys.argv[1], "w", encoding="utf-8") as o:
-    json.dump({"src": "GovMap 125, דרך גרסאות לעם", "polys": polys}, o, ensure_ascii=False, separators=(",", ":"))
-for p in polys:
-    for r in p:
-        print(len(r), min(x for x, _ in r), min(y for _, y in r), max(x for x, _ in r), max(y for _, y in r))
+    json.dump({"src": "GovMap 125, דרך גרסאות לעם", "cities": out}, o, ensure_ascii=False, separators=(",", ":"))

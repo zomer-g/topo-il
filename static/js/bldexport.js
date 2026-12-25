@@ -1,5 +1,5 @@
 // One building model as a file (the download in its card, bldmodels.js): GLB for 3D software, STL for a printer,
-// GeoJSON of the floors for GIS. Pure functions, no DOM; tri(rings) gives the triangles of an outline with holes.
+// GeoJSON of the floors for GIS, of one building or of all of them. Pure functions, no DOM; tri(rings) gives the triangles of an outline with holes.
 // Metres. In GLB and STL the origin is the model's own point and the drawing's 0.00.
 export const NOTE = "מודל נפח לפי תוכנית הבניין, לא מדידה של מה שנבנה. ייתכנו טעויות.";
 const VOL_NOTE = "מעטפת חיצונית לפי מתאר, עם גבהים שנמדדו מחתכים או משוערים. לא מדידה של המבנה. ייתכנו טעויות.";
@@ -66,14 +66,20 @@ export function glb(md, tri, colors, source) {
   return buf.buffer;
 }
 
+const r2 = (v) => +v.toFixed(2);
 /** The floors as areas in WGS84, heights in metres from 0.00 and above the sea. */
 export function geojson(md, source) {
-  const r2 = (v) => +v.toFixed(2);
+  return JSON.stringify({ type: "FeatureCollection", name: md.name, id: md.id, source, note: md.vol ? VOL_NOTE : NOTE, features: floors(md) });
+}
+/** Many models (all, or one city's) in one file: each floor also says which building it is of, and the building's source and remarks. */
+export function geojsonAll(models, source) {
+  const plain = (s) => s && s.replace(/<[^>]*>/g, "");
   return JSON.stringify({
-    type: "FeatureCollection", name: md.name, id: md.id, source, note: md.vol ? VOL_NOTE : NOTE,
-    features: md.f.map((f) => ({
-      type: "Feature", properties: { building: md.name, kind: f.k, "סוג": KIND[f.k] || f.k, base_m: r2(f.b), top_m: r2(f.t), base_asl_m: r2(md.zero + f.b), top_asl_m: r2(md.zero + f.t), area_m2: f.a },
-      geometry: { type: "Polygon", coordinates: f.r.map((r, i) => { const q = turn(r) > 0 === (i === 0) ? r : r.slice().reverse(); return [...q, q[0]].map((p) => LL(md, p)); }) },
-    })),
+    type: "FeatureCollection", name: "מודלים של בניינים, מפה לעם (omap.org.il)", note: NOTE,
+    features: models.flatMap((md) => floors(md, { id: md.id, city: md.city || "ירושלים", year: md.year, source: source(md), placed: md.place, zero_estimated: !!md.zest, remark: plain(md.more) })),
   });
 }
+const floors = (md, more) => md.f.map((f) => ({
+  type: "Feature", properties: { ...more, building: md.name, kind: f.k, "סוג": KIND[f.k] || f.k, base_m: r2(f.b), top_m: r2(f.t), base_asl_m: r2(md.zero + f.b), top_asl_m: r2(md.zero + f.t), area_m2: f.a },
+  geometry: { type: "Polygon", coordinates: f.r.map((r, i) => { const q = turn(r) > 0 === (i === 0) ? r : r.slice().reverse(); return [...q, q[0]].map((p) => LL(md, p)); }) },
+}));
