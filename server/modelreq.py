@@ -143,10 +143,14 @@ def dist(a, b):
 
 
 def models():
-    """Every model on the map: the pilot's file and those built on Guy's screen."""
+    """Every model on the map: the pilot's file, the Western Negev one (outer volumes, pipeline/oct7_buildings) and
+    those built on Guy's screen."""
     from server import modelgen
-    with open(os.path.join(BASE, "static", "data", "building-models.json"), encoding="utf-8") as f:
-        return json.load(f)["m"] + modelgen.published()
+    out = []
+    for n in ("building-models.json", "building-models-negev.json"):
+        with open(os.path.join(BASE, "static", "data", n), encoding="utf-8") as f:
+            out += json.load(f)["m"]
+    return out + modelgen.published()
 
 
 def modelled(at):

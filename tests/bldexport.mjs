@@ -5,7 +5,7 @@ const src = fs.readFileSync("static/js/bldmodels.js", "utf8"), a = src.indexOf("
 const { ears, joined } = new Function(src.slice(a, b) + ";return {ears,joined}")(), tri = (r) => ears(joined(r));
 const A = (r) => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
 let n = 0, open = 0, vol = 0, bad = 0, max = 0;
-for (const m of JSON.parse(fs.readFileSync("static/data/building-models.json", "utf8")).m) {
+for (const m of ["building-models", "building-models-negev"].flatMap((f) => JSON.parse(fs.readFileSync(`static/data/${f}.json`, "utf8")).m)) {
   solids(m, tri).forEach((s, i) => {
     n++;
     const f = m.f[i], want = (A(f.r[0]) - f.r.slice(1).reduce((x, h) => x + A(h), 0)) * (f.t - f.b), E = new Map();

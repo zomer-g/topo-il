@@ -113,7 +113,7 @@ class Build(Base):
         c = Client(app.app)
         self.assertEqual(c.get(f"/api/admin/models/{self.id}/work").json()["st"], "none")
         self.assertEqual(c.get("/api/admin/models/nope/work").status_code, 404)
-        self.assertEqual(len(c.get("/api/building-models").json()["m"]), len(json.load(open("static/data/building-models.json", encoding="utf-8"))["m"]))
+        self.assertEqual(len(c.get("/api/building-models").json()["m"]), sum(len(json.load(open(f"static/data/{n}.json", encoding="utf-8"))["m"]) for n in ("building-models", "building-models-negev")))
         for who in ("guest@example.com", ""):
             os.environ["XAUTH_DEV_EMAIL"] = who
             code = 403 if who else 401

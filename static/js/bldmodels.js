@@ -43,10 +43,19 @@ function groundUnder(md) {
   md.gv = groundV; md.gk = groundK; md.gr = md.ring; md.ga = md.at;
   return (md.low0 = low);
 }
+// Models of the Western Negev communities (vol: an outer volume from an outline, not a permit drawing) are not
+// shown beside the October 7 tool or layer. Looked at once a frame, so oct7.js needs to know nothing of it.
+let calm = false;
+function calmTick() {
+  const c = document.body.dataset.mode === "oct7" || !!($("ly-o7") && $("ly-o7").checked);
+  if (c === calm) return;
+  calm = c;
+  setTimeout(() => { if (!on) return; const md = calm && models.find((m) => m.id === sel); if (md && md.vol) { sel = null; $("bm-card").hidden = true; } dotFilter(); hideTwins(false); hideTwins(true); map.triggerRepaint(); });
+}
 /** The models in or near the view; a wide margin, since a tall building shows before its foot does. */
 function inView() {
   const b = map.getBounds(), [w, s, e, n] = [b.getWest() - .003, b.getSouth() - .003, b.getEast() + .003, b.getNorth() + .003];
-  return new Set((models || []).filter((m) => m.mid[0] > w && m.mid[0] < e && m.mid[1] > s && m.mid[1] < n));
+  return new Set((models || []).filter((m) => !(calm && m.vol) && m.mid[0] > w && m.mid[0] < e && m.mid[1] > s && m.mid[1] < n));
 }
 const toLL = (md, [x, y]) => [md.at[0] + x / (111320 * Math.cos((md.at[1] * Math.PI) / 180)), md.at[1] + y / M_LAT];
 
@@ -194,6 +203,7 @@ function makeLayer() {
     },
     render(g, args) {
       const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, k = exag();
+      calmTick();
       gl.useProgram(pr);
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
       const at = (n) => (loc[n] ??= gl.getAttribLocation(pr, n)), u = (n) => (loc[n] ??= gl.getUniformLocation(pr, n));
@@ -306,7 +316,7 @@ function hideTwins(hide) {
   for (const id of HIDE) if (map.getLayer(id)) {
     if (hide && !(id in kept)) {
       kept[id] = map.getFilter(id) || null;
-      const away = [">", ["distance", { type: "MultiPoint", coordinates: models.flatMap(twins) }], 0];
+      const away = [">", ["distance", { type: "MultiPoint", coordinates: models.filter((m) => !(calm && m.vol)).flatMap(twins) }], 0];
       map.setFilter(id, kept[id] ? ["all", kept[id], away] : away);
     } else if (!hide && id in kept) { map.setFilter(id, kept[id]); delete kept[id]; }
   }
@@ -376,10 +386,12 @@ export async function open(id) {
 const DOT = "x-bm-pt";
 function dots() {
   if (map.getSource(DOT)) return;
-  geojson(map, DOT, { type: "FeatureCollection", features: models.map((m) => ({ type: "Feature", properties: { id: m.id }, geometry: { type: "Point", coordinates: m.mid } })) },
+  geojson(map, DOT, { type: "FeatureCollection", features: models.map((m) => ({ type: "Feature", properties: { id: m.id, vol: m.vol ? 1 : 0 }, geometry: { type: "Point", coordinates: m.mid } })) },
     [{ id: DOT, type: "circle", maxzoom: 15, paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 2.5, 13, 6], "circle-color": "#b5651d", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
       "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0], "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0] } }]);
+  dotFilter();
 }
+const dotFilter = () => { if (map.getLayer(DOT)) map.setFilter(DOT, calm ? ["==", ["get", "vol"], 0] : null); };
 function list() {
   const s = document.createElement("select"), ms = [...models].sort((a, b) => a.name.localeCompare(b.name, "he") || a.year - b.year);
   s.id = "bm-pick"; s.setAttribute("aria-label", "מעבר לבניין");
@@ -388,9 +400,14 @@ function list() {
   $("bm-go").replaceChildren(s);
 }
 // ---------- card ----------
-const PLACE = { grid: "לפי רשת הקואורדינטות שבמפת המדידה", parcel: "לפי גבולות החלקה", osm: "הותאם למתאר הבניין במפת הרקע, המיקום והכיוון משוערים", hand: "סומן ידנית, משוער" };
+const PLACE = { grid: "לפי רשת הקואורדינטות שבמפת המדידה", parcel: "לפי גבולות החלקה", osm: "הותאם למתאר הבניין במפת הרקע, המיקום והכיוון משוערים", hand: "סומן ידנית, משוער", gis: "לפי שכבת המבנים שממנה נלקח המתאר" };
 // the file's page in the municipality's public archive: every model must show where it came from
 const source = (md) => md.url || `https://ykpubdata.jerusalem.muni.il/#/Details?TikNum=${md.tik}&SystemCode=26400046&Page=ArchivInfo`;
+const link = ([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)} ↗</a>`;
+const srcRow = (md) => md.vol
+  ? `<tr><td>מצב המבנה</td><td>${esc(md.vol.asof)}</td></tr><tr><td>מקור המתאר</td><td>${link(md.vol.outline)}</td></tr><tr><td>מקור הגבהים</td><td>${link(md.vol.heights)}</td></tr>`
+  : `<tr><td>מקור</td><td><a href="${source(md)}" target="_blank" rel="noopener">${md.url ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`;
+const srcText = (md) => (md.vol ? `מתאר: ${md.vol.outline.join(", ")}. גבהים: ${md.vol.heights.join(", ")}` : `${md.url ? "מינהל התכנון, תוכנית" : "ארכיון תיקי הבניין של עיריית ירושלים, תיק"} ${md.tik || "טיוטה"} (${source(md)})`);
 const num = (v, d = 1) => `<bdi>${v.toLocaleString("he-IL", { maximumFractionDigits: d })}</bdi>`;
 export function onMapClick(e) {
   if (on && map.getZoom() < 14 && map.getLayer(DOT)) {
@@ -407,9 +424,9 @@ export function onMapClick(e) {
     <tr><td>שטח קומה</td><td>${num(md.area[0])} מ"ר${md.area[1] ? ` (${num(md.area[1])} לפי השרטוט)` : ""}</td></tr>
     <tr><td>מפלס הכניסה</td><td>${num(md.zero, 2)} מ' מעל פני הים${md.zest ? " (משוער, לפי מודל הקרקע)" : ""}</td></tr>
     <tr><td>מיקום</td><td>${PLACE[md.place]}${md.place_m ? `, דיוק כ-${num(md.place_m)} מ'` : ""}</td></tr>
-    <tr><td>מקור</td><td><a href="${source(md)}" target="_blank" rel="noopener">${md.url ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>
+    ${srcRow(md)}
     ${md.st ? `<tr><td>סטטוס בתיק</td><td>${md.st}</td></tr>` : ""}
-    <tr><td>איך נבנה</td><td>לפי תוכנית הבניין, בתהליך שמשלב מודל שפה (AI) וקוד. <a href="/help#models" target="_blank">התהליך</a></td></tr></table>
+    <tr><td>איך נבנה</td><td>${md.vol ? "מהמתאר ומהגבהים שלמעלה" : "לפי תוכנית הבניין"}, בתהליך שמשלב מודל שפה (AI) וקוד. <a href="/help#models" target="_blank">התהליך</a></td></tr></table>
     ${md.more ? `<p class="fine">${md.more}</p>` : ""}
     <div class="bm-dl"><b>הורדת המודל</b> <button type="button" class="btn ghost" data-x="glb" title="לתוכנות תלת-ממד">GLB</button> <button type="button" class="btn ghost" data-x="stl" title="להדפסה בתלת-ממד">STL</button> <button type="button" class="btn ghost" data-x="geojson" title="הקומות על המפה, לתוכנות GIS">GeoJSON</button>
       <p class="fine">GLB לתוכנות תלת-ממד, STL להדפסה (המידות במטרים, אז תוכנת הדפסה שקוראת מילימטרים תציג <bdi>1:1000</bdi>), GeoJSON לתוכנות GIS. בשימוש במודל ציינו את המקור.</p></div>
@@ -419,7 +436,7 @@ export function onMapClick(e) {
 }
 async function save(md, x) {
   try {
-    const E = await import("./bldexport.js"), tri = (r) => ears(joined(r)), src = `${md.url ? "מינהל התכנון, תוכנית" : "ארכיון תיקי הבניין של עיריית ירושלים, תיק"} ${md.tik || "טיוטה"} (${source(md)})`;
+    const E = await import("./bldexport.js"), tri = (r) => ears(joined(r)), src = srcText(md);
     const data = x === "glb" ? E.glb(md, tri, COL, src) : x === "stl" ? E.stl(md, tri) : E.geojson(md, src);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([data], { type: { glb: "model/gltf-binary", stl: "model/stl", geojson: "application/geo+json" }[x] }));

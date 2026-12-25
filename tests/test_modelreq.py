@@ -102,7 +102,12 @@ class Rules(Base):
             self.assertTrue(mr.in_city(at))
 
     def test_already_modelled(self):
-        for m in mr.models():
+        every = mr.models()
+        once = mock.patch.object(mr, "models", return_value=every)              # the file is read once, not twice a model
+        once.start(), self.addCleanup(once.stop)
+        for m in every:
+            if m.get("vol"):                                                    # outside Jerusalem: no requests there
+                continue
             r = next(f for f in m["f"] if f["k"] != "balcony")["r"][0]          # inside a part: the middle of a group of pavilions may stand between them
             at = [m["at"][0] + (min(p[0] for p in r) + max(p[0] for p in r)) / 2 / 94630, m["at"][1] + (min(p[1] for p in r) + max(p[1] for p in r)) / 2 / 110900]
             self.assertIn(self.refused(409, mr.create, "a@x.com", "1", {"at": at, "kind": "flats"}).extra["model"], {x["id"] for x in mr.models()})      # a wing may stand on its neighbour's podium

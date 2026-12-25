@@ -2,6 +2,7 @@
 // GeoJSON of the floors for GIS. Pure functions, no DOM; tri(rings) gives the triangles of an outline with holes.
 // Metres. In GLB and STL the origin is the model's own point and the drawing's 0.00.
 export const NOTE = "מודל נפח לפי תוכנית הבניין, לא מדידה של מה שנבנה. ייתכנו טעויות.";
+const VOL_NOTE = "מעטפת חיצונית לפי מתאר, עם גבהים שנמדדו מחתכים או משוערים. לא מדידה של המבנה. ייתכנו טעויות.";
 const KIND = { basement: "מרתף", ground: "קומת קרקע", upper: "קומה", roof_room: "גג", balcony: "מרפסת" };
 const LL = (md, [x, y]) => [+(md.at[0] + x / (111320 * Math.cos((md.at[1] * Math.PI) / 180))).toFixed(7), +(md.at[1] + y / 110900).toFixed(7)];
 const turn = (r) => r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
@@ -37,7 +38,7 @@ export function glb(md, tri, colors, source) {
   for (const s of solids(md, tri)) (by[s.k] = by[s.k] || []).push(...s.tris);
   const bin = [], J = {
     asset: { version: "2.0", generator: "omap.org.il", copyright: `מפה לעם, omap.org.il. מקור: ${source}` },
-    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: md.name, children: [], extras: { id: md.id, note: NOTE, source, lon: md.at[0], lat: md.at[1], zero_above_sea_m: md.zero } }],
+    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: md.name, children: [], extras: { id: md.id, note: md.vol ? VOL_NOTE : NOTE, source, lon: md.at[0], lat: md.at[1], zero_above_sea_m: md.zero } }],
     meshes: [], materials: [], accessors: [], bufferViews: [], buffers: [{ byteLength: 0 }],
   };
   let at = 0;
@@ -69,7 +70,7 @@ export function glb(md, tri, colors, source) {
 export function geojson(md, source) {
   const r2 = (v) => +v.toFixed(2);
   return JSON.stringify({
-    type: "FeatureCollection", name: md.name, id: md.id, source, note: NOTE,
+    type: "FeatureCollection", name: md.name, id: md.id, source, note: md.vol ? VOL_NOTE : NOTE,
     features: md.f.map((f) => ({
       type: "Feature", properties: { building: md.name, kind: f.k, "סוג": KIND[f.k] || f.k, base_m: r2(f.b), top_m: r2(f.t), base_asl_m: r2(md.zero + f.b), top_asl_m: r2(md.zero + f.t), area_m2: f.a },
       geometry: { type: "Polygon", coordinates: f.r.map((r, i) => { const q = turn(r) > 0 === (i === 0) ? r : r.slice().reverse(); return [...q, q[0]].map((p) => LL(md, p)); }) },
