@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>סקיצה: תחקירי צה"ל לפי יישובים</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 "Noto Sans Hebrew",Arial,sans-serif;color:#1f2933;background:#e8e6e0}
+.top{padding:8px 14px;background:#fff3cd;font-size:14px}
+.wrap{display:flex;height:calc(100vh - 38px);min-height:560px}
+.panel{width:390px;background:#fff;padding:14px 16px;overflow:auto;flex:none}
+.map{flex:1;position:relative;min-width:0}svg{width:100%;height:100%;display:block}
+h1{font-size:20px;margin:0}.src{font-size:14px;color:#52606d;margin:2px 0 10px}
+.nav{display:flex;gap:8px;align-items:center;justify-content:space-between}
+button{font:inherit;border:1px solid #9aa5b1;background:#fff;border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+.bar{position:relative;height:52px;margin:12px 0 4px}
+.bar i{position:absolute;top:8px;height:16px;background:#dfe5ea;border-inline-start:2px solid #fff}
+.bar i.on{background:#7b8794}.bar b{position:absolute;top:4px;width:4px;height:24px;background:#1d4e89;border-radius:2px;transform:translateX(50%)}
+.bar span{position:absolute;top:28px;font-size:12px;transform:translateX(50%);color:#52606d;white-space:nowrap}
+.card{border:1px solid #cbd2d9;border-radius:10px;padding:12px;margin-top:8px}
+.t{font-size:20px;font-weight:700}.ph{font-size:14px;color:#52606d}.card p{margin:8px 0}
+.acc{font-size:14px;border-top:1px solid #e4e7eb;padding-top:8px;color:#3e4c59}
+details{border-top:1px solid #e4e7eb;padding:10px 0}summary{cursor:pointer}
+.leg{font-size:14px;display:grid;gap:4px;margin:10px 0}.leg s{display:inline-block;width:22px;height:12px;margin-inline-end:6px;vertical-align:middle}
+.credit{position:absolute;bottom:6px;left:8px;font-size:12px;background:#ffffffd9;padding:2px 8px;border-radius:4px}
+@media(max-width:760px){.wrap{flex-direction:column-reverse;height:auto}.panel{width:100%}.map{height:46vh;flex:none}}
+</style></head><body>
+<div class="top">סקיצה לתוכנית בלבד. הצורות שורטטו ביד לפי האיור בסרטון של צה"ל, ולא מוקמו על מפה אמיתית.</div>
+<div class="wrap"><section class="panel">
+<h1>תחקיר הקרב בקיבוץ בארי</h1>
+<p class="src">המקור: צה"ל, 11 ביולי 2024. זו גרסת הצבא. <a href="#" onclick="return false">לתחקיר באתר צה"ל ↗</a></p>
+<div class="nav"><button id="p">▶ הקודם</button><span id="n"></span><button id="x">הבא ◀</button></div>
+<div class="bar" id="bar"></div>
+<div class="card" aria-live="polite"><div class="t" id="t"></div><div class="ph" id="ph"></div><p id="s"></p><div class="acc" id="a"></div></div>
+<div class="leg"><span><s style="background:#8a5a4455;border:2px dashed #8a5a44"></s>שטח שבו סומנו מחבלים, לפי האיור</span><span><s style="border-top:3px dashed #8a5a44;height:0"></s>נתיב חדירה, לפי האיור</span><span><s style="background:#1d4e89;border-radius:50%;width:12px"></s>נקודת חדירה שהתחקיר מציין</span></div>
+<details><summary>המספרים בתחקיר (נכון ל-11.7.2024)</summary><p>כאן: הנתונים של התחקיר, כל אחד עם מקורו.</p></details>
+<details><summary>המסקנות של צוות התחקיר</summary><p>כאן: תמצית וקישור למקור.</p></details>
+<details><summary>על התחקיר ועל הדיוק</summary><p>כאן: מי תחקר, איך מוקמו הסימנים, ואיפה המקורות סותרים.</p></details>
+</section><div class="map"><svg viewBox="0 0 450 372" preserveAspectRatio="xMidYMid meet" role="img" aria-label="איור סכמטי של הקיבוץ">
+<rect x="-300" y="-200" width="1100" height="800" fill="#e8e6e0"/>
+<path id="f" d="M28 136L100 118L160 78L222 36L238 42L252 75L265 84L310 81L322 131L345 155L347 183L414 231L268 359L92 359L26 287Z" fill="#f6f4ee" stroke="#52606d" stroke-width="2"/>
+<path id="z" fill="#8a5a44" fill-opacity=".28" stroke="#8a5a44" stroke-width="1.5" stroke-dasharray="5 4"/>
+<g id="r"><path d="M28 136L100 118L165 76L222 32Q285 4 325 14Q352 24 345 40L322 62" fill="none" stroke="#8a5a44" stroke-width="2.5" stroke-dasharray="7 5"/></g>
+<g id="b" fill="#1d4e89" stroke="#fff" stroke-width="1.5" font-size="11"><circle cx="48" cy="131" r="6"/><circle cx="316" cy="68" r="6"/><g stroke="none" fill="#1f2933" text-anchor="middle"><text x="56" y="154">הגדר במערב</text><text x="362" y="72">שער הקיבוץ</text></g></g>
+</svg><div class="credit">צה"ל, תחקיר הקרב בקיבוץ בארי. המיקומים לפי איור</div></div></div>
+<script>
+const A="M28 136L100 118L163 77L205 84L235 103L248 121L148 114L140 150L115 180L84 193L83 226L120 229L117 285L36 298L26 287Z",
+B="M28 136L100 118L163 77L205 84L235 103L248 121L148 114L140 150L115 180L84 193L83 226L120 232L165 215L210 203L252 204L262 251L117 285L36 298L26 287Z",
+C="M28 136L100 118L163 77L205 84L235 103L248 121L222 120L220 145L200 158L150 165L133 178L150 187L200 189L247 187L278 250L347 183L414 231L268 359L92 359L26 287Z";
+const P=[[390,405,"תחילת המתקפה"],[405,540,"תחילת ההתקפה הקרקעית"],[540,810,"הקיבוץ נכבש"],[810,1320,"בלימת האויב"],[1320,1740,"השבת השליטה"],[1740,2340,"סריקה והשלמת הטיהור"]];
+const S=[[389,"06:29 עד 07:00","אזעקות, וחדירה לקיבוץ בשתי נקודות: הגדר במערב ושער הקיבוץ.",A,1,"שעה: טווח, מהסרטון (0:04). מקום: שתי הנקודות נזכרות בטקסט ומסומנות באיור."],
+[420,"07:00 עד 13:30","כיתת הכוננות ותושבי בארי נלחמים ובולמים את התרחבות ההתקפה לשאר חלקי הקיבוץ.",A,0,"שעה: טווח, מהסרטון (0:24). מקום: לא צוין מקום מדויק, ולכן אין סימון של הלוחמים."],
+[543,"09:03","כוח צה\"ל ראשון מגיע, נפגע, מפנה פצועים ומתמקם בכניסה לקיבוץ.",B,0,"שעה: מדויקת, מהסרטון (0:32). מקום: הכניסה לקיבוץ. שם היחידה לא צוין."],
+[735,"12:15","מחבלים נוספים חודרים לקיבוץ.",C,0,"שעה: מדויקת, מהסרטון (0:42). מקום: לפי האיור בלבד."],
+[765,"12:45","מסוק קרב מופעל ומסיר את האיום בצומת הכניסה.",C,0,"שעה: מדויקת, מהסרטון (0:46). מקום: צומת הכניסה לקיבוץ."],
+[810,"13:30 עד 16:00","כוחות נוספים מגיעים, נכנסים למרכז הקיבוץ ולמערבו ומתחילים להשתלט בחזרה על השכונות.",C,0,"שעה: טווח, מהסרטון (0:50). מקום: מרכז ומערב, בלי פירוט."],
+[975,"16:15","אוגדה 99 מתייצבת בבארי ומקבלת פיקוד על הגזרה.",C,0,"שעה: מדויקת, מהעמוד ומהסרטון (0:54). מקום: לא צוין."],
+[1020,"17:00","טנקים מגיעים לקיבוץ.",C,0,"שעה: מדויקת, מהסרטון (0:57). מקום: האיור מציג ארבעה טנקים, להמחשה בלבד."],
+[1080,"18:00","מתחיל פינוי התושבים.",C,0,"שעה: מהסרטון (1:00). בעמוד: החל משעות אחר הצהריים."],
+[1320,"22:00 עד 05:00","סריקת בתים תוך לחימה. רוב הפינוי נעשה בשלב הזה, ובסופו מושגת שליטה מבצעית.","",0,"שעה: טווח, מהעמוד ומהסרטון (1:12)."],
+[1740,"8.10, 05:00 עד 15:00","סריקה חוזרת, פינוי אחרוני התושבים ולחימה בכמה מוקדים.","",0,"שעה: טווח, מהעמוד ומהסרטון (1:24)."]];
+let i=0;const $=id=>document.getElementById(id),W=k=>(k-389)/(2340-389)*100;
+function d(){const s=S[i],pi=Math.max(0,P.findIndex(p=>s[0]<p[1]));$("t").textContent=s[1];$("s").textContent=s[2];$("a").textContent=s[5];$("ph").textContent="השלב בתחקיר: "+P[pi][2];
+$("n").textContent=(i+1)+" מתוך "+S.length;$("p").disabled=!i;$("x").disabled=i==S.length-1;$("z").setAttribute("d",s[3]);$("b").style.opacity=$("r").style.opacity=s[4]?1:.25;
+$("bar").innerHTML=P.map((p,j)=>`<i class="${j==pi?"on":""}" style="right:${W(p[0])}%;width:${W(p[1])-W(p[0])}%" title="${p[2]}"></i>`).join("")+`<b style="right:${W(s[0])}%"></b>`+[[540,"09:00"],[810,"13:30"],[1320,"22:00"],[1740,"05:00"]].map(q=>`<span style="right:${W(q[0])}%">${q[1]}</span>`).join("")}
+$("p").onclick=()=>{i--;d()};$("x").onclick=()=>{i++;d()};d();
+</script></body></html>
