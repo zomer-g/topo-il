@@ -268,9 +268,9 @@ export const PROFILES = {
     // the October 7 database (unofficial, shown with its owners' approval): tool and layer
     // the IDF debriefs by community (official), a tool of its own, never beside the database
     tools: ["oct7", "idf"],
-    layers: [["ly-o7", "מאגר 7 באוקטובר"]],
+    layers: [["ly-o7", "מאגר 7 באוקטובר"], ["ly-bm", "מודלים לפי תוכניות היתר"]],
     sets: [
-      { name: "המאגר על צילום אוויר", q: "b=sat&o7l=on:1", title: "המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, על צילום אוויר. מקור לא רשמי: oct7database.com, באישור המאגר" },
+      { name: "המאגר על צילום אוויר", q: "b=sat&o7l=on:1&bm=on:1", title: "המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, על צילום אוויר, עם מודלים של מבנים. מקור לא רשמי: oct7database.com, באישור המאגר" },
     ],
   },
   jlm: {

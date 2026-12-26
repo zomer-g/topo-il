@@ -1379,6 +1379,7 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 .bm-card td:first-child{color:var(--muted);white-space:nowrap;padding-inline-end:10px;vertical-align:top}
 .bm-card table a{color:var(--accent)}
 .bm-dl{margin:8px 0}
+.bm-card .linkbtn{border:0;background:none;padding:2px 0;font:inherit;color:var(--accent);font-weight:600;text-decoration:underline;cursor:pointer}
 .bm-all{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
 .bm-all select{flex:1 1 120px;min-width:0;min-height:36px}
 .bm-dl .btn{min-height:32px;padding:3px 12px;font-size:13px}
@@ -1419,18 +1420,32 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 section[data-panel=idf] .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: none; }
 section[data-panel=idf] .linkbtn { border: 0; background: none; padding: 0; font: inherit; color: var(--accent,#065B76); text-decoration: underline; cursor: pointer; text-align: start; min-height: 0; }
 section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin: 6px 0; }
-.idf-ph { display: flex; margin: 6px 0 2px; } .idf-ph button { flex: 1; }
+.idf-how { margin: 4px 0 8px; }
+.idf-top { display: flex; align-items: baseline; gap: 8px; } #idf-n { margin-inline-start: auto; white-space: nowrap; } #idf-now { display: block; font-size: 20px; line-height: 1.25; }
+.idf-hd { display: block; width: 100%; line-height: 1.3; margin: 2px 0 6px; }
+.idf-trk { display: flex; gap: 2px; margin: 4px 0 8px; } .idf-trk i { flex: 1; height: 6px; border-radius: 2px; background: #D3D9E0; } .idf-trk i.gap { margin-inline-start: 5px; }
+.idf-trk i.past { background: #8FB3C1; } .idf-trk i.on { background: var(--accent,#065B76); outline: 2px solid var(--accent,#065B76); }
+.idf-key { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 13px; margin: 6px 0 2px; } .idf-key .idf-ill { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+.idf-i { width: 22px; height: 22px; vertical-align: middle; margin-inline-end: 5px; }
+#idf-more { display: none; } body.idf-fold #idf-more { display: inline-flex; align-items: center; }
+.idf-map, .idf-still { font-size: 13.5px; } .idf-map { background: var(--accent-2,#E8F5F9); border-radius: 6px; padding: 5px 8px; }
+.idf-list { list-style: none; margin: 4px 0 10px; padding: 0; }
+.idf-phh { font-size: 12.5px; line-height: 1.4; color: var(--muted); margin: 12px 0 4px; }
+.idf-list button { display: grid; grid-template-columns: 22px 62px 1fr; gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 5px 8px; border: 0; border-inline-start: 4px solid #D3D9E0; background: none; font: inherit; font-size: 13.5px; line-height: 1.35; color: inherit; text-align: start; cursor: pointer; }
+.idf-list button:hover { background: var(--accent-2,#E8F5F9); } .idf-list button.on { border-color: var(--accent,#065B76); background: var(--accent-2,#E8F5F9); font-weight: 700; }
+.idf-ln { color: var(--muted); } .idf-lt { font-weight: 700; } .idf-lt small { display: block; font-weight: 400; color: var(--muted); }
 .idf-leg { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); margin: 6px 0; }
 .idf-s { display: inline-block; width: 18px; height: 12px; margin-inline-end: 7px; vertical-align: middle; box-sizing: border-box; }
-.idf-s-area { background: rgba(163,59,42,.3); border: 1.5px dashed #A33B2A; border-radius: 2px; }
+.idf-s-area { background: repeating-linear-gradient(135deg, rgba(179,21,26,.6) 0 1.2px, rgba(179,21,26,.13) 1.2px 5px); border: 1.5px dashed #A33B2A; border-radius: 2px; }
 .idf-s-route { height: 0; border-top: 3px dashed #A61E1E; } .idf-s-un { height: 0; border-top: 2.5px dashed #374151; }
-.idf-s-br, .idf-s-dot { width: 11px; margin-inline: 3px 11px; height: 11px; border-radius: 50%; background: #1D4E89; border: 1px solid #6b7280; }
+.idf-s-fence { height: 0; border-top: 2.5px solid #1F2933; }
 .idf-t { width: 100%; border-collapse: collapse; font-size: 13.5px; } .idf-t th { font-weight: 400; text-align: start; } .idf-t td { font-weight: 600; white-space: nowrap; }
 .idf-t th, .idf-t td { padding: 4px 0; padding-inline-end: 8px; border-bottom: 1px solid var(--line,#e5e7eb); vertical-align: top; }
 #idf-num td { white-space: normal; } .idf-r thead th { font-weight: 600; } .idf-r small { display: block; color: var(--muted); }
-.idf-b { display: inline-block; height: 9px; border-radius: 2px; margin-inline-end: 5px; } .idf-b-r { background: #A61E1E; } .idf-b-g { background: #4C8C2B; }
+.idf-b { display: inline-block; height: 9px; border-radius: 2px; margin-inline-end: 5px; } .idf-b-r { background: #A61E1E; } .idf-b-g { background: #174A8B; }
 @media (max-width:760px){
-  section[data-panel=idf] .o7-bar{position:sticky;top:24px;z-index:1;background:var(--bg);padding:2px 0 4px;box-shadow:0 6px 6px -6px rgba(0,0,0,.18)}
+  /* open, the panel is for reading: the bar scrolls away with it. Folded, the bar is all there is */
+  section[data-panel=idf] .o7-bar{padding:2px 0 4px} #idf-ecard .idf-h{scroll-margin-top:40px}
   section[data-panel=idf] .o7-bar .fine{margin:2px 0}
   body.idf-fold #sheet.min{max-height:calc(34px + var(--idf-bh,110px))}
 }

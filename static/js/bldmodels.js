@@ -13,10 +13,13 @@
 // shows one's draft too (the r keeps an id of digits from being read as a number), for an admin only: /admin/models opens the map this way in a frame and sends its corrections.
 // About a hundred models over all Jerusalem: only those in view are drawn and get their neighbours back, and from
 // afar each is a dot (x-bm-pt).
+// The roofs are painted from the live aerial photo (roofphoto.js), on by default, with a switch (bm=...;p:0 when off). Not in
+// the Western Negev and Hof Ashkelon (the photo there is from after 7 October), not in light and shadow, never in a download.
 // Link: bm=on:1 (r:x draws the same floors as fill-extrusion, for the comparison only).
 import { $, geojson, notify } from "./util.js";
 import { touch } from "./state.js";
 import { decodePolygons } from "./mvt.js";
+import * as roofs from "./roofphoto.js";
 import { HOME, citiesOf, fillCities, hand, source, sourceText, wire } from "./bldall.js";
 
 const COL = { basement: [.6, .6, .63], ground: [.86, .74, .6], upper: [.93, .85, .74], roof_room: [.82, .7, .66], balcony: [.6, .74, .8] };
@@ -24,7 +27,8 @@ const M_LAT = 110900;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 let draft = null, map, on = false, how = "m", models = null, layer = null, sel = null;
 
-export function init(m) { map = m; map.on("sourcedata", onTerrainTile); map.on("styledata", restVis); map.on("moveend", () => { tilesIn++; if (on) fill(); }); }
+let photo = true;
+export function init(m) { map = m; $("bm-photo").onchange = (e) => setPhoto(e.target.checked); map.on("sourcedata", onTerrainTile); map.on("styledata", restVis); map.on("moveend", () => { tilesIn++; if (on) fill(); }); }
 const exag = () => (map.terrain ? map.terrain.exaggeration : 1);
 // The lowest ground under each outline. Not map.queryTerrainElevation: it works out all the tiles of the
 // view anew for every point, and with 291 models that took 4 of the first 7 seconds of a page. The heights
@@ -47,13 +51,13 @@ function groundUnder(md) {
   md.gv = groundV; md.gk = groundK; md.gr = md.ring; md.ga = md.at;
   return (md.low0 = low);
 }
-// Models of the communities attacked on 7 October (Western Negev, Hof Ashkelon) are not shown beside the October 7 tool or layer or the IDF debriefs (idf). Looked at once a
-// frame, so oct7.js needs to know nothing of it.
+// Models of the communities attacked on 7 October (Western Negev, Hof Ashkelon) are not shown beside the IDF debriefs' tool (idf). Beside the October 7 database, tool and
+// layer, they are (Guy, 2026-12-26). Looked at once a frame, so idf.js needs to know nothing of it.
 const OCT7 = ["הנגב המערבי", "חוף אשקלון"];
 let calm = false;
 const away = (m) => calm && OCT7.includes(m.city);
 function calmTick() {
-  const c = ["oct7", "idf"].includes(document.body.dataset.mode) || !!($("ly-o7") && $("ly-o7").checked);
+  const c = document.body.dataset.mode === "idf";
   if (c === calm) return;
   calm = c;
   setTimeout(() => {
@@ -263,8 +267,9 @@ function joined([out, ...holes]) {
   }
   return v;
 }
+/** Triangles T (the roofs that may take a photo last, from vertex nr on) and edges E. */
 function mesh(md, floor) {
-  const T = [], E = [];
+  const T = [], E = [], top = [];
   for (const f of md.f) {
     const c = COL[f.k] || COL.upper, b = f.k !== "balcony" && f.b === md.base ? Math.min(f.b, floor) : f.b;
     for (const r of f.r) r.forEach((p, i) => {
@@ -273,21 +278,24 @@ function mesh(md, floor) {
       E.push(p[0], p[1], f.t + .03, q[0], q[1], f.t + .03);
       E.push(p[0], p[1], b, p[0], p[1], f.t);
     });
-    for (const t of ears(joined(f.r))) for (const p of t) T.push(p[0], p[1], f.t, 0, 0, 1, ...c);
+    for (const t of ears(joined(f.r))) for (const p of t) (roofs.paintable(f) ? top : T).push(p[0], p[1], f.t, 0, 0, 1, ...c);
   }
-  return { T: new Float32Array(T), E: new Float32Array(E) };
+  const nr = T.length / 9;
+  for (const v of top) T.push(v);
+  return { nr, T: new Float32Array(T), E: new Float32Array(E) };
 }
 
-const VS = `attribute vec3 a_pos; attribute vec3 a_nrm; attribute vec3 a_col; uniform mat4 u_mvp; uniform vec3 u_sun; varying vec3 v_col;
-void main(){ float l = .62 + .38 * max(0., dot(a_nrm, u_sun)); v_col = a_col * l; gl_Position = u_mvp * vec4(a_pos, 1.); }`;
-const FS = `precision mediump float; varying vec3 v_col; uniform vec4 u_c; void main(){ gl_FragColor = u_c.a > 0. ? u_c : vec4(v_col, 1.); }`;
+const VS = `attribute vec3 a_pos; attribute vec3 a_nrm; attribute vec3 a_col; uniform mat4 u_mvp; uniform vec3 u_sun; varying vec3 v_col; uniform vec4 u_box, u_lean; varying vec2 v_uv;
+void main(){ v_uv = u_box.xy + (a_pos.xy + u_lean.xy + u_lean.zw * a_pos.z) * u_box.zw; float l = .62 + .38 * max(0., dot(a_nrm, u_sun)); v_col = a_col * l; gl_Position = u_mvp * vec4(a_pos, 1.); }`;
+const FS = `precision highp float; varying vec3 v_col; varying vec2 v_uv; uniform vec4 u_c; uniform sampler2D u_tex; uniform float u_ph;
+void main(){ vec3 p = texture2D(u_tex, v_uv).rgb; gl_FragColor = u_c.a > 0. ? u_c : vec4(mix(v_col, p, u_ph), 1.); }`;
 function mul(a, b) {
   const o = new Array(16).fill(0);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
   return o;
 }
 function makeLayer() {
-  let gl, pr, loc = {};
+  let gl, pr, blank, loc = {};
   return {
     id: "x-bm-3d", type: "custom", renderingMode: "3d",
     onAdd(m, g) {
@@ -295,6 +303,9 @@ function makeLayer() {
       for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(pr, h); }
       gl.linkProgram(pr);
       for (const md of models) md.buf = null;
+      roofs.clear();
+      blank = gl.createTexture();      // something to read while no photo is drawn
+      gl.bindTexture(gl.TEXTURE_2D, blank); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     },
     render(g, args) {
       const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, k = exag();
@@ -302,9 +313,11 @@ function makeLayer() {
       gl.useProgram(pr);
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
       const at = (n) => (loc[n] ??= gl.getAttribLocation(pr, n)), u = (n) => (loc[n] ??= gl.getUniformLocation(pr, n));
-      if (map.getZoom() < 14) return;
+      if (map.getZoom() < 14) { if (credited) credit(false); return; }
       gl.uniform3f(u("u_sun"), ...sunDir);
-      const seen = inView();
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, blank); gl.uniform1i(u("u_tex"), 0); gl.uniform1f(u("u_ph"), 0);
+      const seen = inView(), paint = photo && !lent && !draft, zoom = map.getZoom();
+      let used = false;
       if (map.terrain) groundTick(k);
       for (const md of models) {
         if (!seen.has(md)) { md.M = null; continue; }
@@ -317,8 +330,8 @@ function makeLayer() {
         if (map.terrain && (!Number.isFinite(low) || low < zero + (md.low - 80) * k || (low === 0 && zero + md.low * k > 8))) { md.M = null; continue; }
         const floor = Number.isFinite(low) ? Math.floor((low - zero - .5) * 2) / 2 : md.low;
         if (!md.buf || md.floor !== floor) {
-          const { T, E } = mesh(md, floor);
-          md.floor = floor; md.T = T; md.n = T.length / 9; md.ne = E.length / 3;
+          const { T, E, nr } = mesh(md, floor);
+          md.floor = floor; md.nr = nr; md.T = T; md.n = T.length / 9; md.ne = E.length / 3;
           md.buf = md.buf || [gl.createBuffer(), gl.createBuffer()];
           [T, E].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[i]); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); });
         }
@@ -331,7 +344,15 @@ function makeLayer() {
         gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[0]);
         [["a_pos", 0], ["a_nrm", 12], ["a_col", 24]].forEach(([n, o]) => { gl.enableVertexAttribArray(at(n)); gl.vertexAttribPointer(at(n), 3, gl.FLOAT, false, 36, o); });
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
-        gl.drawArrays(gl.TRIANGLES, 0, md.n);
+        const ph = paint && painted(md) ? roofs.roof(md, zoom, () => map.triggerRepaint()) : null;
+        gl.drawArrays(gl.TRIANGLES, 0, ph ? md.nr : md.n);
+        if (ph) {
+          used = true;
+          gl.bindTexture(gl.TEXTURE_2D, roofs.texture(gl, md));
+          gl.uniform4f(u("u_box"), ...ph.box); gl.uniform4f(u("u_lean"), ...ph.lean); gl.uniform1f(u("u_ph"), 1);
+          gl.drawArrays(gl.TRIANGLES, md.nr, md.n - md.nr);
+          gl.uniform1f(u("u_ph"), 0); gl.bindTexture(gl.TEXTURE_2D, blank);
+        }
         gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.disableVertexAttribArray(at("a_nrm")); gl.disableVertexAttribArray(at("a_col"));
         gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[1]);
@@ -339,8 +360,30 @@ function makeLayer() {
         if (sel === md.id) gl.uniform4f(u("u_c"), .02, .36, .46, 1); else gl.uniform4f(u("u_c"), .33, .28, .24, 1);
         gl.drawArrays(gl.LINES, 0, md.ne);
       }
+      roofs.tidy(gl);
+      if (used !== credited) credit(used);
     },
   };
+}
+const painted = (md) => !OCT7.includes(md.city);
+// Esri's credit, while any roof shows its photo: an empty source that carries it (the photo base has it on its own)
+const CREDIT = "x-bm-ph";
+let credited = false;
+function credit(v) {
+  credited = v;
+  setTimeout(() => {
+    const has = !!map.getSource(CREDIT);
+    if (credited === has) return;
+    if (has) { map.removeLayer(CREDIT); map.removeSource(CREDIT); return; }
+    map.addSource(CREDIT, { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: map.getSource("sat").attribution });
+    map.addLayer({ id: CREDIT, type: "circle", source: CREDIT });
+  });
+}
+function setPhoto(v) {
+  photo = v;
+  $("bm-photo").checked = v;
+  if (map) map.triggerRepaint();
+  touch();
 }
 /** The model under a screen point: its triangles projected as they were drawn, the nearest one wins. */
 function pick(pt) {
@@ -459,6 +502,7 @@ export async function show(v) {
     for (const id of [lent ? "" : "x-bm-3d", "x-bm", DOT, WAIT, REST]) if (id && map.getLayer(id)) map.removeLayer(id);
     for (const id of ["x-bm", DOT, REST]) if (map.getSource(id)) map.removeSource(id);
     if (models) hideTwins(false);
+    if (!lent) credit(false);
     $("bm-card").hidden = true;
   }
   $("ly-bm").checked = v;
@@ -506,6 +550,9 @@ function dots() {
       "circle-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0], "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], 14, 1, 15, 0] } },
     { id: WAIT, type: "circle", minzoom: 14, filter: waiting(), paint: { "circle-radius": 6, "circle-color": "#b5651d", "circle-stroke-color": "#fff", "circle-stroke-width": 1.5 } }]);
   dotFilter();
+  // the marks of the October 7 layer and tool stay above the dots: a whole community of models covered them from afar
+  const o7 = map.getLayersOrder().find((id) => id.startsWith("x-o7"));
+  if (o7) for (const id of [DOT, WAIT]) map.moveLayer(id, o7);
 }
 function list() {
   const s = document.createElement("select"), ms = [...models].sort((a, b) => a.name.localeCompare(b.name, "he") || a.year - b.year);
@@ -528,8 +575,15 @@ const link = ([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${e
 const sourceRows = (md) => (md.vol
   ? `${md.tik ? `<tr><td>תוכנית</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">תיק בניין <bdi>${esc(md.tik)}</bdi> ↗</a>, ${esc(md.archive)}</td></tr>` : ""}<tr><td>מצב המבנה</td><td>${esc(md.vol.asof)}</td></tr><tr><td>מקור המתאר</td><td>${link(md.vol.outline)}</td></tr><tr><td>מקור הגבהים</td><td>${link(md.vol.heights)}</td></tr>`
   : `<tr><td>מקור</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">${md.url && !md.city ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${md.city ? esc(md.archive) : md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`);
+const photoRow = (md) => {
+  if (!md.ph || md.ph.no || !painted(md)) return "";
+  const d = md.ph.date;
+  return `<tr><td>תצלום הגג</td><td>צילום לוויין מ-<bdi>${+d.slice(6)}.${+d.slice(4, 6)}.${d.slice(0, 4)}</bdi>, Esri, Vantor. לא חלק מהמודל ולא בהורדה <button type="button" class="linkbtn" data-ph>${photo ? "הסתרה" : "הצגה"}</button></td></tr>`;
+};
 const num = (v, d = 1) => `<bdi>${v.toLocaleString("he-IL", { maximumFractionDigits: d })}</bdi>`;
-export function onMapClick(e) {
+/** taken: the click hit a mark of the October 7 layer, which lies over the models: no building card beside the people's. */
+export function onMapClick(e, taken = false) {
+  if (taken) { sel = null; $("bm-card").hidden = true; map.triggerRepaint(); return false; }
   if (on && map.getLayer(DOT)) {
     const { x, y } = e.point, d = map.queryRenderedFeatures([[x - 8, y - 8], [x + 8, y + 8]], { layers: [map.getZoom() < 14 ? DOT : WAIT] })[0], m = d && models.find((q) => q.id === d.properties.id);
     if (m) { $("bm-card").hidden = true; flyTo(m); return true; }
@@ -545,12 +599,14 @@ export function onMapClick(e) {
     <tr><td>מפלס הכניסה</td><td>${num(md.zero, 2)} מ' מעל פני הים${md.zest ? " (משוער, לפי מודל הקרקע)" : ""}</td></tr>
     <tr><td>מיקום</td><td>${PLACE[md.place]}${md.place_m ? `, דיוק כ-${num(md.place_m)} מ'` : ""}</td></tr>
     ${sourceRows(md)}
+    ${photoRow(md)}
     ${md.st ? `<tr><td>סטטוס בתיק</td><td>${md.st}</td></tr>` : ""}
     <tr><td>איך נבנה</td><td>${md.vol && !md.tik ? "מהמתאר ומהגבהים שלמעלה" : "לפי תוכנית הבניין"}, בתהליך שמשלב מודל שפה (AI) וקוד. <a href="/help#models" target="_blank">התהליך</a></td></tr></table>
     ${md.more ? `<p class="fine">${md.more}</p>` : ""}
     <div class="bm-dl"><b>הורדת המודל</b> <button type="button" class="btn ghost" data-x="glb" title="לתוכנות תלת-ממד">GLB</button> <button type="button" class="btn ghost" data-x="stl" title="להדפסה בתלת-ממד">STL</button> <button type="button" class="btn ghost" data-x="geojson" title="הקומות על המפה, לתוכנות GIS">GeoJSON</button>
       <p class="fine">GLB לתוכנות תלת-ממד, STL להדפסה (המידות במטרים, אז תוכנת הדפסה שקוראת מילימטרים תציג <bdi>1:1000</bdi>), GeoJSON לתוכנות GIS. בשימוש במודל ציינו את המקור.</p></div>
     <a class="btn ghost" href="mailto:guy@z-g.co.il?subject=${encodeURIComponent("טעות במודל בניין: " + md.name + " (" + md.id + ")")}">דיווח על טעות או בקשת הסרה</a>`;
+  if (box.querySelector("[data-ph]")) box.querySelector("[data-ph]").onclick = (ev) => { setPhoto(!photo); ev.target.textContent = photo ? "הסתרה" : "הצגה"; };
   for (const q of box.querySelectorAll("[data-x]")) q.onclick = () => save(md, q.dataset.x);
   return true;
 }
@@ -561,5 +617,5 @@ async function save(md, x) {
     hand(data, { glb: "model/gltf-binary", stl: "model/stl", geojson: "application/geo+json" }[x], `omap-${md.id.replace(/[^\w.-]/g, "")}.${x}`);
   } catch { notify("ההורדה לא הצליחה. נסו שוב.", { type: "error" }); }
 }
-export const getState = () => (on ? { on: 1, r: how === "x" ? "x" : null, d: draft && "r" + draft } : null);
-export async function setState(o) { how = o.r === "x" ? "x" : "m"; draft = /^r[0-9a-f]{16}$/.test(o.d) ? o.d.slice(1) : null; await show(true); }
+export const getState = () => (on ? { on: 1, r: how === "x" ? "x" : null, d: draft && "r" + draft, p: photo ? null : 0 } : null);
+export async function setState(o) { how = o.r === "x" ? "x" : "m"; draft = /^r[0-9a-f]{16}$/.test(o.d) ? o.d.slice(1) : null; setPhoto(o.p !== 0); await show(true); }

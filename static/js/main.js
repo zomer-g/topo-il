@@ -922,7 +922,7 @@ map.on("click", (e) => {
     weather.onMapClick(e);
     radar.onMapClick(e);
     airq.onMapClick(e);
-    if (!EMBED) oct7.layerClick(e);
+    const o7hit = !EMBED && oct7.layerClick(e);
     welfare.onMapClick(e);
     overlayers.onMapClick(e);
     trails.onMapClick(e);
@@ -930,7 +930,7 @@ map.on("click", (e) => {
     filelayers.onMapClick(e);
     moag.onMapClick(e);
     if (!EMBED) kkl.onMapClick(e);
-    if (!EMBED) bldmodels.onMapClick(e);
+    if (!EMBED) bldmodels.onMapClick(e, o7hit);
     if (layerOn.realestate) realestate.onClick(e);
     if (layerOn.buildings) buildings.onClick(e);
     explorePoint(e.lngLat);

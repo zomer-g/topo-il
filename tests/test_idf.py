@@ -24,9 +24,32 @@ class Idf(unittest.TestCase):
             for s in d["steps"]:
                 self.assertTrue(s["h"] and s["x"] and s["when"] and s["pl"], s["id"])
                 self.assertIn(s["tk"], "xrd")
-                self.assertTrue(s["ph"] and all(1 <= n <= len(d["phases"]) for n in s["ph"]))
+                self.assertTrue(s["day"] and s["map"], s["id"])
+                self.assertIn(s["ph"], range(len(d["phases"]) + 1))
                 self.assertTrue(s.get("area") is None or s["area"] in d["areas"])
                 self.assertTrue("at" in s or s.get("df"), s["id"] + ": no source")
+
+    def test_one_order(self):
+        """The clock never goes back, the phases come in their order, and a merged step's old id is not reused."""
+        for d in self.all.values():
+            t = [s["t"] for s in d["steps"]]
+            self.assertEqual(t, sorted(set(t)))
+            ph = [s["ph"] or len(d["phases"]) + 1 for s in d["steps"]]
+            self.assertEqual(ph, sorted(ph))
+            self.assertEqual(set(ph) - {len(d["phases"]) + 1}, set(range(1, len(d["phases"]) + 1)))
+            ids = {s["id"] for s in d["steps"]}
+            for s in d["steps"]:
+                self.assertFalse(ids & set(s.get("old", [])))
+
+    def test_old_links(self):
+        """Every step id ever published still opens a step."""
+        d = self.all["beeri"]
+        known = {s["id"] for s in d["steps"]} | {o for s in d["steps"] for o in s.get("old", [])}
+        for i in ("breach", "squad", "first-force", "second-wave", "helicopter", "forces", "division99", "tanks", "evacuation",
+                  "fighting", "night", "clearing", "end"):
+            self.assertIn(i, known)
+        also = next(s for s in d["steps"] if "fighting" in s.get("old", []))["also"]
+        self.assertEqual((also["when"], also["at"]), ("16:15 עד 22:00", 63))   # nothing of it was dropped
 
     def test_places(self):
         def pts(v):

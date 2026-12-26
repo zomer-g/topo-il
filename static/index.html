@@ -44,7 +44,7 @@
     law: { q: "b=streets&pl=on:tabu-verdicts", v: ["12/31.78/35.2/0/30", "12/32.07/34.8/0/30"] },
     welfare: { q: "b=streets&wf=on:1", v: ["11/32.07/34.8/0/0", "11/32.8/35.02/0/0", "11.5/31.78/35.2/0/0"] },
     env: { q: "b=streets&aq=on:1", v: ["10/32.75/35.1/0/0", "9.5/32.0/34.85/0/0", "10/31.8/34.75/0/0"] },
-    war: { q: "b=terrain&o7l=on:1", v: ["10.6/31.38/34.48/0/40", "9.6/32.6/35.3/0/35"] },
+    war: { q: "b=terrain&o7l=on:1&bm=on:1", v: ["10.6/31.38/34.48/0/40", "9.6/32.6/35.3/0/35"] },
     jlm: { q: "b=streets&bm=on:1", v: ["15.6/31.7768/35.2035/-20/55", "15.6/31.7725/35.2145/20/55"] }
   };
   var prof = "", u = new URLSearchParams(location.search), p = u.get("p");
@@ -308,6 +308,7 @@
     <div id="ly-bm-opts" class="sat-opts" hidden>
       <p class="fine">מודלים לפי תוכנית, לא לפי מה שנבנה. יותר מ-900 בניינים, רובם בירושלים. חדר האוכל בקיבוץ בארי הוא לפי מתאר, והכרטיס שלו אומר זאת. מעבר לבניין:</p>
       <div class="bm-go" id="bm-go"></div>
+      <label class="chk" title="הגגות נצבעים לפי תצלום האוויר. התצלום לא נכנס לקובצי ההורדה"><input type="checkbox" id="bm-photo" checked> תצלום אוויר על הגגות</label>
       <div class="bm-all"><label for="bm-all-city">הורדת מודלים:</label> <select id="bm-all-city"></select> <button type="button" class="btn ghost" id="bm-all" title="כל הקומות של הבניינים שנבחרו, עם הגבהים והמקור, בקובץ GeoJSON אחד לתוכנות מיפוי">הורדה (GeoJSON)</button></div>
       <p class="fine">המקור כתוב בכרטיס של כל בניין. רוצים בניין נוסף בירושלים, בתל אביב-יפו, בחיפה או בבאר שבע? לחצו עליו במפה, ואז על "בקשת מודל תלת-ממדי".</p>
       <button type="button" class="btn ghost" id="mr-mine-btn">הבקשות שלי</button>
@@ -877,23 +878,31 @@
       <p class="fine" id="idf-src"></p>
       <div class="seg o7-tabs" id="idf-tab" role="tablist"><button type="button" data-tab="s" role="tab">מהלך הקרב</button><button type="button" data-tab="e" role="tab">מפת מוקדי האירועים</button></div>
       <div id="idf-steps">
+        <p class="fine idf-how">הקרב צעד אחר צעד, לפי סדר השעות. לחצו "הבא", והמפה תשתנה לפי הצעד.</p>
         <div class="o7-bar">
+          <div class="idf-top fine"><span id="idf-day"></span><span id="idf-n"></span></div>
           <button type="button" class="o7-stopb" id="idf-now">-</button>
-          <p class="fine" id="idf-n" aria-live="polite"></p>
-          <div class="actions rt-play"><button type="button" class="btn ghost" id="idf-back">▶ הקודם</button><button type="button" class="btn" id="idf-fwd">הבא ◀</button></div>
+          <button type="button" class="o7-stopb idf-hd" id="idf-hd" aria-live="polite"></button>
+          <div class="idf-trk" id="idf-trk" aria-hidden="true"></div>
+          <div class="actions rt-play"><button type="button" class="btn ghost" id="idf-back">▶ הקודם</button><button type="button" class="btn ghost" id="idf-more">פרטים</button><button type="button" class="btn" id="idf-fwd">הבא ◀</button></div>
+          <div class="idf-key" id="idf-key"></div>
         </div>
-        <div class="seg idf-ph" id="idf-ph" role="group" aria-label="שלבי הקרב לפי התחקיר"></div>
-        <p class="fine" id="idf-pht"></p>
         <div class="idf-card" id="idf-card"></div>
         <div class="idf-leg" id="idf-leg"></div>
         <label class="chk" id="idf-figl"><input type="checkbox" id="idf-figs" checked> הכוחות והמחבלים כפי שצוירו בסרטון</label>
+        <h4 class="sub">כל הצעדים</h4>
+        <ol class="idf-list" id="idf-list"></ol>
       </div>
       <div id="idf-events" hidden>
-        <p class="fine">המקומות שצה"ל סימן במפת "<span id="idf-ename"></span>". לחיצה על סימון מציגה מה הוא. לחיצה על סוג מסתירה או מציגה אותו.</p>
-        <div class="chips o7-chips" id="idf-kinds"></div>
-        <div class="chips o7-chips" id="idf-goto" aria-label="מקומות ששמם כתוב במפת צה&quot;ל"></div>
+        <div class="o7-bar">
+          <button type="button" class="o7-stopb" id="idf-etop">המקומות שצה"ל סימן, בלי שעות</button>
+          <div class="chips o7-chips" id="idf-kinds"></div>
+        </div>
         <div class="idf-card" id="idf-ecard" hidden></div>
-        <div class="idf-leg"><span><i class="idf-s idf-s-area"></i>מיקומי המחבלים, לפי איור תחקיר צה"ל</span><span><i class="idf-s idf-s-route"></i>נתיבי חדירה, לפי איור תחקיר צה"ל</span></div>
+        <p class="fine">מתוך המפה "<span id="idf-ename"></span>", שמסכמת את כל הקרב. לחיצה על סימון במפה מציגה מה הוא, ולחיצה על סוג מסתירה או מציגה אותו.</p>
+        <h4 class="sub">שני מקומות ששמם כתוב במפה של צה"ל</h4>
+        <div class="chips o7-chips" id="idf-goto"></div>
+        <div class="idf-leg"><span><i class="idf-s idf-s-area"></i>מיקומי המחבלים, לפי איור תחקיר צה"ל</span><span><i class="idf-s idf-s-route"></i>נתיבי חדירה, לפי איור תחקיר צה"ל</span><span><i class="idf-s idf-s-fence"></i>גדר הקיבוץ, לפי איור תחקיר צה"ל</span></div>
       </div>
       <div class="actions"><button type="button" class="btn ghost" id="idf-fit">כל היישוב במפה</button></div>
       <p class="idf-lead" id="idf-lead"></p>

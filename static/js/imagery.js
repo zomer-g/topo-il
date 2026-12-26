@@ -42,4 +42,7 @@ async function load(params, abort) {
   throw new Error("no imagery");
 }
 
+/** The bytes of one tile as the map would show it (roofphoto.js). */
+export const tile = (z, y, x) => load({ url: `esri-img://${z}/${y}/${x}` }, new AbortController()).then((r) => r.data);
+
 export function init() { maplibregl.addProtocol("esri-img", load); }
