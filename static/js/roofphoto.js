@@ -31,7 +31,7 @@ const AREA = {
 // Buildings of 7 October that are not there in the photo (bare ground): their roofs stay plain. Look at every new model
 // (the sheet of roof_fit.py) and add those with no roof.
 const GONE = new Set(["151556-592549", "151725-592649", "151591-592549", "151606-592550", "151583-592552", "151782-592529", "151840-592588", "151816-592568",
-  "151863-592568", "151843-592544", "151886-592546", "151397-592612", "151387-592581", "151445-592533", "151470-592748", "151477-592533", "151473-592461"].map((k) => "neg-beeri-" + k));
+  "151863-592568", "151843-592544", "151886-592546", "151397-592612", "151387-592581", "151445-592533", "151470-592748", "151477-592533", "151473-592461", "151596-592645"].map((k) => "neg-beeri-" + k));
 const PLAIN = ["basement", "balcony"];              // a basement's top is the yard, a balcony is too small
 const REACH = 4, M_LAT = 110900, R = Math.PI / 180, WORLD = 40075016.686;
 const small = matchMedia("(max-width: 760px), (pointer: coarse)").matches;

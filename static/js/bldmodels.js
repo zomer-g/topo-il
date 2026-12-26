@@ -20,7 +20,7 @@ import { $, geojson, notify } from "./util.js";
 import { touch } from "./state.js";
 import { decodePolygons } from "./mvt.js";
 import * as roofs from "./roofphoto.js";
-import { HOME, citiesOf, fillCities, hand, source, sourceText, wire } from "./bldall.js";
+import { HOME, citiesOf, fillCities, hand, source, sourceText, townOf, wire } from "./bldall.js";
 
 const COL = { basement: [.6, .6, .63], ground: [.86, .74, .6], upper: [.93, .85, .74], roof_room: [.82, .7, .66], balcony: [.6, .74, .8] };
 const M_LAT = 110900;
@@ -560,7 +560,7 @@ function list() {
   const cities = citiesOf(ms);
   for (const c of cities) {
     const to = cities.length > 1 ? Object.assign(document.createElement("optgroup"), { label: c }) : s;
-    to.append(...ms.filter((m) => (m.city || HOME) === c).map((m) => new Option(m.name + (m.year ? ` (${m.year})` : ""), m.id)));
+    to.append(...ms.filter((m) => townOf(m) === c).map((m) => new Option(m.name + (m.year ? ` (${m.year})` : ""), m.id)));
     if (to !== s) s.append(to);
   }
   s.onchange = () => { const md = models.find((m) => m.id === s.value); if (md) flyTo(md); };
