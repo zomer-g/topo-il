@@ -530,6 +530,77 @@ BUILDINGS += [
 ]
 
 
+# Requests of 2022 and 2023 that came as DWF drawings (read with our own reader): roof plans, sections and the measured maps
+def frame(o, u, v):
+    """Places given as metres along two unit vectors from a corner"""
+    return lambda x0, y0, x1, y1: [[o[0] + x * u[0] + y * v[0], o[1] + x * u[1] + y * v[1]] for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+
+
+def pitch(at, x0, x1, y0, h0, y1, h1, base=None, n=5):
+    """A roof that runs from h0 at y0 to h1 at y1, in n steps; solid down to base, or a sheet .2 thick"""
+    out = []
+    for i in range(n):
+        h = h0 + (h1 - h0) * (i + .5) / n
+        out.append(("roof", h - .2 if base is None else base, h, at(x0, y0 + (y1 - y0) * i / n, x1, y0 + (y1 - y0) * (i + 1) / n)))
+    return out
+
+
+def posts(at, *spots, w=.12):
+    return [("ground", 0, top, at(x - w, y - w, x + w, y + w)) for x, y, top in spots]
+
+
+def works():
+    """Request 20220773, building 2: the roof plan with its written levels. South along the west edge, then east, from the north-west corner"""
+    o, S, E = [151832.2, 592887.6], [-.365, -.931], [.931, -.365]
+    A, B = frame(o, S, E), frame(o, E, S)                     # A(south, east), B(east, south)
+    f = [("ground", 0, 2.85, A(0, 0, 7.1, 4.07)), ("ground", 0, 4, A(0, 4.07, 21.36, 15.45))]
+    f += pitch(A, 0, 7.1, 0, 2.85, 4.07, 3.5, 2.85, 3) + pitch(A, 7.1, 30, 0, 2.85, 4.07, 3.5, None, 3)
+    f += pitch(A, 0, 21.36, 4.07, 4, 15.45, 5.67, 4) + pitch(A, 21.36, 30, 4.27, 2.85, 15.66, 4.59)
+    f += posts(A, (29.8, .2, 2.65), (29.8, 4.1, 2.8), (29.8, 9.9, 3.5), (29.8, 15.4, 4.2), (25.6, 15.4, 4.2), (25.6, .2, 2.65), (15, .2, 2.65))
+    f += pitch(A, 1.8, 21.36, 15.45, 5.19, 22.93, 3.57) + pitch(A, 1.8, 8.6, 22.93, 3.57, 26.2, 2.88, None, 2)
+    f += posts(A, (2, 26, 2.8), (8.4, 26, 2.8), (2, 21, 3.7))
+    f += pitch(B, 7.4, 11.2, 0, 4.1, -2.4, 3.55, None, 2)
+    # the south hall, closed: the western part is wider. Ridge 6.34, eaves 3.73 and, in the valley, 4.7
+    f += [("ground", 0, 4.65, B(22.93, 21.2, 43.4, 33.6)), ("ground", 0, 3.73, B(22.93, 33.6, 35.35, 37))]
+    f += pitch(B, 22.93, 43.4, 21.2, 4.7, 27.4, 6.34, 4.65) + pitch(B, 22.93, 43.4, 33.6, 4.66, 27.4, 6.34, 4.65) + pitch(B, 22.93, 35.35, 37, 3.73, 33.6, 4.66, 3.73, 3)
+    # the north hall, an open shed with closed rooms at its east end
+    f += [("ground", 0, 4.6, B(43.2, 8.6, 48.4, 21.2))]
+    f += pitch(B, 22.93, 43.2, 21.2, 4.7, 15, 6.34) + pitch(B, 22.93, 43.2, 8.6, 4.6, 15, 6.34)
+    f += pitch(B, 43.2, 48.4, 21.2, 4.7, 15, 6.34, 4.6) + pitch(B, 43.2, 48.4, 8.6, 4.6, 15, 6.34, 4.6) + pitch(B, 43.2, 48.4, 3.46, 3.26, 8.6, 4.6, None, 3)
+    f += posts(B, (23.2, 8.8, 4.4), (29.9, 8.8, 4.4), (36.6, 8.8, 4.4), (43.3, 3.7, 3), (48.2, 3.7, 3))
+    f += [("ground", 0, 2.85, A(21.2, 43.4, 33.6, 48.5))] + pitch(A, 21.2, 33.6, 48.5, 2.85, 43.4, 3.1, 2.85, 2)
+    return f + pitch(B, 24.1, 27.7, 38.6, 2, 37, 2.2, None, 1) + posts(B, (24.3, 38.4, 1.9), (27.5, 38.4, 1.9))
+
+
+def long_house():
+    """Request 20220316: roof 149.7 m long off the measured map, ridge 4.10, roof edge 2.85, the walls 1.2 m inside; the east end is an open shed"""
+    c = survey(151745, 593170, 11.765, [(95, 272), (1847, 88), (115, 455)])
+    L, W = math.dist(c[0], c[1]), math.dist(c[0], c[2])
+    at = frame(c[0], [(c[1][i] - c[0][i]) / L for i in (0, 1)], [(c[2][i] - c[0][i]) / W for i in (0, 1)])
+    end = L * 1753 / 1840
+    f = [("ground", 0, 2.85, at(1.2, 1.2, end, W - 1.2))]
+    for a, b in ((0, W / 2), (W, W / 2)):
+        f += pitch(at, 0, end, a, 2.85, b, 4.1, 2.75, 5) + pitch(at, end, L, a, 2.85, b, 4.1, None, 5)
+    return f + posts(at, (L - .2, .2, 2.65), (L - .2, W - .2, 2.65), (L - .2, W / 2, 3.8))
+
+
+WORKS = lambda *p: survey(151800, 592955, 15.652, p)
+SHED = "סככה פתוחה. הצורה והגבהים הם מהמדידה שבתוכנית, מ-2021. " + ONE_HEIGHT
+BUILDINGS += [
+    {"id": "neg-beeri-151835-592868", "name": "מבנה, קיבוץ בארי", "file": "20220773", "year": 2022, "area": 1420, "era": "oct7", "lift": .15, "f": works(),
+     "more": "כמה סככות ומבנים מחוברים. חלק מהסככות פתוחות. מה שהתוכנית מבקשת להוסיף לא מוצג."},
+    {"id": "neg-beeri-151827-593147", "name": "מבנה, קיבוץ בארי", "file": "20220316", "year": 2022, "area": 2290, "era": "oct7", "lift": .15, "f": long_house(),
+     "more": "מבנה ארוך עם גג דו-שיפועי וסככה פתוחה בקצה המזרחי. תוספות קטנות בצדדים לא מוצגות."},
+    # floor 89.62, roof 95.43; 89.35 and 95.50, the low shed 91.89 over 89.27; 87.54 and 94.74, the low one 91.76 over 87.66. Outlines 141, 132, 149
+    {"id": "neg-beeri-151860-592929", "name": "מבנה, קיבוץ בארי", "file": "20220773", "year": 2022, "area": 245, "era": "oct7", "lift": .15,
+     "f": shade(WORKS((927, 192), (1080, 253), (947, 607), (794, 547)), 5.81), "more": SHED},
+    {"id": "neg-beeri-151850-592904", "name": "מבנה, קיבוץ בארי", "file": "20220773", "year": 2022, "area": 250, "era": "oct7", "lift": .15,
+     "f": shade(WORKS((770, 612), (938, 668), (835, 943), (663, 885)), 6.15) + shade(WORKS((663, 887), (795, 938), (793, 1003), (643, 950)), 2.62), "more": SHED},
+    {"id": "neg-beeri-151903-592879", "name": "מבנה, קיבוץ בארי", "file": "20220773", "year": 2022, "area": 285, "era": "oct7", "lift": .15,
+     "f": shade(WORKS((1520, 1060), (1779, 1130), (1735, 1299), (1477, 1225)), 7.2) + shade(WORKS((1475, 1227), (1567, 1252), (1507, 1473), (1412, 1447)), 4.1), "more": SHED},
+]
+
+
 # Rooms added beside the houses after 2010: request 20100408 has every type at 1:50 and a map of where each was to stand. Here
 # are only those seen on the Survey of Israel's 2023 photo (govmap.gov.il), at the place seen there: type, the direction from
 # the house (degrees from east), the side of the passage (looking out), the middle. Width along the house, depth and top as written.
