@@ -489,6 +489,47 @@ BUILDINGS = [
 ]
 
 
+# Buildings read off the measured maps (2021) inside later requests, in the new Israeli grid. The maps' own levels are 4 to 6 m
+# above our ground model, so only the differences between floor and roof are used and the building stands on our ground.
+def survey(e, n, k, points):
+    """Points of a map piece, north up: its north-west corner and pixels a metre"""
+    return [[e + x / k, n - y / k] for x, y in points]
+
+
+def shade(ring, top, w=.2):
+    """An open roof on corner posts, one written height"""
+    return [("roof", top - .2, top, ring)] + [("ground", 0, top - .2, [[x - w / 2, y - w / 2], [x + w / 2, y - w / 2], [x + w / 2, y + w / 2], [x - w / 2, y + w / 2]]) for x, y in ring]
+
+
+HOUSE = lambda *p: survey(151526, 592810, 49.0, p)
+YARD = lambda *p: survey(151574, 592562, 34.46, p)
+SHEDS = lambda *p: survey(151865, 593015, 24.86, p)
+ONE_HEIGHT = "במדידה רשום גובה גג אחד, והשיפוע שלו לא מוצג."
+OLD = "המבנה עמד ב-2023, כפי שנראה בתצלום האוויר של המרכז למיפוי ישראל. הבקשה היא לבניין חדש במקומו, והצורה והגובה של המבנה שעמד כאן הם מהמדידה שבה, מ-2021. " + ONE_HEIGHT
+BUILDINGS += [
+    # storeys 0.00 and 2.79, walls to 5.50, ridge 6.55; the two-storey wing on the north 6.00, the store on the south 2.15: all written. Outline 185
+    {"id": "neg-beeri-151541-592796", "name": "מבנה, קיבוץ בארי", "file": "20221117", "year": 2022, "area": 415, "era": "oct7", "lift": .17, "storeys": 2,
+     "f": gable(HOUSE((433, 424), (1022, 437), (1018, 596), (1230, 606), (1229, 670), (1256, 670), (1254, 835), (1133, 831), (1131, 950), (349, 927), (351, 811), (223, 808), (228, 575), (428, 580)), [0, 2.79], 5.5, 6.55, .42)
+     + [(k, lo, hi, HOUSE((578, 177), (895, 184), (892, 386), (807, 385), (806, 432), (660, 428), (660, 378), (572, 377))) for k, lo, hi in (("ground", 0, 2.79), ("upper", 2.79, 6))]
+     + [("ground", 0, 2.15, HOUSE((818, 941), (940, 944), (935, 1079), (815, 1076)))],
+     "more": "התוכנית היא להסדרת בית שנבנה בשנות השמונים. המתאר מהמדידה שבה, מ-2021, והגבהים מהחתכים. פרגולות, מרפסות ומדרגות לא מוצגות."},
+    # 10.51 x 4.70 m; ridge 3.00, eaves 2.65, the rooms on the north 3.23 and their passages 2.50 are written. Outline 104
+    {"id": "neg-beeri-151523-592428", "name": "מבנה, קיבוץ בארי", "file": "20220522", "year": 2022, "area": 73, "era": "oct7", "lift": .6,
+     "f": sloped([151517.85, 592426.2], -1, [(0, 0, 10.55, 4.75, 2.6)], [(0, 10.55, -.2, 2.65, 2.375, 3, 2.6), (0, 10.55, 4.95, 2.65, 2.375, 3, 2.6)])
+     + [("ground", 0, t, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) for x0, y0, x1, y1, t in ((151517.94, 592431.8, 151520.95, 592435.0, 3.23), (151519.29, 592430.9, 151520.95, 592431.8, 2.5), (151525.31, 592431.6, 151528.33, 592434.9, 3.23), (151525.31, 592430.8, 151526.9, 592431.6, 2.5))],
+     "more": "התוכנית היא להסדרת בית קיים. המתאר מהמדידה שבה, מ-2021, והגבהים מהחתכים. פרגולה ומדרגות לא מוצגות."},
+    # floor 89.75, roof 93.27; floor 90.20, roof 94.62; floor 89.16, roof 92.24. Outlines 116 and 87, the third has none
+    *[{"id": "neg-beeri-" + i, "name": "מבנה, קיבוץ בארי", "file": "20220354", "year": 2022, "area": area, "era": "oct7", "lift": .15, "f": [("ground", 0, top, YARD(*r))], "more": OLD}
+      for i, top, area, r in (("151591-592549", 3.52, 70, ((424, 309), (786, 331), (772, 560), (411, 538))), ("151606-592550", 4.42, 143, ((893, 226), (1364, 256), (1350, 614), (872, 585))),
+                              ("151583-592552", 3.08, 44, ((247, 140), (372, 147), (345, 565), (221, 557))))],
+    # floor 88.47; the roofs 92.52, 93.45, 92.72, the rooms under the first 91.06, 91.07, 91.25. Outline 147
+    {"id": "neg-beeri-151897-592986", "name": "מבנה, קיבוץ בארי", "file": "20220467", "year": 2022, "area": 1048, "era": "oct7", "lift": .15,
+     "f": shade(SHEDS((635, 87), (985, 181), (832, 751), (482, 657)), 4.05) + shade(SHEDS((478, 650), (823, 742), (664, 1337), (319, 1245)), 4.98) + shade(SHEDS((809, 752), (1414, 908), (1325, 1237), (736, 1042)), 4.25)
+     + [("ground", 0, t, SHEDS(*r)) for t, r in ((2.59, ((684, 106), (782, 132), (655, 605), (558, 577))), (2.6, ((788, 430), (885, 456), (833, 652), (736, 626))), (2.78, ((553, 577), (645, 604), (617, 699), (527, 674))))],
+     "more": "סככות פתוחות ומתחתן חדרים. הצורה והגבהים הם מהמדידה שבתוכנית, מ-2021. " + ONE_HEIGHT + " מה שהתוכנית מבקשת להוסיף לא מוצג: הוא לא נראה בתצלום מ-2023."},
+]
+
+
 # Rooms added beside the houses after 2010: request 20100408 has every type at 1:50 and a map of where each was to stand. Here
 # are only those seen on the Survey of Israel's 2023 photo (govmap.gov.il), at the place seen there: type, the direction from
 # the house (degrees from east), the side of the passage (looking out), the middle. Width along the house, depth and top as written.
