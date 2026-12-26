@@ -46,6 +46,7 @@ import * as sim from "./airsim.js";
 import * as crime from "./crime.js";
 import * as oct7 from "./oct7.js";
 import * as p53 from "./pluga53.js";
+import * as idf from "./idf.js";
 import * as rulings from "./rulings.js";
 
 // load performance notes: docs/perf-research.md
@@ -682,7 +683,7 @@ $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
 
 // ---------- modes ----------
-const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim, flt: air.tool, ...(EMBED ? {} : { crime, rulings, oct7 }), ...(P53 ? { p53 } : {}) };
+const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim, flt: air.tool, ...(EMBED ? {} : { crime, rulings, oct7, idf }), ...(P53 ? { p53 } : {}) };
 // Real estate, building heights and aircraft now are layers, not modes (docs/ux-research.md phase 3):
 // a toggle in the layers panel turns them on in any mode, their settings sit under the
 // toggle, and in explore a click adds their card under the point's card.
@@ -1317,6 +1318,9 @@ if (EMBED) document.querySelector(".tl-item[data-mode='rulings']")?.remove(); el
 // oct7database (unofficial, shown with its owners' approval): never in an embed
 if (EMBED) { document.querySelector(".tl-item[data-mode='oct7']")?.remove(); $("lg-war").remove(); }
 else { oct7.init(map, { pad: freePadding, fold: sheetMin, setMode }); oct7.layerInit(map, { addLayerIds: layerpanel.addLayerIds }); }
+// the IDF's own debriefs by community: never in an embed; the volunteers' October 7 layer steps aside meanwhile
+if (EMBED) { document.querySelector(".tl-item[data-mode='idf']")?.remove(); document.querySelector("section[data-panel='idf']")?.remove(); }
+else idf.init(map, { pad: freePadding, fold: sheetMin, quiet: oct7.layerQuiet });
 // the company debrief "קרבות בלימה" (פלוגה א', גדוד 53): never in an embed, in no profile
 if (!P53) { document.querySelector(".tl-item[data-mode='p53']")?.remove(); document.querySelector("section[data-panel='p53']")?.remove(); }
 else p53.init(map, { pad: freePadding, fold: sheetMin });

@@ -941,9 +941,11 @@ function layerRemove() {
   for (const id of [LSEL, LS]) if (map.getSource(id)) map.removeSource(id);
 }
 // the tool draws the same people; the layer steps aside while it runs
+let quiet = false;   // the IDF debriefs' tool is open (idf.js): the two sources are never shown together
+export function layerQuiet(on) { quiet = !!on; layerVis(); }
 function layerVis() {
   if (!map || !map.getLayer(LPT)) return;
-  for (const id of [LPT, LSN, LSEL]) map.setLayoutProperty(id, "visibility", active ? "none" : "visible");
+  for (const id of [LPT, LSN, LSEL]) map.setLayoutProperty(id, "visibility", active || quiet ? "none" : "visible");
 }
 function layerInfo() {
   const el = $("o7l-info");

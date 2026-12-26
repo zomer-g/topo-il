@@ -487,6 +487,7 @@
     <h3 class="sub">מלחמה וזיכרון</h3>
     <div class="tl-grid">
       <button class="tl-item" data-mode="oct7" title="מאגר 7 באוקטובר ומלחמת חרבות ברזל: מקומות שבהם נרצחו, נפלו או נחטפו, חיפוש לפי שם או מקום, סינון וציר זמן של כל המלחמה. מקור לא רשמי: oct7database.com, מאגר מתנדבים, באישור המאגר"><svg viewBox="0 0 24 24"><path d="M12 21c4-3 7-6.5 7-11a7 7 0 0 0-14 0c0 4.5 3 8 7 11z"/><path d="M12 6.5c-.5 1.5-2 2-2 3.5a2 2 0 0 0 4 0c0-1.5-1.5-2-2-3.5z"/></svg>מאגר 7 באוקטובר</button>
+      <button class="tl-item" data-mode="idf" title="תחקירי צה&quot;ל על הקרבות ב-7 באוקטובר 2023, יישוב אחר יישוב: מהלך הקרב צעד אחר צעד ומפת מוקדי האירועים. בארי ראשון. המקור: צה&quot;ל"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h5"/></svg>תחקירי צה"ל לפי יישובים</button>
       <button class="tl-item" data-mode="p53" title="קרבות בלימה: פלוגה א' של גדוד 53 (חטיבה 188) ב-7 עד 9 באוקטובר 2023, טנק אחר טנק, לפי תחקיר הפלוגה. ציר זמן לפי שעות וסיור לפי טנק, חיפוש לפי שם, טנק או מקום"><svg viewBox="0 0 24 24"><path d="M3 16h18l-2 4H5z"/><path d="M6 16v-3h10v3"/><path d="M9 13v-2h5l6-2"/></svg>קרבות בלימה, פלוגה א'</button>
     </div>
     <h3 class="sub">עיר ונדל"ן</h3>
@@ -867,6 +868,43 @@
     </details>
   </section>
 
+  <section data-panel="idf" hidden>
+    <h2>תחקירי צה"ל לפי יישובים</h2>
+    <p class="fine" id="idf-status" role="status"></p>
+    <div id="idf-body" hidden>
+      <label class="idf-who" id="idf-whobox" hidden>יישוב <select id="idf-who"></select></label>
+      <h3 class="idf-title" id="idf-title"></h3>
+      <p class="fine" id="idf-src"></p>
+      <div class="seg o7-tabs" id="idf-tab" role="tablist"><button type="button" data-tab="s" role="tab">מהלך הקרב</button><button type="button" data-tab="e" role="tab">מפת מוקדי האירועים</button></div>
+      <div id="idf-steps">
+        <div class="o7-bar">
+          <button type="button" class="o7-stopb" id="idf-now">-</button>
+          <p class="fine" id="idf-n" aria-live="polite"></p>
+          <div class="actions rt-play"><button type="button" class="btn ghost" id="idf-back">▶ הקודם</button><button type="button" class="btn" id="idf-fwd">הבא ◀</button></div>
+        </div>
+        <div class="seg idf-ph" id="idf-ph" role="group" aria-label="שלבי הקרב לפי התחקיר"></div>
+        <p class="fine" id="idf-pht"></p>
+        <div class="idf-card" id="idf-card"></div>
+        <div class="idf-leg" id="idf-leg"></div>
+        <label class="chk" id="idf-figl"><input type="checkbox" id="idf-figs" checked> הכוחות והמחבלים כפי שצוירו בסרטון</label>
+      </div>
+      <div id="idf-events" hidden>
+        <p class="fine">המקומות שצה"ל סימן במפת "<span id="idf-ename"></span>". לחיצה על סימון מציגה מה הוא. לחיצה על סוג מסתירה או מציגה אותו.</p>
+        <div class="chips o7-chips" id="idf-kinds"></div>
+        <div class="chips o7-chips" id="idf-goto" aria-label="מקומות ששמם כתוב במפת צה&quot;ל"></div>
+        <div class="idf-card" id="idf-ecard" hidden></div>
+        <div class="idf-leg"><span><i class="idf-s idf-s-area"></i>מיקומי המחבלים, לפי איור תחקיר צה"ל</span><span><i class="idf-s idf-s-route"></i>נתיבי חדירה, לפי איור תחקיר צה"ל</span></div>
+      </div>
+      <div class="actions"><button type="button" class="btn ghost" id="idf-fit">כל היישוב במפה</button></div>
+      <p class="idf-lead" id="idf-lead"></p>
+      <details class="p53-fold"><summary>המספרים בתחקיר (נכון ליום הפרסום)</summary><div id="idf-num"></div></details>
+      <details class="p53-fold"><summary>יחסי הכוחות לאורך היום</summary><div id="idf-ratio"></div></details>
+      <details class="p53-fold"><summary>הכוחות שלחמו בקיבוץ</summary><div id="idf-forces"></div></details>
+      <details class="p53-fold"><summary>מסקנות צוות התחקור</summary><div id="idf-team"></div></details>
+      <details class="p53-fold"><summary>מסקנות הרמטכ"ל</summary><div id="idf-chief"></div></details>
+      <details class="p53-fold"><summary>על התחקיר ועל הדיוק</summary><div id="idf-about-b"></div></details>
+    </div>
+  </section>
   <section data-panel="p53" hidden>
     <h2>קרבות בלימה, פלוגה א'</h2>
     <p class="o7-ctx" id="p53-sub"></p>

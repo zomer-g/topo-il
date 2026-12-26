@@ -47,13 +47,13 @@ function groundUnder(md) {
   md.gv = groundV; md.gk = groundK; md.gr = md.ring; md.ga = md.at;
   return (md.low0 = low);
 }
-// Models of the communities attacked on 7 October (Western Negev, Hof Ashkelon) are not shown beside the October 7 tool or layer. Looked at once a
+// Models of the communities attacked on 7 October (Western Negev, Hof Ashkelon) are not shown beside the October 7 tool or layer or the IDF debriefs (idf). Looked at once a
 // frame, so oct7.js needs to know nothing of it.
 const OCT7 = ["הנגב המערבי", "חוף אשקלון"];
 let calm = false;
 const away = (m) => calm && OCT7.includes(m.city);
 function calmTick() {
-  const c = document.body.dataset.mode === "oct7" || !!($("ly-o7") && $("ly-o7").checked);
+  const c = ["oct7", "idf"].includes(document.body.dataset.mode) || !!($("ly-o7") && $("ly-o7").checked);
   if (c === calm) return;
   calm = c;
   setTimeout(() => {
