@@ -11,7 +11,9 @@ export const townOf = (md) => TOWNS[townKey(md)] || md.city || HOME;
 // the file's page in the municipality's public archive: every model must show where it came from
 export const source = (md) => md.url || `https://ykpubdata.jerusalem.muni.il/#/Details?TikNum=${md.tik}&SystemCode=26400046&Page=ArchivInfo`;
 // vol: an outer volume from an outline (the Western Negev and Hof Ashkelon), which has no plan of its own
-export const sourceText = (md) => md.vol ? `מתאר: ${md.vol.outline.join(", ")}. גבהים: ${md.vol.heights.join(", ")}` : `${md.city ? md.archive + ", תיק" : md.url ? "מינהל התכנון, תוכנית" : "ארכיון תיקי הבניין של עיריית ירושלים, תיק"} ${md.tik || "טיוטה"} (${source(md)})`;
+/** Built without any building plan: the outline is from a map or a photo and the height is an estimate. Said first in the card and in every download. */
+export const noPlan = (md) => !!md.vol && !md.tik;
+export const sourceText = (md) => md.vol ? `${noPlan(md) ? "המודל אינו לפי תוכנית בנייה, והגובה משוער. " : ""}מתאר: ${md.vol.outline.join(", ")}. גבהים: ${md.vol.heights.join(", ")}` : `${md.city ? md.archive + ", תיק" : md.url ? "מינהל התכנון, תוכנית" : "ארכיון תיקי הבניין של עיריית ירושלים, תיק"} ${md.tik || "טיוטה"} (${source(md)})`;
 /** The cities and settlements of these models, Jerusalem first. */
 export const citiesOf = (ms) => [...new Set(ms.map(townOf))].sort((a, b) => (b === HOME) - (a === HOME) || a.localeCompare(b, "he"));
 

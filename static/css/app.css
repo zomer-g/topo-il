@@ -1373,6 +1373,11 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 @media (max-width:760px){#sight-bld-note .btn{min-height:44px}}
 /* models from permit drawings (prototype) */
 .bm-card .bm-tag{display:block;margin:4px 0 6px;color:#8a4b00;font-weight:600}
+.bm-noplan{margin:8px 0;padding:8px 12px;border:2px solid #b45309;border-radius:8px;background:#fff7e6;color:#5c2c00}
+.bm-noplan>b{display:block;font-size:15px}
+.bm-noplan p{margin:4px 0}
+.bm-noplan ul{margin:0;padding-inline-start:18px}
+.bm-noplan a{color:#5c2c00;text-decoration:underline}
 .bm-go{margin:4px 0}
 .bm-go select{width:100%;min-width:0;min-height:36px}
 .bm-card table{width:100%;border-spacing:0 3px}

@@ -657,13 +657,13 @@ def press_house():
     # three floors, the lower one narrower in the west; the stairs and the lift
     main = lambda x: o((x, 297), (315, 297), (315, 203), (763, 203), (853, 1019), (447, 1019), (447, 1080), (x, 1080))
     east = o((774, 297), (985, 297), (1335, 1050), (857, 1047))
-    f.extend([("ground", 0, 4.45, main(221)), ("typical", 4.45, 8.9, main(123)), ("top", 8.9, 15, main(123)),
-              ("ground", 0, 4.45, east), ("typical", 4.45, 8.9, east), ("top", 8.9, 13.96, east),
-              ("top", 0, 17.8, o((659, 1019), (853, 1019), (866, 1143), (659, 1141))), ("top", 0, 20.7, o((447, 1019), (659, 1019), (659, 1139), (447, 1139))),
-              ("top", 0, 13.96, o((447, 1139), (659, 1139), (659, 1189), (447, 1189))),
+    f.extend([("ground", 0, 4.45, main(221)), ("upper", 4.45, 8.9, main(123)), ("upper", 8.9, 15, main(123)),
+              ("ground", 0, 4.45, east), ("upper", 4.45, 8.9, east), ("upper", 8.9, 13.96, east),
+              ("upper", 0, 17.8, o((659, 1019), (853, 1019), (866, 1143), (659, 1141))), ("upper", 0, 20.7, o((447, 1019), (659, 1019), (659, 1139), (447, 1139))),
+              ("upper", 0, 13.96, o((447, 1139), (659, 1139), (659, 1189), (447, 1189))),
               ("ground", 0, 7.39, o((552, 1189), (659, 1189), (659, 1221), (552, 1221))), ("ground", 0, 4.9, o((577, 125), (716, 125), (716, 203), (577, 203)))])
     off = o((195, 1221), (958, 1221), (962, 2008), (200, 2008))
-    f.extend([("ground", 0, 3.6, off), ("top", 3.6, 7.39, off), ("ground", 0, 6.3, o((46, 1471), (196, 1473), (198, 1675), (46, 1675))),
+    f.extend([("ground", 0, 3.6, off), ("upper", 3.6, 7.39, off), ("ground", 0, 6.3, o((46, 1471), (196, 1473), (198, 1675), (46, 1675))),
               ("ground", 0, 9.7, o((117, 1677), (187, 1677), (187, 1749), (117, 1749)))])
     return f
 
@@ -922,8 +922,99 @@ BUILDINGS += [
 # static/js/roofphoto.js
 GONE = {"151556-592549", "151725-592649", "151591-592549", "151606-592550", "151583-592552", "151782-592529", "151840-592588", "151816-592568",
         "151863-592568", "151843-592544", "151886-592546", "151397-592612", "151387-592581", "151445-592533", "151470-592748", "151477-592533",
-        "151473-592461", "151596-592645"}
+        "151473-592461", "151596-592645", "151601-592418", "151570-592412", "151596-592631", "152004-592725", "151942-592748"}
 GONE_NOTE = " בתצלום הלוויין מינואר 2025, שהוא הרקע במפה, המבנה כבר לא עומד, ולכן נראית שם קרקע חשופה. המודל מראה אותו כפי שהיה ב-2023."
+
+
+# Buildings with no plan at all (Guy, 2026-12-26: model them too, the card saying plainly that this is not from a plan and what the sources are).
+# The height is that of a like building which has a plan; `like` is its file, named in the card as the source of the height only; with no
+# such building (like None) the height is from the shadow on the 2023 photo (Guy, 2026-12-26, knowing the error). The width of the dark band beyond
+# a roof edge is height x (.2 east + .56 north) of the wall's outward normal in the south and the east of the kibbutz, about .25 for a north wall
+# in the north west (y > 592850) and .9 west of x = 151330: the photo is made of several frames, each leaning its own way, so a single figure
+# for all of it missed by 0.7 to 0.9 m as a rule. A shadow cut short by a tree or a neighbour gives nothing.
+def no_plan(i, like, area, f, more="", **k):
+    area = area or round(sum(abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:] + r[:1]))) / 2 for q, _, _, r in f if q == "ground"))
+    return {"id": "neg-beeri-" + i, "name": "מבנה, קיבוץ בארי", "file": "", "like": like, "year": None, "area": area, "era": "oct7", "f": f, "more": more, **k}
+
+
+def moved(i, d, turn, skip=0):
+    """The floors of a modelled building, turned about its middle and moved by d; skip: parts left out at its end"""
+    b = next(b for b in BUILDINGS if b["id"] == "neg-beeri-" + i)["f"]
+    b = b[:len(b) - skip]
+    p = [q for f in b for q in f[3]]
+    m = [(min(q[j] for q in p) + max(q[j] for q in p)) / 2 for j in (0, 1)]
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    return [(k, lo, hi, [[m[0] + d[0] + (x - m[0]) * c - (y - m[1]) * s, m[1] + d[1] + (x - m[0]) * s + (y - m[1]) * c] for x, y in r]) for k, lo, hi, r in b]
+
+
+COVERS = "פרגולות, סככות ותוספות צמודות לא מוצגות."
+SAME_ROOF = "הרוחב, צורת הגג והחיפוי דומים לאלה של המבנה הדומה, ומשם נלקחו גובה הרכס ושיפוע הגג, 20%. " + COVERS
+BUILDINGS += [
+    no_plan("151540-592764", "20221117", 415, moved("151541-592796", (2.1, -33.1), -3.7, 1), "הבית נראה זהה לבית הדומה: אותם אגפים, אותו חלק צפוני ואותם פתחים בגג. חלקו הדרומי מוסתר בעצים. פרגולות, מרפסות ומדרגות לא מוצגות.", lift=.17, storeys=2),
+    no_plan("151608-592528", "730059", 135, seen(151608, 592528, -2, [("x", -4.9, 9.4, -4.2, 2, 5.3, 3.05, 4.3, 3.65)], low=-.2), SAME_ROOF, lift=.2),
+    no_plan("151601-592418", "730059", 250, seen(151601, 592418, -2.1, [("x", -8.9, 13.1, -5.5, -2.3, 5.8, 3.65, 4.3, 2.7)], low=-.2), SAME_ROOF, lift=.2),
+    no_plan("151570-592412", "730059", 260, seen(151570, 592412, -1.9, [("x", -5.9, 16.5, -5, -1.6, 6.6, 3.6, 4.3, 2.65)], low=-.2), SAME_ROOF, lift=.2),
+    no_plan("151606-592495", "730059", 145, seen(151606, 592495, -1.9, [("x", -3.6, 8.1, -5.7, .6, 6.7, 3.05, 4.3)], low=-.2), SAME_ROOF, lift=.2),
+    no_plan("151564-592676", "670063", 120, seen(151564, 592676, -.4, [("x", -7.4, 7.2, -4.2, 1.6, 4, 2.6, 3.75, 3.25)], low=-.3),
+            "גג רעפים כמו בבתים הארוכים הישנים, ומשם נלקחו גובה המרזב ושיפוע הגג. חלק מהמבנה מוסתר בעצים והושלם לפי מפת הוועדה. " + COVERS, lift=.3),
+    no_plan("151627-592429", "680107", 140, seen(151627, 592429, -1.4, [("x", -4.9, 9, -4.8, .3, 5.5, 2.95, 3.9)], low=-.7), "גג פח לבן דו-שיפועי כמו באגפים של המבנה הדומה. " + COVERS, lift=.7),
+    no_plan("151818-592926", "20220773", 640, seen(151818, 592926, -20.6, [("f", -10.8, 0, -15.6, 17, 5.81), ("f", 0, 8.8, -15.6, 18, 5.81)]),
+            "הסככה הדומה עומדת כ-40 מ' מכאן. הגג מוצג שטוח, ולוחות סולריים וגגונים לא מוצגים."),
+    no_plan("151818-592809", "20050406", 70, seen(151818, 592809, 5.8, [("f", -4, 5.2, -5, 2.9, 2.55)]), "סככה נמוכה. הסככה הדומה עומדת כ-40 מ' מכאן. הגג מוצג שטוח, ותוספות קטנות סביבה לא מוצגות."),
+]
+
+
+SHADOW = "הגובה חושב מאורך הצל, והטעות יכולה להגיע למטר ויותר. "
+FLAT = "הגג מוצג שטוח. "
+RIDGE = "גובה הרכס לא נמדד: הוא לפי שיפוע של 20%, כמו בגגות אחרים בקיבוץ. "
+TREES = "חלק מהמבנה מוסתר בעצים והושלם לפי מפת הוועדה. "
+
+
+def shade(e, n, turn, parts, more="", i=None):
+    return no_plan(i or f"{e}-{n}", None, None, seen(e, n, turn, parts, low=-.2), SHADOW + more)
+
+
+def box(e, n, turn, x, y, w, d, tilt, h):
+    """A flat box standing askew in the frame e, n, turn: its middle x, y, its sides w, d, its own turn in the photo"""
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    return seen(e + x * c - y * s, n + x * s + y * c, turn + tilt, [("f", -w / 2, w / 2, -d / 2, d / 2, h)], low=-.2)
+
+
+def hipped(m, e, n, turn, r, eave):
+    """A roof sloping 20% on all four sides, in steps, over a flat box"""
+    w, x, a, b = r
+    top = [seen(e, n, turn, [("f", w + q, x - q, a + q, b - q, eave)])[0][3] for q in (1, 2.5, 4, 5.5, 7)]
+    return {**m, "f": m["f"] + [("roof", eave, eave + .2 * q, t) for q, t in zip((1, 2.5, 4, 5.5, 7), top)]}
+
+
+BUILDINGS += [
+    shade(151828, 592618, -31.8, [("f", -6, 8.5, -3, 5.8, 6)], FLAT + TREES),
+    shade(151593, 592492, -2.9, [("x", -1.7, 6.2, -4.7, 1.5, 4.4, 3.05, 3.7)], RIDGE),
+    shade(151613, 592466, -.2, [("x", -16.3, -7, -4.5, 0, 3.2, 3.2, 4), ("x", -7, 4.5, -4.5, 0, 5.2, 3.1, 4.1), ("x", 4.5, 13.5, -4.5, 0, 2.3, 3.2, 3.8)], RIDGE + "חלק נמוך במזרח לא מוצג."),
+    shade(151596, 592631, 1.2, [("f", -2, 5.7, -3.3, 2.9, 2.6)], FLAT + TREES),
+    shade(151563, 592381, -2.4, [("f", -3, 4.7, -7, 6, 2.9)], FLAT + TREES),
+    shade(151565, 592366, -2.2, [("f", -3.4, 2.8, -4.7, -.4, 2.9), ("f", -3.4, 2.9, 2, 6.4, 2.9)], FLAT),
+    shade(151818, 592742, -1, [("x", -8.6, 13.4, -4, .9, 5.4, 3.35, 4.3)], RIDGE),
+    shade(151798, 592892, -18.7, [("f", -5.5, 4.5, -8.5, 8.7, 3.4), ("f", -5.5, 10, 9.5, 13.5, 2.5), ("f", -12, 5, -16.5, -8.5, 3.4)], FLAT + "לחלק הדרומי אין צל שאפשר למדוד, והוא בגובה החלק האמצעי. " + TREES),
+    {**shade(152004, 592725, 10.9, [("f", 0, 1, 0, 1, 2)]), "f": box(152004, 592725, 10.9, -2.05, .4, 3, 3.6, 25.7, 2.5) + box(152004, 592725, 10.9, .1, -2.15, 3.75, 2, 14, 2.3), "area": 18, "more": SHADOW + FLAT.strip()},
+    {**shade(151942, 592748, 25, [("f", 0, 1, 0, 1, 2)]), "f": box(151942, 592748, 25, -2.4, 8.2, 2.55, 7.9, -9.2, 2.7) + box(151942, 592748, 25, 1.7, 2, 8.2, 2.75, -10, 2.7), "area": 43, "more": SHADOW + FLAT.strip()},
+    shade(151894, 592953, -13.7, [("f", -5, 2.3, -2.1, 3, 3.5)], FLAT),
+    shade(151801, 592792, 9.4, [("y", -5, 1, 7.2, -10, 11.4, 4.7, 5.8)], RIDGE + COVERS),
+    shade(151821, 592792, 4.5, [("f", -4.5, -.3, -3.8, 5, 2.6), ("f", 1.7, 7.7, -1.8, 4.8, 2.5)], FLAT + "תוספות קטנות מסביב לא מוצגות."),
+    shade(151742, 593040, 2, [("f", -2.5, 2.1, -1.7, 7.2, 4), ("f", 3, 6.2, -3, 2.2, 2.2)], FLAT + TREES),
+    shade(151554, 592946, -1.4, [("f", -3.7, 8.2, -4.8, 3.7, 4.5)], FLAT),
+    shade(151380, 592362, -1.8, [("f", -4, 7.8, -14.5, -6.1, 2.5)], FLAT + "סככות מצפון למבנה לא מוצגות."),
+    shade(151390, 592271, 0, [("f", -2.8, 6.9, -4, 3.5, 2.4)], FLAT + TREES),
+    shade(151563, 592315, -5.3, [("f", -5.8, -1.5, -5.4, -1.9, 2.2), ("f", -1.5, 2.8, -7, 1.1, 2.4), ("f", 2.8, 5.5, -8, -3.9, 2.2)], FLAT),
+    shade(151393, 592355, .6, [("f", .2, 5.8, -4.3, 5.1, 2.6), ("f", .7, 5.8, 5.1, 8.5, 2.6)], FLAT),
+    shade(151392, 592330, -1.8, [("f", 0, 6, -12.5, 12, 2.75)], FLAT),
+    hipped(shade(151551, 592712, -1.6, [("f", -10, 8, -8, 6.6, 2.4)], RIDGE + "אגפים קטנים בצפון לא מוצגים. " + TREES), 151551, 592712, -1.6, (-10, 8, -8, 6.6), 2.4),
+    shade(151557, 592613, -1.7, [("f", -3, 1.8, -3, 4, 2.4)], FLAT + TREES),
+    shade(151518, 592510, 2.2, [("x", .6, 6.2, -5, .7, 4.8, 2.65, 3.5)], RIDGE + TREES),
+    shade(151326, 592287, -3.4, [("f", -1, 5.7, -3.3, 3.8, 2.6), ("f", -1, 3.3, -7.5, -3.3, 2.5)], FLAT),
+    shade(151327, 592300, 0, [("f", -1.5, 2.3, -.6, 3.7, 2.4), ("f", -1.5, 5.7, -4, -.6, 2.2), ("f", -1.5, 2, -7, -4, 2.2)], FLAT),
+    shade(151353, 592288, 1.6, [("f", -9, 10.5, -2, 5, 2)], FLAT),
+]
 
 
 # Rooms added beside the houses after 2010: request 20100408 has every type at 1:50 and a map of where each was to stand. Here
@@ -1059,7 +1150,12 @@ def main(ground, gis, out):
             a = sum(s[0] * t[1] - t[0] * s[1] for s, t in zip(q, q[1:] + q[:1])) / 2
             q, a = (q[::-1] if a > 0 else q), abs(a)               # the map lights walls of clockwise outlines
             fs.append({"k": k, "b": round(lo, 2), "t": round(hi, 2), "a": round(a, 1), "r": [q]})
-        ms.append({"at": [round(lng, 7), round(lat, 7)], "f": fs, "id": b["id"], "name": b["name"], "tik": b["file"], "url": FILE + b["file"],
+        src = {"tik": b["file"], "url": FILE + b["file"]} if b["file"] else {"tik": "", "url": GIS, "noplan": 1, "vol": {
+            "asof": "לפי צילום אוויר מ-2023",
+            "outline": ["המפה הפתוחה של הוועדה המקומית נגב מערבי, מוזז ומותאם לגג שבתצלום האוויר של המרכז למיפוי ישראל מ-2023", GIS],
+            "heights": [f"גובה של מבנה דומה, לפי תוכנית {b['like']}", FILE + b["like"]] if b["like"]
+            else ["חישוב מאורך הצל בצילום האוויר מ-2023, המרכז למיפוי ישראל", "https://www.govmap.gov.il/"]}}
+        ms.append({"at": [round(lng, 7), round(lat, 7)], "f": fs, "id": b["id"], "name": b["name"], **src,
                    "year": b["year"], "zero": round(g.h(lng, lat) + b.get("lift", 0), 1), "zest": True, "place": "gis", "place_m": 2, "area": [b["area"], None],
                    "floors": b.get("storeys", 1), "below": 0, "era": b["era"], "more": b["more"], **({"tik2": b["tik2"]} if "tik2" in b else {})})
     json.dump({"city": "הנגב המערבי", "archive": "הוועדה המקומית לתכנון ובנייה נגב מערבי", "m": ms}, open(out, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, separators=(",", ":"))

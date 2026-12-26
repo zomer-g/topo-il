@@ -25,13 +25,15 @@ const FIT = {
 // roofs as they were then. All is low, close together and under trees: one fixed shift, checked by eye on all 292 models,
 // lies better than settle(). A photo with no line here (Esri replaced it) is not used until it has been looked at.
 const AREA = {
-  neg: { 20250125: { o: [-.4, 2.4], L: [0, 0] } },
+  neg: { 20250125: { o: [-.4, 2.4], L: [0, 0] }, 20250109: { o: [-1.2, 0], L: [0, 0] } },      // Beeri; Nir Oz
   hof: { 20250125: { o: [-.2, 1.6], L: [0, 0] }, 20250227: { o: [0, .5], L: [0, 0] }, 20250327: { o: [0, .5], L: [0, 0] } },
 };
 // Buildings of 7 October that are not there in the photo (bare ground): their roofs stay plain. Look at every new model
 // (the sheet of roof_fit.py) and add those with no roof.
-const GONE = new Set(["151556-592549", "151725-592649", "151591-592549", "151606-592550", "151583-592552", "151782-592529", "151840-592588", "151816-592568",
-  "151863-592568", "151843-592544", "151886-592546", "151397-592612", "151387-592581", "151445-592533", "151470-592748", "151477-592533", "151473-592461", "151596-592645"].map((k) => "neg-beeri-" + k));
+const GONE = new Set([...["151596-592631", "152004-592725", "151942-592748", "151601-592418", "151570-592412", "151556-592549", "151725-592649", "151591-592549", "151606-592550", "151583-592552", "151782-592529", "151840-592588", "151816-592568",
+  "151863-592568", "151843-592544", "151886-592546", "151397-592612", "151387-592581", "151445-592533", "151470-592748", "151477-592533", "151473-592461", "151596-592645"].map((k) => "neg-beeri-" + k),
+  // Nir Oz: under trees, in shade or not seen, so there is no roof to take from the photo
+  ...["142931-580002", "142844-580150", "142959-579891", "142933-579857", "143053-580219", "143016-580209"].map((k) => "neg-nir-oz-" + k)]);
 const PLAIN = ["basement", "balcony"];              // a basement's top is the yard, a balcony is too small
 const REACH = 4, M_LAT = 110900, R = Math.PI / 180, WORLD = 40075016.686;
 const small = matchMedia("(max-width: 760px), (pointer: coarse)").matches;
