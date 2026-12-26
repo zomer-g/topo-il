@@ -21,6 +21,17 @@ const FIT = {
   20241107: { o: [0, 0], L: [.42, .12] },           // Beer Sheva, a part; low buildings only
   20241224: { o: [0, 0], L: [.46, -.44] },          // Beer Sheva, a part; low buildings only
 };
+// The communities attacked on 7 October (Guy, 2026-12-26: painted too). The photo there is from early 2025, so it shows the
+// roofs as they were then. All is low, close together and under trees: one fixed shift, checked by eye on all 292 models,
+// lies better than settle(). A photo with no line here (Esri replaced it) is not used until it has been looked at.
+const AREA = {
+  neg: { 20250125: { o: [-.4, 2.4], L: [0, 0] } },
+  hof: { 20250125: { o: [-.2, 1.6], L: [0, 0] }, 20250227: { o: [0, .5], L: [0, 0] }, 20250327: { o: [0, .5], L: [0, 0] } },
+};
+// Buildings of 7 October that are not there in the photo (bare ground): their roofs stay plain. Look at every new model
+// (the sheet of roof_fit.py) and add those with no roof.
+const GONE = new Set(["151556-592549", "151725-592649", "151591-592549", "151606-592550", "151583-592552", "151782-592529", "151840-592588", "151816-592568",
+  "151863-592568", "151843-592544", "151886-592546", "151397-592612", "151387-592581", "151445-592533", "151470-592748", "151477-592533", "151473-592461"].map((k) => "neg-beeri-" + k));
 const PLAIN = ["basement", "balcony"];              // a basement's top is the yard, a balcony is too small
 const REACH = 4, M_LAT = 110900, R = Math.PI / 180, WORLD = 40075016.686;
 const small = matchMedia("(max-width: 760px), (pointer: coarse)").matches;
@@ -143,12 +154,13 @@ function next() {
   }
 }
 async function make(md) {
-  const lod = md.phWait, q = await photoAt(md.mid), known = FIT[q.date], fit = known || { o: [0, 0], L: [0, 0] }, top = Math.max(...md.f.filter(paintable).map((f) => f.t), 0);
+  if (GONE.has(md.id)) { md.ph = { no: true, lod: 99 }; return; }
+  const lod = md.phWait, q = await photoAt(md.mid), area = AREA[md.id.slice(0, 3)], known = (area || FIT)[q.date], fit = known || { o: [0, 0], L: [0, 0] }, top = Math.max(...md.f.filter(paintable).map((f) => f.t), 0);
   const no = () => { if (!md.ph) md.ph = { no: true, lod }; };
-  if (!known && top > 9) return no();
+  if (!known && (area || top > 9)) return no();
   const k = await crop(md, fit, Math.min(lod, q.max));
   if (!k) return no();
-  const s = settle(k, md, fit);
+  const s = area ? { d: [0, 0], sure: 9 } : settle(k, md, fit);
   // newer than the photo, perhaps: a building site or the field before it. Shown only when its outline is there.
   if (s.sure < (!known ? 3.5 : +q.date.slice(0, 4) - (parseInt(md.year, 10) || 0) <= 4 ? 2.6 : -9)) return no();
   await new Promise((r) => setTimeout(r));

@@ -14,7 +14,7 @@
 // About a hundred models over all Jerusalem: only those in view are drawn and get their neighbours back, and from
 // afar each is a dot (x-bm-pt).
 // The roofs are painted from the live aerial photo (roofphoto.js), on by default, with a switch (bm=...;p:0 when off). Not in
-// the Western Negev and Hof Ashkelon (the photo there is from after 7 October), not in light and shadow, never in a download.
+// light and shadow, never in a download.
 // Link: bm=on:1 (r:x draws the same floors as fill-extrusion, for the comparison only).
 import { $, geojson, notify } from "./util.js";
 import { touch } from "./state.js";
@@ -344,7 +344,7 @@ function makeLayer() {
         gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[0]);
         [["a_pos", 0], ["a_nrm", 12], ["a_col", 24]].forEach(([n, o]) => { gl.enableVertexAttribArray(at(n)); gl.vertexAttribPointer(at(n), 3, gl.FLOAT, false, 36, o); });
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
-        const ph = paint && painted(md) ? roofs.roof(md, zoom, () => map.triggerRepaint()) : null;
+        const ph = paint ? roofs.roof(md, zoom, () => map.triggerRepaint()) : null;
         gl.drawArrays(gl.TRIANGLES, 0, ph ? md.nr : md.n);
         if (ph) {
           used = true;
@@ -365,7 +365,6 @@ function makeLayer() {
     },
   };
 }
-const painted = (md) => !OCT7.includes(md.city);
 // Esri's credit, while any roof shows its photo: an empty source that carries it (the photo base has it on its own)
 const CREDIT = "x-bm-ph";
 let credited = false;
@@ -576,7 +575,7 @@ const sourceRows = (md) => (md.vol
   ? `${md.tik ? `<tr><td>תוכנית</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">תיק בניין <bdi>${esc(md.tik)}</bdi> ↗</a>, ${esc(md.archive)}</td></tr>` : ""}<tr><td>מצב המבנה</td><td>${esc(md.vol.asof)}</td></tr><tr><td>מקור המתאר</td><td>${link(md.vol.outline)}</td></tr><tr><td>מקור הגבהים</td><td>${link(md.vol.heights)}</td></tr>`
   : `<tr><td>מקור</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">${md.url && !md.city ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${md.city ? esc(md.archive) : md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`);
 const photoRow = (md) => {
-  if (!md.ph || md.ph.no || !painted(md)) return "";
+  if (!md.ph || md.ph.no) return "";
   const d = md.ph.date;
   return `<tr><td>תצלום הגג</td><td>צילום לוויין מ-<bdi>${+d.slice(6)}.${+d.slice(4, 6)}.${d.slice(0, 4)}</bdi>, Esri, Vantor. לא חלק מהמודל ולא בהורדה <button type="button" class="linkbtn" data-ph>${photo ? "הסתרה" : "הצגה"}</button></td></tr>`;
 };
