@@ -40,7 +40,7 @@ dialog{border:0;border-radius:12px;max-width:96vw;padding:10px}dialog img{max-wi
 <header><h1>בקשות למודלים</h1><a href="/?bm=on:1">למפה</a></header>
 <div id="wrap">
   <main>
-    <p class="note">אחרי אישור לוחצים "בניית המודל" ושולחים את תיק הבניין ל-worker, שמוריד את התוכנית מהארכיון. מסמנים מה מותר לשלוח, והוא בונה את המודל. המודל מופיע במפה רק אחרי "הצגה באתר", ואז גם הוא וגם קובץ התוכנית נשמרים בגרסאות לעם, עם קישור להורדה. לא נשלח דוא"ל למבקשים.</p>
+    <p class="note">אחרי אישור לוחצים "בניית המודל" ושולחים את תיק הבניין ל-worker, שמוצא את התוכנית. מסמנים מה מותר לשלוח, והוא בונה את המודל. המודל מופיע במפה רק אחרי "הצגה באתר", ואז גם הוא וגם קובץ התוכנית נשמרים בגרסאות לעם, עם קישור להורדה. לא נשלח דוא"ל למבקשים.</p>
     <div class="bar" id="tabs" role="group" aria-label="סינון לפי מצב"></div>
     <p id="msg" class="err" role="alert" hidden></p>
     <details id="own" class="more" hidden></details>
@@ -55,6 +55,8 @@ const ARCH = {      // each city's archive: its page of one building file, and i
   telaviv: [null, "https://handasa.tel-aviv.gov.il/"],
   haifa: [(t) => "https://haifa.complot.co.il/tikbinyan/#building/" + encodeURIComponent(t), "https://haifa.complot.co.il/tikbinyan/"],
   beersheva: [(t) => "https://br7.complot.co.il/iturbakashot/#building/" + encodeURIComponent(t), "https://br7.complot.co.il/iturbakashot/"],
+  ramatgan: [(t) => "https://handasa.ramat-gan.muni.il/tikbinyan/#building/" + encodeURIComponent(t), "https://handasa.ramat-gan.muni.il/tikbinyan/"],
+  givatayim: [null, "https://handasi.complot.co.il/gtm/building-search.min.htm"],
 };
 const cityOf = (r) => r.city || "jerusalem";
 const TABS = ["new", "approved", "done", "rejected"], day = (t) => new Date(t * 1000).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -95,8 +97,8 @@ function card(r) {
     const s = el("select", { ariaLabel: "המודל במפה" }, el("option", { value: "", textContent: "בחרו מודל" }), ...D.models.map((m) => el("option", { value: m.id, textContent: m.name })));
     ask(s, btn("שמירה", "p", () => set(r, "done", "", s.value)));
   }));
-  if (r.st === "approved" && cityOf(r) !== "jerusalem") a.append(el("p", { className: "m", textContent: "המודל נבנה בתהליך של העיר. מורידים את הרשימה למעלה, וכשהמודל עולה בוחרים אותו ב\"המודל במפה\"." }));
-  if (r.st === "approved" && cityOf(r) === "jerusalem") acts.append(btn("בניית המודל", "p", async () => {
+  if (r.st === "approved" && cityOf(r) !== "jerusalem") a.append(el("p", { className: "m", textContent: "בעיר הזו ה-worker קורא תוכניות שכבר הורדו לתיקייה שלו. אם אין שם תוכנית, הוא יגיד זאת. אם המודל נבנה בסשן של העיר, בוחרים אותו ב\"המודל במפה\"." }));
+  if (r.st === "approved") acts.append(btn("בניית המודל", "p", async () => {
     show(r);
     more.hidden = false; more.textContent = "טוען...";
     try { (await import("/static/js/modelbuild.js")).open(more, r, { el, btn, call, frame: (src) => { $("map").replaceChildren(el("iframe", { title: "הטיוטה במפה", src })); return $("map").firstChild; }, reload: load0 }); } catch { more.textContent = "הכלי לא נטען. נסו שוב."; }

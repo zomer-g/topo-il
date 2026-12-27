@@ -29,7 +29,7 @@ export function init(m, opts) {
 }
 
 /** The city we model that the point is in, or undefined. The boundaries (GovMap 125) are read on the first click near one of them; the server checks the same file. */
-const NEAR = [[35.12, 31.7, 35.27, 31.89], [34.73, 32.02, 34.86, 32.15], [34.94, 32.75, 35.08, 32.85], [34.73, 31.19, 34.86, 31.33]];     // Jerusalem, Tel Aviv, Haifa, Beer Sheva
+const NEAR = [[35.12, 31.7, 35.27, 31.89], [34.73, 32.02, 34.86, 32.15], [34.94, 32.75, 35.08, 32.85], [34.73, 31.19, 34.86, 31.33], [34.79, 32.03, 34.86, 32.11]];     // Jerusalem, Tel Aviv, Haifa, Beer Sheva, Ramat Gan with Givatayim
 let cities = null, here = null;
 async function cityAt(p) {
   if (!NEAR.some(([w, s, e, n]) => p.lng > w && p.lng < e && p.lat > s && p.lat < n)) return;
@@ -138,7 +138,7 @@ async function mine(box) {
   box.hidden = false;
   box.textContent = "רגע...";
   const r = await call(API);
-  if (r.code === 401) { box.innerHTML = '<p class="fine">הבקשות מוצגות אחרי כניסה. לוחצים על בניין בירושלים, בתל אביב-יפו, בחיפה או בבאר שבע, ואז על "בקשת מודל תלת-ממדי".</p>'; return; }
+  if (r.code === 401) { box.innerHTML = '<p class="fine">הבקשות מוצגות אחרי כניסה. לוחצים על בניין בירושלים, בתל אביב-יפו, בחיפה, בבאר שבע, ברמת גן או בגבעתיים, ואז על "בקשת מודל תלת-ממדי".</p>'; return; }
   if (r.error) { box.innerHTML = `<p class="mr-err" role="alert">${esc(r.error)}</p>`; return; }
   if (!r.items.length) { box.innerHTML = `<p class="fine">אין כאן בקשות.${r.email ? "" : " רואים רק בקשות שנשלחו מהדפדפן הזה."}</p>`; return; }
   box.innerHTML = `<b>הבקשות שלי</b><ul class="mr-list">${r.items.map((i) => `<li data-id="${esc(i.id)}"><div><b>${esc(i.addr || "בניין בלי כתובת")}</b> <span class="mr-st mr-${esc(i.st)}">${esc(i.status)}</span></div>

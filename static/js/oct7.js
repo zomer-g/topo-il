@@ -159,7 +159,7 @@ function toggle(set, v, all) {
   if (set.has(v)) set.delete(v); else set.add(v);
 }
 
-export async function activate() {
+export async function activate({ restoring, camera } = {}) {
   active = true;
   $("o7-status").textContent = "טוען...";
   try { await load(); } catch (e) { $("o7-status").textContent = "לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר."; return; }
@@ -177,6 +177,7 @@ export async function activate() {
     map.once("idle", done); setTimeout(done, 15000);
   }
   layerVis();
+  if (wantPerson == null && !camera) fitEnvelope(restoring || still ? 0 : 1200);
   if (wantPerson != null) { const id = wantPerson; wantPerson = null; const p = data.p.find((x) => x.i === id); if (p && !inTour(p) && tab === "s") setTab("t"); pickPerson(id, true); }
   if (wantPlay) { wantPlay = false; play(); }
 }
@@ -559,6 +560,12 @@ function fitTo(pts, maxZoom = 13, duration = 900) {
   if (e - w < 0.005 && n - s < 0.005) map.easeTo({ center: [(w + e) / 2, (s + n) / 2], zoom: Math.min(maxZoom, 14), padding: padding(), duration });
   else map.fitBounds([[w, s], [e, n]], { padding: padding(), maxZoom, duration });
 }
+// entering the tool shows every community of the Gaza envelope, from above (Guy, 2026-12-26);
+// the box is the war profile's start view in index.html
+function fitEnvelope(duration) {
+  const [w, s, e, n] = window.TOPO_PROFILE_START.war.box;
+  map.fitBounds([[w, s], [e, n]], { padding: padding(), pitch: 0, bearing: 0, duration });
+}
 // all: the whole range of the timeline, not only up to the date shown
 function fitVisible(duration, all) {
   if (!data) return;
@@ -897,7 +904,7 @@ export async function setState(o, ctx = {}) {
   redraw();
   if (o.id != null) pickPerson(+o.id, !ctx.camera);
   else if (tab === "s" && ti >= 0 && !ctx.camera) goStop(ti);
-  else if (!ctx.camera) fitVisible(0);
+  else if (!ctx.camera) { if (tab === "s") fitEnvelope(0); else fitVisible(0); }
   // a shared link opens paused, at its stop or date ("המשך הסיור" picks it up)
 }
 

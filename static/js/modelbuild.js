@@ -80,8 +80,8 @@ export async function open(box, r, ui) {
       return;
     }
     if (j.st === "mark") { marks(j, act, end); return; }
-    const tik = el("input", { value: j.tik || r.tik || "", placeholder: "2016/0223.00", dir: "ltr", ariaLabel: "מספר תיק הבניין", style: "font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:150px" });
-    far.replaceChildren(...(j.err ? [el("p", { className: "err", textContent: j.err })] : []), p("ה-worker מוריד את התוכנית מתיק הבניין שבארכיון העירייה. אחר כך מסמנים כאן מה מותר לשלוח למודל השפה, והוא שומר את התוכנית בגרסאות לעם ובונה את המודל."),
+    const tik = el("input", { value: j.tik || r.tik || "", placeholder: (r.city || "jerusalem") === "jerusalem" ? "2016/0223.00" : "", dir: "ltr", ariaLabel: "מספר תיק הבניין", style: "font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:150px" });
+    far.replaceChildren(...(j.err ? [el("p", { className: "err", textContent: j.err })] : []), p("ה-worker לוקח את התוכנית של תיק הבניין מארכיון העירייה, או מהתיקייה שלו אם כבר הורדה. אחר כך מסמנים כאן מה מותר לשלוח למודל השפה, והוא שומר את התוכנית בגרסאות לעם ובונה את המודל."),
       el("div", { className: "bar" }, el("label", {}, "תיק בניין ", tik), btn("שליחה ל-worker", "p", async (e) => {
         e.target.disabled = true;
         say.textContent = "קורא את מתאר הבניין והקרקע...";
@@ -230,7 +230,7 @@ export async function open(box, r, ui) {
     let last = Promise.resolve();
     const sendAdj = () => (last = last.then(async () => { const a = await call(`/api/admin/models/${r.id}/adjust`, A); if (a && f.contentWindow) f.contentWindow.postMessage({ bmDraft: a.model }, location.origin); return !!a; }));
     const row = (name, k, less, more, d) => [el("span", { textContent: name }), btn(less, "", () => put(k, -d)), btn(more, "", () => put(k, d)), (val[k] = el("bdi", { textContent: A[k] }))];
-    const tik = el("input", { value: s.tik || "", placeholder: "2016/0223.00", dir: "ltr", ariaLabel: "מספר תיק הבניין", style: "font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:150px" });
+    const tik = el("input", { value: s.tik || "", placeholder: (r.city || "jerusalem") === "jerusalem" ? "2016/0223.00" : "", dir: "ltr", ariaLabel: "מספר תיק הבניין", style: "font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:9px;width:150px" });
     const notes = [s.iou === null ? "הבניין לא נמצא במפת הרקע, ולכן צריך למקם את המודל ידנית." : s.iou < .7 ? "המודל לא מתאים היטב למתאר הבניין במפה. כדאי להזיז או לסובב." : "", s.twice ? "אי אפשר לדעת מהצורה לאיזה כיוון הבניין פונה. אם הכיוון הפוך, מסובבים ב-90 או 180 מעלות." : "", ...(s.notes || [])].filter(Boolean);
     out.replaceChildren(el("h3", { textContent: "הטיוטה במפה" }), ...notes.map((n) => el("p", { className: "m", textContent: n })),
       ...(s.problems || []).length ? [el("details", {}, el("summary", { textContent: "מה מודל השפה לא הצליח לקרוא" }), ...s.problems.map((n) => el("p", { className: "m", textContent: n })))] : [],

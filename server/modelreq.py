@@ -143,7 +143,7 @@ def dist(a, b):
 
 DATA = os.path.join(BASE, "static", "data", "building-models.json")
 _file = (None, [])
-CITIES = {"telaviv": "tlv-", "haifa": "hfa-", "beersheva": "b7-", "negev": "neg-", "hof-ashkelon": "hof-"}      # building-models-<city>.json, each written by its own session
+CITIES = {"telaviv": "tlv-", "haifa": "hfa-", "beersheva": "b7-", "ramatgan": "rg-", "givatayim": "gv-", "negev": "neg-", "hof-ashkelon": "hof-"}      # building-models-<city>.json, each written by its own session
 
 
 def models():
@@ -218,6 +218,10 @@ def cities(_c=[]):
 
 def city_of(r):
     return r.get("city") or "jerusalem"          # requests from before the other cities carry none
+
+
+def city_name(r):
+    return next((c["name"] for c in cities() if c["id"] == city_of(r)), "")
 
 
 def in_city(at):
@@ -387,7 +391,7 @@ def everything():
     sync()
     with _lock:
         return {"items": sorted(_items.values(), key=lambda r: -r["t"]), "kinds": KINDS, "status": STATUS, "cities": {c["id"]: c["name"] for c in cities()},
-                "models": [{"id": m["id"], "name": m["name"], **({"own": 1} if m["id"].startswith("r-") else {})} for m in models()], "keep_days": KEEP_DAYS}
+                "models": [{"id": m["id"], "name": m["name"], **({"own": 1} if re.match(r"(?:[a-z0-9-]+-)?r-[0-9a-f]{16}$", m["id"]) else {})} for m in models()], "keep_days": KEEP_DAYS}
 
 
 def decide(i, d):

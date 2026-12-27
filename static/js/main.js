@@ -597,6 +597,7 @@ function settleCenter(ev) {
     up.setElevation(e);
     map._applyUpdatedTransform(up);
     map._update();
+    map.fire("move");
     return;
   }
   // The ray hit (read from the GPU) and the DEM lookup above can differ by a few metres
@@ -609,9 +610,13 @@ function settleCenter(ev) {
   // tiles while the camera was still under the terrain, none, and stayed empty until the first move
   map._applyUpdatedTransform(tr);
   map._update();
+  map.fire("move");   // the markers follow
 }
 map.on("moveend", settleCenter);
 map.on("idle", settleCenter);
+// Markers are placed on "move" only. The ground under a link's point often arrives after the last one, and the pin stayed
+// tens of metres off until the map was first touched: once more when all is drawn.
+map.once("idle", () => map.fire("move"));
 compass.init(map);
 $("btn-locate").onclick = () => geo.trigger();
 // tilting by hand turns 3D on, so there is no "flat map at an angle" state to get lost in
@@ -718,7 +723,8 @@ export function setMode(m) {
   if (m !== "explore" && !restoring) recentAdd(m);   // a shared link's tool is not one the viewer picked
   showPane("mode");
   if (m === "explore" && ptMarker && ptLL) ptMarker.addTo(map);
-  modules[m] && modules[m].activate && modules[m].activate();
+  // camera: the link being opened carries its own view, which a tool must not move
+  modules[m] && modules[m].activate && modules[m].activate({ restoring, camera: restoring && startHash });
 }
 // ---------- panes: one panel slot (docs/ux-research.md §4.3) ----------
 // The side panel (the bottom sheet on phones) shows one pane at a time: "mode" (the active

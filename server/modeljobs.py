@@ -3,7 +3,7 @@ keeps the permit plans and the finished models (Guy, 2026-12-25). The worker is 
 calls this site. Contract: docs/building-models-api.md in OVER's repo.
 
 Two steps, with Guy between them:
-  read   the worker downloads the drawing of the building file and sends back small pictures of its sheets, too coarse to read
+  read   the worker finds the drawing of the building file (in the archive, or among files put in its folder) and sends back small pictures of its sheets, too coarse to read
   model  Guy marked on them what may go to the language model (no form, names or signatures); the worker stores the plan
          file in OVER, cuts those parts only, asks the model and sends its numbers
 
@@ -20,7 +20,6 @@ from server.modelgen import _num
 from server.modelreq import Refused, Unavailable
 
 API = os.environ.get("OVER_API", "https://www.over.org.il/api").rstrip("/")
-CITY = "jerusalem"
 STEPS = {"read": "קורא את השרטוט מהארכיון", "model": "בונה את המודל"}
 SHOWN = ("st", "step", "tik", "err", "note", "doc", "seen")
 _taking = threading.Lock()         # one look at a time turns an answer into a draft
@@ -67,7 +66,13 @@ def call(method, path, body=None):
         raise Unavailable()
 
 
-def tik(v):
+def tik(v, city="jerusalem"):
+    """The building file's number as the city's archive writes it."""
+    if city != "jerusalem":
+        v, c = str(v or "").strip(), next(c for c in modelreq.cities() if c["id"] == city)
+        if not modelreq.tik_ok(c, v):
+            raise Refused(f"מספר תיק בניין ב{c['name']} נראה כך: {c['eg']}.")
+        return v
     m = re.fullmatch(r"(\d{4})/(\d{1,5})(?:\.(\d{1,2}))?", str(v or "").strip(), re.ASCII)
     if not m:
         raise Refused("צריך את מספר תיק הבניין, למשל 2016/0223.00.")
@@ -120,10 +125,12 @@ def _approved(rid):
 def ask(rid, d):
     """Guy sends the building to the worker. Its outline on the base map and the ground under it wait beside the job."""
     _approved(rid)
-    modelgen.here(modelreq.one(rid))
+    city = modelreq.city_of(modelreq.one(rid))
+    if city != "jerusalem" and city not in modelgen.PAGES:
+        raise Refused("ה-worker עוד לא בונה מודלים בעיר הזו. המודל נבנה בסשן שלה.")
     d = d if isinstance(d, dict) else {}
-    t, foot, ground = tik(d.get("tik")), modelgen.outline(d.get("foot")), _num(d.get("ground"), -450, 1300)
-    call("PUT", "/building-jobs/" + rid, {"city": CITY, "tik": t, "context": {"foot": foot, "ground": ground}})
+    t, foot, ground = tik(d.get("tik"), city), modelgen.outline(d.get("foot")), _num(d.get("ground"), -450, 1300)
+    call("PUT", "/building-jobs/" + rid, {"city": city, "tik": t, "context": {"foot": foot, "ground": ground}})
     return view(rid)
 
 
@@ -151,14 +158,14 @@ def drop(rid):
             pass
 
 
-def publish(m, plans):
+def publish(m, plans, city):
     """The model, with its plan files, into OVER."""
-    call("PUT", "/building-models/" + m["id"], {"city": CITY, "model": m, "plans": [{"plan_id": p} for p in plans]})
+    call("PUT", "/building-models/" + m["id"], {"city": city, "model": m, "plans": [{"plan_id": p} for p in plans]})
 
 
-def unpublish(mid):
+def unpublish(mid, city):
     try:
-        call("DELETE", f"/building-models/{mid}?city={CITY}")
+        call("DELETE", f"/building-models/{mid}?city={city}")
     except Refused as e:
         if e.code != 404:
             raise

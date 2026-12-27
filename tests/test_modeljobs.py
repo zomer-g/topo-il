@@ -92,6 +92,32 @@ class Jobs(Base):
         mg.unpublish(i)
         self.assertEqual((self.over.models, mg.published(0)), ({}, []))
 
+    def test_another_city(self):
+        """Named, numbered and linked as its own city's: the map draws it as such, and OVER takes it only by its prefix."""
+        for at, city, tik, start, page in (([34.9896, 32.7940], "haifa", "20070423", "hfa-r-", "https://haifa.complot.co.il/tikbinyan/#building/20070423"),
+                                           ([34.7805, 32.0800], "telaviv", "0008-016", "tlv-r-", "https://handasa.tel-aviv.gov.il/Pages/")):
+            self.id = mr.create("p" + city, "1", req(at=at, tik=""))[0]["id"]
+            mr.decide(self.id, {"st": "approved"})
+            self.refused(400, mj.ask, self.id, {"tik": "2016/x", "foot": FOOT, "ground": 40})
+            mj.ask(self.id, {"tik": tik, "foot": FOOT, "ground": 40})
+            self.assertEqual((self.over.job["city"], self.over.job["tik"]), (city, tik))
+            self.over.job.update(st="mark"); mj.mark(self.id, MARKS)
+            self.over.job.update(st="answer", answer=answer(absolute_zero_m=41), crops=[{"name": "p1", "m": [25, 25]}], usd=.07, plans=["P1"])
+            mj.view(self.id)
+            i = mg.publish(self.id, {"tik": tik})["id"]
+            self.assertTrue(i.startswith(start))
+            self.assertEqual(self.over.models[i]["city"], city)
+            m = next(x for x in mr.models() if x["id"] == i)
+            self.assertTrue(m["url"].startswith(page) and m["city"] and m["archive"] and m["year"] is None, m)
+            self.assertEqual(next(x for x in mr.everything()["models"] if x["id"] == i).get("own"), 1)
+            mg.unpublish(i)
+            self.assertIn(f"?city={city}", self.over.sent[-1][1])
+
+    def test_a_city_the_worker_does_not_know(self):
+        self.id = mr.create("pg", "1", req(at=[34.7988, 32.0802], tik=""))[0]["id"]
+        mr.decide(self.id, {"st": "approved"})
+        self.assertIn("עוד לא", str(self.refused(400, mj.ask, self.id, {"tik": "8032", "foot": FOOT, "ground": 30})))
+
     def test_nothing_is_shown_without_its_plan(self):
         self.answered(plans=())
         mj.view(self.id)

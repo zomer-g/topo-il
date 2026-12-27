@@ -268,6 +268,8 @@ export const PROFILES = {
     // the October 7 database (unofficial, shown with its owners' approval): tool and layer
     // the IDF debriefs by community (official), a tool of its own, never beside the database
     tools: ["oct7", "idf"],
+    // a ready view pressed while looking elsewhere goes to the Gaza envelope (index.html has the box)
+    area: window.TOPO_PROFILE_START?.war.box,
     layers: [["ly-o7", "מאגר 7 באוקטובר"], ["ly-bm", "מודלים לפי תוכניות היתר"]],
     sets: [
       { name: "המאגר על צילום אוויר", q: "b=sat&o7l=on:1&bm=on:1", title: "המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, על צילום אוויר, עם מודלים של מבנים. מקור לא רשמי: oct7database.com, באישור המאגר" },
@@ -569,7 +571,7 @@ function applyStart(q) {
   for (const [k, v] of new URLSearchParams(q)) u.searchParams.set(k, v);
   // a city's view pressed while looking elsewhere goes to the city
   const { area, home } = PROFILES[cur] || {}, at = /[#&]map=[\d.]+\/(-?[\d.]+)\/(-?[\d.]+)/.exec(u.hash);
-  if (area && !(at && +at[2] > area[0] && +at[2] < area[2] && +at[1] > area[1] && +at[1] < area[3])) u.hash = "map=" + home;
+  if (area && !(at && +at[2] > area[0] && +at[2] < area[2] && +at[1] > area[1] && +at[1] < area[3])) u.hash = "map=" + (home || window.TOPO_BOX_VIEW(area));
   location.replace(u.toString());
 }
 

@@ -1,10 +1,10 @@
 // The building models as files: where each came from, and all of them (or one city's) in one GeoJSON file, written
 // in the browser from the whole set. Used by the layer's settings on the map (bldmodels.js) and by the guide (help.html).
 export const HOME = "ירושלים";
-const SLUG = { tlv: "tel-aviv", hfa: "haifa", b7: "beer-sheva", neg: "western-negev", hof: "hof-ashkelon",
-  "neg-beeri": "beeri", "neg-nir-oz": "nir-oz", "hof-netiv-haasara": "netiv-haasara" };
+const SLUG = { tlv: "tel-aviv", hfa: "haifa", b7: "beer-sheva", rg: "ramat-gan", gv: "givatayim", neg: "western-negev", hof: "hof-ashkelon",
+  "neg-beeri": "beeri", "neg-nir-oz": "nir-oz", "neg-kfar-aza": "kfar-aza", "hof-netiv-haasara": "netiv-haasara", "hof-zikim": "zikim" };
 // The settlements inside a planning committee's area, by the start of the model's id: the lists show them, not the committee
-const TOWNS = { "neg-beeri": "בארי", "neg-nir-oz": "ניר עוז", "hof-netiv-haasara": "נתיב העשרה" };
+const TOWNS = { "neg-beeri": "בארי", "neg-nir-oz": "ניר עוז", "neg-kfar-aza": "כפר עזה", "hof-netiv-haasara": "נתיב העשרה", "hof-zikim": "זיקים" };
 const townKey = (md) => Object.keys(TOWNS).find((k) => md.id.startsWith(k + "-"));
 /** Where a model stands, as the lists name it: a city or a settlement. */
 export const townOf = (md) => TOWNS[townKey(md)] || md.city || HOME;

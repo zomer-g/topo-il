@@ -6,6 +6,9 @@
 // apart on a slope, and it takes no negative base, so no basements.
 // The place of 0.00 follows the terrain's exaggeration, the building's own height does not (as the
 // ordinary buildings). The lowest walls go down to the lowest ground under them.
+// A model with `cut` stands in a slope that was dug away for it, while the ground model still has the hill there, and the
+// exaggeration makes it higher yet: it would be buried. It is drawn higher, so that the highest ground under it comes no
+// higher than its level `cut` (the drawing's metres). Only drawn so: its card, downloads, shadows and views keep `zero`.
 // The map reads the models a few at a time (all of them as one file: bldall.js): at first only a name, a
 // point and a radius of each (entry), and the geometry is taken from the list for the models near the middle of the view (want), or near a
 // viewshed (volumes). A model without .f has not been read yet: it is a dot, and its building stays as on the base map.
@@ -71,6 +74,15 @@ function calmTick() {
 function inView() {
   const b = map.getBounds(), [w, s, e, n] = [b.getWest() - .003, b.getSouth() - .003, b.getEast() + .003, b.getNorth() + .003];
   return new Set((models || []).filter((m) => m.f && !away(m) && m.mid[0] > w && m.mid[0] < e && m.mid[1] > s && m.mid[1] < n));
+}
+/** The highest ground under a model with `cut`, at the corners of all its floors; kept as long as groundUnder's. */
+function groundOver(md) {
+  if (md.hv === groundV && md.hk === groundK && md.hf === md.f && md.ha === md.at) return md.high0;
+  const z = map.terrain.tileManager.maxzoom;
+  let high = -Infinity;
+  for (const f of md.main) for (const p of f.r[0]) { const [lng, lat] = toLL(md, p), e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(lng, lat), z); if (e != null) high = Math.max(high, e); }
+  md.hv = groundV; md.hk = groundK; md.hf = md.f; md.ha = md.at;
+  return (md.high0 = high);
 }
 const toLL = (md, [x, y]) => [md.at[0] + x / (111320 * Math.cos((md.at[1] * Math.PI) / 180)), md.at[1] + y / M_LAT];
 
@@ -250,10 +262,8 @@ function joined([out, ...holes]) {
   let v = turn(out) > 0 ? out.slice() : out.slice().reverse();
   const left = holes.filter((h) => h.length > 2).map((h) => (turn(h) < 0 ? h : h.slice().reverse()));
   while (left.length) {
-    const all = [v, ...left], C = [];
-    left.forEach((h, k) => v.forEach((p, i) => h.forEach((q, j) => C.push([Math.hypot(p[0] - q[0], p[1] - q[1]), k, i, j]))));
-    C.sort((a, b) => a[0] - b[0]);
-    const clear = ([, k, i, j]) => {
+    const all = [v, ...left];
+    const clear = ([k, i, j]) => {
       const p = v[i], q = left[k][j], o = v[(i + v.length - 1) % v.length], n = v[(i + 1) % v.length];
       // a point used by an earlier cut stands twice in v: the cut goes from the copy whose inner side faces the hole
       const l = cross(o, p, q) > 0, m = cross(p, n, q) > 0;
@@ -262,14 +272,33 @@ function joined([out, ...holes]) {
         return a === p || b === p || a === q || b === q || cross(p, q, a) * cross(p, q, b) > 0 || cross(a, b, p) * cross(a, b, q) > 0;
       }));
     };
-    const [, k, i, j] = C.find(clear) || C[0], h = left.splice(k, 1)[0];
+    // Nearly always the nearest pair is clear, so a few are looked up one at a time: sorting them all froze the page for
+    // seconds on a tower's top slab (170 corners, 70 openings). Only when those fail is everything sorted.
+    let cut = null, first = null, d0 = -1, n0 = -1;
+    for (let tries = 0; tries < 4 && !cut; tries++) {
+      let best = null, bd = Infinity, bn = -1, n = 0;
+      for (let k = 0; k < left.length; k++) for (let i = 0; i < v.length; i++) for (let j = 0; j < left[k].length; j++, n++) {
+        const x = v[i][0] - left[k][j][0], y = v[i][1] - left[k][j][1], d = x * x + y * y;
+        if (d < bd && (d > d0 || (d === d0 && n > n0))) { bd = d; bn = n; best = [k, i, j]; }
+      }
+      if (!best) break;
+      first ??= best; d0 = bd; n0 = bn;
+      if (clear(best)) cut = best;
+    }
+    if (!cut) {
+      const C = [];
+      left.forEach((h, k) => v.forEach((p, i) => h.forEach((q, j) => C.push([k, i, j, (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2]))));
+      cut = C.sort((a, b) => a[3] - b[3]).find(clear) || first;
+    }
+    const [k, i, j] = cut, h = left.splice(k, 1)[0];
     v = [...v.slice(0, i + 1), ...h.slice(j), ...h.slice(0, j + 1), ...v.slice(i)];
   }
   return v;
 }
 /** Triangles T (the roofs that may take a photo last, from vertex nr on) and edges E. */
 function mesh(md, floor) {
-  const T = [], E = [], top = [];
+  const T = [], E = [], top = [], cuts = new Map();      // a tower repeats one outline on many floors: cut once
+  const tri = (r) => { const key = JSON.stringify(r); let t = cuts.get(key); if (!t) cuts.set(key, t = ears(joined(r))); return t; };
   for (const f of md.f) {
     const c = COL[f.k] || COL.upper, b = f.k !== "balcony" && f.b === md.base ? Math.min(f.b, floor) : f.b;
     for (const r of f.r) r.forEach((p, i) => {
@@ -278,7 +307,7 @@ function mesh(md, floor) {
       E.push(p[0], p[1], f.t + .03, q[0], q[1], f.t + .03);
       E.push(p[0], p[1], b, p[0], p[1], f.t);
     });
-    for (const t of ears(joined(f.r))) for (const p of t) (roofs.paintable(f) ? top : T).push(p[0], p[1], f.t, 0, 0, 1, ...c);
+    for (const t of tri(f.r)) for (const p of t) (roofs.paintable(f) ? top : T).push(p[0], p[1], f.t, 0, 0, 1, ...c);
   }
   const nr = T.length / 9;
   for (const v of top) T.push(v);
@@ -324,10 +353,11 @@ function makeLayer() {
         // the lowest ground under the outline, in the drawing's levels; read again when it changes (tiles arrive)
         const low = map.terrain ? groundUnder(md) : Infinity;
         // with 3D off the ground is flat at 0: the building stands with its ground floor on it
-        const zero = map.terrain ? md.zero * k : -Math.min(...md.main.filter((f) => f.k !== "basement").map((f) => f.b));
+        let zero = map.terrain ? md.zero * k : -Math.min(...md.main.filter((f) => f.k !== "basement").map((f) => f.b));
         // the terrain's tile is not here yet (the ground reads exactly 0): a model now would hang high over it on endless walls;
         // the 80 m alone missed buildings that stand lower than that above the sea
         if (map.terrain && (!Number.isFinite(low) || low < zero + (md.low - 80) * k || (low === 0 && zero + md.low * k > 8))) { md.M = null; continue; }
+        if (map.terrain && md.cut != null) zero = Math.max(zero, groundOver(md) - md.cut);
         const floor = Number.isFinite(low) ? Math.floor((low - zero - .5) * 2) / 2 : md.low;
         if (!md.buf || md.floor !== floor) {
           const { T, E, nr } = mesh(md, floor);
@@ -575,7 +605,7 @@ const sourceRows = (md) => noPlan(md) ? "" : (md.vol
   ? `${md.tik ? `<tr><td>תוכנית</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">תיק בניין <bdi>${esc(md.tik)}</bdi> ↗</a>, ${esc(md.archive)}</td></tr>` : ""}<tr><td>מצב המבנה</td><td>${esc(md.vol.asof)}</td></tr><tr><td>מקור המתאר</td><td>${link(md.vol.outline)}</td></tr><tr><td>מקור הגבהים</td><td>${link(md.vol.heights)}</td></tr>`
   : `<tr><td>מקור</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">${md.url && !md.city ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${md.city ? esc(md.archive) : md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`);
 const noPlanBox = (md) => `<div class="bm-noplan" role="note"><b>המודל הזה אינו לפי תוכנית בנייה</b>
-    <p>לא נמצאה תוכנית למבנה בארכיון הציבורי. <b>הגובה משוער.</b></p>
+    <p>לא נמצאה בארכיון הציבורי תוכנית שמתאימה למבנה. <b>הגובה משוער.</b></p>
     <p><b>המקורות בפועל:</b></p>
     <ul><li><b>מתאר:</b> ${link(md.vol.outline)}</li><li><b>גובה:</b> ${link(md.vol.heights)}</li><li><b>מצב המבנה:</b> ${esc(md.vol.asof)}</li></ul></div>`;
 const photoRow = (md) => {

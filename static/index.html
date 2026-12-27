@@ -44,8 +44,16 @@
     law: { q: "b=streets&pl=on:tabu-verdicts", v: ["12/31.78/35.2/0/30", "12/32.07/34.8/0/30"] },
     welfare: { q: "b=streets&wf=on:1", v: ["11/32.07/34.8/0/0", "11/32.8/35.02/0/0", "11.5/31.78/35.2/0/0"] },
     env: { q: "b=streets&aq=on:1", v: ["10/32.75/35.1/0/0", "9.5/32.0/34.85/0/0", "10/31.8/34.75/0/0"] },
-    war: { q: "b=terrain&o7l=on:1&bm=on:1", v: ["10.6/31.38/34.48/0/40", "9.6/32.6/35.3/0/35"] },
+    // box: the view holds all of it on any screen (the communities of the Gaza envelope; Guy, 2026-12-26)
+    war: { q: "b=terrain&o7l=on:1&bm=on:1", box: [34.24, 31.12, 34.66, 31.63] },
     jlm: { q: "b=streets&bm=on:1", v: ["15.6/31.7768/35.2035/-20/55", "15.6/31.7725/35.2145/20/55"] }
+  };
+  // the "#map=" view, seen from above, that shows a whole box beside the nav bar
+  window.TOPO_BOX_VIEW = function (b) {
+    var my = function (d) { return Math.log(Math.tan(Math.PI / 4 + d * Math.PI / 360)) * 180 / Math.PI; };
+    var phone = matchMedia("(max-width: 760px)").matches, w = innerWidth - (phone ? 40 : 220), h = innerHeight - (phone ? 190 : 80);
+    var z = Math.log2(Math.min(w / (b[2] - b[0]), h / (my(b[3]) - my(b[1]))) * 360 / 512);
+    return z.toFixed(2) + "/" + ((b[1] + b[3]) / 2).toFixed(4) + "/" + ((b[0] + b[2]) / 2).toFixed(4) + "/0/0";
   };
   var prof = "", u = new URLSearchParams(location.search), p = u.get("p");
   try { prof = localStorage.getItem("topo-profile") || ""; } catch (e) {}
@@ -56,13 +64,14 @@
     window.TOPO_PROFILE_LINK = { p: prof, prev: prev };
     u.delete("p");
     var qs = u.toString();
-    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+    var at = location.hash.length < 4 && qs && !u.get("m") && P[prof] && P[prof].box ? "#map=" + window.TOPO_BOX_VIEW(P[prof].box) : location.hash;
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + at);
   }
   // a clean link (no query, no #map= camera) opens on one of a few chosen views, a
   // different one than last time; main.js then reads it as the start camera
   if (location.search.length > 1 || location.hash.length > 3) return;
   var V = ["13.31/32.81583/34.98351/171.1/68", "12.82/31.77925/35.21516/-35.3/65", "12.43/32.56637/35.13001/167.1/64"], q = "";
-  if (P[prof]) { V = P[prof].v; q = P[prof].q; }
+  if (P[prof]) { V = P[prof].box ? [window.TOPO_BOX_VIEW(P[prof].box)] : P[prof].v; q = P[prof].q; }
   var last = -1, i;
   try { var s = localStorage.getItem("topo-start-view"); if (s !== null) last = +s; } catch (e) {}
   do { i = Math.floor(Math.random() * V.length); } while (V.length > 1 && i === last);
@@ -310,7 +319,7 @@
       <div class="bm-go" id="bm-go"></div>
       <label class="chk" title="הגגות נצבעים לפי תצלום האוויר. התצלום לא נכנס לקובצי ההורדה"><input type="checkbox" id="bm-photo" checked> תצלום אוויר על הגגות</label>
       <div class="bm-all"><label for="bm-all-city">הורדת מודלים:</label> <select id="bm-all-city"></select> <button type="button" class="btn ghost" id="bm-all" title="כל הקומות של הבניינים שנבחרו, עם הגבהים והמקור, בקובץ GeoJSON אחד לתוכנות מיפוי">הורדה (GeoJSON)</button></div>
-      <p class="fine">המקור כתוב בכרטיס של כל בניין. רוצים בניין נוסף בירושלים, בתל אביב-יפו, בחיפה או בבאר שבע? לחצו עליו במפה, ואז על "בקשת מודל תלת-ממדי".</p>
+      <p class="fine">המקור כתוב בכרטיס של כל בניין. רוצים בניין נוסף בירושלים, בתל אביב-יפו, בחיפה, בבאר שבע, ברמת גן או בגבעתיים? לחצו עליו במפה, ואז על "בקשת מודל תלת-ממדי".</p>
       <button type="button" class="btn ghost" id="mr-mine-btn">הבקשות שלי</button>
       <div id="mr-mine" class="mr-box" hidden></div>
     </div>

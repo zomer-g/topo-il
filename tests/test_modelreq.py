@@ -106,16 +106,16 @@ class Rules(Base):
 
     def test_cities(self):
         from server import modelgen, modeljobs
-        for at, city, good, bad in (([34.7805, 32.0800], "telaviv", "0008-016", "2016/x"), ([34.9896, 32.7940], "haifa", "991360", "99"), ([34.7913, 31.2518], "beersheva", "1010030", "abc")):
+        for at, city, good, bad in (([34.7805, 32.0800], "telaviv", "0008-016", "2016/x"), ([34.9896, 32.7940], "haifa", "991360", "99"), ([34.7913, 31.2518], "beersheva", "1010030", "abc"), ([34.8035, 32.0840], "ramatgan", "25011001", "7a"), ([34.7988, 32.0802], "givatayim", "8032", "7a")):
             self.assertIn(mr.in_city(at)["name"], str(self.refused(400, mr.create, "a@x.com", "1", {"at": at, "kind": "flats", "tik": bad})))
             with mock.patch.object(mr, "modelled", return_value=None):
                 r, _ = mr.create("a@x.com", "1", {"at": at, "kind": "flats", "tik": good})
             self.assertEqual((mr.one(r["id"])["city"], mr.one(r["id"])["tik"]), (city, good))
-            mr.decide(r["id"], {"st": "approved"})                      # modelled by the city's own process, not here
+            mr.decide(r["id"], {"st": "approved"})                      # without the worker, whose plan files are kept, only Jerusalem
             with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "x"}):
                 self.assertIn("ירושלים", str(self.refused(400, modelgen.start, r["id"], {})))
-            self.assertIn("ירושלים", str(self.refused(400, modeljobs.ask, r["id"], {"tik": good})))
-        for at in ([34.8110, 32.0840], [35.0380, 32.7670], [34.60, 31.80], [float("nan"), 32]):      # Ramat Gan, Nesher, nowhere
+            self.assertIn("ירושלים", str(self.refused(400, modelgen.here, mr.one(r["id"]))))
+        for at in ([34.8340, 32.0880], [35.0380, 32.7670], [34.60, 31.80], [float("nan"), 32]):      # Bnei Brak, Nesher, nowhere
             self.assertIsNone(mr.in_city(at))
         self.assertEqual(mr.city_of({}), "jerusalem")
 

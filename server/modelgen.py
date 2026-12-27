@@ -15,7 +15,7 @@ building-models/<model id>.json (on the map, nothing personal). Locally under MO
 Once OVER_MODELS_KEY is set, buildings are made only through the worker and OVER (server/modeljobs.py): every published
 model must have its plan file in OVER, and the PDF opened in the browser here is never stored.
 """
-import base64, json, math, os, re, threading, time, urllib.error, urllib.request
+import base64, json, math, os, re, threading, time, urllib.error, urllib.parse, urllib.request
 
 import numpy as np
 
@@ -125,7 +125,7 @@ def unpublish(mid):
     if not any(m["id"] == mid for m in published(0)):
         raise Refused("המודל לא נמצא.", 404)
     if modeljobs.on():
-        modeljobs.unpublish(mid)
+        modeljobs.unpublish(mid, city_of_id(mid))
     with _lock:
         _del(DONE + mid + ".json")
         _pub.pop(mid, None)
@@ -526,6 +526,26 @@ def fit(fl, foot):
 
 
 # ---- a draft ----
+#: outside Jerusalem a model says its city and archive, and carries the address of the file's page
+PAGES = {"telaviv": ("תל אביב-יפו", "הארכיון ההנדסי של עיריית תל אביב-יפו", "https://handasa.tel-aviv.gov.il/Pages/SearchResultsAnonPageNew.aspx?block={parcel}&folderId="),
+         "haifa": ("חיפה", "ארכיון ההנדסה של עיריית חיפה", "https://haifa.complot.co.il/tikbinyan/#building/"),
+         "beersheva": ("באר שבע", "הארכיון ההנדסי של עיריית באר שבע", "https://br7.complot.co.il/iturbakashot/#building/"),
+         "ramatgan": ("רמת גן", "הארכיון ההנדסי של עיריית רמת גן", "https://handasa.ramat-gan.muni.il/tikbinyan/#building/")}
+
+
+def city_of_id(mid):
+    """The city of a model that was made here, by its id."""
+    return next((c for c, p in modelreq.CITIES.items() if mid.startswith(p + "r-")), "jerusalem")
+
+
+def _where(w):
+    c = w.get("city") or "jerusalem"
+    if c == "jerusalem":
+        return {"id": "r-" + w["id"], "year": int(w["tik"][:4]) if w["tik"] else None}
+    name, archive, page = PAGES[c]
+    return {"id": f"{modelreq.CITIES[c]}r-{w['id']}", "year": None, "city": name, "archive": archive, "url": page.replace("{parcel}", w.get("parcel") or "") + urllib.parse.quote(w["tik"] or "", safe="")}
+
+
 def model(w):
     """The draft as the map draws it, with Guy's corrections."""
     c, p, a = centroid(main_ring(w["f"])["r"]), w["put"], w["adj"]
@@ -533,8 +553,8 @@ def model(w):
     place = lambda r: [[round(u, 2), round(v, 2)] for u, v in turn(shift(r, -c[0], -c[1]), deg)]
     lat, lng = w["at"][1] + y / M_LAT, w["at"][0] + x / (111320 * math.cos(math.radians(w["at"][1])))
     main = [f for f in w["f"] if f["k"] != "balcony"]
-    return {"at": [round(lng, 7), round(lat, 7)], "f": [dict(f, r=[place(f["r"])]) for f in w["f"]], "id": "r-" + w["id"], "name": w["name"], "tik": w["tik"],
-            "year": int(w["tik"][:4]) if w["tik"] else None, "zero": round(w["zero"] + a["dz"], 2), **({"zest": 1} if w["zest"] else {}), "place": "osm" if w["iou"] is not None else "hand",
+    return {"at": [round(lng, 7), round(lat, 7)], "f": [dict(f, r=[place(f["r"])]) for f in w["f"]], **_where(w), "name": w["name"], "tik": w["tik"],
+            "zero": round(w["zero"] + a["dz"], 2), **({"zest": 1} if w["zest"] else {}), "place": "osm" if w["iou"] is not None else "hand",
             "area": [main_ring(w["f"])["a"], None], "floors": len({f["b"] for f in main if f["k"] in ("ground", "upper")}) or 1,
             **({"below": 1} if any(f["k"] == "basement" for f in main) else {}), "tw": w["tw"]}
 
@@ -568,7 +588,7 @@ def outline(foot):
 def fresh(r):
     """A draft that has nothing in it yet."""
     street = re.sub(r"\s+\d+\S*$", "", r["addr"]) if r["kind"] == "house" else r["addr"]        # a private home carries no house number
-    return {"id": r["id"], "st": "running", "t": round(time.time()), "at": r["at"], "tik": r["tik"], "name": f"{modelreq.KINDS[r['kind']] if r['kind'] != 'other' else 'בניין'}, {street or 'ירושלים'}"}
+    return {"id": r["id"], "st": "running", "t": round(time.time()), "at": r["at"], "city": modelreq.city_of(r), "parcel": f"{r['g']}_{r['h']}" if r.get("g") and r.get("h") else "", "tik": r["tik"], "name": f"{modelreq.KINDS[r['kind']] if r['kind'] != 'other' else 'בניין'}, {street or modelreq.city_name(r)}"}
 
 
 def lay(w, d, size, foot, ground):
@@ -600,7 +620,7 @@ def accept(rid, d, size, foot, ground, usd, tik, plans):
 
 
 def here(r):
-    """Only Jerusalem's archive is read here. The other cities' models come from their own modelling sessions."""
+    """Without the worker only Jerusalem's buildings are made here: the plan file is kept only through it."""
     if modelreq.city_of(r) != "jerusalem":
         raise Refused("כאן בונים רק בניינים בירושלים. בערים האחרות המודל נבנה בתהליך של העיר, ואז בוחרים אותו ב\"המודל במפה\".")
 
@@ -685,10 +705,11 @@ def adjust(rid, d):
 def publish(rid, d):
     """The draft goes on the map. Every model shows its source, so the file's number is a must."""
     tik = str((d if isinstance(d, dict) else {}).get("tik") or "").strip()
-    if not re.fullmatch(r"\d{4}/\d{1,5}(\.\d{1,2})?", tik, re.ASCII):
-        raise Refused("כדי להציג את המודל צריך את מספר תיק הבניין, למשל 2016/0223.00. הוא מופיע בכרטיס כמקור.")
+    if not tik:
+        raise Refused("כדי להציג את המודל צריך את מספר תיק הבניין. הוא מופיע בכרטיס כמקור.")
     from server import modeljobs
-    tik = modeljobs.tik(tik)
+    city = modelreq.city_of(modelreq.one(rid))
+    tik = modeljobs.tik(tik, city)
     with _lock:
         w = _get(WORK + rid + ".json")
         if not w or w["st"] != "ready":
@@ -702,7 +723,7 @@ def publish(rid, d):
         w["tik"] = tik
         m = model(w)
         if modeljobs.on():                            # first there, with its plan; when that fails nothing is shown here
-            modeljobs.publish(m, w["plans"])
+            modeljobs.publish(m, w["plans"], city)
         _put(DONE + m["id"] + ".json", m)
         _pub[m["id"]] = m
         _put(WORK + rid + ".json", w)
