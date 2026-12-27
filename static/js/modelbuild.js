@@ -1,4 +1,4 @@
-// Guy's screen (/admin/models): from the building file's PDF to a model on the map (server/modelgen.py).
+// Guy's screen (/admin): from the building file's PDF to a model on the map (server/modelgen.py).
 // The PDF is opened here, in the browser, and never leaves it. Only the frames drawn on it are sent, as the
 // pictures shown under it, with whatever was blacked out burned in. The answer is laid on the building's outline
 // from the base map, shown as a draft in the real map (a frame), and moved by hand when it does not fit.

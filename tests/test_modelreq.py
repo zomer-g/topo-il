@@ -82,12 +82,12 @@ class Rules(Base):
 
     def test_bad_input(self):
         for d in ({}, None, req(kind="castle"), req(tik="12"), req(tik="2016/1/../x"), req(note="x" * 301), req(note="054-123 4567"),
-                  req(note="a@b.co"), {"at": ["nan", 31.7], "kind": "flats"}, {"at": [34.65, 31.80], "kind": "flats"}, {"at": 5, "kind": "flats"}):
+                  req(note="a@b.co"), {"at": ["nan", 31.7], "kind": "flats"}, {"at": [34.30, 32.20], "kind": "flats"}, {"at": 5, "kind": "flats"}):
             self.refused(400, mr.create, "a@x.com", "1", d)
         self.assertEqual([f for f in os.listdir(self.dir) if f != "gen"], [])
 
-    def test_outside_the_city(self):
-        for at in ([35.1650, 31.8000], [35.2190, 31.7390], [35.2050, 31.7050]):       # Mevaseret, Ramat Rachel (a hole in the city), Bethlehem
+    def test_outside_the_country(self):
+        for at in ([35.2050, 31.7050], [35.26, 32.22], [34.45, 31.50], [34.30, 32.20], [35.93, 31.95], [float("nan"), 32]):       # Bethlehem, Nablus, Gaza, the sea, Amman
             self.refused(400, mr.create, "a@x.com", "1", {"at": at, "kind": "flats"})
 
     def test_no_parcel(self):
@@ -118,6 +118,55 @@ class Rules(Base):
         for at in ([34.8340, 32.0880], [35.0380, 32.7670], [34.60, 31.80], [float("nan"), 32]):      # Bnei Brak, Nesher, nowhere
             self.assertIsNone(mr.in_city(at))
         self.assertEqual(mr.city_of({}), "jerusalem")
+
+    def test_everywhere_else(self):
+        """Any place in the country: the request says where, and nothing takes it for a city we know."""
+        from server import modelgen, modeljobs
+        for at, auth, town, plan, system in (
+                ([34.8560, 32.3290], "נתניה", "", "נתניה", "bartech"), ([34.4914, 31.4249], "אשכול", "בארי", "נגב מערבי", "bartech"),
+                ([35.2190, 31.7390], "מטה יהודה", "רמת רחל", "מטה יהודה", "bartech"), ([35.1650, 31.8000], "מבשרת ציון", "", "הראל", "bartech"),
+                ([34.7913, 31.8940], "רחובות", "", "רחובות", "complot"), ([35.1800, 32.1050], "אריאל", "", "אריאל", "complot"),
+                ([34.9300, 30.9900], "ירוחם", "", "ירוחם", "unknown"), ([35.5900, 32.8000], "", "אזור הכנרת", "", "unknown")):
+            r, _ = mr.create("a@x.com", "1", {"at": at, "kind": "flats", "tik": "12/34"}, free=True)
+            k = mr.one(r["id"])
+            self.assertEqual((k["city"], k["auth"], k["town"], k["plan"]), ("other", auth, town, plan))
+            self.assertEqual(r["place"], town or auth)
+            self.assertEqual(next(x for x in mr.everything()["items"] if x["id"] == r["id"])["arch"]["system"], system)
+            mr.decide(r["id"], {"st": "approved"})
+            for fn, a in ((modelgen.here, (k,)), (modeljobs.ask, (r["id"], {})), (modeljobs.tik, ("12/34", "other")), (modelgen._where, ({"id": "x", "city": "other", "tik": "1"},))):
+                self.refused(400, fn, *a)
+        self.refused(400, mr.create, "a@x.com", "1", {"at": [34.8560, 32.3290], "kind": "flats", "tik": "אב12"})
+
+    def test_older_requests(self):
+        """Kept as they were: without a city is Jerusalem, and the place comes from the point."""
+        old = {"id": "a" * 16, "t": int(time.time()), "email": "a@x.com", "at": AT, "kind": "flats", "tik": "2016/0223", "note": "", "addr": "", "g": None, "h": None, "st": "new", "also": []}
+        with open(os.path.join(self.dir, old["id"] + ".json"), "w", encoding="utf-8") as f:
+            js.dump(old, f)
+        i = mr.everything()["items"][0]
+        self.assertEqual((mr.city_of(i), i["auth"], i["arch"]["system"], mr.mine("a@x.com")[0]["place"]), ("jerusalem", "ירושלים", "own", "ירושלים"))
+        self.assertNotIn("auth", mr.one(old["id"]))
+
+    def test_cells(self):
+        """The browser's rough cells never hide the button where the server would take the request."""
+        from server import country
+        with open(os.path.join(mr.BASE, "static", "data", "country-cells.json"), encoding="utf-8") as f:
+            c = js.load(f)
+        has = lambda x, y: any(a <= x < a + n for r in [c["rows"][y - c["y0"]]] for a, n in zip(r[::2], r[1::2]))
+        towns = country._geo()[2]
+        self.assertGreater(len(towns), 1200)
+        for n, x, y, _ in towns:
+            self.assertTrue(has(x // 1000, y // 1000), n)
+
+    def test_archives(self):
+        """Every authority has a committee in the table, and every row is whole."""
+        from server import country
+        rows = country._archives()
+        for name, kind, plan in country._geo()[0]:
+            self.assertTrue(not kind or plan in rows, name)
+        for n, r in rows.items():
+            self.assertIn(r["system"], country.SYSTEMS, n)
+            self.assertTrue(r["system"] == "unknown" or r["how"] in ("seen", "assumed"), n)
+            self.assertTrue(r.get("url", "https://").startswith("https://") and (r.get("how") != "seen" or r.get("url")), n)
 
     @mock.patch.object(mr, "modelled", MODELLED)                 # the real one
     def test_already_modelled(self):
@@ -196,9 +245,10 @@ class Api(Base):
         c = self.c
         for m, u in (("GET", "/api/models/requests"), ("POST", "/api/models/requests"), ("GET", "/api/admin/models"), ("POST", "/api/admin/models/x"), ("POST", "/api/admin/models/x/delete"), ("POST", "/api/models/requests/x/cancel")):
             self.assertEqual(c.request(m, u, **({"json": {}} if m == "POST" else {})).status_code, 401, u)
-        self.assertIn("/xhost-auth/login", c.get("/admin/models").headers["location"])
+        self.assertEqual(c.get("/admin/models").headers["location"], "/admin#models")
+        self.assertIn("/xhost-auth/login", c.get("/admin").headers["location"])
         self.who = "a@x.com"
-        self.assertEqual(c.get("/admin/models").status_code, 403)
+        self.assertEqual(c.get("/admin").status_code, 403)
         for m, u in (("GET", "/api/admin/models"), ("POST", "/api/admin/models/x"), ("POST", "/api/admin/models/x/delete")):
             self.assertEqual(c.request(m, u, **({"json": {}} if m == "POST" else {})).status_code, 403, u)
         self.assertEqual(c.post("/api/models/requests", json=req(), headers={"Origin": "https://evil.example"}).status_code, 403)
@@ -211,7 +261,7 @@ class Api(Base):
         self.assertEqual(r.status_code, 200, r.text)
         i = r.json()["item"]["id"]
         self.who = "boss@example.com"
-        self.assertEqual(c.get("/admin/models").status_code, 200)
+        self.assertEqual(c.get("/admin").status_code, 200)
         self.assertEqual(c.get("/api/admin/models").json()["items"][0]["email"], "a@x.com")
         self.assertEqual(c.post("/api/admin/models/" + i, json={"st": "rejected", "msg": "לא עכשיו"}).status_code, 200)
         self.who = "a@x.com"
@@ -242,7 +292,7 @@ class Api(Base):
         k = r.headers["set-cookie"]
         self.assertIn("httponly", k.lower())
         i, me = r.json()["item"]["id"], {"Cookie": k.split(";")[0]}
-        self.assertNotIn(k.split(";")[0].split("=")[1], open(os.path.join(self.dir, i + ".json")).read())
+        self.assertNotIn(k.split(";")[0].split("=")[1], open(os.path.join(self.dir, i + ".json"), encoding="utf-8").read())
         self.assertEqual(len(c.get("/api/models/requests", headers=me).json()["items"]), 1)
         self.assertEqual(c.get("/api/models/requests", headers={"Cookie": "omap_mr=" + "x" * 32}).json()["items"], [])
         for h in ({}, {"Cookie": "omap_mr=" + "x" * 32}, {"Cookie": "omap_mr=short"}):

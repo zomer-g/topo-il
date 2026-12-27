@@ -1,4 +1,4 @@
-"""Guy's screen (/admin/models) and the modelling worker: the queue between them is in OVER (over.org.il), which also
+"""Guy's screen (/admin) and the modelling worker: the queue between them is in OVER (over.org.il), which also
 keeps the permit plans and the finished models (Guy, 2026-12-25). The worker is omap_models.py in GOVSCRAPER and never
 calls this site. Contract: docs/building-models-api.md in OVER's repo.
 
@@ -69,7 +69,9 @@ def call(method, path, body=None):
 def tik(v, city="jerusalem"):
     """The building file's number as the city's archive writes it."""
     if city != "jerusalem":
-        v, c = str(v or "").strip(), next(c for c in modelreq.cities() if c["id"] == city)
+        v, c = str(v or "").strip(), next((c for c in modelreq.cities() if c["id"] == city), None)
+        if not c:
+            raise Refused("ה-worker עוד לא בונה מודלים במקום הזה.")
         if not modelreq.tik_ok(c, v):
             raise Refused(f"מספר תיק בניין ב{c['name']} נראה כך: {c['eg']}.")
         return v
@@ -127,7 +129,7 @@ def ask(rid, d):
     _approved(rid)
     city = modelreq.city_of(modelreq.one(rid))
     if city != "jerusalem" and city not in modelgen.PAGES:
-        raise Refused("ה-worker עוד לא בונה מודלים בעיר הזו. המודל נבנה בסשן שלה.")
+        raise Refused("ה-worker עוד לא בונה מודלים במקום הזה. המודל נבנה בסשן מידול, ואז בוחרים אותו ב\"המודל במפה\".")
     d = d if isinstance(d, dict) else {}
     t, foot, ground = tik(d.get("tik"), city), modelgen.outline(d.get("foot")), _num(d.get("ground"), -450, 1300)
     call("PUT", "/building-jobs/" + rid, {"city": city, "tik": t, "context": {"foot": foot, "ground": ground}})

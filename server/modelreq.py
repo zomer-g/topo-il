@@ -1,4 +1,4 @@
-"""Requests by visitors to model a building, in a city we model, from its permit drawings, and Guy's handling of them.
+"""Requests by visitors to model a building, anywhere in the country, from its permit drawings, and Guy's handling of them.
 
 A request is one JSON object in storage, model-requests/<id>.json (locally a folder, MODELREQ_DIR), so two
 processes during a deploy never overwrite each other's list. A write that fails raises Unavailable: nobody is
@@ -15,6 +15,7 @@ Personal data: that identity, of who asked and of who joined, the building's pla
 """
 import hashlib, json, math, os, re, secrets, tempfile, threading, time, urllib.request
 from collections import deque
+from server import country
 
 PREFIX = "model-requests/"
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -209,19 +210,30 @@ def modelled(at):
 
 
 def cities(_c=[]):
-    """The cities whose permit archives we model from, with their boundaries. One file with the page's button."""
+    """The cities whose permit archives the worker and the admin page know, with their boundaries. One file with the page's
+    form. Everywhere else a request has the city OTHER, and server/country.py says where it is."""
     if not _c:
         with open(os.path.join(BASE, "static", "data", "model-cities.json"), encoding="utf-8") as f:
             _c.extend(json.load(f)["cities"])
     return _c
 
 
+#: a request from outside those cities: its authority, settlement and planning committee are in `auth`, `town`, `plan`
+OTHER = {"id": "other", "name": "", "eg": "1234"}
+
+
 def city_of(r):
     return r.get("city") or "jerusalem"          # requests from before the other cities carry none
 
 
+def where(r):
+    """{auth, town, plan} of a request. One from before 2026-12-27 has none written: they come from its point."""
+    return {k: r[k] for k in ("auth", "town", "plan")} if "auth" in r else {k: v for k, v in (country.at(r["at"]) or {"auth": "", "town": "", "plan": ""}).items() if k != "akind"}
+
+
 def city_name(r):
-    return next((c["name"] for c in cities() if c["id"] == city_of(r)), "")
+    w = where(r)
+    return next((c["name"] for c in cities() if c["id"] == city_of(r)), "") or w["town"] or w["auth"]
 
 
 def in_city(at):
@@ -286,7 +298,7 @@ def _mine(r, email):
 def public(r, email):
     """What the person who asked sees: never anyone else's address or text."""
     own = r["email"] == email
-    return {"id": r["id"], "t": r["t"], "at": r["at"], "addr": r["addr"], "g": r["g"], "h": r["h"], "st": r["st"], "status": STATUS[r["st"]],
+    return {"id": r["id"], "t": r["t"], "at": r["at"], "addr": r["addr"], "place": city_name(r), "g": r["g"], "h": r["h"], "st": r["st"], "status": STATUS[r["st"]],
             "own": own, "n": 1 + len(r["also"]), "msg": r.get("msg", ""), "model": r.get("model"),
             **({"kind": KINDS[r["kind"]], "tik": r["tik"], "note": r["note"]} if own else {})}
 
@@ -302,28 +314,28 @@ def _at(v):
         lng, lat = (round(float(x), 6) for x in v)
     except (TypeError, ValueError):
         raise Refused("חסר מיקום של בניין.")
-    city = in_city([lng, lat])          # nan is in no city
-    if not city:
-        names = [c["name"] for c in cities()]
-        raise Refused(f"כרגע אפשר לבקש מודל רק לבניינים בערים האלה: {', '.join(names)}.")
-    return [lng, lat], city
+    w, city = country.at([lng, lat]), in_city([lng, lat])          # nan is in neither
+    if not w and not city:
+        raise Refused("המקום הזה מחוץ לשטח הרשויות המקומיות בישראל, ואין לנו ארכיון של תוכניות היתר בשבילו.")
+    w = w or {"auth": city["name"], "town": "", "plan": ""}
+    return [lng, lat], city or OTHER, {k: w[k] for k in ("auth", "town", "plan")}
 
 
 def tik_ok(city, tik):
-    """A building file number as the city's archive writes it: 2016/0223 in Jerusalem, digits elsewhere."""
-    return bool(re.fullmatch(r"\d{4}/\d{1,5}(\.\d{1,2})?" if city["id"] == "jerusalem" else r"\d[\d/-]{2,14}", tik, re.ASCII))
+    """A building file number as the city's archive writes it: 2016/0223 in Jerusalem, digits elsewhere (small archives have short ones)."""
+    return bool(re.fullmatch(r"\d{4}/\d{1,5}(\.\d{1,2})?" if city["id"] == "jerusalem" else r"\d[\d/-]{0,14}" if city["id"] == "other" else r"\d[\d/-]{2,14}", tik, re.ASCII))
 
 
 def create(email, ip, d, free=False):
     """A new request, or joining an open one for the same building. (public form, joined?) `free`: a signed-in admin, no quotas."""
     if not isinstance(d, dict):
         raise Refused("בקשה לא תקינה.")
-    at, city = _at(d.get("at"))
+    at, city, w = _at(d.get("at"))
     kind, tik, note = d.get("kind"), str(d.get("tik") or "").strip(), re.sub(r"\s+", " ", str(d.get("note") or "")).strip()
     if kind not in KINDS:
         raise Refused("בחרו סוג בניין.")
     if tik and not tik_ok(city, tik):
-        raise Refused(f"מספר תיק בניין ב{city['name']} נראה כך: {city['eg']}.")
+        raise Refused(f"מספר תיק בניין ב{city['name']} נראה כך: {city['eg']}." if city["name"] else "במספר תיק בניין כותבים רק ספרות, קו נטוי או מקף. אם אתם לא בטוחים, השאירו ריק.")
     if len(note) > NOTE_MAX:
         raise Refused(f"ההערה ארוכה מדי (עד {NOTE_MAX} תווים).")
     if "@" in note or len(re.sub(r"[\s\-().+]", "", " ".join(re.findall(r"[\d][\d\s\-().+]{7,}\d", note)))) >= 9:
@@ -352,7 +364,7 @@ def create(email, ip, d, free=False):
             raise Refused("יש כרגע יותר מדי בקשות שממתינות. נסו שוב בעוד כמה ימים.", 429)
         if not free:
             _rate("new:" + ip, IP_DAY, DAY)          # a cookie is easy to drop, so new requests are counted by address too
-        r = {"id": secrets.token_hex(8), "t": int(now), "email": email, "at": at, "city": city["id"], "kind": kind, "tik": tik, "note": note,
+        r = {"id": secrets.token_hex(8), "t": int(now), "email": email, "at": at, "city": city["id"], **w, "kind": kind, "tik": tik, "note": note,
              "addr": p["addr"], "g": p["g"], "h": p["h"], "st": "new", "also": []}
         _put(r)
         return public(r, email), False
@@ -390,7 +402,8 @@ def exists(i):
 def everything():
     sync()
     with _lock:
-        return {"items": sorted(_items.values(), key=lambda r: -r["t"]), "kinds": KINDS, "status": STATUS, "cities": {c["id"]: c["name"] for c in cities()},
+        items = [dict(r, **w, arch=country.archive(w["plan"])) for r in sorted(_items.values(), key=lambda r: -r["t"]) for w in [where(r)]]
+        return {"items": items, "kinds": KINDS, "status": STATUS, "cities": {c["id"]: c["name"] for c in cities()},
                 "models": [{"id": m["id"], "name": m["name"], **({"own": 1} if re.match(r"(?:[a-z0-9-]+-)?r-[0-9a-f]{16}$", m["id"]) else {})} for m in models()], "keep_days": KEEP_DAYS}
 
 

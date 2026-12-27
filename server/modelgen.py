@@ -1,4 +1,4 @@
-"""From the cut-outs of a permit drawing to a building model on the map, for Guy's screen (/admin/models).
+"""From the cut-outs of a permit drawing to a building model on the map, for Guy's screen (/admin).
 
 The browser opens the PDF (static/js/modelbuild.js); only the frames Guy marks come here, as JPEG, and they are not
 kept. The language model answers with numbers (outlines, levels), never with geometry files; the floors are built here in plain
@@ -542,6 +542,8 @@ def _where(w):
     c = w.get("city") or "jerusalem"
     if c == "jerusalem":
         return {"id": "r-" + w["id"], "year": int(w["tik"][:4]) if w["tik"] else None}
+    if c not in PAGES:
+        raise Refused("מהמקום הזה עוד לא בונים כאן מודלים.")
     name, archive, page = PAGES[c]
     return {"id": f"{modelreq.CITIES[c]}r-{w['id']}", "year": None, "city": name, "archive": archive, "url": page.replace("{parcel}", w.get("parcel") or "") + urllib.parse.quote(w["tik"] or "", safe="")}
 
@@ -622,7 +624,7 @@ def accept(rid, d, size, foot, ground, usd, tik, plans):
 def here(r):
     """Without the worker only Jerusalem's buildings are made here: the plan file is kept only through it."""
     if modelreq.city_of(r) != "jerusalem":
-        raise Refused("כאן בונים רק בניינים בירושלים. בערים האחרות המודל נבנה בתהליך של העיר, ואז בוחרים אותו ב\"המודל במפה\".")
+        raise Refused("כאן בונים רק בניינים בירושלים. בשאר הארץ המודל נבנה בסשן מידול, ואז בוחרים אותו ב\"המודל במפה\".")
 
 
 def start(rid, d):

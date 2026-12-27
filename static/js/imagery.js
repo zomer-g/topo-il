@@ -45,4 +45,11 @@ async function load(params, abort) {
 /** The bytes of one tile as the map would show it (roofphoto.js). */
 export const tile = (z, y, x) => load({ url: `esri-img://${z}/${y}/${x}` }, new AbortController()).then((r) => r.data);
 
+/** One tile of an older photo, from Esri's Wayback archive (wallphoto.js); rel is the release's number. */
+export async function oldTile(rel, z, y, x) {
+  const r = await fetch(`https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/default028mm/MapServer/tile/${rel}/${z}/${y}/${x}`);
+  if (!r.ok) throw new Error(`imagery ${r.status}`);
+  return r.arrayBuffer();
+}
+
 export function init() { maplibregl.addProtocol("esri-img", load); }

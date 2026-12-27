@@ -1,5 +1,6 @@
 // topo-il viewer: map setup, base maps and layers, modes, search.
 import { $, fmt, aspectName, toast, toastOk, toastErr, call, latestOnly, notify } from "./util.js";
+import * as coords from "./coords.js";
 import * as ride from "./ride.js";
 import * as sight from "./sight.js";
 import * as dominance from "./dominance.js";
@@ -628,7 +629,7 @@ const readHover = latestOnly(async () => {
   if (!hoverLL) return;
   const { lng, lat } = hoverLL;
   const [e] = await call("elevations", { points: [[lng, lat]] });
-  $("readout").textContent = (Number.isNaN(e) || e == null ? "אין נתוני גובה" : "גובה " + fmt.m(e)) + "  ·  " + fmt.coord(lng, lat);
+  $("readout").textContent = (Number.isNaN(e) || e == null ? "אין נתוני גובה" : "גובה " + fmt.m(e)) + "  ·  \u2066" + fmt.coord(lng, lat) + "\u2069";
 });
 map.on("mousemove", (e) => { hoverLL = e.lngLat; readHover(); });
 map.getCanvas().addEventListener("mouseleave", () => ($("readout").textContent = ""));
@@ -671,6 +672,18 @@ async function explorePoint(ll, { fly = false } = {}) {
 $("pt-coord").onclick = () => {
   navigator.clipboard.writeText($("pt-coord").textContent).then(() => toastOk("הנ\"צ הועתק")).catch(() => toastErr("ההעתקה נכשלה"));
 };
+// latitude and longitude, UTM or ITM: one choice for every place that shows a point, kept in
+// this browser and not in the link. An embed keeps the plain default.
+if (EMBED) $("coord-fmt").remove();
+else {
+  for (const [id, name] of Object.entries(coords.FORMATS)) $("coord-fmt").add(new Option(name, id, false, id === coords.format()));
+  $("coord-fmt").onchange = (e) => coords.setFormat(e.target.value);
+  document.addEventListener("topo:coord-fmt", () => {
+    if (ptLL) $("pt-coord").textContent = fmt.coord(ptLL.lng, ptLL.lat);
+    camUpdate();
+    ride.refreshPoints();
+  });
+}
 $("pt-clear").onclick = () => {
   ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
   if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";

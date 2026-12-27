@@ -80,7 +80,7 @@ function layersOf(key) {
   if (LAYER_IDS[key]) return LAYER_IDS[key];
   // an OVER layer: "ov:<slot>", the row's data-slot (its colour may be a legend expression)
   const m = /^ov:(\d+)$/.exec(key);
-  return m ? ["fill", "line", "pt"].map((t) => `x-ov${m[1]}-${t}`) : [];
+  return m ? ["fill", "line", "pt", "nm"].map((t) => `x-ov${m[1]}-${t}`) : [];
 }
 function applyOp(key) {
   const f = op.get(key) ?? 1;

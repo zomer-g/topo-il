@@ -23,7 +23,8 @@ import { $, geojson, notify } from "./util.js";
 import { touch } from "./state.js";
 import { decodePolygons } from "./mvt.js";
 import * as roofs from "./roofphoto.js";
-import { HOME, citiesOf, fillCities, hand, noPlan, source, sourceText, townOf, wire } from "./bldall.js";
+import * as wall from "./wallphoto.js";
+import { HOME, citiesOf, fillCities, fromPlan, hand, noPlan, source, sourceText, townOf, wire } from "./bldall.js";
 
 const COL = { basement: [.6, .6, .63], ground: [.86, .74, .6], upper: [.93, .85, .74], roof_room: [.82, .7, .66], balcony: [.6, .74, .8] };
 const M_LAT = 110900;
@@ -295,27 +296,35 @@ function joined([out, ...holes]) {
   }
   return v;
 }
-/** Triangles T (the roofs that may take a photo last, from vertex nr on) and edges E. */
+/** Triangles T: the plain ones, the walls painted from each photo of md.wall (runs: [first, count] of each), the roofs that may
+ *  take a photo last, from vertex nr on. S: the place whose picture each corner takes. Edges E. */
 function mesh(md, floor) {
-  const T = [], E = [], top = [], cuts = new Map();      // a tower repeats one outline on many floors: cut once
+  const T = [], E = [], top = [], S = [], paint = (md.wall || []).map(() => ({ T: [], S: [] })), src = md.wall && wall.plan(md), cuts = new Map();      // a tower repeats one outline on many floors: cut once
   const tri = (r) => { const key = JSON.stringify(r); let t = cuts.get(key); if (!t) cuts.set(key, t = ears(joined(r))); return t; };
   for (const f of md.f) {
     const c = COL[f.k] || COL.upper, b = f.k !== "balcony" && f.b === md.base ? Math.min(f.b, floor) : f.b;
-    for (const r of f.r) r.forEach((p, i) => {
+    f.r.forEach((r, h) => { const way = src && !h && f.k !== "basement" && src(r); r.forEach((p, i) => {
       const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0];
-      for (const [x, z] of [[p, b], [q, b], [q, f.t], [p, b], [q, f.t], [p, f.t]]) T.push(x[0], x[1], z, ...n, ...c);
+      for (const w of way ? way[i] : [{ k: -1, p, q }]) for (const [x, z, s] of [[w.p, b, w.s], [w.q, b, w.e], [w.q, f.t, w.e], [w.p, b, w.s], [w.q, f.t, w.e], [w.p, f.t, w.s]]) {
+        const to = w.k < 0 ? null : paint[w.k];
+        (to ? to.T : T).push(x[0], x[1], z, ...n, ...c);
+        if (to) to.S.push(s[0], s[1]);
+      }
       E.push(p[0], p[1], f.t + .03, q[0], q[1], f.t + .03);
       E.push(p[0], p[1], b, p[0], p[1], f.t);
-    });
+    }); });
     for (const t of tri(f.r)) for (const p of t) (roofs.paintable(f) ? top : T).push(p[0], p[1], f.t, 0, 0, 1, ...c);
   }
+  for (let i = 0; i < T.length; i += 9) S.push(T[i], T[i + 1]);
+  const runs = paint.map((w) => { const first = T.length / 9; for (const v of w.T) T.push(v); for (const v of w.S) S.push(v); return [first, w.T.length / 9]; });
   const nr = T.length / 9;
   for (const v of top) T.push(v);
-  return { nr, T: new Float32Array(T), E: new Float32Array(E) };
+  for (let i = nr * 9; i < T.length; i += 9) S.push(T[i], T[i + 1]);
+  return { nr, runs, T: new Float32Array(T), S: new Float32Array(S), E: new Float32Array(E) };
 }
 
-const VS = `attribute vec3 a_pos; attribute vec3 a_nrm; attribute vec3 a_col; uniform mat4 u_mvp; uniform vec3 u_sun; varying vec3 v_col; uniform vec4 u_box, u_lean; varying vec2 v_uv;
-void main(){ v_uv = u_box.xy + (a_pos.xy + u_lean.xy + u_lean.zw * a_pos.z) * u_box.zw; float l = .62 + .38 * max(0., dot(a_nrm, u_sun)); v_col = a_col * l; gl_Position = u_mvp * vec4(a_pos, 1.); }`;
+const VS = `attribute vec3 a_pos; attribute vec3 a_nrm; attribute vec3 a_col; attribute vec2 a_src; uniform mat4 u_mvp; uniform vec3 u_sun; varying vec3 v_col; uniform vec4 u_box, u_lean; varying vec2 v_uv;
+void main(){ v_uv = u_box.xy + (a_src + u_lean.xy + u_lean.zw * a_pos.z) * u_box.zw; float l = .62 + .38 * max(0., dot(a_nrm, u_sun)); v_col = a_col * l; gl_Position = u_mvp * vec4(a_pos, 1.); }`;
 const FS = `precision highp float; varying vec3 v_col; varying vec2 v_uv; uniform vec4 u_c; uniform sampler2D u_tex; uniform float u_ph;
 void main(){ vec3 p = texture2D(u_tex, v_uv).rgb; gl_FragColor = u_c.a > 0. ? u_c : vec4(mix(v_col, p, u_ph), 1.); }`;
 function mul(a, b) {
@@ -331,7 +340,7 @@ function makeLayer() {
       gl = g; pr = gl.createProgram(); loc = {};
       for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(pr, h); }
       gl.linkProgram(pr);
-      for (const md of models) md.buf = null;
+      for (const md of models) md.buf = md.bufs = null;
       roofs.clear();
       blank = gl.createTexture();      // something to read while no photo is drawn
       gl.bindTexture(gl.TEXTURE_2D, blank); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
@@ -359,11 +368,12 @@ function makeLayer() {
         if (map.terrain && (!Number.isFinite(low) || low < zero + (md.low - 80) * k || (low === 0 && zero + md.low * k > 8))) { md.M = null; continue; }
         if (map.terrain && md.cut != null) zero = Math.max(zero, groundOver(md) - md.cut);
         const floor = Number.isFinite(low) ? Math.floor((low - zero - .5) * 2) / 2 : md.low;
+        const side = paint ? wall.walls(md, zoom, () => map.triggerRepaint()) : null;
         if (!md.buf || md.floor !== floor) {
-          const { T, E, nr } = mesh(md, floor);
-          md.floor = floor; md.nr = nr; md.T = T; md.n = T.length / 9; md.ne = E.length / 3;
-          md.buf = md.buf || [gl.createBuffer(), gl.createBuffer()];
-          [T, E].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[i]); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); });
+          const { T, S, E, nr, runs } = mesh(md, floor);
+          md.floor = floor; md.nr = nr; md.runs = runs; md.T = T; md.n = T.length / 9; md.ne = E.length / 3;
+          md.buf = md.bufs = md.bufs || [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
+          [T, E, S].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[i]); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); });
         }
         // plain numbers, not Float32Array: 32 bits hold a Mercator place only to 2 m
         const mc = maplibregl.MercatorCoordinate.fromLngLat(md.at, zero), s = mc.meterInMercatorCoordinateUnits();
@@ -374,8 +384,22 @@ function makeLayer() {
         gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[0]);
         [["a_pos", 0], ["a_nrm", 12], ["a_col", 24]].forEach(([n, o]) => { gl.enableVertexAttribArray(at(n)); gl.vertexAttribPointer(at(n), 3, gl.FLOAT, false, 36, o); });
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
+        gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[2]); gl.enableVertexAttribArray(at("a_src")); gl.vertexAttribPointer(at("a_src"), 2, gl.FLOAT, false, 0, 0);
         const ph = paint ? roofs.roof(md, zoom, () => map.triggerRepaint()) : null;
-        gl.drawArrays(gl.TRIANGLES, 0, ph ? md.nr : md.n);
+        const plain = side && md.runs.length ? md.runs[0][0] : md.nr;
+        gl.drawArrays(gl.TRIANGLES, 0, plain);
+        if (!ph) gl.drawArrays(gl.TRIANGLES, md.nr, md.n - md.nr);
+        if (side) {
+          used = true;
+          md.runs.forEach(([first, n], i) => {
+            if (!n) return;
+            const h = side[i];
+            gl.bindTexture(gl.TEXTURE_2D, wall.texture(gl, h));
+            gl.uniform4f(u("u_box"), ...h.ph.box); gl.uniform4f(u("u_lean"), ...h.ph.lean); gl.uniform1f(u("u_ph"), 1);
+            gl.drawArrays(gl.TRIANGLES, first, n);
+          });
+          gl.uniform1f(u("u_ph"), 0); gl.bindTexture(gl.TEXTURE_2D, blank);
+        }
         if (ph) {
           used = true;
           gl.bindTexture(gl.TEXTURE_2D, roofs.texture(gl, md));
@@ -384,7 +408,7 @@ function makeLayer() {
           gl.uniform1f(u("u_ph"), 0); gl.bindTexture(gl.TEXTURE_2D, blank);
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
-        gl.disableVertexAttribArray(at("a_nrm")); gl.disableVertexAttribArray(at("a_col"));
+        gl.disableVertexAttribArray(at("a_src")); gl.disableVertexAttribArray(at("a_nrm")); gl.disableVertexAttribArray(at("a_col"));
         gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[1]);
         gl.vertexAttribPointer(at("a_pos"), 3, gl.FLOAT, false, 12, 0);
         if (sel === md.id) gl.uniform4f(u("u_c"), .02, .36, .46, 1); else gl.uniform4f(u("u_c"), .33, .28, .24, 1);
@@ -603,15 +627,16 @@ const PLACE = { grid: "לפי רשת הקואורדינטות שבמפת המד�
 const link = ([t, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)} ↗</a>`;
 const sourceRows = (md) => noPlan(md) ? "" : (md.vol
   ? `${md.tik ? `<tr><td>תוכנית</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">תיק בניין <bdi>${esc(md.tik)}</bdi> ↗</a>, ${esc(md.archive)}</td></tr>` : ""}<tr><td>מצב המבנה</td><td>${esc(md.vol.asof)}</td></tr><tr><td>מקור המתאר</td><td>${link(md.vol.outline)}</td></tr><tr><td>מקור הגבהים</td><td>${link(md.vol.heights)}</td></tr>`
-  : `<tr><td>מקור</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">${md.url && !md.city ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${md.city ? esc(md.archive) : md.url ? "מינהל התכנון" : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`);
+  : `<tr><td>מקור</td><td><a href="${esc(source(md))}" target="_blank" rel="noopener">${fromPlan(md) ? "תוכנית" : "תיק בניין"} <bdi>${esc(md.tik || "טיוטה")}</bdi> ↗</a>, ${fromPlan(md) ? "מינהל התכנון" : md.city ? esc(md.archive) : "עיריית ירושלים"}${md.year ? `, ${md.year}` : ""}</td></tr>`);
 const noPlanBox = (md) => `<div class="bm-noplan" role="note"><b>המודל הזה אינו לפי תוכנית בנייה</b>
     <p>לא נמצאה בארכיון הציבורי תוכנית שמתאימה למבנה. <b>הגובה משוער.</b></p>
     <p><b>המקורות בפועל:</b></p>
     <ul><li><b>מתאר:</b> ${link(md.vol.outline)}</li><li><b>גובה:</b> ${link(md.vol.heights)}</li><li><b>מצב המבנה:</b> ${esc(md.vol.asof)}</li></ul></div>`;
+const day = (d) => `<bdi>${+d.slice(6)}.${+d.slice(4, 6)}.${d.slice(0, 4)}</bdi>`;
 const photoRow = (md) => {
-  if (!md.ph || md.ph.no) return "";
-  const d = md.ph.date;
-  return `<tr><td>תצלום הגג</td><td>צילום לוויין מ-<bdi>${+d.slice(6)}.${+d.slice(4, 6)}.${d.slice(0, 4)}</bdi>, Esri, Vantor. לא חלק מהמודל ולא בהורדה <button type="button" class="linkbtn" data-ph>${photo ? "הסתרה" : "הצגה"}</button></td></tr>`;
+  const sw = `<button type="button" class="linkbtn" data-ph>${photo ? "הסתרה" : "הצגה"}</button>`, w = wall.dates(md), roof = md.ph && !md.ph.no;
+  return (roof ? `<tr><td>תצלום הגג</td><td>צילום לוויין מ-${day(md.ph.date)}, Esri, Vantor. לא חלק מהמודל ולא בהורדה ${sw}</td></tr>` : "")
+    + (w.length ? `<tr><td>תצלום הקירות</td><td>צילומי לוויין מ-${w.map(day).join(" ומ-")}, Esri, Vantor. <b>צד שלא צולם נצבע לפי הצד שמולו, וזו הנחה.</b> לא חלק מהמודל ולא בהורדה${roof ? "" : " " + sw}</td></tr>` : "");
 };
 const num = (v, d = 1) => `<bdi>${v.toLocaleString("he-IL", { maximumFractionDigits: d })}</bdi>`;
 /** taken: the click hit a mark of the October 7 layer, which lies over the models: no building card beside the people's. */

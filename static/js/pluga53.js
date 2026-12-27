@@ -54,7 +54,7 @@ const tankName = (k) => `צ' ${tanks[k].label || k}`;
 
 function load() {
   if (!loading) loading = Promise.all([
-    // behind sign-in: only the people in P53_EMAILS get the data (app.py /p53, /api/p53/*)
+    // behind sign-in: only the people listed at /admin (server/access.py) get the data (app.py /p53, /api/p53/*)
     fetch("/api/p53/data", { credentials: "same-origin" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }),
     // road routes between a tank's places (pipeline/32_p53_legs.py); straight lines without them
     fetch("/api/p53/legs", { credentials: "same-origin" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),

@@ -1,4 +1,5 @@
 // Shared helpers: DOM, formatting, the analysis worker and markers.
+import { text as coordText } from "./coords.js";
 export const $ = (id) => document.getElementById(id);
 
 export const fmt = {
@@ -6,7 +7,7 @@ export const fmt = {
   km: (m) => (m < 1000 ? Math.round(m) + " מ'" : (m / 1000).toLocaleString("he-IL", { maximumFractionDigits: m < 10000 ? 2 : 1 }) + ' ק"מ'),
   pct: (v, d = 0) => v.toLocaleString("he-IL", { maximumFractionDigits: d }) + "%",
   min: (m) => (m < 60 ? m + " דק'" : Math.floor(m / 60) + ":" + String(Math.round(m % 60)).padStart(2, "0") + " שע'"),
-  coord: (lng, lat) => lat.toFixed(5) + ", " + lng.toFixed(5),
+  coord: (lng, lat) => coordText(lng, lat),   // in the viewer's format (coords.js)
 };
 
 const DIRS = ["צפון", "צפון-מזרח", "מזרח", "דרום-מזרח", "דרום", "דרום-מערב", "מערב", "צפון-מערב"];

@@ -1,4 +1,5 @@
-"""The municipal boundaries of the cities we model, for the "ask for a model" button and the server's check of a request.
+"""The municipal boundaries of the cities whose archives the site knows, for the file number in a request and the worker.
+Requests come from the whole country: the rest of it is in country.py beside this file.
 
 python -I pipeline/building_models_map/city.py static/data/model-cities.json
 

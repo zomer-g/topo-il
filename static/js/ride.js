@@ -70,6 +70,11 @@ export function setState(o, ctx = {}) {
   plan(Number.isFinite(o.w) ? o.w : undefined, { shared: true, keep: Number.isFinite(o.r) ? o.r : null, fit: !ctx.camera });
 }
 
+/** The two points' coordinates in the panel (again when the viewer changes the format). */
+export function refreshPoints() {
+  for (const k of ["a", "b"])
+    $(k === "a" ? "ride-a" : "ride-b").textContent = pts[k] ? fmt.coord(pts[k].lng, pts[k].lat) : (k === "a" ? "לא נבחרה" : "לא נבחר");
+}
 function syncMarkers() {
   for (const k of ["a", "b"]) {
     if (!markers[k]) {
@@ -78,8 +83,8 @@ function syncMarkers() {
     }
     if (pts[k]) { markers[k].setLngLat(pts[k]); if (active) markers[k].addTo(map); }
     else markers[k].remove();
-    $(k === "a" ? "ride-a" : "ride-b").textContent = pts[k] ? fmt.coord(pts[k].lng, pts[k].lat) : (k === "a" ? "לא נבחרה" : "לא נבחר");
   }
+  refreshPoints();
   $("ride-actions").hidden = !pts.a && !pts.b;
   $("ride-swap").hidden = !(pts.a && pts.b);
   $("ride-hint").textContent = !pts.a ? "לחצו על המפה לבחירת נקודת מוצא." : !pts.b ? "עכשיו לחצו על היעד." : "גררו סמן כדי לשנות. לחיצה על מסלול אפור בוחרת בו.";

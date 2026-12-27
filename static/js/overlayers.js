@@ -44,6 +44,11 @@ const PROTO = "over-mvt";
 export const MAX_ON = 5;
 const MAX_INFLIGHT = 6, TILE_CACHE = 400, MAX_Z = 16;
 const COLORS = ["#d7301f", "#2b6cb0", "#8e24aa", "#d69e00", "#1b8a5a"];
+// streams and rivers drawn as lines are blue unless the source has colours of its own; the
+// second is for when the first is taken by another layer
+const WATER = ["#2b6cb0", "#0097c4"];
+const isStream = (d) => /LINE/i.test(d.gt || "") && /(^|[^א-ת])[הוב]?(נחל|נחלים|נהר|נהרות|ואדי|ואדיות)(?![א-ת])/.test(d.title || "")
+  && !/שביל|מסלול|דרך|דרכים|כביש|אופניים/.test(d.title || "");
 const SRC_NAME = { govmap: "GovMap", ckan: "data.gov.il", scraper: "אתר ממשלתי", over: "OVER", odata: "OData" };
 // Sources that get their own tag in the list. A tag click (or typing the tag) lists all of
 // that source's layers, with no cap. The Jerusalem municipality's GIS server
@@ -301,7 +306,8 @@ export function makeRoom() {
 }
 
 // ---------- layers on the map ----------
-const ids = (o) => [`x-ov${o.slot}-fill`, `x-ov${o.slot}-line`, `x-ov${o.slot}-pt`];
+// the last, the names, exists only while the viewer shows them
+const ids = (o) => [`x-ov${o.slot}-fill`, `x-ov${o.slot}-line`, `x-ov${o.slot}-pt`, `x-ov${o.slot}-nm`];
 const src = (o) => `x-ov${o.slot}`;
 const POLY = ["in", ["geometry-type"], ["literal", ["Polygon", "MultiPolygon"]]];
 const PT = ["in", ["geometry-type"], ["literal", ["Point", "MultiPoint"]]];
@@ -475,12 +481,13 @@ function classFilter(o) {
   return matchIn(lg, shown, true, false);
 }
 function applyClasses(o) {
-  const [fl, ln, pt] = ids(o);
+  const [fl, ln, pt, nm] = ids(o);
   const f = classFilter(o);
   const all = (g) => (f === true ? g : ["all", g, f]);
   map.setFilter(fl, all(POLY));
   map.setFilter(ln, all(["!", PT]));
   map.setFilter(pt, all(PT));
+  if (map.getLayer(nm)) map.setFilter(nm, f === true ? null : f);
 }
 /** The legend class of a feature, or null. */
 function classOf(o, props) {
@@ -489,6 +496,80 @@ function classOf(o, props) {
   const v = keyOf(lg, props);
   const c = lg.c.find((x) => vals(x).includes(v));
   return c ? { l: c.l, c: c.c } : { l: v.trim() || (lg.other && lg.other.l) || "ללא ערך", c: otherCol(lg) };
+}
+
+// ---------- the viewer's own look: colour, and names from a field ----------
+/** The colour a layer gets by itself, from the layers before it in the list, so a link that
+ *  opens them in that order gives the same colours. */
+function autoColor(d, lg, s, before) {
+  const own = !lg && simpleColor(d);
+  if (own) return own;
+  const taken = new Set(before.map((o) => o.color));
+  const free = (list) => list.find((c) => !taken.has(c));
+  if (!lg && isStream(d)) return free(WATER) || WATER[0];
+  const c = COLORS[s % COLORS.length];
+  return taken.has(c) ? free(COLORS) || c : c;
+}
+const okHex = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
+// darker, so small text in the layer's colour can be read over its white halo
+const dark = (hex) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.55).toString(16).padStart(2, "0")).join("");
+/** The text fields that can name a feature on the map, the likeliest first: [{ i, f, l }],
+ *  i the field's place in geo-info's props (what the link keeps). */
+function nameFields(d) {
+  const lb = d.labels || {}, kinds = d.kinds || {}, org = orgOf(d) || {};
+  return (d.props || []).map((f, i) => {
+    const k = kinds[f], cap = lb[f] || "", t = f + " " + cap;
+    if (HIDE.test(f) || (org.hide && org.hide.test(f))) return null;
+    if (/url|http|link|קישור|geometr|wkt|גאומטריה/i.test(t)) return null;
+    // a field with one value (or none) in the whole layer names nothing
+    if (k && (!/^(text|category)$/.test(k.k) || k.nd < 2)) return null;
+    let r = /^(name|label|title|f_?name\d?|shem|name_heb|heb_name|hebname|שם)$/i.test(f) || /^שם$/.test(cap) ? 0
+      : /name|shem|label|(^|[^א-ת])ה?שם([^א-ת]|$)/i.test(t) ? 1 : 2;
+    if (r && /plan|pl_|mavat|layer|user|editor|creat|status|type|תוכנית|תכנית|סיווג|שכבה|סטטוס|סוג/i.test(t)) r = 3;
+    if (!k && r > 1) return null;      // no word on the field's kind: only what is called a name
+    return { i, f, l: cap && cap !== f ? cap : r ? f : `שם (${f})`, r, nd: k ? k.nd : 0 };
+  }).filter(Boolean).sort((a, b) => a.r - b.r || (a.r < 2 ? b.nd - a.nd : 0) || a.i - b.i).slice(0, 15);
+}
+function setColor(o, c) {
+  o.color = c;
+  const [fl, ln, pt, nm] = ids(o);
+  map.setPaintProperty(fl, "fill-color", c);
+  map.setPaintProperty(ln, "line-color", c);
+  map.setPaintProperty(pt, "circle-color", c);
+  if (map.getLayer(nm)) map.setPaintProperty(nm, "text-color", dark(c));
+  // a new swatch element, not a changed one: the chips follow the list's children
+  const sw = o.row && o.row.querySelector(".ov-sw");
+  if (sw) { const n = sw.cloneNode(); n.style.background = c; sw.replaceWith(n); }
+}
+/** Names along the lines, beside the points or in the areas, from field f ("" takes them off). */
+function setNames(o, f) {
+  const nm = ids(o)[3];
+  if (map.getLayer(nm)) map.removeLayer(nm);
+  o.nameF = f || "";
+  if (!f) return;
+  const line = /LINE/i.test(o.info.gt || ""), pt = /POINT/i.test(o.info.gt || "");
+  map.addLayer({ id: nm, type: "symbol", source: src(o), "source-layer": "f",
+    layout: { "text-field": ["to-string", ["coalesce", ["get", f], ""]], "text-font": ["Noto Sans Regular"],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 8, 11, 15, 13.5], "text-max-width": 9, "text-padding": 4,
+      visibility: o.visible ? "visible" : "none",
+      ...(line ? { "symbol-placement": "line", "symbol-spacing": 320, "text-max-angle": 40, "text-letter-spacing": 0.08 }
+        : pt ? { "text-anchor": "top", "text-offset": [0, 0.7] } : {}) },
+    paint: { "text-color": o.legend ? "#1f2937" : dark(o.color), "text-halo-color": "rgba(255,255,255,.92)", "text-halo-width": 1.6 } });
+  applyClasses(o);
+}
+// under the row; the chip's ⚙ (layerpanel.js) moves this block up to the chips by its id
+function optsHtml(o) {
+  const nf = nameFields(o.info);
+  if (o.legend && !nf.length) return "";
+  return `<div class="ov-opts" id="ov:${o.slot}-opts">` +
+    (o.legend ? "" : `<label>צבע <input type="color" class="ov-col" value="${okHex(o.color) ? o.color : COLORS[0]}"></label>`) +
+    (nf.length ? `<label>שמות על המפה <select class="ov-nm"><option value="">ללא</option>${nf.map((x) =>
+      `<option value="${x.i}"${x.f === o.nameF ? " selected" : ""}>${esc(x.l)}</option>`).join("")}</select></label>` : "") + "</div>";
+}
+function wireOpts(o, row) {
+  const c = row.querySelector(".ov-col"), n = row.querySelector(".ov-nm");
+  if (c) { c.oninput = () => setColor(o, c.value); c.onchange = () => { setColor(o, c.value); touch(); }; }
+  if (n) n.onchange = () => { setNames(o, n.value === "" ? "" : o.info.props[+n.value]); touch(); };
 }
 
 /** Add a layer; resolves to its geo-info (undefined when it was on already). A picked layer
@@ -525,7 +606,7 @@ async function addNow(table, { fit, quiet }) {
   const used = new Set(on.map((o) => o.slot));
   let s = 0;
   while (used.has(s)) s++;
-  const o = { id: table, info: d, color: (!lg && simpleColor(d)) || COLORS[s % COLORS.length], slot: s, visible: true, dense: false, legend: lg, off: new Set() };
+  const o = { id: table, info: d, color: autoColor(d, lg, s, on), nameF: "", slot: s, visible: true, dense: false, legend: lg, off: new Set() };
   on.push(o);
   const mz = Math.max(0, Math.min(MAX_Z, d.mz ?? 11));
   map.addSource(src(o), {
@@ -585,7 +666,7 @@ function hover(o, v) {
 function setVisible(o, v) {
   o.visible = v;
   hover(o, v);
-  for (const id of ids(o)) map.setLayoutProperty(id, "visibility", v ? "visible" : "none");
+  for (const id of ids(o)) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v ? "visible" : "none");
   scheduleNote();
 }
 
@@ -606,8 +687,9 @@ function renderOn() {
       `<p class="fine">${orgOf(d) ? tagHtml(d) : esc(srcName(d))}${gt ? " · " + gt : ""}${d.n ? ` · ${d.n >= 100 ? "כ-" : ""}${num(d.n)} ישויות` : ""}` +
       (/^https:\/\//i.test(d.url || "") ? ` · <a href="${esc(d.url)}" target="_blank" rel="noopener">מקור</a>` : "") +
       ` · <a href="https://www.over.org.il/data?table=${encodeURIComponent(o.id)}" target="_blank" rel="noopener">ב-OVER</a></p>` +
-      `<p class="fine ov-note" hidden></p>` + legendHtml(o);
+      `<p class="fine ov-note" hidden></p>` + optsHtml(o) + legendHtml(o);
     wireLegend(o, row);
+    wireOpts(o, row);
     row.querySelector("input").onchange = (e) => { setVisible(o, e.target.checked); touch(); };
     row.querySelector(".x").onclick = () => remove(o.id);
     o.row = row;
@@ -782,7 +864,11 @@ export function getState() {
   // c: hidden legend classes, "<position>-<class>.<class>" joined by "_" (the class
   // index in the legend; one past the last is "other")
   const c = on.map((o, k) => (o.off && o.off.size ? `${k}-${[...o.off].sort((a, b) => a - b).join(".")}` : "")).filter(Boolean);
-  return { i: on.map((o) => o.id).join("."), h: h.length ? h.join("_") : null, c: c.length ? c.join("_") : null };
+  // k: colours the viewer chose, "<position>-<hex>"; n: names shown, "<position>-<field>" (the
+  // field's place in geo-info's props); both joined by "_", and only what differs from the default
+  const k = on.map((o, j) => (o.legend || o.color === autoColor(o.info, null, j, on.slice(0, j)) ? "" : `${j}-${o.color.slice(1)}`)).filter(Boolean);
+  const n = on.map((o, j) => (o.nameF ? `${j}-${o.info.props.indexOf(o.nameF)}` : "")).filter(Boolean);
+  return { i: on.map((o) => o.id).join("."), k: k.length ? k.join("_") : null, n: n.length ? n.join("_") : null, h: h.length ? h.join("_") : null, c: c.length ? c.join("_") : null };
 }
 
 export async function setState(s) {
@@ -790,9 +876,17 @@ export async function setState(s) {
   const hidden = new Set(String(s.h ?? "").split("_").filter(Boolean).map(Number));
   const cls = new Map(String(s.c ?? "").split("_").map((p) => /^(\d+)-([\d.]+)$/.exec(p)).filter(Boolean)
     .map((m) => [+m[1], m[2].split(".").map(Number)]));
+  const pairs = (v, re) => new Map(String(v ?? "").split("_").map((p) => re.exec(p)).filter(Boolean).map((m) => [+m[1], m[2]]));
+  const cols = pairs(s.k, /^(\d+)-([0-9a-f]{6})$/i), names = pairs(s.n, /^(\d+)-(\d+)$/);
   for (const [k, t] of list.entries()) {
     try { await add(t, { quiet: true }); } catch { continue; }
     const o = on.find((x) => x.id === t);
+    if (o && !o.legend && cols.has(k)) setColor(o, "#" + cols.get(k).toLowerCase());
+    if (o && names.has(k)) {
+      const f = nameFields(o.info).find((x) => x.i === +names.get(k));
+      if (f) setNames(o, f.f);
+    }
+    if (o && (cols.has(k) || names.has(k))) renderOn();
     if (o && o.legend && cls.has(k)) {
       const n = o.legend.c.length + (o.legend.other ? 1 : 0);
       o.off = new Set(cls.get(k).filter((i) => i >= 0 && i < n));

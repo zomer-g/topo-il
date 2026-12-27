@@ -105,7 +105,7 @@
       <a href="/feedback" id="menu-feedback"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>פידבק משתמשים: מה כתבו ומה עשינו</a>
       <a href="/about#embed" id="menu-embed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>הטמעת המפה באתר שלכם</a>
       <a href="/analysis" id="menu-analysis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>ניתוח נתונים (בכניסה)</a>
-      <a href="/admin/models" id="menu-models" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/></svg>בקשות למודלים (ניהול)</a>
+      <a href="/admin" id="menu-models" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/></svg>ניהול האתר</a>
       <a href="/plugins" id="menu-plugins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>פיתוח תוספים למפה</a>
       <div class="kbd-only menu-set">
         <h3>סיבוב והטיה בעכבר</h3>
@@ -317,9 +317,9 @@
     <div id="ly-bm-opts" class="sat-opts" hidden>
       <p class="fine">מודלים לפי תוכנית, לא לפי מה שנבנה. יותר מ-900 בניינים, רובם בירושלים. חדר האוכל בקיבוץ בארי הוא לפי מתאר, והכרטיס שלו אומר זאת. מעבר לבניין:</p>
       <div class="bm-go" id="bm-go"></div>
-      <label class="chk" title="הגגות נצבעים לפי תצלום האוויר. התצלום לא נכנס לקובצי ההורדה"><input type="checkbox" id="bm-photo" checked> תצלום אוויר על הגגות</label>
+      <label class="chk" title="הגגות, ובמגדלים של תל אביב, רמת גן וירושלים גם הקירות, נצבעים לפי תצלומי לוויין. התצלום לא נכנס לקובצי ההורדה"><input type="checkbox" id="bm-photo" checked> תצלום אוויר על הגגות והמגדלים</label>
       <div class="bm-all"><label for="bm-all-city">הורדת מודלים:</label> <select id="bm-all-city"></select> <button type="button" class="btn ghost" id="bm-all" title="כל הקומות של הבניינים שנבחרו, עם הגבהים והמקור, בקובץ GeoJSON אחד לתוכנות מיפוי">הורדה (GeoJSON)</button></div>
-      <p class="fine">המקור כתוב בכרטיס של כל בניין. רוצים בניין נוסף בירושלים, בתל אביב-יפו, בחיפה, בבאר שבע, ברמת גן או בגבעתיים? לחצו עליו במפה, ואז על "בקשת מודל תלת-ממדי".</p>
+      <p class="fine">המקור כתוב בכרטיס של כל בניין. רוצים בניין נוסף, בכל מקום בארץ? לחצו עליו במפה, ואז על "בקשת מודל תלת-ממדי". לא לכל בניין יש תוכנית בארכיון.</p>
       <button type="button" class="btn ghost" id="mr-mine-btn">הבקשות שלי</button>
       <div id="mr-mine" class="mr-box" hidden></div>
     </div>
@@ -534,7 +534,7 @@
       <dl>
         <dt>שיפוע</dt><dd id="pt-slope">-</dd>
         <dt>פונה אל</dt><dd id="pt-aspect">-</dd>
-        <dt>נ"צ</dt><dd><button class="link" id="pt-coord" title="העתקה">-</button></dd>
+        <dt>נ"צ</dt><dd class="pt-ll"><button class="link" id="pt-coord" title="העתקה">-</button> <select id="coord-fmt" aria-label="תצוגת הקואורדינטות" title="תצוגת הקואורדינטות"></select></dd>
       </dl>
       <div class="actions">
         <button class="btn ghost" id="pt-view">תצפית מכאן</button>

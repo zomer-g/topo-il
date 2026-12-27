@@ -80,7 +80,11 @@ function helmertInv([X, Y, Z]) {
 }
 
 const itmTM = tmerc({ ...GRS80, lat0: 31.7343936111111, lon0: 35.2045169444444, k0: 1.0000067, x0: 219529.584, y0: 626907.39 });
-const utmTM = tmerc({ ...WGS84, lat0: 0, lon0: 33, k0: 0.9996, x0: 500000, y0: 0 });
+/** A northern UTM zone on WGS84: fwd(lng, lat) -> [x, y], inv(x, y) -> [lng, lat]. */
+export function utmZone(z) {
+  const tm = tmerc({ ...WGS84, lat0: 0, lon0: z * 6 - 183, k0: 0.9996, x0: 500000, y0: 0 });
+  return { fwd: (lng, lat) => tm.forward(lat, lng), inv: (x, y) => tm.inverse(x, y).reverse() };
+}
 
 export const CRS = {
   itm: {
@@ -98,7 +102,6 @@ export const CRS = {
   },
   utm36: {
     epsg: 32636, name: "WGS 84 / UTM zone 36N (EPSG:32636)",
-    fwd(lng, lat) { return utmTM.forward(lat, lng); },
-    inv(x, y) { const [la, lo] = utmTM.inverse(x, y); return [lo, la]; },
+    ...utmZone(36),
   },
 };

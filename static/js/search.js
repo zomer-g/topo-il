@@ -25,6 +25,7 @@ import * as overlayers from "./overlayers.js";
 import * as placenames from "./placenames.js";
 import * as profiles from "./profiles.js";
 import * as parcels from "./parcelsearch.js";
+import * as coords from "./coords.js";
 import { norm, stem } from "./layerpanel.js";
 import { toast, toastErr, notify } from "./util.js";
 
@@ -277,12 +278,8 @@ const inScope = (k) => scope === "all" || scope === k || (scope === "layer" && (
   || (scope === "kkl" && (k === "layer" || k === "over")) || (scope.startsWith("org:") && k === "over") || (scope === "place" && (k === "osm" || k === "feat" || k === "coords" || k === "parcel")) || (scope === "over" && k === "feat");
 const m = (v) => `${Math.round(v).toLocaleString("he-IL")} מ'`;
 
-function coordsOf(q) {
-  const c = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if (!c) return null;
-  const [a, b] = [parseFloat(c[1]), parseFloat(c[2])];
-  return a > b ? { lng: b, lat: a } : { lng: a, lat: b };   // in Israel lat (29-33) > lng (34-36)
-}
+// latitude and longitude, UTM or ITM (coords.js); a row says which it was read as
+const SYS_NAME = { utm: "UTM", itm: "רשת ישראל (ITM)" };
 
 // ---------- our place index (server/places.py) ----------
 // POST, so the typed text is not in any address or log. The answer is kept for the query
@@ -399,7 +396,7 @@ function update(keep = false) {
   // gush and helka win over a coordinate ("6638 12" is a parcel; "31.77 35.21" is not); a
   // lone number ("11877") only adds the gush, when there is one, next to the other groups
   const pq = parcels.parse(q), pc = pq && !pq.bare ? pq : null;
-  const ll = pc ? null : coordsOf(q);
+  const ll = pc ? null : coords.parse(q);
   if (ll && inScope("coords")) res.coords = { total: 1, best: 0, items: [ll] };
   if (pq && inScope("parcel")) {
     if (!parcels.ready() && !parcels.loadFailed()) parcels.load().then(() => { if (!$("sr").hidden) update(true); });
@@ -524,8 +521,8 @@ let sayT = null, orgHits = [];
 
 function drawItem(g, k, it) {
   if (k === "coords") {
-    return option(g, { name: `${it.lat.toFixed(5)}, ${it.lng.toFixed(5)}`, sub: "מעבר לנקודה", kind: "coords",
-      run: () => hooks.goTo({ lng: it.lng, lat: it.lat, name: `${it.lat.toFixed(5)}, ${it.lng.toFixed(5)}` }) });
+    return option(g, { name: "\u2066" + coords.text(it.lng, it.lat) + "\u2069", sub: SYS_NAME[it.sys] ? `מעבר לנקודה. זוהה כ: ${SYS_NAME[it.sys]}` : "מעבר לנקודה", kind: "coords",
+      run: () => hooks.goTo({ lng: it.lng, lat: it.lat }) });
   }
   if (k === "parcel") return parcelRow(g, it);
   if (k === "tool" || k === "layer") {
@@ -722,8 +719,8 @@ async function submit() {
   if (options[active]) return pick(options[active]);
   const pq = parcels.parse(q);
   if (pq && !pq.bare) { close(false); $("q").blur(); return runParcel(pq); }
-  const ll = coordsOf(q);
-  if (ll) { close(true); return hooks.goTo({ lng: ll.lng, lat: ll.lat, name: `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}` }); }
+  const ll = coords.parse(q);
+  if (ll) { close(true); return hooks.goTo({ lng: ll.lng, lat: ll.lat }); }
   // a lone number that is a gush: the gush (a zip code or a house number would find nothing here)
   if (pq && (await parcels.load()) && parcels.gush(pq.g)) { close(false); $("q").blur(); return runParcel(pq); }
   clearTimeout(timer);

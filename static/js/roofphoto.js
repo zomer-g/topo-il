@@ -8,7 +8,7 @@
 // date is not here: then only low buildings are painted, and only where the outline is plainly found in the photo.
 // A new photo gets a line by laying the outlines of some ten buildings of different heights on it (CLAUDE.md says how).
 // On top of that each building is moved by up to REACH metres to where its outline fits the photo's edges best.
-import { tile } from "./imagery.js";
+import { tile, oldTile } from "./imagery.js";
 
 const FIT = {
   20250103: { o: [.9, .5], L: [-.38, -.18] },       // Jerusalem
@@ -104,11 +104,11 @@ async function identify([x, y]) {
 
 // ---------- the piece of the photo under one model ----------
 const bitmaps = new Map();                          // "z/y/x" -> promise of a picture; the last 160
-function bitmap(z, y, x) {
-  const k = `${z}/${y}/${x}`;
+function bitmap(z, y, x, rel) {
+  const k = `${rel || 0}/${z}/${y}/${x}`;
   let p = bitmaps.get(k);
   if (p) bitmaps.delete(k);
-  else { p = tile(z, y, x).then((b) => createImageBitmap(new Blob([b]))); p.catch(() => bitmaps.delete(k)); }
+  else { p = (rel ? oldTile(rel, z, y, x) : tile(z, y, x)).then((b) => createImageBitmap(new Blob([b]))); p.catch(() => bitmaps.delete(k)); }
   bitmaps.set(k, p);
   if (bitmaps.size > 160) { const [old] = bitmaps.keys(); bitmaps.delete(old); }
   return p;
@@ -118,10 +118,11 @@ const world = (z, md) => {                          // metres of the model -> pi
   const cx = (md.at[0] / 360 + .5) * N, cy = (.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * N;
   return { cx, cy, kx: N / (360 * 111320 * cos), ky: N / (360 * M_LAT * cos), mpp: (WORLD * cos) / N };
 };
-async function crop(md, fit, zMax) {
+/** foot: the walls down to the ground too (wallphoto.js); rel: a photo of Esri's Wayback archive. */
+export async function crop(md, fit, zMax, rel = 0, foot = false) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const f of md.f) if (paintable(f)) for (const p of f.r[0]) {
-    const x = p[0] + fit.o[0] + fit.L[0] * f.t, y = p[1] + fit.o[1] + fit.L[1] * f.t;
+  for (const f of md.f) if (paintable(f)) for (const t of foot ? [Math.max(md.low, -25), f.t] : [f.t]) for (const p of f.r[0]) {
+    const x = p[0] + fit.o[0] + fit.L[0] * t, y = p[1] + fit.o[1] + fit.L[1] * t;
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
   }
   if (!(x1 > x0)) return null;
@@ -132,13 +133,13 @@ async function crop(md, fit, zMax) {
   const w = world(z, md), px = Math.floor(w.cx + x0 * w.kx), py = Math.floor(w.cy - y1 * w.ky), W = Math.ceil(w.cx + x1 * w.kx) - px, H = Math.ceil(w.cy - y0 * w.ky) - py;
   const c = new OffscreenCanvas(W, H), g = c.getContext("2d", { willReadFrequently: true }), jobs = [];
   for (let ty = Math.floor(py / 256); ty * 256 < py + H; ty++) for (let tx = Math.floor(px / 256); tx * 256 < px + W; tx++)
-    jobs.push(bitmap(z, ty, tx).then((b) => g.drawImage(b, tx * 256 - px, ty * 256 - py, 256, 256)));
+    jobs.push(bitmap(z, ty, tx, rel).then((b) => g.drawImage(b, tx * 256 - px, ty * 256 - py, 256, 256)));
   await Promise.all(jobs);
   return { c, g, W, H, w, ox: w.cx - px, oy: w.cy - py, z };
 }
 // How well an outline lies on the photo's edges, moved by dx, dy metres: the slope of the brightness across it.
 // { d: the best small move, sure: how far it stands out of the others, in standard deviations }
-function settle(k, md, fit) {
+export function settle(k, md, fit) {
   const f = md.f.filter(paintable).reduce((a, b) => (b.a * Math.max(b.t, .1) > a.a * Math.max(a.t, .1) ? b : a)), { W, H, w } = k, D = k.g.getImageData(0, 0, W, H).data;
   const G = new Float32Array(W * H);
   for (let i = 0; i < G.length; i++) G[i] = Math.log1p(.299 * D[i * 4] + .587 * D[i * 4 + 1] + .114 * D[i * 4 + 2]);
