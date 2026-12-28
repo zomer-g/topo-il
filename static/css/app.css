@@ -836,7 +836,7 @@ body[data-mode=buildings] .tl-item[data-mode=buildings],body[data-mode=measure] 
 .mt-sw{display:inline-block;width:20px;height:9px;flex:none;vertical-align:0;margin-inline-end:5px;border-radius:2px;
   background:linear-gradient(#fff 0 30%,var(--c) 30% 70%,#fff 70%);box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 .mt-sw.dash{background:linear-gradient(#fff 0 30%,transparent 30% 70%,#fff 70%),repeating-linear-gradient(to left,var(--c) 0 5px,#fff 5px 8px)}
-#mt-legend{margin:6px 0 2px}
+#mt-legend{margin:6px 0 2px}.mt-ln{display:inline-block;width:20px;margin-inline-end:5px;border-top:2px solid currentColor;vertical-align:middle}.mt-ln.two{height:7px;border-bottom:2px solid currentColor}
 #mt-kind{margin:4px 0}
 #sheet #mt-card{position:relative;left:auto;right:auto;bottom:auto;z-index:auto;max-height:none;overflow:visible;box-shadow:none}
 #sheet #mt-card-x{position:absolute;top:2px;left:2px;float:none;margin:0;background:none}

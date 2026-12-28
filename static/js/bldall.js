@@ -5,6 +5,8 @@ const SLUG = { tlv: "tel-aviv", hfa: "haifa", b7: "beer-sheva", rg: "ramat-gan",
   "neg-beeri": "beeri", "neg-nir-oz": "nir-oz", "neg-kfar-aza": "kfar-aza", "hof-netiv-haasara": "netiv-haasara", "hof-zikim": "zikim" };
 // The settlements inside a planning committee's area, by the start of the model's id: the lists show them, not the committee
 const TOWNS = { "neg-beeri": "בארי", "neg-nir-oz": "ניר עוז", "neg-kfar-aza": "כפר עזה", "hof-netiv-haasara": "נתיב העשרה", "hof-zikim": "זיקים" };
+// il-<town>-<file>: a town without a file of its own (server/modelreq.py, "more")
+const slugOf = (md) => SLUG[townKey(md)] || SLUG[md.id.split("-")[0]] || (/^il-([a-z-]+)-[\d-]+$/.exec(md.id) || [])[1] || "jerusalem";
 const townKey = (md) => Object.keys(TOWNS).find((k) => md.id.startsWith(k + "-"));
 /** Where a model stands, as the lists name it: a city or a settlement. */
 export const townOf = (md) => TOWNS[townKey(md)] || md.city || HOME;
@@ -40,7 +42,7 @@ export function wire(button, select, failed) {
       const [E, r] = await Promise.all([import("./bldexport.js"), fetch("/api/building-models")]);
       if (!r.ok) throw new Error("models " + r.status);
       const ms = (await r.json()).m.filter((m) => !city || townOf(m) === city);
-      hand(E.geojsonAll(ms, sourceText), "application/geo+json", `omap-building-models${city ? "-" + (SLUG[townKey(ms[0])] || SLUG[ms[0].id.split("-")[0]] || "jerusalem") : ""}.geojson`);
+      hand(E.geojsonAll(ms, sourceText), "application/geo+json", `omap-building-models${city ? "-" + slugOf(ms[0]) : ""}.geojson`);
     } catch { failed(); }
     button.disabled = false; button.textContent = text;
   };

@@ -144,7 +144,7 @@ def dist(a, b):
 
 DATA = os.path.join(BASE, "static", "data", "building-models.json")
 _file = (None, [])
-CITIES = {"telaviv": "tlv-", "haifa": "hfa-", "beersheva": "b7-", "ramatgan": "rg-", "givatayim": "gv-", "negev": "neg-", "hof-ashkelon": "hof-"}      # building-models-<city>.json, each written by its own session
+CITIES = {"telaviv": "tlv-", "haifa": "hfa-", "beersheva": "b7-", "ramatgan": "rg-", "givatayim": "gv-", "negev": "neg-", "hof-ashkelon": "hof-", "more": "il-"}      # building-models-<city>.json, each written by its own session. "more" holds buildings of many towns, each model with its own city and archive
 
 
 def models():
@@ -182,14 +182,15 @@ def _city(path, prefix):
     out, seen = [], set()
     for m in ms:
         try:
-            text = [city, archive, m["id"], m["name"], m["tik"], m["url"], m.get("more") or "", m.get("tag") or "", m.get("st") or ""]
+            c, a = (m["city"], m["archive"]) if prefix == CITIES["more"] else (city, archive)
+            text = [c, a, m["id"], m["name"], m["tik"], m["url"], m.get("more") or "", m.get("tag") or "", m.get("st") or ""]
             ok = m["id"].startswith(prefix) and m["id"] not in seen and m["url"].startswith("https://") and (m["tik"] or _vol(m)) and not re.search(r'[<>"]', "".join(text))
-            ok = ok and len(m["at"]) == 2 and m["f"] and isinstance(m["zero"], (int, float)) and any(f["k"] not in ("balcony", "basement") for f in m["f"])
+            ok = ok and c.strip() and a.strip() and len(m["at"]) == 2 and m["f"] and isinstance(m["zero"], (int, float)) and any(f["k"] not in ("balcony", "basement") for f in m["f"])
         except (KeyError, TypeError, AttributeError):
             ok = False
         if ok:
             seen.add(m["id"])
-            out.append({**m, "city": city, "archive": archive})
+            out.append({**m, "city": c, "archive": a})
         else:
             print("models:", os.path.basename(path), "left out:", str(m.get("id") if isinstance(m, dict) else m)[:60], flush=True)
     return out

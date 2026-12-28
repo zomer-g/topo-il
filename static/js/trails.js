@@ -6,13 +6,15 @@
 // Drawn like the marks in the field: a white band with the colour in its middle, on a thin
 // dark edge so white and yellow show on any base. A path carrying two marks (say the Israel
 // Trail and a local green one) has one feature per mark, offset side by side (property o, in
-// mark widths). Bike routes are dashed. z8-9 tiles hold only national and regional routes.
+// mark widths). Bike routes are dashed. As on the marked-trails maps, a path is one line and a
+// dirt road or a road (the tile's hw) two: from about z12.5 its core is wider and a white line
+// (x-mt-gap) runs down its middle. z8-9 tiles hold only national and regional routes.
 // In explore, a click shows the routes under it in the explore panel (#mt-card).
 import { $ } from "./util.js";
 import { touch } from "./state.js";
 
 const SRC = "x-mt";
-export const IDS = ["x-mt-edge", "x-mt-band", "x-mt-walk", "x-mt-bike"];
+export const IDS = ["x-mt-edge", "x-mt-band", "x-mt-walk", "x-mt-bike", "x-mt-gap"];
 const OSM = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© תורמי OpenStreetMap</a>';
 const NONE = "#6d6d6d";
 
@@ -37,11 +39,16 @@ const VIS_HE = { excellent: "מצוין", good: "טוב", intermediate: "בינ�
 
 let map = null, meta = null, on = false, kind = "a";
 
-// widths of one mark (the coloured core) by zoom; the band adds white on both sides
-const Z = [8, 11, 14, 17];
-const CORE = [1.1, 2, 3, 5], PAD = [0.7, 1.2, 1.9, 2.8];
-const curve = (vals) => ["interpolate", ["linear"], ["zoom"], ...Z.flatMap((z, i) => [z, vals[i]])];
-const offset = () => ["interpolate", ["linear"], ["zoom"], ...Z.flatMap((z, i) => [z, ["*", ["get", "o"], CORE[i] + PAD[i] * 0.6]])];
+// widths of one mark (the coloured core) by zoom; the band adds white on both sides.
+// CORE2 and GAP: the core of a mark on a road, and the white line that makes it two lines
+const Z = [8, 11, 12, 13, 14, 17];
+const CORE = [1.1, 2, 2.3, 2.7, 3, 5], PAD = [0.7, 1.2, 1.4, 1.7, 1.9, 2.8];
+const CORE2 = [1.1, 2, 2.5, 4.2, 5.4, 9], GAP = [0, 0, 0, 1.4, 2, 3.8];
+const PATHS = ["path", "footway", "steps", "bridleway", "cycleway", "pedestrian"];
+const ONE = ["in", ["coalesce", ["get", "hw"], "path"], ["literal", PATHS]];
+const curve = (f) => ["interpolate", ["linear"], ["zoom"], ...Z.flatMap((z, i) => [z, f(i)])];
+const width = (extra) => curve((i) => ["case", ONE, CORE[i] + extra(i), CORE2[i] + extra(i)]);
+const offset = () => curve((i) => ["*", ["get", "o"], ["case", ONE, CORE[i] + PAD[i] * 0.6, CORE2[i] + PAD[i] * 0.6]]);
 const kindFilter = () => (kind === "w" ? ["==", ["get", "k"], 0] : kind === "b" ? ["==", ["get", "k"], 1] : true);
 
 function firstSymbol() {
@@ -56,13 +63,15 @@ function add() {
   const base = { type: "line", source: SRC, "source-layer": "trails", layout: { "line-join": "round", "line-cap": "round" } };
   const f = kindFilter();
   map.addLayer({ ...base, id: "x-mt-edge", filter: f,
-    paint: { "line-color": "rgba(30,30,30,.45)", "line-width": curve(CORE.map((c, i) => c + 2 * PAD[i] + 1)), "line-offset": offset() } }, before);
+    paint: { "line-color": "rgba(30,30,30,.45)", "line-width": width((i) => 2 * PAD[i] + 1), "line-offset": offset() } }, before);
   map.addLayer({ ...base, id: "x-mt-band", filter: f,
-    paint: { "line-color": "#ffffff", "line-width": curve(CORE.map((c, i) => c + 2 * PAD[i])), "line-offset": offset() } }, before);
+    paint: { "line-color": "#ffffff", "line-width": width((i) => 2 * PAD[i]), "line-offset": offset() } }, before);
   map.addLayer({ ...base, id: "x-mt-walk", filter: ["all", ["==", ["get", "k"], 0], f],
-    paint: { "line-color": ["coalesce", ["get", "c"], NONE], "line-width": curve(CORE), "line-offset": offset() } }, before);
+    paint: { "line-color": ["coalesce", ["get", "c"], NONE], "line-width": width(() => 0), "line-offset": offset() } }, before);
   map.addLayer({ ...base, id: "x-mt-bike", filter: ["all", ["==", ["get", "k"], 1], f], layout: { "line-join": "round", "line-cap": "butt" },
-    paint: { "line-color": ["coalesce", ["get", "c"], NONE], "line-width": curve(CORE), "line-offset": offset(), "line-dasharray": [2.2, 1.2] } }, before);
+    paint: { "line-color": ["coalesce", ["get", "c"], NONE], "line-width": width(() => 0), "line-offset": offset(), "line-dasharray": [2.2, 1.2] } }, before);
+  map.addLayer({ ...base, id: "x-mt-gap", minzoom: 12, filter: ["all", ["!", ONE], f],
+    paint: { "line-color": "#ffffff", "line-width": curve((i) => GAP[i]), "line-offset": offset() } }, before);
 }
 function remove() {
   for (const id of IDS) if (map.getLayer(id)) map.removeLayer(id);
@@ -75,6 +84,7 @@ function filters() {
   map.setFilter("x-mt-band", f);
   map.setFilter("x-mt-walk", ["all", ["==", ["get", "k"], 0], f]);
   map.setFilter("x-mt-bike", ["all", ["==", ["get", "k"], 1], f]);
+  map.setFilter("x-mt-gap", ["all", ["!", ONE], f]);
 }
 
 // ---------- panel ----------
@@ -95,7 +105,8 @@ function legend() {
   const sw = (c, dash) => `<i class="mt-sw${dash ? " dash" : ""}" style="--c:${c}"></i>`;
   $("mt-legend").innerHTML = [["#d7262b", "אדום"], ["#1f63c6", "כחול"], ["#1e9a3d", "ירוק"], ["#222222", "שחור"]]
     .map(([c, n]) => `<span>${sw(c)}${n}</span>`).join("")
-    + `<span>${sw("#f08a00")}שביל ישראל</span><span>${sw("#1f63c6", true)}אופניים (מקווקו)</span>`;
+    + `<span>${sw("#f08a00")}שביל ישראל</span><span>${sw("#1f63c6", true)}אופניים (מקווקו)</span>`
+    + `<span><i class="mt-ln"></i>קו אחד: שביל</span><span><i class="mt-ln two"></i>שני קווים: דרך עפר או כביש</span>`;
 }
 function set(yes) {
   on = yes;
