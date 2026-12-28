@@ -164,12 +164,13 @@ function chips() {
   groups();
 }
 
-// ---------- phones: common layers as big tiles at the top of the pane (docs/mobile-ux-plan.md C2) ----------
+// ---------- common layers as big tiles at the top of the pane (docs/mobile-ux-plan.md C2) ----------
 // Under the base maps, up to 8 layers as tiles a thumb can hit, so the common ones need no
 // group opened; the full list stays below, unchanged. A field's starred layers come first,
 // then a fixed set. A tile clicks the real toggle, so modules, the link and analytics see the
-// same change. Hidden on computers (CSS).
-const QUICK = ["ly-mt", "l-weather", "ly-rr", "ly-air", "sat-s2", "ly-re", "ly-bld", "l-contours"];
+// same change. On computers too (Guy, 2026-12-28). The models from permit plans always have a
+// tile, and the recent satellite photo never does, whatever the field stars.
+const QUICK = ["ly-mt", "ly-bm", "l-weather", "ly-rr", "ly-air", "ly-re", "ly-bld", "l-contours"];
 // (hidden only within the panel counts: the whole pane is hidden while another one shows)
 const usable = (inp) => {
   const lab = inp && inp.closest("label.chk"), h = lab && lab.closest("[hidden]");
@@ -179,7 +180,9 @@ export function quickDraw() {
   const box = $("ly-quick-grid");
   if (!box || !panel) return;
   const starred = [...panel.querySelectorAll(".ly-grp > label.chk.prof-star:not(.prof-ov) input")].map((i) => i.id);
-  const ids = [...new Set([...starred, ...QUICK])].filter((id) => usable($(id))).slice(0, 8);
+  const all = [...new Set([...starred, ...QUICK])].filter((id) => id !== "sat-s2" && usable($(id)));
+  const ids = all.slice(0, 8);
+  if (all.includes("ly-bm") && !ids.includes("ly-bm")) ids[7] = "ly-bm";
   box.innerHTML = "";
   for (const id of ids) {
     const inp = $(id), b = document.createElement("button");

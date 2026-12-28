@@ -1155,15 +1155,18 @@ html.touch #ly-save{padding:10px 2px}
 }
 
 /* ---------- phones, phase C (docs/mobile-ux-plan.md) ---------- */
-/* C2: common layers as big tiles under the base maps (phones only; the full list stays below) */
-#ly-quick{display:none}
+/* C2: common layers as big tiles under the base maps (the full list stays below) */
+#ly-quick:not([hidden]){display:block;margin:10px 0 8px}
+#ly-quick h3{margin:0 0 6px;font-size:13.5px;color:var(--muted);font-weight:600}
+#ly-quick-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.lq{min-height:36px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface-2);font:inherit;font-size:12.5px;line-height:1.2;
+  padding:5px 6px;color:var(--fg);display:flex;align-items:center;justify-content:center;text-align:center;overflow-wrap:anywhere;cursor:pointer}
+.lq:hover{border-color:var(--accent)}
+.lq.on{background:var(--accent);border-color:var(--accent);color:#fff}
 @media (max-width:760px){
-  #ly-quick:not([hidden]){display:block;margin:10px 0 4px}
-  #ly-quick h3{margin:0 0 6px;font-size:13.5px;color:var(--muted);font-weight:600}
-  #ly-quick-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-  .lq{min-height:52px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface-2);font:inherit;font-size:12.5px;line-height:1.2;
-    padding:6px 4px;color:var(--fg);display:flex;align-items:center;justify-content:center;text-align:center;overflow-wrap:anywhere}
-  .lq.on{background:var(--accent);border-color:var(--accent);color:#fff}
+  #ly-quick:not([hidden]){margin:10px 0 4px}
+  #ly-quick-grid{grid-template-columns:repeat(4,1fr)}
+  .lq{min-height:52px;border-radius:12px;padding:6px 4px}
 }
 /* C1: one bottom area: an open dock (section, profile, panorama, flight player) sits right on
    the panel, which folds under it (A5), as one block with one shadow, not two floating boxes */
