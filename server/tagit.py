@@ -380,6 +380,10 @@ def tob_build(items):
             "meta": {"built": int(time.time()), "decisions": len(seen), "placed": len(feats), "unplaced": skipped}}
 
 
+def _tob_sig():
+    return [TOB_SCOPE, TOB_FIELDS, TOB_FILTER]
+
+
 def tob_geojson():
     if not os.environ.get("TAGIT_API_KEY", "").strip():
         return {"type": "FeatureCollection", "features": [], "meta": {"configured": False}}
@@ -389,7 +393,9 @@ def tob_geojson():
     with _tob_lock:
         if _tob["v"] is None or time.time() - _tob["t"] > TOB_TTL:
             try:
-                _tob["v"], _tob["err"] = tob_build(_tob_items()), None
+                items = _tob_items()
+                _tob["v"], _tob["err"] = tob_build(items), None
+                _keep_save("tob", _tob_sig(), {"t": time.time(), "items": items})
             except Exception as e:
                 _tob["err"] = getattr(e, "code", None) or type(e).__name__
                 if _tob["v"] is None:
@@ -611,6 +617,77 @@ def scope_build(items):
             "meta": {"built": int(time.time()), "documents": len(seen), "points": len(feats), "unplaced": skipped}}
 
 
+# What a build read from TAG-IT is kept in storage (state/tagit-layer-<name>.json), so a deploy
+# does not read everything again: on 2026-12-24/25 every deploy of a busy day cost TAG-IT a full
+# scan of about 120 requests, 157 of them in 28 hours, and our key passed its daily documents
+# budget. The documents are kept, not the points: a restart places them again with the code it
+# runs. `sig` is what was asked; when the scope, the fields or the filter change, nothing kept fits.
+KEEP_MAX = 2 * 86400   # older than this: a full scan, not a long list of changes
+RETRY = 600            # after a failed or partial pass
+
+
+def _keep_save(name, sig, d):
+    from server import keep
+    keep.save("tagit-layer-" + name, {"sig": sig, **d})
+
+
+def _keep_load(name, sig):
+    from server import keep
+    d = keep.load("tagit-layer-" + name)
+    # sig went through JSON, so compare it the same way
+    if not isinstance(d, dict) or d.get("sig") != json.loads(json.dumps(sig)):
+        return None
+    t = d.get("t")
+    return d if isinstance(t, (int, float)) and 0 <= time.time() - t < KEEP_MAX else None
+
+
+def _sc_sig(slug):
+    return [*SCOPES[slug], SC_FIELDS, MENT]
+
+
+def _sc_save(slug, c):
+    _keep_save(slug, _sc_sig(slug), {"t": c["t"], "since": c["since"], "full": c["full"],
+                                     "partial": c["partial"], "docs": list(c["docs"].values())})
+
+
+def _restore():
+    """The layers of the last process, at once and with no call to TAG-IT. A layer that cannot
+    be read is left out and built as the first time."""
+    if _tob["v"] is None:
+        try:
+            d = _keep_load("tob", _tob_sig())
+            if d:
+                v = tob_build(d["items"])
+                with _tob_lock:
+                    if _tob["v"] is None:
+                        _tob.update(v=v, t=d["t"], err=None)
+        except Exception as e:
+            print("tagit tob not restored:", repr(e)[:200], flush=True)
+    for slug in SCOPES:
+        if slug in _sc:
+            continue
+        try:
+            d = _keep_load(slug, _sc_sig(slug))
+            if not d:
+                continue
+            c = {"t": d["t"], "docs": {it["id"]: it for it in d["docs"]}, "since": d["since"],
+                 "full": d["full"], "partial": d["partial"]}
+            c["v"] = scope_build(list(c["docs"].values()))
+            if c["partial"]:
+                c["v"]["meta"]["partial"] = c["partial"]
+            _sc[slug] = c
+        except Exception as e:
+            print("tagit scope", slug, "not restored:", repr(e)[:200], flush=True)
+
+
+def _due(slug):
+    """When a scope's next pass is due: 6 hours after the last, sooner after a partial one."""
+    c = _sc.get(slug)
+    if not c or c["v"] is None:
+        return 0.0
+    return c["t"] + (RETRY if c["partial"] else TOB_TTL)
+
+
 FULL_EVERY = 7 * 86400   # a full scan a week finds documents removed, made private or merged
 
 
@@ -650,6 +727,7 @@ def _scope_refresh(slug):
             v["meta"]["partial"] = failed   # windows missing: retried in 10 minutes
         c["v"] = v
         c["t"] = time.time()
+        _sc_save(slug, c)
         return not failed
     except Exception as e:
         print("tagit scope", slug, "failed:", repr(e)[:200], flush=True)
@@ -675,25 +753,38 @@ def _warm_loop():
         if places._status.get("state") not in ("idle", "loading"):
             break
         time.sleep(5)
+    t0 = time.time()
+    _restore()
+    print(f"tagit layers restored in {time.time() - t0:.0f}s:", sorted(_sc), "tob" if _tob["v"] else "", flush=True)
     while True:
-        t0 = time.time()
-        try:
-            tob_geojson()
-        except Exception as e:
-            print("tagit tob failed:", repr(e)[:200], flush=True)
-        ok = True
-        for slug in SCOPES:   # one at a time, so TAG-IT never sees our scopes at once
-            ok = _scope_refresh(slug) and ok
-            time.sleep(2)
-        print(f"tagit layers built in {time.time() - t0:.0f}s:",
-              {k: (v["v"] or {}).get("meta", {}).get("points") for k, v in _sc.items()}, flush=True)
-        if ok and _tob.get("v") is not None:     # the ids the file route may open after a restart
-            ids = _ids_now()
-            _known["ids"] = ids
-            from server import keep
-            keep.save("tagit-ids", sorted(ids))
-        # TAG-IT down or refusing: try again in 10 minutes instead of 6 hours
-        time.sleep(600 if not ok else max(600, TOB_TTL - (time.time() - t0)))
+        time.sleep(_warm_pass())
+
+
+def _warm_pass():
+    """Refresh what is due, keep the ids, and say how many seconds to sleep."""
+    t0 = time.time()
+    try:
+        tob_geojson()      # keeps its own 6 hours
+    except Exception as e:
+        print("tagit tob failed:", repr(e)[:200], flush=True)
+    ok, ran = True, []
+    for slug in SCOPES:   # one at a time, so TAG-IT never sees our scopes at once
+        if _due(slug) > time.time():
+            ok = ok and not _sc[slug]["partial"]
+            continue
+        ran.append(slug)
+        ok = _scope_refresh(slug) and ok
+        time.sleep(2)
+    print(f"tagit layers built in {time.time() - t0:.0f}s, refreshed {ran}:",
+          {k: (v["v"] or {}).get("meta", {}).get("points") for k, v in _sc.items()}, flush=True)
+    if ok and _tob.get("v") is not None:     # the ids the file route may open after a restart
+        ids = _ids_now()
+        _known["ids"] = ids
+        from server import keep
+        keep.save("tagit-ids", sorted(ids))
+    # the next one due; TAG-IT down or refusing: again in 10 minutes instead of 6 hours
+    due = min([_due(slug) for slug in SCOPES] + [_tob["t"] + TOB_TTL])
+    return max(RETRY, due - time.time())
 
 
 def warm():
