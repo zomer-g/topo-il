@@ -3,11 +3,11 @@
 // (/api/deals/price-map/{level}/{z}/{x}/{y}.geojson, the Tax Authority register).
 // Each level is served as tiles at one zoom; an area that crosses tiles comes back whole
 // in each, with the same id, so the features are merged by id.
-import { $, geojson, emptyFC } from "./util.js";
+import { $, geojson, emptyFC, UNDER_OVER } from "./util.js";
 import { touch } from "./state.js";
 
 const API = localStorage.getItem("re-api") || "https://www.over.org.il/api/deals/price-map";
-const BEFORE = "waterway_line_label";
+const BEFORE = UNDER_OVER;
 // tile zoom of each level (fixed by the server) and the least map zoom that shows it
 const LEVELS = {
   hood: { z: 12, min: 10.5, name: "שכונות" },

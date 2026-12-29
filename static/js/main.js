@@ -1,5 +1,5 @@
 // topo-il viewer: map setup, base maps and layers, modes, search.
-import { $, fmt, aspectName, toast, toastOk, toastErr, call, latestOnly, notify } from "./util.js";
+import { $, fmt, aspectName, toast, toastOk, toastErr, call, latestOnly, notify, UNDER_OVER } from "./util.js";
 import * as coords from "./coords.js";
 import * as ride from "./ride.js";
 import * as sight from "./sight.js";
@@ -226,6 +226,7 @@ async function buildStyle() {
                "line-width": ["case", ["==", ["get", "level"], 1], 1.1, 0.6] } },
   );
   insert("waterway_line_label",
+    { id: UNDER_OVER, type: "background", layout: { visibility: "none" } },
     { id: "contour-labels", type: "symbol", source: "contours", "source-layer": "contours", filter: [">", ["get", "level"], 0],
       layout: { "symbol-placement": "line", "text-size": 10.5, "text-field": ["concat", ["number-format", ["get", "ele"], {}], ""],
                 "text-font": ["Noto Sans Regular"], "symbol-spacing": 350 },
@@ -378,7 +379,7 @@ map.addControl(geo, "bottom-right");
 geo._container.style.display = "none"; // driven by our own button
 
 export { map };
-export const OVERLAY_BEFORE = "waterway_line_label";
+export const OVERLAY_BEFORE = UNDER_OVER;
 
 // wire the UI once the style is ready; "load" also waits for every tile in
 // view (6-9 s at high pitch), and until then no button worked

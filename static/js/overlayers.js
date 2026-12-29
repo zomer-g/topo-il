@@ -34,7 +34,7 @@
 // - stale requests are aborted (MapLibre aborts tiles that left the view)
 // - on 429 or 5xx every request to OVER pauses, honouring Retry-After, with a
 //   doubling back-off up to 5 minutes
-import { $, toastErr } from "./util.js";
+import { $, toastErr, UNDER_LABELS } from "./util.js";
 import { touch } from "./state.js";
 import * as agromet from "./agromet.js";
 import * as jlmfiles from "./jlmfiles.js";
@@ -627,13 +627,13 @@ async function addNow(table, { fit, quiet }) {
     type: "vector", tiles: [`${PROTO}://${table}/{z}/{x}/{y}`], minzoom: mz, maxzoom: Math.max(mz, d.maxzoom || MAX_Z),
     attribution: (orgOf(d) ? `${esc(creditOf(orgOf(d), d))}, דרך ` : "") + '<a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם (OVER)</a>',
   });
-  const c = colorExpr(o);
+  const c = colorExpr(o), below = map.getLayer(UNDER_LABELS) ? UNDER_LABELS : undefined;
   map.addLayer({ id: ids(o)[0], type: "fill", source: src(o), "source-layer": "f", filter: POLY,
-    paint: { "fill-color": c, "fill-opacity": lg ? 0.32 : 0.22 } });
+    paint: { "fill-color": c, "fill-opacity": lg ? 0.32 : 0.22 } }, below);
   map.addLayer({ id: ids(o)[1], type: "line", source: src(o), "source-layer": "f", filter: ["!", PT],
     layout: lg ? { "line-cap": "butt", "line-join": "round" } : {},
     paint: { "line-color": c, "line-width": ["interpolate", ["linear"], ["zoom"], 8, lg ? 1.6 : 1.2, 15, lg ? 3.4 : 2.6],
-      ...(lg && lg.c.some((x) => x.d) ? { "line-dasharray": dashExpr(o) } : {}) } });
+      ...(lg && lg.c.some((x) => x.d) ? { "line-dasharray": dashExpr(o) } : {}) } }, below);
   map.addLayer({ id: ids(o)[2], type: "circle", source: src(o), "source-layer": "f", filter: PT,
     paint: { "circle-color": c, "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 2.5, 12, 4.5, 16, 7],
       "circle-stroke-color": "#fff", "circle-stroke-width": 1, "circle-pitch-alignment": "map" } });

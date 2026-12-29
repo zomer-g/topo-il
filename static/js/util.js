@@ -129,4 +129,13 @@ export function geojson(map, id, data, layers, beforeId) {
   for (const l of layers) map.addLayer({ source: id, ...l }, l.before || beforeId);
 }
 
+// Where a map layer of areas, lines or pictures goes: under the first label of the base map (the contour heights).
+// Over 3D terrain MapLibre lays all such layers on the ground in one pass, as long as no label (or circle, or 3D layer)
+// stands between them. One above a label costs another pass over the whole terrain in every frame, about 10 ms on a
+// good computer, even when the layer is empty or transparent (docs/performance/heavy-layers.md). Circles, icons and
+// names go on top, with no "before". UNDER_OVER is the same place, only below the layers from OVER, whichever was turned
+// on first: strong colours over a whole area (crime, prices, rain) must not cover OVER's lines. It is a hidden layer of
+// the style (main.js), so it costs nothing.
+export const UNDER_LABELS = "contour-labels", UNDER_OVER = "x-under-over";
+
 export const emptyFC = { type: "FeatureCollection", features: [] };

@@ -700,6 +700,9 @@ body.recording #fly-rec{pointer-events:auto}
 #rr-card .rr-v{font-size:18px;font-weight:700;margin:2px 0}
 #rr-card .fine{margin:4px 0 0;font-size:11px}
 #rr-open{margin:4px 0}
+/* computers: above an open dock (section, flight...), whose top is at --dock-h + 40px */
+@media (min-width:761px){body{--rr-b:72px} #rr-bar{bottom:var(--rr-b)}}
+@media (min-width:761px) and (min-height:600px){body.dock-on{--rr-b:calc(var(--dock-h,0px) + 54px)}}   /* a lower window has no room for both */
 /* phones: above the credits and scale line, which rides on the bottom bar, the panel and any dock */
 @media (max-width:760px){#rr-bar{bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 30px)} body.sheet-full #rr-bar{display:none}}
 /* OVER feature card on phones: a card above the mode bar instead of a popup */
@@ -1489,7 +1492,7 @@ section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin:
 .avn-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
 @media (min-width:761px){
   body.dock-on #avn-bar{bottom:calc(var(--dock-h,0px) + 54px)}
-  body:has(#rr-bar:not([hidden])) #avn-bar{bottom:calc(max(72px + var(--rr-h,130px),var(--dock-h,0px) + 40px) + 14px)}
+  body:has(#rr-bar:not([hidden])) #avn-bar{bottom:calc(max(var(--rr-b) + var(--rr-h,130px),var(--dock-h,0px) + 40px) + 14px)}
 }
 @media (max-width:760px){
   #avn-bar{left:64px;right:8px;transform:none;width:auto;min-width:0;max-width:none;padding:5px 10px;font-size:12px;bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 26px)}

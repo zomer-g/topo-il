@@ -8,7 +8,7 @@
 //   On click: the parcel card (parcelcard.js, OVER's /api/nadlan/card), which works
 //   anywhere and also fills the clicked building's floors, years and address.
 // Ground: our own DEM through the analysis worker (lowest point under the footprint).
-import { $, geojson, emptyFC, call, latestOnly } from "./util.js";
+import { $, geojson, emptyFC, call, latestOnly, UNDER_LABELS } from "./util.js";
 import { touch } from "./state.js";
 import * as card from "./parcelcard.js";
 import { decodePolygons } from "./mvt.js";
@@ -98,7 +98,7 @@ function vis(on) {
   // an invisible layer on the base map's buildings keeps their tiles loading when the
   // base map hides every layer of its own (OSM raster, clean imagery)
   if (on && !map.getLayer("x-bld-src") && map.getSource("openmaptiles"))
-    map.addLayer({ id: "x-bld-src", type: "fill", source: "openmaptiles", "source-layer": "building", minzoom: MINZ, paint: { "fill-opacity": 0 } });
+    map.addLayer({ id: "x-bld-src", type: "fill", source: "openmaptiles", "source-layer": "building", minzoom: MINZ, paint: { "fill-opacity": 0 } }, UNDER_LABELS);
   for (const id of ["x-bld", "x-bld-sel", "x-bld-src"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
 }
 function status(t) { $("bld-status").textContent = t || ""; $("bld-status").hidden = !t; }
@@ -168,8 +168,26 @@ function inRing(x, y, ring) {
   }
   return inside;
 }
+// The parcels by squares of about 50 m, made once for a list: 7,000 buildings against 6,000 parcels one by one froze
+// the page for a quarter of a second after every move. Squares keep the list's order, so the first match is the same.
+const CELL = 0.0005, WIDE = 400;            // degrees; a parcel over more squares than that (open country) is in every answer
+const grids = new WeakMap();                // list of parcels -> { cells: Map, wide: [index] }
+function gridOf(parcels) {
+  let g = grids.get(parcels);
+  if (g) return g;
+  g = { cells: new Map(), wide: [] };
+  parcels.forEach((p, n) => {
+    const [x0, y0, x1, y1] = p.bb.map((v) => Math.floor(v / CELL));
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > WIDE) { g.wide.push(n); return; }
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const k = i * 1e6 + j, c = g.cells.get(k); if (c) c.push(n); else g.cells.set(k, [n]); }
+  });
+  grids.set(parcels, g);
+  return g;
+}
 function parcelAt(parcels, x, y) {
-  for (const p of parcels) {
+  const g = gridOf(parcels), near = g.cells.get(Math.floor(x / CELL) * 1e6 + Math.floor(y / CELL)) || [];
+  for (const n of g.wide.length ? [...near, ...g.wide].sort((a, b) => a - b) : near) {
+    const p = parcels[n];
     if (x < p.bb[0] || x > p.bb[2] || y < p.bb[1] || y > p.bb[3]) continue;
     for (const poly of p.polys) if (inRing(x, y, poly[0]) && !poly.slice(1).some((h) => inRing(x, y, h))) return p;
   }
@@ -521,6 +539,7 @@ function setFC(fc) {
       "fill-extrusion-opacity": 0.9 } },
     { id: "x-bld-sel", type: "line", filter: ["==", ["get", "id"], sel || ""], paint: { "line-color": "#111", "line-width": 3 } },
   ]);
+  map.moveLayer("x-bld-sel", UNDER_LABELS);
   if (!on()) vis(false);
 }
 

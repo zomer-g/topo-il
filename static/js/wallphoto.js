@@ -47,7 +47,7 @@ async function make(md, v) {
   for (const p of v.photos) {
     const age = +p.date.slice(0, 4) - year, k = await crop(md, p, 18, p.rel, true);
     if (!k) continue;
-    const s = settle(k, md, p);
+    const s = await settle(k, md, p);
     if (age < 1 || s.sure < (age < 3 ? 2.6 : age < 6 ? 1.9 : 1.5)) continue;       // not built yet, or the outline is not there
     const lean = [p.o[0] + s.d[0], p.o[1] + s.d[1], ...p.L];
     out.push({ L: p.L, w: p.w, phSeen: performance.now(), ph: { c: k.c, date: p.date, lean, size: (k.W * k.H * 16) / 3, box: [k.ox / k.W, k.oy / k.H, k.w.kx / k.W, -k.w.ky / k.H], sure: s.sure, d: s.d } });

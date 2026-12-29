@@ -52,7 +52,7 @@ function show(i) {
       paint: { "raster-opacity": 0.75, "raster-fade-duration": 0, "raster-resampling": "linear" } }, before);
     // an image source takes no attribution: the credit rides on an empty GeoJSON source
     map.addSource(SRC + "-c", { type: "geojson", data: { type: "FeatureCollection", features: [] }, attribution: CREDIT });
-    map.addLayer({ id: SRC + "-c", type: "circle", source: SRC + "-c" }, before);
+    map.addLayer({ id: SRC + "-c", type: "circle", source: SRC + "-c" });   // on top: a circle among the areas would cost a pass (UNDER_LABELS)
   }
   barDraw();
 }

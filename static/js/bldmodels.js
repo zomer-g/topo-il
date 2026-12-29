@@ -136,6 +136,7 @@ function forView() {
 }
 /** Reads what the view needs and draws it. */
 async function fill() {
+  if (!models) return;                          // the map moved before the list came: show() calls again once it has
   if (map.getZoom() >= LOAD_Z) {
     const near = forView();
     if (near.some((m) => !m.f)) {
@@ -233,7 +234,7 @@ addEventListener("message", (e) => {
   if (!draft || !m || !models || e.origin !== location.origin || e.source !== parent) return;
   const i = models.findIndex((q) => q.id === m.id);
   ready(m);
-  if (i < 0) models.push(m); else { m.buf = models[i].buf; models[i] = m; }
+  if (i < 0) models.push(m); else { for (const k of ["bufs", "nr", "runs", "T", "n", "ne"]) m[k] = models[i][k]; models[i] = m; }      // the former mesh until the new one is made
   map.triggerRepaint();
 });
 
@@ -299,28 +300,59 @@ function joined([out, ...holes]) {
 /** Triangles T: the plain ones, the walls painted from each photo of md.wall (runs: [first, count] of each), the roofs that may
  *  take a photo last, from vertex nr on. S: the place whose picture each corner takes. Edges E. */
 function mesh(md, floor) {
-  const T = [], E = [], top = [], S = [], paint = (md.wall || []).map(() => ({ T: [], S: [] })), src = md.wall && wall.plan(md), cuts = new Map();      // a tower repeats one outline on many floors: cut once
-  const tri = (r) => { const key = JSON.stringify(r); let t = cuts.get(key); if (!t) cuts.set(key, t = ears(joined(r))); return t; };
+  const T = numbers(), E = numbers(), top = numbers(), paint = (md.wall || []).map(() => ({ T: numbers(), S: numbers() })), src = md.wall && wall.plan(md);
   for (const f of md.f) {
     const c = COL[f.k] || COL.upper, b = f.k !== "balcony" && f.b === md.base ? Math.min(f.b, floor) : f.b;
     f.r.forEach((r, h) => { const way = src && !h && f.k !== "basement" && src(r); r.forEach((p, i) => {
-      const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0];
-      for (const w of way ? way[i] : [{ k: -1, p, q }]) for (const [x, z, s] of [[w.p, b, w.s], [w.q, b, w.e], [w.q, f.t, w.e], [w.p, b, w.s], [w.q, f.t, w.e], [w.p, f.t, w.s]]) {
+      const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / l, ny = (p[0] - q[0]) / l;
+      for (const w of way ? way[i] : [{ k: -1, p, q }]) {
         const to = w.k < 0 ? null : paint[w.k];
-        (to ? to.T : T).push(x[0], x[1], z, ...n, ...c);
-        if (to) to.S.push(s[0], s[1]);
+        for (let k = 0; k < 6; k++) {                // two triangles: p low, q low, q high, p low, q high, p high
+          const x = END[k] ? w.q : w.p;
+          (to ? to.T : T).corner(x[0], x[1], HIGH[k] ? f.t : b, nx, ny, 0, c);
+          if (to) { const s = END[k] ? w.e : w.s; to.S.two(s[0], s[1]); }
+        }
       }
-      E.push(p[0], p[1], f.t + .03, q[0], q[1], f.t + .03);
-      E.push(p[0], p[1], b, p[0], p[1], f.t);
+      E.three(p[0], p[1], f.t + .03); E.three(q[0], q[1], f.t + .03);
+      E.three(p[0], p[1], b); E.three(p[0], p[1], f.t);
     }); });
-    for (const t of tri(f.r)) for (const p of t) (roofs.paintable(f) ? top : T).push(p[0], p[1], f.t, 0, 0, 1, ...c);
+    const to = roofs.paintable(f) ? top : T;
+    for (const t of cut(md, f.r)) for (const p of t) to.corner(p[0], p[1], f.t, 0, 0, 1, c);
   }
-  for (let i = 0; i < T.length; i += 9) S.push(T[i], T[i + 1]);
-  const runs = paint.map((w) => { const first = T.length / 9; for (const v of w.T) T.push(v); for (const v of w.S) S.push(v); return [first, w.T.length / 9]; });
-  const nr = T.length / 9;
-  for (const v of top) T.push(v);
-  for (let i = nr * 9; i < T.length; i += 9) S.push(T[i], T[i + 1]);
-  return { nr, runs, T: new Float32Array(T), S: new Float32Array(S), E: new Float32Array(E) };
+  // the plain ones take the picture of their own place; then the walls of each photo; then the roofs
+  const S = numbers(), own = (from) => { const a = T.all(); for (let i = from; i < a.length; i += 9) S.two(a[i], a[i + 1]); };
+  own(0);
+  const runs = paint.map((w) => { const first = T.n / 9; T.more(w.T.all()); S.more(w.S.all()); return [first, w.T.n / 9]; }), nr = T.n / 9;
+  T.more(top.all()); own(nr * 9);
+  return { nr, runs, T: T.all().slice(), S: S.all().slice(), E: E.all().slice() };
+}
+const END = [0, 1, 1, 0, 1, 0], HIGH = [0, 0, 1, 0, 1, 1];
+/** A list of numbers for the graphics card that grows as it is filled; an ordinary array took most of the time of a mesh. */
+function numbers() {
+  let a = new Float32Array(1024);
+  const room = (k) => { if (o.n + k > a.length) { const b = new Float32Array(Math.max(a.length * 2, o.n + k)); b.set(a); a = b; } };
+  const o = {
+    n: 0, all: () => a.subarray(0, o.n),
+    two(x, y) { room(2); a[o.n++] = x; a[o.n++] = y; },
+    three(x, y, z) { room(3); a[o.n++] = x; a[o.n++] = y; a[o.n++] = z; },
+    corner(x, y, z, nx, ny, nz, c) { room(9); const i = o.n; a[i] = x; a[i + 1] = y; a[i + 2] = z; a[i + 3] = nx; a[i + 4] = ny; a[i + 5] = nz; a[i + 6] = c[0]; a[i + 7] = c[1]; a[i + 8] = c[2]; o.n += 9; },
+    more(b) { room(b.length); a.set(b, o.n); o.n += b.length; },
+  };
+  return o;
+}
+/** The triangles of an outline of this model. A tower repeats one outline on many floors: each is cut once, and kept for its next mesh. */
+function cut(md, r) {
+  if (md.cutOf !== md.f) { md.cutOf = md.f; md.cuts = new Map(); md.cutN = 0; }
+  const key = JSON.stringify(r);
+  let t = md.cuts.get(key);
+  if (!t) md.cuts.set(key, t = ears(joined(r)));
+  return t;
+}
+/** Cuts the outlines of a model until `end`; true once all are cut. A few buildings have hundreds of different ones. */
+function cutAll(md, end) {
+  if (md.cutOf !== md.f) cut(md, md.f[0].r);
+  while (md.cutN < md.f.length) { cut(md, md.f[md.cutN++].r); if (performance.now() > end) return md.cutN >= md.f.length; }
+  return true;
 }
 
 const VS = `attribute vec3 a_pos; attribute vec3 a_nrm; attribute vec3 a_col; attribute vec2 a_src; uniform mat4 u_mvp; uniform vec3 u_sun; varying vec3 v_col; uniform vec4 u_box, u_lean; varying vec2 v_uv;
@@ -332,8 +364,11 @@ function mul(a, b) {
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
   return o;
 }
+// Milliseconds of building meshes in one frame, so that the page does not freeze when many models come into view: half the
+// time a frame takes now (on a slow phone the smallest share alone would take ten seconds), between these two.
+const BUILD_MS = [12, 60];
 function makeLayer() {
-  let gl, pr, blank, loc = {};
+  let gl, pr, blank, loc = {}, before = 0, frame = 0;
   return {
     id: "x-bm-3d", type: "custom", renderingMode: "3d",
     onAdd(m, g) {
@@ -345,7 +380,22 @@ function makeLayer() {
       blank = gl.createTexture();      // something to read while no photo is drawn
       gl.bindTexture(gl.TEXTURE_2D, blank); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     },
+    /** Makes the meshes of these models, those not standing yet and the nearest to the middle of the map first, as many as their time (BUILD_MS) allows; the rest in the
+     *  next frames. Until then a model keeps its former mesh, and a new one is not there yet. */
+    build(todo) {
+      const c = map.getCenter(), far = ({ md }) => (md.mid[0] - c.lng) ** 2 * .72 + (md.mid[1] - c.lat) ** 2, end = performance.now() + Math.min(BUILD_MS[1], Math.max(BUILD_MS[0], frame / 2));
+      for (const { md, floor } of todo.sort((a, b) => !!a.md.bufs - !!b.md.bufs || far(a) - far(b))) {
+        if (!cutAll(md, end)) break;
+        const { T, S, E, nr, runs } = mesh(md, floor);
+        md.floor = floor; md.nr = nr; md.runs = runs; md.T = T; md.n = T.length / 9; md.ne = E.length / 3; md.wallOf = md.wall;
+        md.buf = md.bufs = md.bufs || [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
+        [T, E, S].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[i]); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); });
+        if (performance.now() > end) break;
+      }
+      map.triggerRepaint();
+    },
     render(g, args) {
+      const t = performance.now(); frame = t - before; before = t;
       const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, k = exag();
       calmTick();
       gl.useProgram(pr);
@@ -354,7 +404,7 @@ function makeLayer() {
       if (map.getZoom() < 14) { if (credited) credit(false); return; }
       gl.uniform3f(u("u_sun"), ...sunDir);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, blank); gl.uniform1i(u("u_tex"), 0); gl.uniform1f(u("u_ph"), 0);
-      const seen = inView(), paint = photo && !lent && !draft, zoom = map.getZoom();
+      const seen = inView(), paint = photo && !lent && !draft, zoom = map.getZoom(), todo = [];
       let used = false;
       if (map.terrain) groundTick(k);
       for (const md of models) {
@@ -368,23 +418,20 @@ function makeLayer() {
         if (map.terrain && (!Number.isFinite(low) || low < zero + (md.low - 80) * k || (low === 0 && zero + md.low * k > 8))) { md.M = null; continue; }
         if (map.terrain && md.cut != null) zero = Math.max(zero, groundOver(md) - md.cut);
         const floor = Number.isFinite(low) ? Math.floor((low - zero - .5) * 2) / 2 : md.low;
-        const side = paint ? wall.walls(md, zoom, () => map.triggerRepaint()) : null;
-        if (!md.buf || md.floor !== floor) {
-          const { T, S, E, nr, runs } = mesh(md, floor);
-          md.floor = floor; md.nr = nr; md.runs = runs; md.T = T; md.n = T.length / 9; md.ne = E.length / 3;
-          md.buf = md.bufs = md.bufs || [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
-          [T, E, S].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[i]); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); });
-        }
+        let side = paint ? wall.walls(md, zoom, () => map.triggerRepaint()) : null;
+        if (!md.buf || md.floor !== floor) todo.push({ md, floor });
+        if (!md.bufs) { md.M = null; continue; }
+        if (md.wallOf !== side) side = null;             // the photos came, the mesh with their walls did not yet
         // plain numbers, not Float32Array: 32 bits hold a Mercator place only to 2 m
         const mc = maplibregl.MercatorCoordinate.fromLngLat(md.at, zero), s = mc.meterInMercatorCoordinateUnits();
         const M = mul(vp, [s, 0, 0, 0, 0, -s, 0, 0, 0, 0, s, 0, mc.x, mc.y, mc.z, 1]);
         md.M = M;
         gl.uniformMatrix4fv(u("u_mvp"), false, new Float32Array(M));
         gl.uniform4f(u("u_c"), 0, 0, 0, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[0]);
+        gl.bindBuffer(gl.ARRAY_BUFFER, md.bufs[0]);
         [["a_pos", 0], ["a_nrm", 12], ["a_col", 24]].forEach(([n, o]) => { gl.enableVertexAttribArray(at(n)); gl.vertexAttribPointer(at(n), 3, gl.FLOAT, false, 36, o); });
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
-        gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[2]); gl.enableVertexAttribArray(at("a_src")); gl.vertexAttribPointer(at("a_src"), 2, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, md.bufs[2]); gl.enableVertexAttribArray(at("a_src")); gl.vertexAttribPointer(at("a_src"), 2, gl.FLOAT, false, 0, 0);
         const ph = paint ? roofs.roof(md, zoom, () => map.triggerRepaint()) : null;
         const plain = side && md.runs.length ? md.runs[0][0] : md.nr;
         gl.drawArrays(gl.TRIANGLES, 0, plain);
@@ -409,11 +456,12 @@ function makeLayer() {
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
         gl.disableVertexAttribArray(at("a_src")); gl.disableVertexAttribArray(at("a_nrm")); gl.disableVertexAttribArray(at("a_col"));
-        gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[1]);
+        gl.bindBuffer(gl.ARRAY_BUFFER, md.bufs[1]);
         gl.vertexAttribPointer(at("a_pos"), 3, gl.FLOAT, false, 12, 0);
         if (sel === md.id) gl.uniform4f(u("u_c"), .02, .36, .46, 1); else gl.uniform4f(u("u_c"), .33, .28, .24, 1);
         gl.drawArrays(gl.LINES, 0, md.ne);
       }
+      if (todo.length) this.build(todo);
       roofs.tidy(gl);
       if (used !== credited) credit(used);
     },

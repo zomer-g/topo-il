@@ -137,38 +137,32 @@ export async function crop(md, fit, zMax, rel = 0, foot = false) {
   await Promise.all(jobs);
   return { c, g, W, H, w, ox: w.cx - px, oy: w.cy - py, z };
 }
-// How well an outline lies on the photo's edges, moved by dx, dy metres: the slope of the brightness across it.
-// { d: the best small move, sure: how far it stands out of the others, in standard deviations }
-export function settle(k, md, fit) {
-  const f = md.f.filter(paintable).reduce((a, b) => (b.a * Math.max(b.t, .1) > a.a * Math.max(a.t, .1) ? b : a)), { W, H, w } = k, D = k.g.getImageData(0, 0, W, H).data;
-  const G = new Float32Array(W * H);
-  for (let i = 0; i < G.length; i++) G[i] = Math.log1p(.299 * D[i * 4] + .587 * D[i * 4 + 1] + .114 * D[i * 4 + 2]);
-  const P = [], r = f.r[0];
+// How well the outline of the model's widest high floor lies on the photo's edges, moved a little: worked out in a worker
+// (roofphoto.worker.js), since it blocked the page for about 3 seconds in the middle of Jerusalem.
+// { d: the best small move, in metres, sure: how far it stands out of the others, in standard deviations }
+export async function settle(k, md, fit) {
+  const f = md.f.filter(paintable).reduce((a, b) => (b.a * Math.max(b.t, .1) > a.a * Math.max(a.t, .1) ? b : a)), { W, H, w } = k, P = [], r = f.r[0];
   r.forEach((p, i) => {
     const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    for (let t = .25; t < l; t += .5) P.push([k.ox + (p[0] + ((q[0] - p[0]) * t) / l + fit.o[0] + fit.L[0] * f.t) * w.kx, k.oy - (p[1] + ((q[1] - p[1]) * t) / l + fit.o[1] + fit.L[1] * f.t) * w.ky, (q[1] - p[1]) / l, (q[0] - p[0]) / l]);
+    for (let t = .25; t < l; t += .5) P.push(k.ox + (p[0] + ((q[0] - p[0]) * t) / l + fit.o[0] + fit.L[0] * f.t) * w.kx, k.oy - (p[1] + ((q[1] - p[1]) * t) / l + fit.o[1] + fit.L[1] * f.t) * w.ky, (q[1] - p[1]) / l, (q[0] - p[0]) / l);
   });
-  const skip = Math.ceil(P.length / 700), S = [], N = 6 / .5;
-  for (let a = -N; a <= N; a++) for (let b = -N; b <= N; b++) {
-    const dx = b * .5 * w.kx, dy = -a * .5 * w.ky;
-    let s = 0, n = 0;
-    for (let i = 0; i < P.length; i += skip) {
-      const x = Math.floor(P[i][0] + dx), y = Math.floor(P[i][1] + dy);
-      n++;
-      if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) continue;
-      const j = y * W + x;
-      s += Math.min(.12, Math.abs(((G[j + 1] - G[j - 1]) * P[i][2] + (G[j + W] - G[j - W]) * P[i][3]) / 2));
-    }
-    S.push([b * .5, a * .5, s / (n || 1)]);
-  }
-  const mean = S.reduce((a, s) => a + s[2], 0) / S.length, dev = Math.sqrt(S.reduce((a, s) => a + (s[2] - mean) ** 2, 0) / S.length) || 1;
-  let best = [0, 0], top = -Infinity, sure = 0;
-  for (const [x, y, v] of S) {
-    const z = (v - mean) / dev, e = Math.hypot(x, y);
-    if (e <= REACH && z - e * e / 18 > top) { top = z - e * e / 18; best = [x, y]; sure = z; }
-  }
-  return { d: sure > 2 ? best : [0, 0], sure };
+  return fitted({ W, H, kx: w.kx, ky: w.ky, reach: REACH, P: new Float64Array(P) }, () => k.g.getImageData(0, 0, W, H).data);
 }
+let helper = null, asked = 0;                       // the worker; false where it cannot start (an old browser): then in the page
+const answers = new Map();                          // id -> { job, pixels, ok }
+async function fitted(job, pixels) {
+  if (helper === null) {
+    try {
+      helper = new Worker(new URL("./roofphoto.worker.js", import.meta.url), { type: "module" });
+      helper.onmessage = ({ data: [id, r] }) => { const a = answers.get(id); answers.delete(id); if (a) a.ok(r); };
+      helper.onerror = () => { helper = false; for (const a of answers.values()) a.ok(inPage(a.job, a.pixels)); answers.clear(); };
+    } catch (e) { helper = false; }
+  }
+  if (!helper) return inPage(job, pixels);
+  const id = ++asked, D = pixels();
+  return new Promise((ok) => { answers.set(id, { job, pixels, ok }); helper.postMessage([id, { ...job, D }], [D.buffer]); });
+}
+const inPage = async (job, pixels) => (await import("./rooffit.js")).fit({ ...job, D: pixels() });
 
 // ---------- the queue and the textures ----------
 let now = [], busy = 0, bytes = 0, drop = [], again = () => {};
@@ -196,7 +190,7 @@ async function make(md) {
   if (!known && (area || top > 9)) return no();
   const k = await crop(md, fit, Math.min(lod, q.max));
   if (!k) return no();
-  const s = area ? { d: [0, 0], sure: 9 } : settle(k, md, fit);
+  const s = area ? { d: [0, 0], sure: 9 } : await settle(k, md, fit);
   // newer than the photo, perhaps: a building site or the field before it. Shown only when its outline is there.
   if (s.sure < (!known ? 3.5 : +q.date.slice(0, 4) - (parseInt(md.year, 10) || 0) <= 4 ? 2.6 : -9)) return no();
   await new Promise((r) => setTimeout(r));
