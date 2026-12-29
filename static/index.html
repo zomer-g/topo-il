@@ -425,6 +425,21 @@
     <div hidden><output id="sat-op-v">85%</output><input type="range" id="sat-op" min="10" max="100" step="5" value="85" aria-label="שקיפות שכבות הלוויין" data-noedit></div>
     <p class="fine" id="sat-zoom" hidden></p>
   </details>
+  <details class="ly-grp" id="lg-air" data-g="air">
+    <summary><span class="lg-t">תעופה ומרחב אווירי</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
+    <label class="chk" title="93 אזורים אסורים לטיסה (LLP), מוגבלים (LLR) ומסוכנים (LLD), עם גבולות הגובה כגופים תלת-ממדיים. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-ra" data-name="אזורים אסורים, מוגבלים ומסוכנים"> אזורים אסורים, מוגבלים ומסוכנים</label>
+    <div id="avn-ra-opts" class="sat-opts" hidden></div>
+    <label class="chk" title="המרחב האווירי המבוקר: אזורי פיקוח סביב שדות תעופה, TMA ו-FIR. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-cz" data-name="אזורי פיקוח"> אזורי פיקוח: CTR, ATZ, CTA, TMA, FIR</label>
+    <div id="avn-cz-opts" class="sat-opts" hidden></div>
+    <label class="chk" title="אזורים אסורים לכטב&quot;ם קטן, אזורי טיסה לכטב&quot;ם ופעילויות רחפנים (LLA). לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-dr" data-name="כטב&quot;ם ורחפנים"> כטב"ם ורחפנים: איפה אסור ואיפה מותר</label>
+    <div id="avn-dr-opts" class="sat-opts" hidden></div>
+    <label class="chk" title="544 שמורות טבע, גנים לאומיים ואתרי קינון והאכלה, עם הגובה שמתחתיו אסור לטוס. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-na" data-name="הגבלות טיסה בשמורות טבע ובאתרי קינון"> הגבלות טיסה בשמורות טבע ובאתרי קינון</label>
+    <div id="avn-na-opts" class="sat-opts" hidden></div>
+    <label class="chk" title="שדות תעופה, מנחתים, מנחתי מסוקים, מסלולים ואסדות ימיות. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-fd" data-name="שדות תעופה, מנחתים ומסלולים"> שדות תעופה, מנחתים ומסלולים</label>
+    <div id="avn-fd-opts" class="sat-opts" hidden></div>
+    <label class="chk" title="נתיבי הטיסה ונקודות הדיווח. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-rt" data-name="נתיבי טיסה"> נתיבי טיסה: CVFR, ספורטיבית, IFR</label>
+    <div id="avn-rt-opts" class="sat-opts" hidden></div>
+  </details>
   <details class="ly-grp" id="lg-law" data-g="law">
     <summary><span class="lg-t">משפט, משטרה ופסיקה</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
     <label class="chk" title="תיקים שנפתחו במשטרה לפי יישוב, אזור סטטיסטי או תחנה, לכל 1,000 תושבים או במספר: פשיעה, עבירות, אלימות, רכוש, סמים (משטרת ישראל, 2010 עד 2026)"><input type="checkbox" id="ly-cr" data-name="תיקי משטרה"> תיקי משטרה</label>
@@ -467,6 +482,7 @@
     <p class="fine">צילומי הלוויין: נקראים ישירות מ-Microsoft Planetary Computer (Sentinel-1, Sentinel-2, ESA WorldCover), NASA GIBS (חום הקרקע והים) ו-DLR (אבק ועשן). הרזולוציה של כל שכבה מופיעה כשמרחפים מעליה.</p>
     <p class="fine">חקלאות, יער, קרקע וניקוז: נקרא ישירות מ<a href="https://data1-moag.opendata.arcgis.com" target="_blank" rel="noopener">אתר המידע הגיאוגרפי הפתוח</a> של משרד החקלאות וביטחון המזון. השכבות אינן מהוות אסמכתא לכל עניין, והמשרד לא נותן חסות לאתר הזה.</p>
     <p class="fine" id="ly-src-kkl">שכבות קק"ל (יערות, עומדי יער, שריפות, מרעה, מאגרים, מצפורים ועוד): נקראות ישירות מ<a href="https://open-data-kkl.hub.arcgis.com" target="_blank" rel="noopener">אתר המידע הפתוח של ממ"ג קק"ל</a>. קק"ל מעדכנת את המידע מעת לעת, והוא אינו מהווה אסמכתא לצורכי רישום, לצורך מקצועי או לכל צורך אחר. קק"ל לא נותנת חסות לאתר הזה.</p>
+    <p class="fine" id="ly-src-avn">תעופה ומרחב אווירי: <a href="https://www.over.org.il/projects/aviation" target="_blank" rel="noopener">רשות התעופה האזרחית, דרך תעופה לעם</a>. לא לניווט ולא לתכנון טיסה.</p>
     <p class="fine">השכבות הממשלתיות והעירוניות (GovMap, data.gov.il, ה-GIS של עיריית ירושלים ועוד) מגיעות דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a> (OVER). שכבות גדולות נטענות רק בזום קרוב.</p>
     <p class="fine" id="ly-src-pl">תוספים: שכבות נתונים שמישהו הציע ואושרו, בלי קוד שרץ באתר. <a href="/plugins" target="_blank" rel="noopener">איך מוסיפים שכבה</a></p>
   </details>
@@ -568,6 +584,7 @@
     <div id="fl-card" class="ov-pop feat-card" hidden><button class="x" id="fl-card-x" aria-label="סגירה"></button><div id="fl-card-body"></div></div>
     <div id="moag-card" class="ov-pop feat-card" hidden><button class="x" id="moag-card-x" aria-label="סגירה"></button><div id="moag-card-body"></div></div>
     <div id="kkl-card" class="ov-pop feat-card" hidden><button class="x" id="kkl-card-x" aria-label="סגירה"></button><div id="kkl-card-body"></div></div>
+    <div id="avn-card" class="ov-pop feat-card" hidden><button class="x" id="avn-card-x" aria-label="סגירה"></button><div id="avn-card-body"></div></div>
     <p class="re-info feat-card" id="re-info" hidden></p>
     <p class="re-info feat-card" id="bld-info" hidden></p>
     <div class="pc-card" id="pc-card" hidden></div>

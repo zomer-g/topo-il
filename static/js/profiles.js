@@ -154,7 +154,7 @@ export const PROFILES = {
     page: "/fly",
     name: "תעופה",
     tools: ["flt", "sim", "flight", "sight", "section"],
-    layers: ["ly-air",
+    layers: ["ly-air", "avn-ra", "avn-cz", "avn-rt", "avn-fd", "avn-dr", "avn-na",
       ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"],
       ["ov:govmap_301_6b519171_91b518f8", "חשיפה לרעש משדות תעופה"],
       ["ov:govmap_243692_5d5ee4ad_3b0aa95e", "שדות תעופה (תמ\"א 35)"],
@@ -599,7 +599,7 @@ function setChip(name, title, q, cls) {
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm", "cr"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "avn", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm", "cr"];
 function applyStart(q) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);
