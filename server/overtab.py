@@ -210,7 +210,12 @@ def is_area(t):
     return _gtypes[t]
 
 
+# a Hebrew acronym: letters, a double quote in any of its forms, letters (נתב"ג, קק''ל, תמ״א)
+_ACRONYM = re.compile("(?<=[א-ת])(?:\"|''|״|׳׳|”|“)(?=[א-ת])")
+
+
 def _fold(s):
+    s = _ACRONYM.sub("", str(s or ""))                 # its letters stay one word: נתב"ג is נתבג, never "נתב" and "ג"
     s = re.sub(r"[\"'״׳\-–_()]", " ", str(s or "").lower())
     return re.sub(r"\s+", " ", s.replace("יי", "י").replace("וו", "ו")).strip()
 
@@ -344,10 +349,8 @@ def _row_index(rows):
         sk = {}
         for r in rows:
             text = " ".join(str(r.get(k) or "") for k in ("title", "credit", "owner", "org", "id", "src"))
-            # an acronym keeps its letters together too: קק"ל is also קקל, רמ"י also רמי
-            text += " " + " ".join(re.findall(r"[\u05d0-\u05ea]+(?:\"|''|״)[\u05d0-\u05ea]+", text)).replace('"', "").replace("''", "").replace("״", "")
-            hay = _fold(text)
-            hay = hay.replace("_", " ").replace("/", " ").replace(".", " ")
+            text += " " + " ".join(m.replace("_", " ") for m in re.findall(r"[\u05d0-\u05ea_]+", _ACRONYM.sub("_", text)) if "_" in m.strip("_"))   # and its parts, as some write it: נתב ג
+            hay = re.sub(r"[_/.,:;]", " ", _fold(text))   # a mark beside a word is not part of it (נתב"ג:)
             s = set()
             for w in hay.split():
                 s.add(_skel(w))
@@ -380,9 +383,17 @@ def _variants(q):
     return out[:12]
 
 
-def _word_hit(w, hay, sk):
-    """A query word is in a layer's text: at the start of a word there, or the same skeleton."""
-    return (len(w) >= 3 and f" {w}" in hay) or f" {w} " in hay or bool(_forms(w) & sk)
+def _acronyms(s):
+    """The acronyms of a text, folded: they are looked for whole, since חו"ל is not the start of חולים."""
+    return {w for m in re.findall(r"\S+", str(s or "")) if _ACRONYM.search(m) for w in _fold(m).split()}
+
+
+_SYN_ACRONYMS = {w for grp in SYN for p in grp for w in _acronyms(p)}
+
+
+def _word_hit(w, hay, sk, whole=()):
+    """A query word is in a layer's text: at the start of a word there (not one of `whole`), or the same skeleton."""
+    return (len(w) >= 3 and w not in whole and f" {w}" in hay) or f" {w} " in hay or bool(_forms(w) & sk)
 
 
 _DUP = re.compile(r"\(שכבה \d+\)|^DEMO|^MVT|\bCSV\b|\bITM\b", re.I)
@@ -405,14 +416,14 @@ def search(q, limit=20, blocked_too=False):
     (`scope`) and, when layers are read here, whether it is too big to read."""
     rows = catalogue()
     sk = _row_index(rows)
-    best = {}
+    best, whole = {}, _acronyms(q) | _SYN_ACRONYMS
     for vi, v in enumerate(_variants(q)):
         words = [w for w in v.split() if w][:8]
         if not words:
             continue
         for r in rows:
             hay, s = sk[r["id"]]
-            hit = sum(1 for w in words if _word_hit(w, hay, s))
+            hit = sum(1 for w in words if _word_hit(w, hay, s, whole))
             if not hit:
                 continue
             full = hit == len(words)

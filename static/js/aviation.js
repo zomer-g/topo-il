@@ -1,9 +1,10 @@
 // Airspace layers ("תעופה" in the layers panel), link key "avn": the 19 files of OVER's project "תעופה לעם"
-// (https://www.over.org.il/projects/aviation), drawn from the Civil Aviation Authority's domestic AIP.
+// (https://www.over.org.il/projects/aviation), drawn from the Civil Aviation Authority's domestic AIP,
+// and four files of building and noise limits around Herzliya and Ben Gurion from the Planning Administration's plans.
 //
 // Read from OVER each time a layer is first turned on, so a new edition arrives by itself; our server holds no copy. The
 // browser keeps the last good answer of each file (Cache Storage): it is drawn at once while OVER is asked again, and
-// stays, with its date, when OVER does not answer. Six rows and not nineteen: each row is a subject, its files are
+// stays, with its date, when OVER does not answer. Seven rows and not twenty three: each row is a subject, its files are
 // switches under it. Not data plugins: a plugin is one address and one row, and heights above the sea need code of our
 // own (airspace3d.js). Never in an embed, like the other gov.il data.
 //
@@ -13,23 +14,26 @@
 // areas, drones) follows it, and those are built from the terrain's heights only for what is in sight, from zoom NEAR.
 // Seen from straight above (pitch under FLAT_AT) only the footprints are drawn: a ceiling is nearer to the eye and lands
 // kilometres off its place.
-import { $, notify, call, UNDER_BRIDGES } from "./util.js";
+import { $, notify, call, UNDER_BRIDGES, UNDER_LABELS } from "./util.js";
 import { touch } from "./state.js";
 import { addLayerIds, norm } from "./layerpanel.js";
 import { ears, joined } from "./bldmodels.js";
-import { body, shell, limits, layer as layer3d, pick, project, inside, FLAT_AT } from "./airspace3d.js";
+import { body, shell, limits, layer as layer3d, pick, project, inside, ownPoint, FLAT_AT } from "./airspace3d.js";
 
 const API = "https://www.over.org.il/api/aviation/layers/";
 export const PAGE = "https://www.over.org.il/projects/aviation";
 const CREDIT = `<a href="${PAGE}" target="_blank" rel="noopener">רשות התעופה האזרחית, דרך תעופה לעם</a>`;
+const CREDIT_PLAN = `<a href="${PAGE}" target="_blank" rel="noopener">מינהל התכנון, דרך תעופה לעם</a>`;
 const MAX = 5 * 1024 * 1024, FONT = ["Noto Sans Regular"], ID3 = "x-avn-3d";
 
-const KIND = (pairs, other) => ["match", ["get", "kind"], ...pairs.flat(), other];
+const KIND = (pairs, other, key = "kind") => ["match", ["get", key], ...pairs.flat(), other];
 // Colours: reds, orange and purple for restrictions, blues for controlled airspace, violet outlines without a fill where a
 // flight is coordinated (they are not permission), olive brown for nature areas. Green is not used: it reads as "allowed".
 const RA = [["אזור אסור לטיסה", "#d32f2f"], ["אזור מוגבל", "#e67700"], ["אזור מסוכן", "#7b1fa2"]];
 const CZ = [["CTR", "#1565c0"], ["ATZ", "#00838f"], ["CTA", "#0097c4"]];
-// file: [name, label, colour (or pairs by "kind"), on by default, its points' file]
+// noise by its lowest level, pale to dark; the third value is the key's words
+const NOISE = [[60, "#f08c00", "רעש 60"], [65, "#e8590c", "רעש 65"], [70, "#c92a2a", "רעש 70"], [75, "#7a1032", "רעש 75"]];
+// file: [name, label, colour (or pairs by "kind", or by the field in BY), on by default, its points' file]
 export const SETS = [
   { id: "ra", name: "אזורים אסורים, מוגבלים ומסוכנים", d3: true, files: [["restricted_areas", "", RA, 1]] },
   { id: "cz", name: "אזורי פיקוח", d3: true, alpha: .11, files: [["control_zones", "CTR, ATZ ו-CTA", CZ, 1], ["tma", "TMA", "#283593", 1],
@@ -41,10 +45,15 @@ export const SETS = [
     ["runways", "מסלולים", "#37474f", 1], ["offshore_rigs", "אסדות ימיות", "#bf360c", 1]] },
   { id: "rt", name: "נתיבי טיסה", files: [["cvfr_routes", "CVFR", "#0277bd", 1, "cvfr_points"],
     ["light_aviation_routes", "תעופה ספורטיבית", "#00897b", 0, "light_aviation_points"], ["ifr_routes", "IFR", "#5d4037", 0, "ifr_points"]] },
+  // plans, not airspace: sloping planes (base_m, edge_m) and boundary lines, so no bodies and no limits in metres
+  { id: "lm", name: "מגבלות בנייה ורעש סביב שדות", plan: true, credit: CREDIT_PLAN, files: [["herzliya_height", "הרצליה: מישורי גובה לבנייה", "#3b5bdb", 1], ["herzliya_noise", "הרצליה: אזורי רעש", NOISE, 1],
+    ["natbag_limits", "נתב\"ג: קווי מגבלת גובה וציפורים", [["מגבלת גובה", "#364fc7", "נתב\"ג: מגבלת גובה"], ["מגבלת ציפורים", "#0b7285", "נתב\"ג: מגבלת ציפורים"]], 1], ["natbag_noise", "נתב\"ג: קווי רעש", NOISE, 1]] },
 ];
+const BY = { herzliya_noise: "noise_from", natbag_noise: "noise_from", natbag_limits: "name" };   // what a file is coloured by, when not "kind"
+const byOf = (file, p) => p[BY[file] || "kind"];
 const HOLLOW = new Set(["drone_flying_areas", "lla_drone_activities"]);   // an outline only
 const FILE = new Map(SETS.flatMap((S) => S.files.map((f) => [f[0], f])));
-const NOT_NAV = "לא לניווט ולא לתכנון טיסה";
+const NOT_NAV = "לא לניווט ולא לתכנון טיסה", NOT_PERMIT = "המפה אינה תשובה לשאלה אם מותר לבנות.";
 
 const TRY_MS = 20000, AGAIN_MS = 4000, SLOW_MS = 5000, KEEP_DAYS = 30, STORE = "topo-avn-1";
 
@@ -72,7 +81,7 @@ const setOf = (file) => SETS.find((S) => S.files.some((f) => f[0] === file));
 const labelOf = (file) => FILE.get(file)[1] || setOf(file).name;
 const colorOf = (file, kind) => { const c = FILE.get(file)[2]; return typeof c === "string" ? c : (c.find((x) => x[0] === kind) || c[0])[1]; };
 const darker = (hex) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * .68).toString(16).padStart(2, "0")).join("");
-const paintOf = (file, fn = (c) => c) => { const c = FILE.get(file)[2]; return typeof c === "string" ? fn(c) : KIND(c.map(([k, v]) => [k, fn(v)]), fn(c[0][1])); };
+const paintOf = (file, fn = (c) => c) => { const c = FILE.get(file)[2]; return typeof c === "string" ? fn(c) : KIND(c.map(([k, v]) => [k, fn(v)]), fn(c[0][1]), BY[file]); };
 const want = (file, S) => on.has(S.id) && show.has(file);
 const wanted = () => SETS.flatMap((S) => S.files.filter(([f]) => want(f, S)).map(([f]) => f));
 const day = (t) => new Date(t).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "numeric" });
@@ -167,9 +176,11 @@ function renew(name, old) {
 
 // ---------- the map ----------
 /** One name per area, at the middle of its largest outline: a polygon's own label repeats in every tile. */
-function names(name, fc) {
-  return { type: "FeatureCollection", features: fc.features.map((f) => {
+function names(name, fc, plan) {
+  return { type: "FeatureCollection", features: fc.features.map((f, i) => {
     const g = f.geometry, p = f.properties;
+    // plans: the code is the airport's and the same in every record, and the areas lie on each other, the larger first
+    if (plan && /Polygon$/.test(g.type)) return { type: "Feature", properties: { far: p.name, near: p.name }, geometry: { type: "Point", coordinates: ownPoint(f, fc.features.slice(i + 1).filter((o) => /Polygon$/.test(o.geometry.type))) } };
     if (g.type === "Point") return { ...f, properties: { ...p, far: p.name || p.designator, near: p.name || p.designator } };
     if (!/Polygon$/.test(g.type)) return null;
     const area = (r) => Math.abs(r.reduce((s, q, i) => { const o = r[(i + 1) % r.length]; return s + q[0] * o[1] - o[0] * q[1]; }, 0));
@@ -189,12 +200,13 @@ async function draw(file, S) {
   await Promise.all(drawn(file).map(async (name) => {
     const fc = await read(name), id = "x-avn-" + name;
     if (!want(file, S) || map.getSource(id)) return;
-    map.addSource(id, { type: "geojson", data: fc, attribution: CREDIT });
+    map.addSource(id, { type: "geojson", data: fc, attribution: S.credit || CREDIT });
     const [fill, line, dash, pt, lbl, alt] = parts(name), before = UNDER_BRIDGES, kinds = new Set(fc.features.map((f) => f.geometry.type));
     const review = ["==", ["get", "status"], "review"], area = [...kinds].some((k) => /Polygon$/.test(k)), lines = kinds.has("LineString") || kinds.has("MultiLineString");
     const width = ["interpolate", ["linear"], ["zoom"], 7, HOLLOW.has(name) ? 1.6 : 1, 12, HOLLOW.has(name) ? 3 : 2.4], notPt = ["!=", ["geometry-type"], "Point"];
     if (area) add({ id: fill, type: "fill", source: id, filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": c, "fill-opacity": 0.14 } }, before);
     if (area || lines) {
+      const before = S.plan ? UNDER_LABELS : UNDER_BRIDGES;   // in a town the buildings would cut a full line into what looks like a dashed one
       add({ id: line, type: "line", source: id, filter: ["all", notPt, ["!", review]], paint: { "line-color": c, "line-width": width, "line-opacity": 0.9 } }, before);
       add({ id: dash, type: "line", source: id, filter: ["all", notPt, review], paint: { "line-color": c, "line-width": width, "line-opacity": 0.9, "line-dasharray": [3, 2] } }, before);
     }
@@ -204,14 +216,15 @@ async function draw(file, S) {
         "circle-stroke-color": ["case", review, c, "#ffffff"], "circle-stroke-width": 1.5 } });
     const halo = { "text-color": dark, "text-halo-color": "#ffffff", "text-halo-width": 1.8 };
     if (area || kinds.has("Point")) {
-      map.addSource(id + "-n", { type: "geojson", data: names(name, fc) });
-      add({ id: lbl, type: "symbol", source: id + "-n", filter: ["has", "far"], minzoom: kinds.has("Point") ? 10 : name === "nature_areas" ? 11 : 8.5,
+      map.addSource(id + "-n", { type: "geojson", data: names(name, fc, S.plan) });
+      add({ id: lbl, type: "symbol", source: id + "-n", filter: ["has", "far"], minzoom: kinds.has("Point") ? 10 : S.plan ? 11 : name === "nature_areas" ? 11 : 8.5,
         layout: { "text-field": ["step", ["zoom"], ["get", "far"], 12, ["get", "near"]], "text-font": FONT, "text-size": 11, "text-max-width": 9,
           "text-offset": kinds.has("Point") ? [0, 1.1] : [0, 0], "text-anchor": kinds.has("Point") ? "top" : "center" }, paint: halo });
     }
     // a route's own height, in the source's words, along it
-    if (lines && fc.features.some((f) => f.properties.altitude)) add({ id: alt, type: "symbol", source: id, minzoom: 11, filter: ["has", "altitude"],
-      layout: { "symbol-placement": "line", "text-field": ["get", "altitude"], "text-font": FONT, "text-size": 10.5, "text-offset": [0, -.9], "symbol-spacing": 320 }, paint: halo });
+    const along = S.plan ? "name" : "altitude";   // a plan's line has no other place for its name
+    if (lines && fc.features.some((f) => f.properties[along])) add({ id: alt, type: "symbol", source: id, minzoom: S.plan ? 9.5 : 11, filter: ["has", along],
+      layout: { "symbol-placement": "line", "text-field": ["get", along], "text-font": FONT, "text-size": 10.5, "text-offset": [0, -.9], "symbol-spacing": 320 }, paint: halo });
   }));
 }
 function undraw(file) {
@@ -254,7 +267,7 @@ function state(file) {
 
 const stands = (S) => S.d3 && on.has(S.id) && !flat.has(S.id);
 const tilted = () => map.getPitch() > FLAT_AT + 4;
-const extra = (S, file, f) => ({ f, file, S, color: colorOf(file, f.properties.kind), dashed: f.properties.status === "review" });
+const extra = (S, file, f) => ({ f, file, S, color: colorOf(file, byOf(file, f.properties)), dashed: f.properties.status === "review" });
 const faint = () => (SETS.filter(stands).length > 2 ? .55 : 1);   // three subjects and more: the lines tell them apart, not the fills
 const opac = new Map();   // set -> the opacity slider's factor
 /** The bodies follow the sets, their switches and the terrain; the footprint under them gets fainter while they stand. */
@@ -342,7 +355,7 @@ function select(file, f) {
   if (s) s.setData(fc);
   else if (f) map.addSource("x-avn-sel", { type: "geojson", data: fc });
   if (f && !map.getLayer("x-avn-sel-l")) {
-    const below = UNDER_BRIDGES;   // over the names the terrain would be drawn in one more pass on every frame
+    const below = UNDER_LABELS;   // over the names the terrain would be drawn in one more pass on every frame
     map.addLayer({ id: "x-avn-sel-w", type: "line", source: "x-avn-sel", paint: { "line-color": "#ffffff", "line-width": 6, "line-opacity": .9 } }, below);
     map.addLayer({ id: "x-avn-sel-l", type: "line", source: "x-avn-sel", paint: { "line-color": "#111827", "line-width": 3 } }, below);
     map.addLayer({ id: "x-avn-sel-p", type: "circle", source: "x-avn-sel", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 11, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#111827", "circle-stroke-width": 3 } });
@@ -369,7 +382,8 @@ const small = matchMedia("(max-width: 760px)");
 let picked = null, tick = 0;   // the key opened or folded by hand; until then folded on phones only
 const keyOpen = () => picked ?? !small.matches;
 function keyOf(files) {
-  const rows = files.flatMap((f) => { const c = FILE.get(f)[2], h = HOLLOW.has(f) ? " avn-ring" : ""; return typeof c === "string" ? [[labelOf(f), c, h]] : c.map(([n, x]) => [n, x, h]); });
+  const rows = files.flatMap((f) => { const c = FILE.get(f)[2], h = HOLLOW.has(f) ? " avn-ring" : ""; return typeof c === "string" ? [[labelOf(f), c, h]] : c.map(([n, x, l]) => [l || n, x, h]); })
+    .filter((r, i, a) => a.findIndex((o) => o[0] === r[0] && o[1] === r[1]) === i);   // two files of one colour scale: once
   const review = files.some((f) => fcs.has(f) && fcs.get(f).features.some((x) => x.properties.status === "review"));
   return rows.map(([n, c, h]) => `<span><i class="pl-sw${h}" style="--c:${c}"></i>${esc(n)}</span>`).join("") + (review ? '<span><i class="avn-dash"></i>דורש בדיקה</span>' : "");
 }
@@ -455,8 +469,12 @@ function build(S) {
     + (S.files.length > 1 ? S.files.map((f) => `<label class="chk"><input type="checkbox" data-file="${f[0]}"> ${esc(f[1])}</label>`).join("") : "")
     + `<div class="sat-classes" data-legend></div>
       <p class="fine"><b>${NOT_NAV}</b></p>
-      <p class="fine">לחיצה על המפה במצב חקירה מציגה את הפרטים. המידע חולץ אוטומטית מהפמ"ת, ושום רשומה לא אושרה בידי אדם.</p>
-      <p class="fine">מקור: <a href="${PAGE}" target="_blank" rel="noopener">רשות התעופה האזרחית, דרך תעופה לעם</a></p>`;
+      ${S.plan ? `<p class="fine"><b>${NOT_PERMIT}</b></p>
+      <p class="fine">הנוסח המחייב הוא התכנית עצמה, ותוקף התכניות היום לא נבדק.</p>
+      <p class="fine">הרצליה, תמ"א 15/ב: השטחים הם ספרות שלנו מהתשריט. נתב"ג, תמ"מ 3/21: קווי גבול כפי שפורסמו בשירות המפות של מינהל התכנון, ולא שטחים. מספרי הרעש הם Ldn, מדד רעש ליממה שלמה.</p>
+      <p class="fine">לחיצה על המפה במצב חקירה מציגה את הפרטים.</p>`
+      : '<p class="fine">לחיצה על המפה במצב חקירה מציגה את הפרטים. המידע חולץ אוטומטית מהפמ"ת, ושום רשומה לא אושרה בידי אדם.</p>'}
+      <p class="fine">מקור: ${S.credit || CREDIT}</p>`;
   box.addEventListener("click", act);
   box.querySelectorAll("[data-file]").forEach((i) => { i.onchange = () => { if (i.checked) show.add(i.dataset.file); else show.delete(i.dataset.file); hide(); sync(S); touch(); }; });
   if (S.d3) {
@@ -485,14 +503,18 @@ function note3(S) {
 function set(S, yes) { if (yes) on.add(S.id); else on.delete(S.id); if (!yes) hide(); return sync(S); }
 
 // ---------- the click card ----------
-const ROWS = [["applies_to", "חל על"], ["coordination", "תיאום"], ["activity_hours", "שעות פעילות"], ["season", "עונה"], ["exceptions", "חריגים"], ["limits_note", "הערה לגבולות"]];
+const ROWS = [["rule", "הוראה"], ["clause", "סעיף בתכנית"], ["applies_to", "חל על"], ["coordination", "תיאום"], ["activity_hours", "שעות פעילות"], ["season", "עונה"], ["exceptions", "חריגים"], ["limits_note", "הערה לגבולות"]];
 const CHECK = [["effective_from", "בתוקף מ"], ["amendment", "מהדורה"]];
 const date = (v) => (/^\d{4}-\d\d-\d\d$/.test(v) ? v.split("-").reverse().map(Number).join(".") : v);
+const PLAN_FILES = SETS.filter((S) => S.plan).flatMap((S) => S.files.map((f) => f[0]));
 const isArea = (f) => /Polygon$/.test(f.geometry.type);
 /** The limits in the source's words; a missing one is said, never filled in. */
 export function limitsText(f) {
   const p = f.properties;
   if (p.altitude) return p.altitude;
+  if (p.build_height) return "גובה לפי התכנית: " + p.build_height;
+  if (p.noise) return "רעש: " + p.noise;
+  if (PLAN_FILES.some((k) => fcs.has(k) && fcs.get(k).features.includes(f))) return "קו גבול. במקור לא צוין ערך";
   if (p.lower && p.upper) return `${p.lower} עד ${p.upper}`;
   if (p.lower) return `מ${p.lower.startsWith("פני") ? "" : "-"}${p.lower}. במקור לא נרשמה תקרה`;
   if (p.upper) return `עד ${p.upper}. במקור לא נרשמה תחתית`;
@@ -510,8 +532,8 @@ function item(file, f, i, opened) {
     p.upper_ref === "pressure" ? "מפלס טיסה נמדד לפי לחץ האוויר, ולכן הגובה שמצויר במפה מקורב." : "",
     p.upper_ref === "unlimited" && stands(S) && map.terrain ? "במפה הגוף נמוג כלפי מעלה, כי אין לו תקרה." : ""].filter(Boolean);
   const dl = (rows) => rows.filter(([k]) => p[k] != null && p[k] !== "").map(([k, l]) => `<dt>${l}</dt><dd>${esc(date(String(p[k])))}</dd>`).join("");
-  return `<details class="avn-it" data-i="${i}"${opened ? " open" : ""}><summary><i class="ov-sw" style="background:${colorOf(main(file), p.kind)}"></i><span><b>${esc(name)}</b>${code}<small>${esc(limitsText(f))}</small></span></summary>
-    <p class="fine">${esc(p.kind)}</p>${notes.map((n) => `<p class="fine">${n}</p>`).join("")}<dl>${dl(ROWS)}</dl>
+  return `<details class="avn-it" data-i="${i}"${opened ? " open" : ""}><summary><i class="ov-sw" style="background:${colorOf(main(file), byOf(main(file), p))}"></i><span><b>${esc(name)}</b>${code}<small>${esc(limitsText(f))}</small></span></summary>
+    ${S.plan ? "" : `<p class="fine">${esc(p.kind)}</p>`}${notes.map((n) => `<p class="fine">${n}</p>`).join("")}<dl>${dl(ROWS)}</dl>
     <details class="avn-src"><summary>מקור ובדיקה</summary><dl><dt>מצב הבדיקה</dt><dd>${check}</dd>${dl(CHECK)}<dt>מקור</dt><dd>${src}</dd></dl></details></details>`;
 }
 const height = (f) => { const p = f.properties, m = Number.isFinite(p.lower_m) && p.lower_ref !== "ground" && p.lower_ref !== "surface" ? p.lower_m : p.lower_ref ? 0 : 1e6; return m * 1e5 + (Number.isFinite(p.upper_m) ? p.upper_m : 5e4); };
@@ -533,13 +555,21 @@ export function onMapClick(e) {
   return true;
 }
 function card(at, by, over) {
-  const rows = (m) => [...m].map(([f, file]) => [file, f]).sort((a, b) => height(a[1]) - height(b[1])), A = rows(at), B = rows(by), all = [...A, ...B];
+  // a plan's records after the airspace, the smallest area first (the files go from the largest down)
+  const plan = (r) => { const i = PLAN_FILES.indexOf(r[0]); return i < 0 ? 0 : 1e4 * (i + 1) - r[1].id; };
+  const rows = (m) => [...m].map(([f, file]) => [file, f]).sort((a, b) => plan(a) - plan(b) || height(a[1]) - height(b[1])), A = rows(at), B = rows(by), all = [...A, ...B];
   const miss = wanted().filter((f) => state(f) === "fail" || state(f) === "load"), CAP = 6, n = A.length;
+  // what the plan's lines are and what binds: said once a plan, outside the folded records
+  const plans = new Map();
+  for (const [file, { properties: p }] of all) if (PLAN_FILES.includes(file)) { const k = p.kind + "|" + p.warning, g = plans.get(k) || plans.set(k, { p, src: new Set() }).get(k); if (p.geometry_source) g.src.add(p.geometry_source); }
+  const planes = A.filter(([file]) => file === "herzliya_height").length, build = on.has("lm");
   const html = A.map(([file, f], i) => item(file, f, i, n === 1));
   $("avn-card-body").innerHTML = `<div dir="rtl"><p class="avn-top"><b>תעופה: ${n === 0 ? "אין רשומה בנקודה הזו" : n === 1 ? "רשומה אחת בנקודה" : n + " רשומות בנקודה"}</b><small>${NOT_NAV}</small></p>
-    ${n ? "" : '<p class="fine">אין רשומה בשכבות הדולקות. זה לא אומר שמותר לטוס כאן.</p>'}
+    ${n ? "" : `<p class="fine">אין רשומה בשכבות הדולקות. זה לא אומר שמותר לטוס${build ? " או לבנות" : ""} כאן.</p>`}
     ${miss.length ? `<p class="fine avn-bad">לא נטענו: ${esc(miss.map(labelOf).join(", "))}. ייתכן שיש כאן רשומות נוספות.</p>` : ""}
     ${over ? `<p class="fine">${over === 1 ? "רשומה אחת נוספת מוסתרת" : over + " רשומות נוספות מוסתרות"} לפי הגובה שבחרתם. <button type="button" class="link" data-do="all">הצגת הכול</button></p>` : ""}
+    ${[...plans.values()].map(({ p, src }) => `<p class="fine avn-plan"><b>${esc(p.kind)}.</b> ${esc(p.warning)}<br>מקור הקווים: ${esc([...src].join("; "))}.</p>`).join("")}
+    ${plans.size ? `<p class="fine"><b>${NOT_PERMIT}</b>${planes > 1 ? ` בנקודה הזו ${planes} מישורי גובה, וכולם מופיעים כאן. לפי התכנית הנמוך מביניהם קובע.` : ""}</p>` : ""}
     ${html.slice(0, CAP).join("")}${n > CAP ? `<details><summary>עוד ${n - CAP}</summary>${html.slice(CAP).join("")}</details>` : ""}
     ${B.length ? `<details class="avn-more"><summary>ליד הנקודה או בקו המבט: ${B.length}</summary><p class="fine">לא נמצאים בנקודה שלחצתם. במפה מוטה רואים אותם מאחוריה או לפניה.</p>${B.map(([file, f], i) => item(file, f, n + i)).join("")}</details>` : ""}</div>`;
   $("avn-card-body").querySelectorAll(".avn-it").forEach((el) => {
