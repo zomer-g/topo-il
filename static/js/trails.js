@@ -10,7 +10,7 @@
 // dirt road or a road (the tile's hw) two: from about z12.5 its core is wider and a white line
 // (x-mt-gap) runs down its middle. z8-9 tiles hold only national and regional routes.
 // In explore, a click shows the routes under it in the explore panel (#mt-card).
-import { $ } from "./util.js";
+import { $, UNDER_BRIDGES } from "./util.js";
 import { touch } from "./state.js";
 
 const SRC = "x-mt";
@@ -51,15 +51,11 @@ const width = (extra) => curve((i) => ["case", ONE, CORE[i] + extra(i), CORE2[i]
 const offset = () => curve((i) => ["*", ["get", "o"], ["case", ONE, CORE[i] + PAD[i] * 0.6, CORE2[i] + PAD[i] * 0.6]]);
 const kindFilter = () => (kind === "w" ? ["==", ["get", "k"], 0] : kind === "b" ? ["==", ["get", "k"], 1] : true);
 
-function firstSymbol() {
-  for (const l of map.getStyle().layers) if (l.type === "symbol") return l.id;
-  return undefined;
-}
 function add() {
   if (map.getSource(SRC)) return;
   map.addSource(SRC, { type: "vector", tiles: [location.origin + meta.url], minzoom: meta.minzoom, maxzoom: meta.maxzoom,
     bounds: meta.bounds, attribution: "שבילים מסומנים: " + OSM });
-  const before = firstSymbol();
+  const before = UNDER_BRIDGES;
   const base = { type: "line", source: SRC, "source-layer": "trails", layout: { "line-join": "round", "line-cap": "round" } };
   const f = kindFilter();
   map.addLayer({ ...base, id: "x-mt-edge", filter: f,

@@ -13,7 +13,7 @@
 // once, finished cells kept in an LRU, cells that left the view before their turn are
 // dropped from the queue, and on 429/5xx every request pauses (Retry-After, doubling
 // back-off up to 5 minutes).
-import { $, toastErr } from "./util.js";
+import { $, toastErr, UNDER_BRIDGES } from "./util.js";
 import { touch } from "./state.js";
 
 const SVC = "https://services3.arcgis.com/Fqk0gVrfcnumlR5m/arcgis/rest/services/";
@@ -215,17 +215,13 @@ function schedule(id) {
     s.setData({ type: "FeatureCollection", features: [...seen.values()] });
   }, 120);
 }
-function firstSymbol() {
-  for (const l of map.getStyle().layers) if (l.type === "symbol") return l.id;
-  return undefined;
-}
 // the layer just above where layer `id` goes: the next one of ours that is on, else the labels
 function above(id) {
   for (const l of LAYERS.slice(LAYERS.indexOf(BY_ID[id]) + 1)) {
     const ids = layerIds(l.id).filter((x) => map.getLayer(x));
     if (ids.length) return ids[0];
   }
-  return firstSymbol();
+  return UNDER_BRIDGES;
 }
 function add(id) {
   const L = BY_ID[id];

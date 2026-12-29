@@ -129,13 +129,15 @@ export function geojson(map, id, data, layers, beforeId) {
   for (const l of layers) map.addLayer({ source: id, ...l }, l.before || beforeId);
 }
 
-// Where a map layer of areas, lines or pictures goes: under the first label of the base map (the contour heights).
-// Over 3D terrain MapLibre lays all such layers on the ground in one pass, as long as no label (or circle, or 3D layer)
-// stands between them. One above a label costs another pass over the whole terrain in every frame, about 10 ms on a
-// good computer, even when the layer is empty or transparent (docs/performance/heavy-layers.md). Circles, icons and
-// names go on top, with no "before". UNDER_OVER is the same place, only below the layers from OVER, whichever was turned
-// on first: strong colours over a whole area (crime, prices, rain) must not cover OVER's lines. It is a hidden layer of
-// the style (main.js), so it costs nothing.
-export const UNDER_LABELS = "contour-labels", UNDER_OVER = "x-under-over";
+// Where a map layer of areas, lines or pictures goes: under all the labels of the base map. Over 3D terrain MapLibre lays
+// all such layers on the ground in one pass, as long as no label (or circle, or 3D layer) stands between them. One above a
+// label costs another pass over the whole terrain in every frame, about 10 ms on a good computer, even when the layer is
+// empty or transparent (docs/performance/heavy-layers.md). Circles, icons and names go on top, with no "before".
+// The places are hidden layers of the style (main.js), so they cost nothing. From the bottom:
+// UNDER_BRIDGES: above the roads, below bridges, flat buildings and borders: areas that should leave those readable.
+// UNDER_OVER: above the whole base map, below the layers from OVER, whichever was turned on first: strong colours over a
+// whole area (crime, prices, rain, the pictures of the tools) must not cover OVER's lines.
+// UNDER_LABELS: above all of these, right under the first label.
+export const UNDER_BRIDGES = "x-under-bridges", UNDER_OVER = "x-under-over", UNDER_LABELS = "x-under-labels";
 
 export const emptyFC = { type: "FeatureCollection", features: [] };

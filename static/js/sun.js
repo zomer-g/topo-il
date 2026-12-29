@@ -3,13 +3,13 @@
 // of the day. The sun position is computed here (the formulas SunCalc uses,
 // after the NOAA / Astronomical Algorithms approximations); the shadows are
 // swept over the DEM tiles in the analysis worker (sun.worker.js).
-import { $, call, latestOnly, setOverlay, toast } from "./util.js";
+import { $, call, latestOnly, setOverlay, toast, UNDER_OVER } from "./util.js";
 import { touch } from "./state.js";
 import * as buildings from "./buildings.js";
 import { light } from "./bldmodels.js";
 import { define } from "./numedit.js";
 
-const BEFORE = "waterway_line_label";
+const BEFORE = UNDER_OVER;
 const TZ = "Asia/Jerusalem";
 let map, active = false, lastUrl = null;
 let lastBounds = null, linkBounds = null;   // the computed area; an area from a link, used once

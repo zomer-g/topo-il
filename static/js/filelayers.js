@@ -12,7 +12,7 @@
 // random local ids), so a reload restores the view and anyone else's browser ignores them.
 // Toggles sit in the layers panel group "השכבות שלי" (so search, chips, opacity and the ⚙
 // settings block treat them as layers), and the files pane lists them too.
-import { $, notify, toastOk, toastErr } from "./util.js";
+import { $, notify, toastOk, toastErr, UNDER_BRIDGES } from "./util.js";
 import * as state from "./state.js";
 import { addLayerIds, highlight, openGroupOf } from "./layerpanel.js";
 import { groupFiles, kindOf, readLayers, placeDxf, CrsAsk, LAYER_ACCEPT } from "./gisfiles.js";
@@ -280,10 +280,6 @@ function colorExpr(L) {
 }
 
 // ---------- the map ----------
-function firstSymbol() {
-  for (const l of map.getStyle().layers) if (l.type === "symbol" && !l.id.startsWith("x-")) return l.id;
-  return undefined;
-}
 // what each map layer shows, and how: one place for draw() and restyle()
 function looks(L) {
   const C = L.dxf && L.look === "file" ? ["coalesce", ["get", "_c"], L.color] : colorExpr(L);
@@ -327,7 +323,7 @@ function draw(L) {
   if (!map || map.getSource(src(L))) { if (map) restyle(L); return; }
   textZooms(L);
   map.addSource(src(L), { type: "geojson", data: L.fc, attribution: "שכבה מקובץ שלכם" });
-  const [fill, edge, line, pt, lbl] = ids(L), o = looks(L), before = firstSymbol();
+  const [fill, edge, line, pt, lbl] = ids(L), o = looks(L), before = UNDER_BRIDGES;
   const F = (k) => (o[k].filter ? { filter: o[k].filter } : {});
   map.addLayer({ id: fill, type: "fill", source: src(L), ...F("fill"), paint: o.fill.paint }, before);
   map.addLayer({ id: edge, type: "line", source: src(L), ...F("edge"), paint: o.edge.paint }, before);

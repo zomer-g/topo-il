@@ -1,11 +1,11 @@
 // Drainage mode: streams, drainage basins and divides for the visible area or
 // a drawn rectangle / polygon, and the catchment above a clicked point.
 // The hydrology runs in the analysis worker (drainage.worker.js).
-import { $, call, fmt, latestOnly, setOverlay, removeLayer, geojson, emptyFC, toast } from "./util.js";
+import { $, call, fmt, latestOnly, setOverlay, removeLayer, geojson, emptyFC, toast, UNDER_OVER } from "./util.js";
 import { touch } from "./state.js";
 import { ladder } from "./numedit.js";
 
-const BEFORE = "waterway_line_label";
+const BEFORE = UNDER_OVER;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const STREAM_KM2 = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 250];
 const BASIN_KM2 = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];

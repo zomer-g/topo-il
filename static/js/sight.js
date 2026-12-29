@@ -1,10 +1,10 @@
 // Sight mode: viewshed from (or towards) a draggable point, and line of sight.
-import { $, fmt, call, latestOnly, pin, eye, setOverlay, removeLayer, geojson, emptyFC } from "./util.js";
+import { $, fmt, call, latestOnly, pin, eye, setOverlay, removeLayer, geojson, emptyFC, UNDER_OVER } from "./util.js";
 import { showProfile, hideProfile, setProfileHover } from "./profile.js";
 import * as peaks from "./peaks.js";
 import * as buildings from "./buildings.js";
 
-const BEFORE = "waterway_line_label";
+const BEFORE = UNDER_OVER;
 let map, active = false, tool = "viewshed";
 let obs = null, obsMarker = null, urls = [];
 let dir = "from";

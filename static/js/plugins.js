@@ -23,7 +23,7 @@
 // "(פרטי)", with the internal id my-<id>. One may ask for the viewer's sign-in on its own
 // server (data.credentials): its GeoJSON is fetched with cookies, and its tiles go through
 // map.setTransformRequest with credentials "include", only for that exact origin.
-import { $, notify } from "./util.js";
+import { $, notify, UNDER_BRIDGES } from "./util.js";
 import { touch } from "./state.js";
 import { addLayerIds } from "./layerpanel.js";
 import { extendLayers } from "./profiles.js";
@@ -47,10 +47,6 @@ const clusterIds = (p) => (clusters(p) ? [`x-pl-${p.id}-cl`, `x-pl-${p.id}-cn`, 
 const layerIds = (p) => [...p.layers.map((_, i) => `x-pl-${p.id}-${i}`), ...clusterIds(p)];
 const CLUSTER_MAX = 11;   // clusters up to this zoom, single points from the next
 
-function firstSymbol() {
-  for (const l of map.getStyle().layers) if (l.type === "symbol" && !l.id.startsWith("x-")) return l.id;
-  return undefined;
-}
 
 async function fetchGeojson(url, outside, signIn) {
   const ctl = new AbortController();
@@ -86,7 +82,7 @@ async function draw(p) {
     map.addSource(id, { type: "geojson", data, attribution, ...(d.maxzoom != null ? { maxzoom: d.maxzoom } : {}),
       ...(clusters(p) ? { cluster: true, clusterMaxZoom: CLUSTER_MAX, clusterRadius: 44 } : {}) });
   }
-  const before = firstSymbol();
+  const before = UNDER_BRIDGES;
   // MapLibre reports a layer it rejects (a bad expression) as an "error" event, not a throw:
   // collect those, so a plugin under test says what is wrong instead of drawing nothing
   const bad = [];

@@ -1,9 +1,9 @@
 // Dominance mode: commanding vs overlooked ground over the visible area.
-import { $, call, latestOnly, setOverlay, toast } from "./util.js";
+import { $, call, latestOnly, setOverlay, toast, UNDER_OVER } from "./util.js";
 import { touch } from "./state.js";
 import { ladder } from "./numedit.js";
 
-const BEFORE = "waterway_line_label";
+const BEFORE = UNDER_OVER;
 const SCALES = [150, 400, 1000, 2500, 6000, 15000];
 const LABEL = (m) => (m < 1000 ? m + " מ'" : m / 1000 + ' ק"מ');
 let map, active = false, method = "tpi", lastUrl = null;

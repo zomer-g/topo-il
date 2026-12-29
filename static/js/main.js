@@ -1,5 +1,5 @@
 // topo-il viewer: map setup, base maps and layers, modes, search.
-import { $, fmt, aspectName, toast, toastOk, toastErr, call, latestOnly, notify, UNDER_OVER } from "./util.js";
+import { $, fmt, aspectName, toast, toastOk, toastErr, call, latestOnly, notify, UNDER_BRIDGES, UNDER_LABELS, UNDER_OVER } from "./util.js";
 import * as coords from "./coords.js";
 import * as ride from "./ride.js";
 import * as sight from "./sight.js";
@@ -225,15 +225,22 @@ async function buildStyle() {
       paint: { "line-color": ["case", ["==", ["get", "level"], 1], "rgba(120,80,40,.55)", "rgba(120,80,40,.28)"],
                "line-width": ["case", ["==", ["get", "level"], 1], 1.1, 0.6] } },
   );
+  // the arrows of one-way streets stand among the roads in the style, and split them from the bridges and from everything
+  // of ours above: from z16 the terrain was drawn twice on every map. They go over the bridges, as the lowest of the labels
+  const hidden = (id) => ({ id, type: "background", layout: { visibility: "none" } });
+  const arrows = s.layers.filter((l) => l.id.startsWith("road_one_way_arrow"));
+  if (arrows.length) insert(arrows[0].id, hidden(UNDER_BRIDGES));
+  s.layers = s.layers.filter((l) => !arrows.includes(l));
   insert("waterway_line_label",
-    { id: UNDER_OVER, type: "background", layout: { visibility: "none" } },
+    ...(arrows.length ? [] : [hidden(UNDER_BRIDGES)]),
+    { id: "bike-osm", type: "line", source: "openmaptiles", "source-layer": "transportation", layout: { visibility: "none" },
+      filter: ["any", ["==", ["get", "subclass"], "cycleway"], ["==", ["get", "bicycle"], "designated"]],
+      paint: { "line-color": "#0a7d3b", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 16, 4], "line-dasharray": [2, 1] } },
+    hidden(UNDER_OVER), hidden(UNDER_LABELS), ...arrows,
     { id: "contour-labels", type: "symbol", source: "contours", "source-layer": "contours", filter: [">", ["get", "level"], 0],
       layout: { "symbol-placement": "line", "text-size": 10.5, "text-field": ["concat", ["number-format", ["get", "ele"], {}], ""],
                 "text-font": ["Noto Sans Regular"], "symbol-spacing": 350 },
       paint: { "text-color": "#7a5530", "text-halo-color": "rgba(255,255,255,.85)", "text-halo-width": 1.3 } },
-    { id: "bike-osm", type: "line", source: "openmaptiles", "source-layer": "transportation", layout: { visibility: "none" },
-      filter: ["any", ["==", ["get", "subclass"], "cycleway"], ["==", ["get", "bicycle"], "designated"]],
-      paint: { "line-color": "#0a7d3b", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.2, 16, 4], "line-dasharray": [2, 1] } },
   );
   s.sky = { "sky-color": "#9cc8f2", "horizon-color": "#e9f1f8", "fog-color": "#f4f6f8", "sky-horizon-blend": 0.6,
             "horizon-fog-blend": 0.7, "fog-ground-blend": 0.35, "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 8, 0.6, 12, 0] };

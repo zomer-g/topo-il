@@ -13,7 +13,7 @@
 // areas, drones) follows it, and those are built from the terrain's heights only for what is in sight, from zoom NEAR.
 // Seen from straight above (pitch under FLAT_AT) only the footprints are drawn: a ceiling is nearer to the eye and lands
 // kilometres off its place.
-import { $, notify, call } from "./util.js";
+import { $, notify, call, UNDER_BRIDGES } from "./util.js";
 import { touch } from "./state.js";
 import { addLayerIds, norm } from "./layerpanel.js";
 import { ears, joined } from "./bldmodels.js";
@@ -166,7 +166,6 @@ function renew(name, old) {
 }
 
 // ---------- the map ----------
-function firstSymbol() { for (const l of map.getStyle().layers) if (l.type === "symbol" && !l.id.startsWith("x-")) return l.id; return undefined; }
 /** One name per area, at the middle of its largest outline: a polygon's own label repeats in every tile. */
 function names(name, fc) {
   return { type: "FeatureCollection", features: fc.features.map((f) => {
@@ -191,7 +190,7 @@ async function draw(file, S) {
     const fc = await read(name), id = "x-avn-" + name;
     if (!want(file, S) || map.getSource(id)) return;
     map.addSource(id, { type: "geojson", data: fc, attribution: CREDIT });
-    const [fill, line, dash, pt, lbl, alt] = parts(name), before = firstSymbol(), kinds = new Set(fc.features.map((f) => f.geometry.type));
+    const [fill, line, dash, pt, lbl, alt] = parts(name), before = UNDER_BRIDGES, kinds = new Set(fc.features.map((f) => f.geometry.type));
     const review = ["==", ["get", "status"], "review"], area = [...kinds].some((k) => /Polygon$/.test(k)), lines = kinds.has("LineString") || kinds.has("MultiLineString");
     const width = ["interpolate", ["linear"], ["zoom"], 7, HOLLOW.has(name) ? 1.6 : 1, 12, HOLLOW.has(name) ? 3 : 2.4], notPt = ["!=", ["geometry-type"], "Point"];
     if (area) add({ id: fill, type: "fill", source: id, filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": c, "fill-opacity": 0.14 } }, before);
@@ -343,7 +342,7 @@ function select(file, f) {
   if (s) s.setData(fc);
   else if (f) map.addSource("x-avn-sel", { type: "geojson", data: fc });
   if (f && !map.getLayer("x-avn-sel-l")) {
-    const below = firstSymbol();   // over the names the terrain would be drawn in one more pass on every frame
+    const below = UNDER_BRIDGES;   // over the names the terrain would be drawn in one more pass on every frame
     map.addLayer({ id: "x-avn-sel-w", type: "line", source: "x-avn-sel", paint: { "line-color": "#ffffff", "line-width": 6, "line-opacity": .9 } }, below);
     map.addLayer({ id: "x-avn-sel-l", type: "line", source: "x-avn-sel", paint: { "line-color": "#111827", "line-width": 3 } }, below);
     map.addLayer({ id: "x-avn-sel-p", type: "circle", source: "x-avn-sel", filter: ["==", ["geometry-type"], "Point"], paint: { "circle-radius": 11, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#111827", "circle-stroke-width": 3 } });

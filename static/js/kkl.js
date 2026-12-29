@@ -15,7 +15,7 @@
 //
 // Never asked for: names and phone numbers of KKL staff (region managers, foresters, inspectors),
 // researchers' names, planners, editors. Layers that are mostly such fields are left out.
-import { $ } from "./util.js";
+import { $, UNDER_BRIDGES } from "./util.js";
 import { touch } from "./state.js";
 
 const AGOL = "https://services2.arcgis.com/utNNrmXb4IZOLXXs/arcgis/rest/services/";
@@ -251,10 +251,6 @@ function schedule(id) {
     s.setData({ type: "FeatureCollection", features: [...seen.values()] });
   }, 120);
 }
-function firstSymbol() {
-  for (const l of map.getStyle().layers) if (l.type === "symbol") return l.id;
-  return undefined;
-}
 // the layer just above where layer `id` goes: the next one of ours that is on, else the labels
 // (points go on top of everything, like the other point layers)
 function above(id) {
@@ -264,7 +260,7 @@ function above(id) {
     const ids = layerIds(l.id).filter((x) => map.getLayer(x));
     if (ids.length) return ids[0];
   }
-  return firstSymbol();
+  return UNDER_BRIDGES;
 }
 function add(id) {
   const L = BY_ID[id];

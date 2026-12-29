@@ -7,7 +7,7 @@
 // the card falls back to /api/nadlan/point plus /api/nadlan/parcel/{g}/{h}/deals and
 // shows crime and the medians as "אין נתון".
 // localStorage "bld-api" points it at another OVER (as buildings.js).
-import { $, geojson, emptyFC } from "./util.js";
+import { $, geojson, emptyFC, UNDER_LABELS } from "./util.js";
 import { touch } from "./state.js";
 import * as refs from "./parcelrefs.js";
 
@@ -140,7 +140,7 @@ function bindClose() { const x = $("pc-card").querySelector(".x"); if (x) x.oncl
 function outline(geom) {
   if (!map) return;
   const fc = geom ? { type: "FeatureCollection", features: [{ type: "Feature", geometry: geom, properties: {} }] } : emptyFC;
-  geojson(map, "x-pc", fc, [{ id: "x-pc-line", type: "line", paint: { "line-color": "#d7191c", "line-width": 2.5, "line-dasharray": [2, 1] } }]);
+  geojson(map, "x-pc", fc, [{ id: "x-pc-line", type: "line", paint: { "line-color": "#d7191c", "line-width": 2.5, "line-dasharray": [2, 1] } }], UNDER_LABELS);
 }
 
 // ---------- sections ----------
