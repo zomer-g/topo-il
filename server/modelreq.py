@@ -21,7 +21,7 @@ PREFIX = "model-requests/"
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KINDS = {"public": "מבנה ציבור", "flats": "בניין מגורים", "house": "בית פרטי", "other": "אחר"}
 STATUS = {"new": "ממתינה", "approved": "אושרה", "done": "המודל במפה", "rejected": "לא אושרה"}
-PER_DAY, MAX_OPEN, KEEP_DAYS, SAME_M, NOTE_MAX, ALSO_MAX, IP_DAY = 10, 100, 90, 15, 300, 200, 20
+PER_DAY, MAX_OPEN, KEEP_DAYS, SAME_M, NOTE_MAX, ALSO_MAX, IP_DAY = 10, 300, 90, 15, 300, 200, 10
 OVER = os.environ.get("OVER_API", "https://www.over.org.il/api").rstrip("/")
 DAY = 86400
 

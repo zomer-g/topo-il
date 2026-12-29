@@ -105,8 +105,10 @@ def verify(token, host, now=None, keys=None):
         return None
     if isinstance(claims.get("nbf"), (int, float)) and claims["nbf"] > now + 30:
         return None
+    # xhostd signs in with Google only and does not send email_verified (its openid-configuration,
+    # 2026-12-28); were it ever sent, anything but true is refused
     email = str(claims.get("email") or "").strip().lower()
-    if not email or "@" not in email or claims.get("email_verified") is False:
+    if not email or "@" not in email or claims.get("email_verified", True) is not True:
         return None
     return {"email": email, "name": claims.get("name") or None, "iat": claims.get("auth_time") or claims.get("iat")}
 

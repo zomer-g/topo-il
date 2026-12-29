@@ -113,6 +113,7 @@ class Rules(Base):
             self.assertEqual((mr.one(r["id"])["city"], mr.one(r["id"])["tik"]), (city, good))
             mr.decide(r["id"], {"st": "approved"})                      # without the worker, whose plan files are kept, only Jerusalem
             with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "x"}):
+                os.environ.pop("OVER_MODELS_KEY", None)                 # set on a machine that runs the worker
                 self.assertIn("ירושלים", str(self.refused(400, modelgen.start, r["id"], {})))
             self.assertIn("ירושלים", str(self.refused(400, modelgen.here, mr.one(r["id"]))))
         for at in ([34.8340, 32.0880], [35.0380, 32.7670], [34.60, 31.80], [float("nan"), 32]):      # Bnei Brak, Nesher, nowhere
@@ -298,7 +299,7 @@ class Api(Base):
         for h in ({}, {"Cookie": "omap_mr=" + "x" * 32}, {"Cookie": "omap_mr=short"}):
             self.assertEqual(c.post(f"/api/models/requests/{i}/cancel", json={}, headers=h).status_code, 404)
         self.assertEqual(c.get("/api/admin/models").status_code, 401)        # the admin side stays closed
-        for n in range(1, 20):                                               # new cookies do not lift the address's limit
+        for n in range(1, 10):                                               # new cookies do not lift the address's limit
             self.assertEqual(c.post("/api/models/requests", json=req(n)).status_code, 200)
         self.assertEqual(c.post("/api/models/requests", json=req(21)).status_code, 429)
         self.assertEqual(c.post(f"/api/models/requests/{i}/cancel", json={}, headers=me).status_code, 200)

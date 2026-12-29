@@ -11,8 +11,8 @@ map never shows (phone numbers, party names) are left out here too.
 Plan and decisions: docs/analysis-workspace-research.md, section 9.
 """
 from collections import OrderedDict
-from contextlib import contextmanager
-import json, math, re, threading, time
+from contextlib import asynccontextmanager, contextmanager
+import asyncio, json, math, re, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,8 +22,8 @@ MAX_STEPS = 20
 MAX_SECONDS = 15.0   # our own steps of one run, checked inside long loops too (security review H1)
 MAX_LIST = 500       # values in one in / not_in condition
 _clock = threading.local()
-_slots = threading.BoundedSemaphore(3)          # recipes running at once on this server
-_people, _people_lock = {}, threading.Lock()    # one at a time per person
+MAX_RUNS, MAX_WAIT, WAIT_S = 3, 2, 25           # recipes running at once here; waiting per person; for how long
+_running, _waiting, _slots_lock = set(), {}, threading.Lock()
 
 
 def _tick():
@@ -33,23 +33,58 @@ def _tick():
         raise RecipeError("הניתוח ארוך מדי (יותר מ-15 שניות). צמצמו אותו: אזור קטן יותר, פחות ערכים ברשימה או מרחק קטן יותר.")
 
 
-@contextmanager
-def slot(who):
-    """One running recipe per person and a few on the whole server, so a heavy or hostile recipe
-    cannot fill the worker threads that also serve the map's tiles."""
-    with _people_lock:
-        lk = _people.setdefault(str(who), threading.Lock())
-    if not lk.acquire(timeout=25):
-        raise RecipeError("ניתוח קודם שלכם עוד רץ. נסו שוב בעוד רגע.")
-    try:
-        if not _slots.acquire(timeout=25):
-            raise RecipeError("השרת עסוק בניתוחים אחרים. נסו שוב בעוד רגע.")
+def _enter(who):
+    with _slots_lock:
+        if who in _running or len(_running) >= MAX_RUNS:
+            return False
+        _running.add(who)
+        return True
+
+
+def _leave(who):
+    with _slots_lock:
+        _running.discard(who)
+
+
+@asynccontextmanager
+async def slot(who):
+    """One running recipe per person and a few on the whole server. The wait is on the event loop, not
+    in a worker thread, since those also serve the map's tiles. A person
+    may have MAX_WAIT runs waiting; more are refused at once."""
+    who = str(who)
+    if not _enter(who):
+        if _waiting.get(who, 0) >= MAX_WAIT:
+            raise RecipeError("ניתוח קודם שלכם עוד רץ. נסו שוב בעוד רגע.")
+        _waiting[who] = _waiting.get(who, 0) + 1
         try:
-            yield
+            end = time.monotonic() + WAIT_S
+            while not _enter(who):
+                if time.monotonic() > end:
+                    raise RecipeError("ניתוח קודם שלכם עוד רץ. נסו שוב בעוד רגע." if who in _running
+                                      else "השרת עסוק בניתוחים אחרים. נסו שוב בעוד רגע.")
+                await asyncio.sleep(0.1)
         finally:
-            _slots.release()
+            _waiting[who] -= 1
+            if not _waiting[who]:
+                del _waiting[who]
+    try:
+        yield
     finally:
-        lk.release()
+        _leave(who)
+
+
+@contextmanager
+def background():
+    """The same few places for a run in a thread of its own (the free question's test runs)."""
+    me, end = object(), time.monotonic() + 60
+    while not _enter(me):
+        if time.monotonic() > end:
+            raise RecipeError("השרת עסוק בניתוחים אחרים. נסו שוב בעוד רגע.")
+        time.sleep(0.1)
+    try:
+        yield
+    finally:
+        _leave(me)
 
 
 class RecipeError(ValueError):

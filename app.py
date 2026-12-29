@@ -42,10 +42,10 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import access, acdb, aircraft, analysis, ask, ask_bench, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, router, tagit, terms, weather, xauth
+from server import access, acdb, aircraft, analysis, ask, ask_bench, bodycap, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, router, tagit, terms, weather, xauth, keep
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)      # no public list of every route
 app.add_middleware(GZipMiddleware, minimum_size=2000)
 
 
@@ -105,9 +105,23 @@ async def framing(request, call_next):
     if request.url.path == "/embed":
         resp.headers["Content-Security-Policy"] = "frame-ancestors *"
     elif ctype.startswith("text/html"):
-        resp.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+        resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")          # a page's own stricter one stays
         resp.headers["X-Frame-Options"] = "SAMEORIGIN"
     return resp
+
+
+app.add_middleware(bodycap.Middleware)          # no body is read past a ceiling (server/bodycap.py)
+keep.warm(("ask", "mcp", "terms"))
+
+
+@app.exception_handler(keep.Unavailable)
+async def kept_unavailable(request, exc):
+    # the spending book, the MCP connections or the approvals could not be read: refused, not started empty
+    t = "השירות לא זמין כרגע. נסו שוב בעוד דקה."
+    h = {"Cache-Control": "no-store", "Retry-After": "30"}
+    if request.method == "GET" and request.url.path in ("/analysis", "/mcp/oauth/authorize"):
+        return HTMLResponse(mcp.page("השירות לא זמין", f"<h1>השירות לא זמין כרגע</h1><p>{t}</p>"), status_code=503, headers=h)
+    return JSONResponse({"detail": t}, status_code=503, headers=h)
 
 
 # tiles the archives do not hold (all sea, or outside the photo sheets) answer with a
@@ -442,15 +456,12 @@ def sdk_v1():
                         headers={"Cache-Control": "public, max-age=86400", "Access-Control-Allow-Origin": "*"})
 
 
-def _ops(request, need=True):
+def _ops(request):
     # operator-only routes (security review L5, L6): the header X-Ops-Token equal to the secret
-    # OPS_TOKEN, or a signed-in admin (ASK_ADMINS). need=False: allowed while OPS_TOKEN is unset
-    # (the uploads, which UPLOAD_ALLOW already guards), so nothing breaks before it is set.
+    # OPS_TOKEN, or a signed-in admin (ASK_ADMINS). The uploads too: with OPS_TOKEN unset they are closed.
     tok = os.environ.get("OPS_TOKEN", "").strip()
     got = request.headers.get("x-ops-token", "")
     if tok and got and secrets.compare_digest(got.encode(), tok.encode()):
-        return
-    if not tok and not need:
         return
     u = xauth.user(request)
     if u and not u.get("denied") and ask.is_admin(u["email"]):
@@ -984,7 +995,8 @@ button{{background:#065B76;color:#fff;border:0}} a{{background:#E8F5F9;color:#06
 def client_ip(request):
     # the address the xhostd proxy saw: the right-most X-Forwarded-For entry (the proxy appends
     # it), never the left-most, which the client may write itself (security review M2)
-    xff = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",") if p.strip()]
+    # every line of the header: a client may send one of its own beside the proxy's
+    xff = [p.strip() for p in ",".join(request.headers.getlist("x-forwarded-for")).split(",") if p.strip()]
     return xff[-1] if xff else (request.client.host if request.client else "")
 
 
@@ -1010,10 +1022,22 @@ def tagit_file(doc_id: int, request: Request):
 ANA_LIMITS = {}          # email -> [times], 30 runs a minute and 2,000 a day per person
 
 
-def _slotted(who, fn, *args):
-    # one running recipe per person and a few at once on the server (analysis.slot, security review H1)
-    with analysis.slot(who):
-        return fn(*args)
+async def _slotted(who, fn, *args):
+    # one running recipe per person and a few at once on the server (analysis.slot, security review H1);
+    # a worker thread is taken only once it is this run's turn
+    async with analysis.slot(who):
+        return await run_in_threadpool(fn, *args)
+
+
+async def _mcp_one(msg, gid, g, base):
+    call = lambda: run_in_threadpool(mcp.handle, msg, gid, g, base, _ana_rate)
+    if not mcp.is_run(msg):
+        return await call()
+    try:
+        async with analysis.slot(g.get("email")):
+            return await call()
+    except analysis.RecipeError as e:
+        return mcp.busy(msg, e)
 
 
 def _ana_rate(email):
@@ -1159,13 +1183,13 @@ async def analysis_run(request: Request):
         area = {"polygon": body["polygon"]}
     try:
         if body.get("recipe_id"):
-            out = await run_in_threadpool(_slotted, u["email"], analysis.run_recipe, str(body["recipe_id"]), body.get("params") or {}, area)
+            out = await _slotted(u["email"], analysis.run_recipe, str(body["recipe_id"]), body.get("params") or {}, area)
             steps, hint = out["recipe"].get("steps"), out["recipe"].get("show")
         else:
             rec = body.get("recipe") or {}
             if area and isinstance(rec, dict) and isinstance(rec.get("steps"), list) and rec["steps"]:
                 rec = dict(rec, steps=[rec["steps"][0], dict(area, op="within"), *rec["steps"][1:]])
-            out = await run_in_threadpool(_slotted, u["email"], analysis.run, rec)
+            out = await _slotted(u["email"], analysis.run, rec)
             steps, hint = rec.get("steps"), rec.get("show")
         if not out.get("styled"):
             # colour, size and scale, town areas and the grey rest (analysis.present)
@@ -1200,7 +1224,7 @@ async def analysis_context(request: Request):
         rec = dict(rec, steps=[rec["steps"][0], dict(area, op="within"), *rec["steps"][1:]])
     try:
         analysis.validate(rec)
-        out = await run_in_threadpool(_slotted, u["email"], analysis.context, rec)
+        out = await _slotted(u["email"], analysis.context, rec)
     except analysis.Loading as e:
         return JSONResponse({"loading": True, "detail": str(e)}, status_code=202, headers=NOSTORE)
     except analysis.RecipeError as e:
@@ -1453,9 +1477,9 @@ async def mcp_post(request: Request):
         return _cors(JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400))
     base = mcp.origin(request)
     if isinstance(msg, list):
-        out = [a for a in [await run_in_threadpool(mcp.handle, m, gid, g, base, _ana_rate) for m in msg[:20]] if a]
+        out = [a for a in [await _mcp_one(m, gid, g, base) for m in msg[:20]] if a]
     else:
-        out = await run_in_threadpool(mcp.handle, msg, gid, g, base, _ana_rate)
+        out = await _mcp_one(msg, gid, g, base)
     if not out:
         return _cors(Response(status_code=202))
     return _cors(JSONResponse(out, headers=NOSTORE))
@@ -1696,7 +1720,7 @@ def _incoming(name, key):
 
 @app.post("/upload/{name}/start")
 def up_start(name: str, request: Request):
-    _ops(request, need=False)
+    _ops(request)
     if name not in allowed() or not NAME_RE.match(name):
         raise HTTPException(403, "not allowed")
     key = f"incoming/{name}.{secrets.token_hex(16)}"
@@ -1705,7 +1729,7 @@ def up_start(name: str, request: Request):
 
 @app.put("/upload/{name}/part")
 async def up_part(name: str, upload_id: str, n: int, key: str, request: Request):
-    _ops(request, need=False)
+    _ops(request)
     key = _incoming(name, key)
     if not 1 <= n <= 10000:
         raise HTTPException(400, "bad part number")
@@ -1721,7 +1745,7 @@ async def up_part(name: str, upload_id: str, n: int, key: str, request: Request)
 
 @app.post("/upload/{name}/finish")
 async def up_finish(name: str, upload_id: str, key: str, request: Request):
-    _ops(request, need=False)
+    _ops(request)
     key = _incoming(name, key)
     exp = allowed()[name]
     c = s3()

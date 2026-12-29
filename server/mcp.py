@@ -19,6 +19,7 @@ ACCESS_S = 3600
 REFRESH_S = 30 * 86400
 CODE_S = 300
 PER_MIN = 60
+RUNS = ("run_recipe", "run_analysis")
 MAX_CLIENTS = 500
 MAX_GRANTS = 10          # connections per person; the oldest goes (security review L1)
 REG_PER_HOUR = 10        # client registrations per address (L2)
@@ -39,7 +40,7 @@ def _sha(s):
 def _load():
     global _state
     if _state is None:
-        s = keep.load("mcp") or {}
+        s = keep.must("mcp") or {}
         _state = {"clients": s.get("clients", {}), "grants": s.get("grants", {})}
     return _state
 
@@ -336,6 +337,20 @@ def _rate(gid):
     return True
 
 
+def _is_call(m):
+    return isinstance(m, dict) and m.get("jsonrpc") == "2.0" and m.get("method") == "tools/call" and m.get("id") is not None
+
+
+def is_run(msg):
+    """Whether this message runs a recipe: app.py takes analysis.slot for it before a worker thread."""
+    p = msg.get("params") if _is_call(msg) else None
+    return isinstance(p, dict) and p.get("name") in RUNS
+
+
+def busy(msg, e):
+    return {"jsonrpc": "2.0", "id": msg.get("id"), "result": {"isError": True, "content": [{"type": "text", "text": str(e)}]}}
+
+
 def _trim(out, rows):
     n = rows if isinstance(rows, int) and 1 <= rows <= analysis.MAX_OUT else 200
     out = dict(out)
@@ -412,17 +427,13 @@ def handle(msg, gid, g, base, person_rate=None):
     if method == "tools/list":
         return ok({"tools": TOOLS})
     if method == "tools/call":
-        if not _rate(gid) or (person_rate and params.get("name") in ("run_recipe", "run_analysis") and not person_rate(g.get("email"))):
+        if not _rate(gid) or (person_rate and params.get("name") in RUNS and not person_rate(g.get("email"))):
             return ok({"isError": True, "content": [{"type": "text", "text": "יותר מדי קריאות. נסו שוב בעוד דקה."}]})
         with _lock:
             g["calls"] = g.get("calls", 0) + 1
             g["used"] = int(time.time())
         try:
-            if params.get("name") in ("run_recipe", "run_analysis"):
-                with analysis.slot(g.get("email")):
-                    res = call_tool(params.get("name"), params.get("arguments") or {}, base)
-            else:
-                res = call_tool(params.get("name"), params.get("arguments") or {}, base)
+            res = call_tool(params.get("name"), params.get("arguments") or {}, base)
         except KeyError:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown tool"}}
         except analysis.RecipeError as e:

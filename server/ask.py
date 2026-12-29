@@ -67,7 +67,7 @@ _gate = threading.BoundedSemaphore(3)
 def _load():
     global _book
     if _book is None:
-        b = keep.load("ask")
+        b = keep.must("ask")          # storage down: refused, never an empty book saved over the real one
         _book = b if isinstance(b, dict) and isinstance(b.get("u"), dict) else {"u": {}}
     return _book
 
@@ -439,6 +439,12 @@ TOOLS = [
 MAX_TESTS = 4
 
 
+def _run(steps):
+    # counted among the server's few running recipes; waiting is in the question's own thread
+    with analysis.background():
+        return analysis.run({"steps": steps})
+
+
 def _over_values(sid, f, contains=None):
     """The most common values of an OVER layer's field with their counts (a group run, on OVER
     when it can, else on the layer read here)."""
@@ -447,7 +453,7 @@ def _over_values(sid, f, contains=None):
         steps.append({"op": "filter", "where": [[f, "contains", contains]]})
     steps += [{"op": "group", "by": [f], "agg": [{"fn": "count", "as": "n", "label": "n"}]},
               {"op": "sort", "by": "n", "dir": "desc"}, {"op": "limit", "n": 40}]
-    out = analysis.run({"steps": steps})
+    out = _run(steps)
     return [[r.get(f), r.get("n")] for r in out["rows"]]
 
 
@@ -567,7 +573,7 @@ def _tool(name, args, tests):
             if tests[0] >= MAX_TESTS:
                 return {"error": "no more tests: give your final answer"}
             tests[0] += 1
-            out = analysis.run({"steps": args.get("steps") or []})
+            out = _run(args.get("steps") or [])
             tests.append(json.dumps(args.get("steps") or [], sort_keys=True))     # passed
             res = {"rows": out["n"], "columns": [f"{c['id']} ({c['label']})" for c in out["columns"]], "first": out["rows"][:3]}
             if out.get("truncated"):
@@ -734,7 +740,7 @@ def _try(steps, tests, keep=None):
     if keep is None and json.dumps(steps, sort_keys=True) in tests[1:]:
         return None, None
     try:
-        out = analysis.run({"steps": steps})
+        out = _run(steps)
     except analysis.Loading:
         return None, None
     except analysis.RecipeError as e:
