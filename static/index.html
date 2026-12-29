@@ -75,7 +75,7 @@
   if (avn) {
     var F = { ra: ["restricted_areas"], cz: ["control_zones", "tma"], dr: ["drone_prohibited_areas", "drone_flying_areas", "lla_drone_activities"],
       na: ["nature_areas"], fd: ["airfields", "helipads", "runways", "offshore_rigs"], rt: ["cvfr_routes", "cvfr_points"],
-      lm: ["herzliya_height", "herzliya_noise", "natbag_limits", "natbag_noise"] };
+      lm: ["herzliya_height", "herzliya_noise", "natbag_height", "natbag_limits", "natbag_noise"] };
     var off = ((/(?:^|;)n:([a-z_.]+)/.exec(u.get("avn")) || [])[1] || "").split(".");
     window.TOPO_AVN = {};
     avn[1].split(".").forEach(function (k) { (F[k] || []).forEach(function (f) {

@@ -11,7 +11,10 @@
 // A ceiling "above the ground" follows it: shell() lays a grid over the area, asks for the ground's height at the grid's
 // corners and draws the ceiling that much higher.
 //
-// limits(), body() and shell() are pure, for tests/airspace.mjs.
+// A plan's height limits (planes()) are sheets, level or sloping, at the heights the plan gives and no other; a faint
+// curtain hangs from the edge of a sloping one to the ground, so that its height is seen.
+//
+// limits(), body(), shell() and planes() are pure, for tests/airspace.mjs.
 
 export const SINK = -600;        // metres: under the Dead Sea's shore (about -435)
 export const OPEN_TOP = 14000;   // where the walls of an area with no ceiling fade out: a drawing height, never shown as a limit
@@ -110,6 +113,84 @@ export function body(f, tri) {
     }
   }
   return T.length ? { at, ...L, T: new Float32Array(T), E: new Float32Array(E) } : null;
+}
+
+/** The surfaces of an airport's building limits, in the order of `features`: { at, T, E, hi, lo, ends } or null.
+ *  A record gives two heights above the sea: base_m where the surface begins and edge_m where it ends. Where that is comes
+ *  from the plan's own shapes: a ring round a hole begins at the hole; the others begin at the side on the runway strip, the
+ *  record with no heights, or on the plane that ends at the height where they begin (an approach in sections), and rise to
+ *  all the rest of their outline. A shape that does not say stays null, and flat.
+ *  T is the surface (its first `sheet` numbers) and then the curtain; E also has a line every STEP metres of height, and
+ *  faint posts to the ground. */
+export const STEP = 10;
+export function planes(features, tri) {
+  const num = (v) => typeof v === "number" && Number.isFinite(v), area = (f) => /Polygon$/.test(f.geometry.type);
+  const strips = features.filter((f) => area(f) && !num(f.properties.base_m) && !num(f.properties.edge_m));
+  const zs = features.flatMap((f) => [f.properties.base_m, f.properties.edge_m]).filter(num), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  return features.map((f) => {
+    const { base_m: lo, edge_m: hi } = f.properties;
+    if (!area(f) || !num(lo) || !num(hi) || hi < lo) return null;
+    const { at, local, polys } = frame(f.geometry);
+    const under = features.filter((o) => strips.includes(o) || (area(o) && o.properties.edge_m === lo && o.properties.base_m < lo)).flatMap((o) => frame(o.geometry).polys.flat().map((r) => r.map(local)));
+    const from = (p) => Math.min(...under.flatMap((r) => r.slice(1).map((b, i) => { const a = r[i], u = b[0] - a[0], v = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * u + (p[1] - a[1]) * v) / (u * u + v * v || 1))); return Math.hypot(a[0] + t * u - p[0], a[1] + t * v - p[1]); })));
+    const T = [], E = [], C = [], shade = (z) => (z1 > z0 ? .4 + .6 * (z - z0) / (z1 - z0) : 1);
+    let ends = null;
+    for (const poly of polys) {
+      const rings = clean(poly, local);
+      if (!rings.length) continue;
+      let tris, zOf;
+      if (hi === lo) { tris = tri(rings); zOf = () => lo; }
+      else if (rings.length === 2) { tris = band(rings[1], rings[0]); const low = new Set(rings[1]); zOf = (p) => (low.has(p) ? lo : hi); }
+      else {
+        const r = rings[0], n = r.length, d = r.map(from), o = [...d].sort((p, q) => p - q), s = d.findIndex((x, i) => x <= o[1] && d[(i + 1) % n] <= o[1]);
+        // two neighbouring corners clearly nearest: a sheet at 1:50,000 leaves up to 150 m between a strip and its approach
+        if (rings.length > 1 || !(o[1] < 200 && o[2] > 5 * Math.max(5, o[1])) || s < 0) return null;
+        // a fan from each end of the strip, so that no triangle lies flat along the high edge
+        const a = r[s], b = r[(s + 1) % n], rest = Array.from({ length: n - 2 }, (_, i) => r[(s + 2 + i) % n]), far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+        let m = rest.findIndex((p) => far(p, a) < far(p, b)); if (m < 0) m = rest.length - 1;
+        tris = [[a, b, rest[m]]];
+        for (let i = 1; i <= m; i++) tris.push([b, rest[i - 1], rest[i]]);
+        for (let i = m + 1; i < rest.length; i++) tris.push([a, rest[i - 1], rest[i]]);
+        zOf = (p) => (p === a || p === b ? lo : hi);
+      }
+      for (const t of tris) {
+        const h = t.map(zOf);
+        t.forEach((p, i) => T.push(p[0], p[1], h[i], shade(h[i]), 1));
+        for (let z = Math.floor(Math.min(...h) / STEP + 1) * STEP; z < Math.max(...h); z += STEP) {
+          const c = [];
+          for (let i = 0; i < 3; i++) { const j = (i + 1) % 3, k = (z - h[i]) / (h[j] - h[i]); if ((h[i] < z) !== (h[j] < z)) c.push([t[i][0] + k * (t[j][0] - t[i][0]), t[i][1] + k * (t[j][1] - t[i][1])]); }
+          if (c.length === 2) for (const p of c) E.push(p[0], p[1], z, 0, .45);
+        }
+      }
+      for (const r of rings) {
+        const step = r.reduce((s, a, i) => { const b = r[(i + 1) % r.length]; return s + Math.hypot(b[0] - a[0], b[1] - a[1]); }, 0) / 8;
+        let run = 0, post = 0;
+        r.forEach((a, i) => {
+          const b = r[(i + 1) % r.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]), za = zOf(a), zb = zOf(b);
+          if (run >= post) { post = run + step; E.push(a[0], a[1], za, 0, .35, a[0], a[1], SINK, 0, .35); }
+          E.push(a[0], a[1], za, run, 1, b[0], b[1], zb, run + len, 1);
+          if (hi > lo && r === rings[0]) for (const [p, z] of [[a, SINK], [b, SINK], [b, zb], [a, SINK], [b, zb], [a, za]]) C.push(p[0], p[1], z, .75, .4);
+          run += len;
+        });
+      }
+      const all = rings.flat(), mid = (z) => { const q = all.filter((p) => zOf(p) === z); return [...q[q.length >> 1], z]; };
+      ends ||= hi === lo ? { hi: mid(hi) } : { hi: mid(hi), lo: mid(lo) };
+    }
+    return T.length ? { at, lo, hi, floor: true, roof: true, sheet: T.length, ends, T: new Float32Array(T.concat(C)), E: new Float32Array(E) } : null;
+  });
+}
+/** Triangles between two closed rings, one round the other, always across the shorter side. */
+function band(a, b) {
+  const ccw = (r) => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) > 0, d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  if (ccw(a) !== ccw(b)) b = [...b].reverse();
+  const s = b.reduce((m, p, i) => (d(p, a[0]) < d(b[m], a[0]) ? i : m), 0), out = [];
+  b = [...b.slice(s), ...b.slice(0, s)];
+  const A = (i) => a[i % a.length], B = (j) => b[j % b.length];
+  for (let i = 0, j = 0; i < a.length || j < b.length;) {
+    if (j >= b.length || (i < a.length && d(A(i + 1), B(j)) < d(A(i), B(j + 1)))) { out.push([A(i), B(j), A(i + 1)]); i++; }
+    else { out.push([A(i), B(j), B(j + 1)]); j++; }
+  }
+  return out;
 }
 
 /** The body of an area whose ceiling is so many metres above the ground. shell(f) gives { ll, make }: ll, a flat
@@ -260,15 +341,16 @@ export function layer(map, id, list, after = () => {}) {
 export function project(map, b, which) {
   const c = map.getCanvas(), W = c.clientWidth, H = c.clientHeight, M = b.M;
   if (!M || !map.terrain) return null;
-  let z = which === "hi" ? b.hi : b.lo;
+  let z = which === "hi" ? b.hi : b.lo, x0 = 0, y0 = 0;
+  if (b.sheet) { if (!b.ends[which]) return null; [x0, y0, z] = b.ends[which]; }
   if (b.above || (which === "lo" && !b.floor)) {   // from the ground there
     const at = Math.floor(map.getZoom());
     if (b.gz !== at) { b.gz = at; b.g = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(...b.at), map.terrain.tileManager.maxzoom) / map.terrain.exaggeration; }
     z = b.g + (which === "hi" ? b.hi : 0);
   }
-  const w = M[11] * z + M[15];
+  const at = (r) => M[r] * x0 + M[4 + r] * y0 + M[8 + r] * z + M[12 + r], w = at(3);
   if (w <= 0) return null;
-  const x = ((M[8] * z + M[12]) / w + 1) / 2 * W, y = (1 - (M[9] * z + M[13]) / w) / 2 * H;
+  const x = (at(0) / w + 1) / 2 * W, y = (1 - at(1) / w) / 2 * H;
   return x > 0 && y > 0 && x < W && y < H ? [x, y] : null;
 }
 

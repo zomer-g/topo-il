@@ -2,7 +2,7 @@
 // with OVER's file, every area in it too.
 import fs from "node:fs";
 import assert from "node:assert/strict";
-import { limits, body, shell, toLngLat, inside, ownPoint, SINK, OPEN_TOP } from "../static/js/airspace3d.js";
+import { limits, body, shell, planes, toLngLat, inside, ownPoint, SINK, OPEN_TOP } from "../static/js/airspace3d.js";
 const src = fs.readFileSync("static/js/bldmodels.js", "utf8"), a = src.indexOf("const cross ="), b = src.indexOf("/** Triangles T:");
 const { ears, joined } = new Function(src.slice(a, b) + ";return {ears,joined}")(), tri = (r) => ears(joined(r));
 const L = (lower_ref, lower_m, upper_ref, upper_m) => limits({ lower_ref, lower_m, upper_ref, upper_m });
@@ -65,7 +65,7 @@ check({ properties: G, geometry: { type: "Polygon", coordinates: [sq(35, 31, 35.
   for (let i = 0; i < B.T.length - B.P.length; i += 5) { lo = Math.min(lo, B.T[i + 2]); hi = Math.max(hi, B.T[i + 2]); }
   assert.ok(Math.abs(lo + 308.56) < .01 && Math.abs(hi + 308.56) < .01, "water " + lo + " " + hi);
 }
-{ // building limits (plans): sloping planes have base_m and edge_m, never two level limits, so never a body
+{ // building limits (plans): sloping planes have base_m and edge_m, never two level limits, so never a box: planes() draws them
   const f = { properties: { designator: "LLHZ", base_m: 82, edge_m: 117 }, geometry: { type: "Polygon", coordinates: [sq(35, 31, 35.2, 31.2), sq(35.05, 31.05, 35.15, 31.15)] } };
   assert.equal(limits(f.properties), null); assert.equal(body(f, tri), null);
   // a name's place: in the area, not in its hole and not under a smaller area on it
@@ -79,6 +79,38 @@ check({ properties: G, geometry: { type: "Polygon", coordinates: [sq(35, 31, 35.
   assert.deepEqual(F, Object.fromEntries(SETS.map((S) => [S.id, S.files.filter((f) => f[3]).flatMap((f) => (f[4] ? [f[0], f[4]] : [f[0]]))])));
   for (const S of SETS) assert.ok(html.includes(`id="avn-${S.id}"`) && html.includes(`id="avn-${S.id}-opts"`), S.id);
 }
-if (process.argv[2]) { const F = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).features; console.log(F.reduce((s, f) => s + check(f), 0), "bodies of", F.length); }
+/** Sheets cover their area once, and every corner has the height the plan gives there. */
+function sheets(F) {
+  let n = 0;
+  planes(F, tri).forEach((P, i) => {
+    const p = F[i].properties, polys = F[i].geometry.type === "Polygon" ? [F[i].geometry.coordinates] : F[i].geometry.coordinates;
+    if (!Number.isFinite(p.base_m)) return assert.equal(P, null, p.name);
+    if (!P) return;
+    n++;
+    const k = Math.cos(P.at[1] * Math.PI / 180), R = 6371008.8 * Math.PI / 180, ar = (r) => Math.abs(r.reduce((s, q, j) => { const o = r[(j + 1) % r.length]; return s + (q[0] - P.at[0]) * (o[1] - P.at[1]) - (o[0] - P.at[0]) * (q[1] - P.at[1]); }, 0) / 2);
+    const want = polys.reduce((s, q) => s + q.reduce((t, r, j) => t + (j ? -1 : 1) * ar(r), 0), 0) * R * R * k;
+    let got = 0, lo = Infinity, hi = -Infinity;
+    for (let j = 0; j < P.sheet; j += 15) { const t = P.T; got += Math.abs((t[j + 5] - t[j]) * (t[j + 11] - t[j + 1]) - (t[j + 10] - t[j]) * (t[j + 6] - t[j + 1])) / 2;
+      const h = [t[j + 2], t[j + 7], t[j + 12]]; lo = Math.min(lo, ...h); hi = Math.max(hi, ...h); if (p.base_m < p.edge_m) assert.ok(Math.max(...h) > Math.min(...h), p.name + ": a level piece in a slope"); }
+    assert.ok(Math.abs(got / want - 1) < .003, `${p.name}: covers ${got / want}`);
+    assert.deepEqual([lo, hi], [p.base_m, p.edge_m], p.name);
+    for (let j = 2; j < P.E.length; j += 5) assert.ok(P.E[j] === SINK || (P.E[j] >= lo && P.E[j] <= hi), p.name);
+  });
+  return n;
+}
+{
+  const a = (name, base_m, edge_m, ...coordinates) => ({ properties: { name, base_m, edge_m }, geometry: { type: "Polygon", coordinates } }), ring = (...r) => [...r, r[0]];
+  const strip = a("strip", undefined, undefined, sq(35, 31, 35.01, 31.002)), slope = a("slope", 37, 82, ring([35, 31.002], [35.01, 31.002], [35.02, 31.006], [35.012, 31.007], [34.998, 31.007], [34.99, 31.006]));
+  const F = [a("level", 82, 82, sq(34.98, 30.98, 35.03, 31.02)), a("cone", 82, 117, sq(34.97, 30.97, 35.04, 31.03), sq(34.98, 30.98, 35.03, 31.02)), slope, strip];
+  assert.equal(sheets(F), 4 - 1);
+  const P = planes(F, tri)[2], low = []; // the low side is the one on the strip
+  for (let j = 0; j < P.sheet; j += 5) if (P.T[j + 2] === 37) low.push(toLngLat(P, [P.T[j], P.T[j + 1]])[1]);
+  assert.ok(low.length && low.every((y) => Math.abs(y - 31.002) < 1e-6));
+  // an approach in sections: the second begins where the first ends, and a corner may lie off the strip
+  const one = a("one", 29, 89, ring([35.0105, 31], [35.0105, 31.002], [35.03, 31.004], [35.03, 30.998])), two = a("two", 89, 180, ring([35.03, 30.998], [35.05, 30.996], [35.05, 31.006], [35.03, 31.004]));
+  assert.equal(sheets([one, two, strip]), 2); assert.equal(planes([two, strip], tri)[0], null);
+  assert.equal(planes([slope], tri)[0], null);   // no strip to say where it is low: not guessed
+}
+if (process.argv[2]) { const F = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).features; if (F.some((f) => f.properties.base_m)) { console.log(sheets(F), "sheets"); assert.equal(sheets(F), F.filter((f) => Number.isFinite(f.properties.base_m)).length); } console.log(F.reduce((s, f) => s + check(f), 0), "bodies of", F.length); }
 if (st.corners > 9999) console.log(st);
 console.log("airspace: all good");
