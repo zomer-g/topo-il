@@ -8,15 +8,18 @@
 // ceiling stays level and meets the hills where it really does. A floor "on the ground" needs no heights at all: the
 // walls go down under the lowest ground (SINK) and the terrain, which is drawn first, hides what is below it.
 //
-// limits() and body() are pure, for tests/airspace.mjs.
+// A ceiling "above the ground" follows it: shell() lays a grid over the area, asks for the ground's height at the grid's
+// corners and draws the ceiling that much higher.
+//
+// limits(), body() and shell() are pure, for tests/airspace.mjs.
 
 export const SINK = -600;        // metres: under the Dead Sea's shore (about -435)
 export const OPEN_TOP = 14000;   // where the walls of an area with no ceiling fade out: a drawing height, never shown as a limit
 const R = 6371008.8, RAD = Math.PI / 180;
 
 /** The heights to draw, in metres above the sea, or null when the area stays flat.
- *  {lo, floor: draw a floor, hi, roof: draw a ceiling}. Limits that follow the ground (a ceiling "above the ground",
- *  a floor some height above it) need the ground's shape: not drawn yet, so null and not a guess. */
+ *  {lo, floor: draw a floor, hi, roof: draw a ceiling, above: hi is metres above the ground, for shell()}.
+ *  No limit is guessed: with one missing the answer is null. */
 export function limits(p) {
   const num = (v) => typeof v === "number" && Number.isFinite(v);
   let lo, floor = false, hi, roof = true;
@@ -24,6 +27,7 @@ export function limits(p) {
   else if (p.lower_ref === "amsl" && num(p.lower_m)) { lo = p.lower_m; floor = lo !== 0; }   // at 0 it would flicker in the sea's face
   else return null;
   if (p.upper_ref === "unlimited") { hi = OPEN_TOP; roof = false; }
+  else if (p.upper_ref === "ground" && num(p.upper_m) && p.upper_m > 0 && !floor && lo === SINK) return { lo, floor, hi: p.upper_m, roof, above: true };
   else if ((p.upper_ref === "amsl" || p.upper_ref === "pressure") && num(p.upper_m)) hi = p.upper_m;
   else return null;
   return hi > lo ? { lo, floor, hi, roof } : null;
@@ -31,24 +35,29 @@ export function limits(p) {
 
 // MapLibre's own Earth radius (R), so that a metre here is its metre
 const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2));
-/** A feature's body: T, triangles of [x, y, z, shade, fade]; E, edges of [x, y, z, along, fade]. x east and y north in
- *  Mercator metres from `at`, scaled to true metres there; z in metres above the sea. `tri(rings)` cuts a polygon to triangles. */
-export function body(f, tri) {
-  const L = limits(f.properties), g = f.geometry;
-  if (!L || !g || !/Polygon$/.test(g.type)) return null;
+function frame(g) {
   const polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates;
   let w = 180, s = 90, e = -180, n = -90;
   for (const [x, y] of polys.flat(2)) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); }
   const at = [(w + e) / 2, (s + n) / 2], k = Math.cos(at[1] * RAD), y0 = mercY(at[1]);
-  const local = ([lng, lat]) => [(lng - at[0]) * RAD * R * k, (mercY(lat) - y0) * R * k];
+  return { polys, at, local: ([lng, lat]) => [(lng - at[0]) * RAD * R * k, (mercY(lat) - y0) * R * k] };
+}
+const clean = (poly, local) => poly.map((r) => {
+  const q = r.map(local).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > .5);
+  if (q.length > 1 && Math.hypot(q[0][0] - q.at(-1)[0], q[0][1] - q.at(-1)[1]) <= .5) q.pop();
+  return q;
+}).filter((r) => r.length > 2);
+const turned = (o, a, b) => Math.abs(Math.atan2((a[0] - o[0]) * (b[1] - a[1]) - (a[1] - o[1]) * (b[0] - a[0]), (a[0] - o[0]) * (b[0] - a[0]) + (a[1] - o[1]) * (b[1] - a[1])));
+/** A feature's body: T, triangles of [x, y, z, shade, fade]; E, edges of [x, y, z, along, fade]. x east and y north in
+ *  Mercator metres from `at`, scaled to true metres there; z in metres above the sea. `tri(rings)` cuts a polygon to triangles. */
+export function body(f, tri) {
+  const L = limits(f.properties), g = f.geometry;
+  if (!L || L.above || !g || !/Polygon$/.test(g.type)) return null;
+  const { at, local, polys } = frame(g);
   const T = [], E = [], fade = L.roof ? 0 : 1;
   const v = (out, p, z, a) => out.push(p[0], p[1], z, a, fade && z === L.hi ? 0 : 1);
   for (const poly of polys) {
-    const rings = poly.map((r) => {
-      const q = r.map(local).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > .5);
-      if (q.length > 1 && Math.hypot(q[0][0] - q.at(-1)[0], q[0][1] - q.at(-1)[1]) <= .5) q.pop();
-      return q;
-    }).filter((r) => r.length > 2);
+    const rings = clean(poly, local);
     if (!rings.length) continue;
     if (L.roof || L.floor) {
       const cut = tri(rings);
@@ -64,12 +73,98 @@ export function body(f, tri) {
         if (L.floor) { v(E, a, L.lo, run); v(E, b, L.lo, run + len); }
         run += len;
         // an upright line at real corners only, not at every step of a circle
-        const turn = Math.abs(Math.atan2((a[0] - o[0]) * (b[1] - a[1]) - (a[1] - o[1]) * (b[0] - a[0]), (a[0] - o[0]) * (b[0] - a[0]) + (a[1] - o[1]) * (b[1] - a[1])));
-        if (turn > .35) { v(E, a, L.lo, 0); v(E, a, L.hi, L.hi - L.lo); }
+        if (turned(o, a, b) > .35) { v(E, a, L.lo, 0); v(E, a, L.hi, L.hi - L.lo); }
       });
     }
   }
   return T.length ? { at, ...L, T: new Float32Array(T), E: new Float32Array(E) } : null;
+}
+
+/** The body of an area whose ceiling is so many metres above the ground. shell(f) gives { ll, make }: ll, a flat
+ *  [lng, lat, ...] of the grid's corners, and make(heights), the body. Unknown heights (NaN) are water, which lies as
+ *  low as its lowest shore; with no shore either, `sea`. P holds the walls alone, for pick(). */
+export function shell(f) {
+  const L = limits(f.properties), g = f.geometry;
+  if (!L || !L.above || !g || !/Polygon$/.test(g.type)) return null;
+  const { at, local, polys } = frame(g), ll = [], grids = [];
+  for (const poly of polys) {
+    const rings = clean(poly, local);
+    if (!rings.length) continue;
+    const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+    const c = Math.min(200, Math.max(60, Math.sqrt((w * h) / 3000))), nx = Math.floor(w / c) + 1, ny = Math.floor(h / c) + 1, base = ll.length / 2;
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) ll.push(...toLngLat({ at }, [x0 + i * c, y0 + j * c]));
+    grids.push({ rings, x0, y0, c, nx, ny, base });
+  }
+  return grids.length ? { ll, make: (H, sea = 0) => drape({ at, ...L }, grids, H, sea) } : null;
+}
+function drape(b, grids, H, sea) {
+  const T = [], E = [], P = [];
+  for (const { rings, x0, y0, c, nx, ny, base } of grids) {
+    const W = nx + 1, N = W * (ny + 1), z = Float32Array.from(H.slice(base, base + N));
+    // water: each lake or stretch of sea as low as the lowest ground beside it
+    const seen = new Uint8Array(N);
+    for (let s = 0; s < N; s++) if (Number.isNaN(z[s]) && !seen[s]) {
+      const lake = [s]; let low = Infinity; seen[s] = 1;
+      for (let q = 0; q < lake.length; q++) { const n = lake[q], i = n % W;
+        for (const m of [i ? n - 1 : -1, i < nx ? n + 1 : -1, n - W, n + W]) if (m >= 0 && m < N) { if (!Number.isNaN(z[m]) && !seen[m]) low = Math.min(low, z[m]); else if (!seen[m]) { seen[m] = 1; lake.push(m); } } }
+      for (const n of lake) z[n] = low < Infinity ? low : sea;
+    }
+    const cellOf = (x, y) => [Math.min(nx - 1, Math.max(0, Math.floor((x - x0) / c))), Math.min(ny - 1, Math.max(0, Math.floor((y - y0) / c)))];
+    const top = (p, i, j) => { const u = (p[0] - x0) / c - i, v = (p[1] - y0) / c - j, n = j * W + i;   // straight along a cell's sides, so cells meet
+      return z[n] * (1 - u) * (1 - v) + z[n + 1] * u * (1 - v) + z[n + W] * (1 - u) * v + z[n + W + 1] * u * v + b.hi; };
+    const inside = (x, y) => { let k = false; for (const r of rings) for (let i = 0, o = r.length - 1; i < r.length; o = i++) if ((r[i][1] > y) !== (r[o][1] > y) && x < ((r[o][0] - r[i][0]) * (y - r[i][1])) / (r[o][1] - r[i][1]) + r[i][0]) k = !k; return k; };
+    // the outline, cut at the grid's lines: walls, and what each cell has of it
+    const cut = new Map();
+    for (const r of rings) {
+      let run = 0, post = -Infinity;
+      r.forEach((a, n) => {
+        const d = r[(n + 1) % r.length], o = r[(n + r.length - 1) % r.length], len = Math.hypot(d[0] - a[0], d[1] - a[1]), t = [0, 1], shade = .8 + .2 * Math.abs((d[0] - a[0]) / len);
+        for (const [k, s0] of [[0, x0], [1, y0]]) { const p = (a[k] - s0) / c, q = (d[k] - s0) / c; for (let m = Math.ceil(Math.min(p, q)); m <= Math.max(p, q); m++) if (p !== q) t.push((m - p) / (q - p)); }
+        t.sort((x, y) => x - y);
+        let was = null;
+        for (let m = 1; m < t.length; m++) {
+          if (t[m] - t[m - 1] < 1e-9) continue;
+          const p = [a[0] + (d[0] - a[0]) * t[m - 1], a[1] + (d[1] - a[1]) * t[m - 1]], q = [a[0] + (d[0] - a[0]) * t[m], a[1] + (d[1] - a[1]) * t[m]];
+          const [i, j] = cellOf((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), key = j * nx + i;
+          if (!cut.has(key)) cut.set(key, []);
+          cut.get(key).push([p, q]);
+          const hp = top(p, i, j), hq = top(q, i, j);
+          for (const [e, y] of [[p, b.lo], [q, b.lo], [q, hq], [p, b.lo], [q, hq], [p, hp]]) P.push(e[0], e[1], y, shade, 1);
+          E.push(p[0], p[1], hp, run + len * t[m - 1], 1, q[0], q[1], hq, run + len * t[m], 1);
+          if (was === null) was = hp;
+        }
+        // these outlines are ragged: an upright only at a sharp corner, and not one beside the other
+        if (was !== null && turned(o, a, d) > .7 && run - post > 300) { post = run; E.push(a[0], a[1], b.lo, 0, 1, a[0], a[1], was, was - b.lo, 1); }
+        run += len;
+      });
+    }
+    // the ceiling: whole cells inside, and the cells the outline crosses in upright slices
+    for (let j = 0; j < ny; j++) {
+      const ym = y0 + (j + .5) * c, xs = [];
+      for (const r of rings) for (let i = 0, o = r.length - 1; i < r.length; o = i++) if ((r[i][1] > ym) !== (r[o][1] > ym)) xs.push(((r[o][0] - r[i][0]) * (ym - r[i][1])) / (r[o][1] - r[i][1]) + r[i][0]);
+      xs.sort((p, q) => p - q);
+      let k = 0;
+      for (let i = 0; i < nx; i++) {
+        const xa = x0 + i * c, ya = y0 + j * c, own = cut.get(j * nx + i), quad = (...p) => { const v = p.map((q) => [q[0], q[1], top(q, i, j), 1, 1]); for (const m of [0, 1, 2, 0, 2, 3]) T.push(...v[m]); };
+        while (k < xs.length && xs[k] < xa + c / 2) k++;
+        if (!own) { if (k % 2) quad([xa, ya], [xa + c, ya], [xa + c, ya + c], [xa, ya + c]); continue; }
+        const br = [xa, xa + c, ...own.flat().map((p) => p[0])].sort((p, q) => p - q);
+        for (let m = 1; m < br.length; m++) {
+          const p = br[m - 1], q = br[m];
+          if (q - p < 1e-4) continue;
+          const lines = own.map(([u, v]) => (u[0] < v[0] ? [u, v] : [v, u])).filter(([u, v]) => u[0] <= p + 1e-5 && v[0] >= q - 1e-5)
+            .map(([u, v]) => { const s = (v[1] - u[1]) / (v[0] - u[0]); return [u[1] + s * (p - u[0]), u[1] + s * (q - u[0])]; }).sort((u, v) => u[0] + u[1] - v[0] - v[1]);
+          const lv = [[ya, ya], ...lines, [ya + c, ya + c]]; let wide = 0, best = -1;
+          for (let s = 0; s + 1 < lv.length; s++) { const d = lv[s + 1][0] + lv[s + 1][1] - lv[s][0] - lv[s][1]; if (d > best) { best = d; wide = s; } }
+          const yes = inside((p + q) / 2, (lv[wide][0] + lv[wide][1] + lv[wide + 1][0] + lv[wide + 1][1]) / 4);
+          for (let s = 0; s + 1 < lv.length; s++) if (((s - wide) % 2 === 0) === yes) quad([p, lv[s][0]], [q, lv[s][1]], [q, lv[s + 1][1]], [p, lv[s + 1][0]]);
+        }
+      }
+    }
+  }
+  const roof = T.length, all = new Float32Array(roof + P.length);
+  all.set(T); all.set(P, roof);
+  return { ...b, T: all, P: all.subarray(roof), E: new Float32Array(E) };
 }
 
 const VS = `attribute vec3 a_pos; attribute vec2 a_ex; uniform mat4 u_mvp; varying vec2 v_ex;
@@ -117,7 +212,7 @@ export function layer(map, id, list) {
         b.M = mul(vp, [s, 0, 0, 0, 0, -s, 0, 0, 0, 0, up, 0, mc.x, mc.y, 0, 1]);
         const c = rgb(b.color);
         gl.uniformMatrix4fv(u.u_mvp, false, new Float32Array(b.M));
-        gl.uniform4f(u.u_col, ...c, .2); gl.uniform2f(u.u_line, 0, 0);
+        gl.uniform4f(u.u_col, ...c, b.alpha || .2); gl.uniform2f(u.u_line, 0, 0);
         bind(b.buf[0]); gl.drawArrays(gl.TRIANGLES, 0, b.T.length / 5);
         gl.uniform4f(u.u_col, c[0] * .75, c[1] * .75, c[2] * .75, .9); gl.uniform2f(u.u_line, 1, b.dashed ? dash : 0);
         bind(b.buf[1]); gl.drawArrays(gl.LINES, 0, b.E.length / 5);
@@ -135,9 +230,10 @@ export function pick(map, bodies, { x, y }) {
     const M = b.M;
     if (!M) continue;
     let best = null;
-    for (let i = 0; i < b.T.length; i += 15) {
+    const V = b.P || b.T;   // a ceiling that follows the ground is found by its footprint: thousands of triangles
+    for (let i = 0; i < V.length; i += 15) {
       const P = [0, 5, 10].map((o) => {
-        const p = [b.T[i + o], b.T[i + o + 1], b.T[i + o + 2]], w = M[3] * p[0] + M[7] * p[1] + M[11] * p[2] + M[15];
+        const p = [V[i + o], V[i + o + 1], V[i + o + 2]], w = M[3] * p[0] + M[7] * p[1] + M[11] * p[2] + M[15];
         return { p, w, x: (M[0] * p[0] + M[4] * p[1] + M[8] * p[2] + M[12]) / w, y: (M[1] * p[0] + M[5] * p[1] + M[9] * p[2] + M[13]) / w };
       });
       if (P.some((q) => q.w <= 0)) continue;   // reaches behind the camera: its footprint still answers a click
