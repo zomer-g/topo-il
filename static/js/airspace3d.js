@@ -15,6 +15,7 @@
 
 export const SINK = -600;        // metres: under the Dead Sea's shore (about -435)
 export const OPEN_TOP = 14000;   // where the walls of an area with no ceiling fade out: a drawing height, never shown as a limit
+export const FLAT_AT = 25;       // degrees of tilt up to which only the footprints are drawn; the bodies come in over the next 10
 const R = 6371008.8, RAD = Math.PI / 180;
 
 /** The heights to draw, in metres above the sea, or null when the area stays flat.
@@ -42,6 +43,15 @@ function frame(g) {
   const at = [(w + e) / 2, (s + n) / 2], k = Math.cos(at[1] * RAD), y0 = mercY(at[1]);
   return { polys, at, local: ([lng, lat]) => [(lng - at[0]) * RAD * R * k, (mercY(lat) - y0) * R * k] };
 }
+/** Whether a [lng, lat] lies in a feature's area; holes do not count. */
+export function inside(f, [x, y]) {
+  const g = f.geometry;
+  return (g.type === "Polygon" ? [g.coordinates] : g.coordinates).some((poly) => {
+    let k = false;
+    for (const r of poly) for (let i = 0, o = r.length - 1; i < r.length; o = i++) if ((r[i][1] > y) !== (r[o][1] > y) && x < ((r[o][0] - r[i][0]) * (y - r[i][1])) / (r[o][1] - r[i][1]) + r[i][0]) k = !k;
+    return k;
+  });
+}
 const clean = (poly, local) => poly.map((r) => {
   const q = r.map(local).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > .5);
   if (q.length > 1 && Math.hypot(q[0][0] - q.at(-1)[0], q[0][1] - q.at(-1)[1]) <= .5) q.pop();
@@ -61,11 +71,14 @@ export function body(f, tri) {
     if (!rings.length) continue;
     if (L.roof || L.floor) {
       const cut = tri(rings);
-      for (const [yes, z, shade] of [[L.roof, L.hi, 1], [L.floor, L.lo, .75]]) if (yes) for (const t of cut) for (const p of t) v(T, p, z, shade);
+      for (const [yes, z, shade] of [[L.roof, L.hi, 1], [L.floor, L.lo, .5]]) if (yes) for (const t of cut) for (const p of t) v(T, p, z, shade);
     }
     for (const r of rings) {
-      let run = 0;
+      let run = 0, post = 0;
+      // a body that floats: faint posts from its floor to the ground, about eight a ring, so that it does not read as standing
+      const step = L.floor ? r.reduce((s, a, i) => { const b = r[(i + 1) % r.length]; return s + Math.hypot(b[0] - a[0], b[1] - a[1]); }, 0) / 8 : Infinity;
       r.forEach((a, i) => {
+        if (run >= post) { post = run + step; if (L.floor) E.push(a[0], a[1], L.lo, 0, .4, a[0], a[1], SINK, 0, .4); }
         const b = r[(i + 1) % r.length], o = r[(i + r.length - 1) % r.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
         const shade = .8 + .2 * Math.abs((b[0] - a[0]) / len);   // walls to the north and south a little lighter
         for (const [p, z] of [[a, L.lo], [b, L.lo], [b, L.hi], [a, L.lo], [b, L.hi], [a, L.hi]]) v(T, p, z, shade);
@@ -180,8 +193,8 @@ function mul(a, b) {
 }
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
-/** The map layer. `list()` gives the bodies to draw: { ...body(), color, dashed, f }; `strength(b)`, 0 to 1, fades one (0: not drawn, not picked). */
-export function layer(map, id, list, strength = () => 1) {
+/** The map layer. `list()` gives the bodies to draw: { ...body(), color, alpha, op, sel, dashed, f }; after() runs once they are drawn. */
+export function layer(map, id, list, after = () => {}) {
   let gl, pr, a, u;
   return {
     id, type: "custom", renderingMode: "3d",
@@ -195,8 +208,8 @@ export function layer(map, id, list, strength = () => 1) {
     },
     onRemove() { for (const b of list()) { if (b.buf) b.buf.forEach((x) => gl.deleteBuffer(x)); b.buf = b.M = null; } gl.deleteProgram(pr); },
     render(g, args) {
-      const all = list();
-      if (!map.terrain || !all.length) { for (const b of all) b.M = null; return; }   // without the terrain the ground is flat at 0
+      const all = list(), in01 = Math.min(1, Math.max(0, (map.getPitch() - FLAT_AT) / 10)), come = in01 * in01 * (3 - 2 * in01);
+      if (!map.terrain || !all.length || !come) { for (const b of all) b.M = null; after(); return; }   // without the terrain the ground is flat at 0
       const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix;
       // MapLibre scales heights by the metre at the map's centre, everywhere on the screen: so do we, or the bodies would drift from the ground
       const up = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()).meterInMercatorCoordinateUnits() * map.terrain.exaggeration;
@@ -207,21 +220,37 @@ export function layer(map, id, list, strength = () => 1) {
       a.forEach((n) => gl.enableVertexAttribArray(n));
       const bind = (buf) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.vertexAttribPointer(a[0], 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(a[1], 2, gl.FLOAT, false, 20, 12); };
       for (const b of all) {
-        const k = strength(b);
-        if (!k) { b.M = null; continue; }
         if (!b.buf) b.buf = [b.T, b.E].map((d) => { const x = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, x); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return x; });
         const mc = maplibregl.MercatorCoordinate.fromLngLat(b.at), s = mc.meterInMercatorCoordinateUnits();
         b.M = mul(vp, [s, 0, 0, 0, 0, -s, 0, 0, 0, 0, up, 0, mc.x, mc.y, 0, 1]);
         const c = rgb(b.color);
         gl.uniformMatrix4fv(u.u_mvp, false, new Float32Array(b.M));
-        gl.uniform4f(u.u_col, ...c, (b.alpha ?? .2) * k); gl.uniform2f(u.u_line, 0, 0);
+        gl.uniform4f(u.u_col, ...c, Math.min(.5, (b.alpha || .2) * (b.sel ? 1.8 : 1)) * (b.op ?? 1) * come); gl.uniform2f(u.u_line, 0, 0);
         bind(b.buf[0]); gl.drawArrays(gl.TRIANGLES, 0, b.T.length / 5);
-        gl.uniform4f(u.u_col, c[0] * .75, c[1] * .75, c[2] * .75, .9 * k); gl.uniform2f(u.u_line, 1, b.dashed ? dash : 0);
+        const d = b.sel ? .3 : .75;
+        gl.uniform4f(u.u_col, c[0] * d, c[1] * d, c[2] * d, .9 * (b.op ?? 1) * come); gl.uniform2f(u.u_line, 1, b.dashed ? dash : 0);
         bind(b.buf[1]); gl.drawArrays(gl.LINES, 0, b.E.length / 5);
       }
       gl.depthMask(true);
+      after();
     },
   };
+}
+
+/** Where the middle of a drawn body's ceiling ("hi") or floor ("lo") is on the screen, in CSS pixels; null when out of sight. */
+export function project(map, b, which) {
+  const c = map.getCanvas(), W = c.clientWidth, H = c.clientHeight, M = b.M;
+  if (!M || !map.terrain) return null;
+  let z = which === "hi" ? b.hi : b.lo;
+  if (b.above || (which === "lo" && !b.floor)) {   // from the ground there
+    const at = Math.floor(map.getZoom());
+    if (b.gz !== at) { b.gz = at; b.g = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(...b.at), map.terrain.tileManager.maxzoom) / map.terrain.exaggeration; }
+    z = b.g + (which === "hi" ? b.hi : 0);
+  }
+  const w = M[11] * z + M[15];
+  if (w <= 0) return null;
+  const x = ((M[8] * z + M[12]) / w + 1) / 2 * W, y = (1 - (M[9] * z + M[13]) / w) / 2 * H;
+  return x > 0 && y > 0 && x < W && y < H ? [x, y] : null;
 }
 
 /** The bodies under a point of the screen (CSS pixels), nearest first: [{ b, z }], z in metres above the sea.

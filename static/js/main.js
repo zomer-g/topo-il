@@ -176,6 +176,8 @@ async function buildStyle() {
     // is off by default here: without this, every street map past z14 had no buildings
     // at all, and a new neighbourhood (Nurit, Rishon LeZion) looked empty beside the photo
     if (l.id === "building") delete l.maxzoom;
+    // its road number filter compares ref_length, which most roads lack: a warning in the console on every load
+    if (l.id === "highway-shield-non-us" && l.filter) l.filter = ["all", ["has", "ref_length"], l.filter];
     // Guy's choice: no "השטחים הפלסטיניים" country label (OSM place, iso_a2 PS; liberty's
     // label_country_3 at z2-9). Only that label is hidden; the data and credits stay as they are
     if (/^label_country/.test(l.id) && l.filter)
@@ -641,6 +643,15 @@ document.documentElement.classList.toggle("touch", touchUI);
 if (touchUI)
   $("pt-hint").textContent = "הקישו על נקודה לגובה, שיפוע ונ\"צ. שתי אצבעות: גרירה למטה מטה את המפה, סיבוב מסובב אותה.";
 let ptMarker = null, ptLL = null;
+// phones: a low panel is as high as the airspace card's first lines need, up to about half the screen
+function avnPeek() {
+  const c = $("avn-card");
+  if (!phone.matches || sheetState() !== "peek" || c.hidden) return;
+  sheet.scrollTop = 0;
+  const rows = c.querySelectorAll(".avn-top,.avn-it>summary,#avn-card-body>div>p"), top = sheet.getBoundingClientRect().top;
+  const b = [...rows].slice(0, 4).map((r) => r.getBoundingClientRect().bottom - top).filter((h) => h > 0 && h < innerHeight * .46);
+  if (b.length) sheet.style.setProperty("--peek-h", Math.round(Math.max(170, ...b) + 8) + "px");
+}
 async function explorePoint(ll, { fly = false } = {}) {
   ptLL = ll;
   // a new point: the searched name (card heading and search box) belonged to the old one
@@ -656,6 +667,7 @@ async function explorePoint(ll, { fly = false } = {}) {
   const low = phone.matches && (document.body.classList.contains("sheet-closed") || sheetState() === "min");
   showPane("mode");
   if (low) sheetSet("peek");
+  avnPeek();
   // phones: a point under the panel moves up into view (a search pick flies there itself)
   if (!fly && !restoring) keepVisible(ll);
   $("pt-ele").textContent = "...";
@@ -1197,6 +1209,8 @@ function freeArea() {
     const r = d.getBoundingClientRect();
     if (r.width > W / 2) a.b = Math.min(a.b, r.top);
   }
+  const bar = $("avn-bar");   // the airspace key, over the panel on phones
+  if (bar && phone.matches && bar.offsetHeight) a.b = Math.min(a.b, bar.getBoundingClientRect().top);
   if (a.b - a.t < 80) a.b = a.t + 80;   // never aim at a sliver
   return a;
 }
@@ -1362,7 +1376,7 @@ if (EMBED) document.querySelectorAll("input[id^='kkl-']").forEach((i) => { i.clo
 else kkl.init(map);
 // airspace: gov.il data, never in an embed
 if (EMBED) $("lg-air").remove();
-else aviation.init(map);
+else aviation.init(map, { at(ll) { if (mode !== "explore") setMode("explore"); explorePoint(ll, { fly: true }); } });
 trails.init(map, meta.trails);
 plugins.init(map);
 layerpanel.init(map);

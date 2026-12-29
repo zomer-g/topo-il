@@ -1470,18 +1470,53 @@ section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin:
 }
 /* airspace layers (aviation.js) */
 .sat-classes i.avn-dash{width:18px;height:0;border-top:2px dashed currentColor;border-radius:0;background:none;box-shadow:none;vertical-align:3px}
-.sat-classes i.avn-bare{background:none;border:2px solid var(--c);box-shadow:none}
-.avn-more{background:var(--warn-bg);color:var(--warn-fg);border-radius:9px;padding:7px 10px}
-.avn-part{color:var(--danger)}
-#avn-sign{position:absolute;z-index:7;bottom:44px;left:50%;transform:translateX(-50%);max-width:min(440px,calc(100% - 24px));display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.4}
-#avn-sign[hidden]{display:none}
-#avn-sign div{display:flex;align-items:center;gap:9px;padding:8px 13px;border-radius:14px;background:var(--bg);box-shadow:var(--shadow)}
-#avn-sign .avn-b{background:var(--danger-bg);color:var(--danger)}
-#avn-sign i,.ly-grp>label.chk[data-sign=wait]::after,.ly-chip-w[data-sign=wait]::before{content:"";flex:none;display:inline-block;width:12px;height:12px;border:2px solid var(--accent);border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
-#avn-sign button{flex:none;border:1px solid currentColor;background:none;color:inherit;font:inherit;font-weight:700;border-radius:9px;padding:4px 10px;min-height:32px;cursor:pointer}
-.ly-grp>label.chk[data-sign]::after{margin-inline-start:7px}
-.ly-grp>label.chk[data-sign=bad]::after{content:"לא נטען במלואו";color:var(--danger);font-size:12px}
-.ly-chip-w[data-sign=wait]::before{align-self:center;margin-inline-start:8px}
-.ly-chip-w[data-sign=bad]{outline:2px solid var(--danger)}
-@media (max-width:760px){#avn-sign{left:66px;right:12px;transform:none;width:fit-content;max-width:none;margin-inline:auto;bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 34px)} #avn-sign button{min-height:44px} body.sheet-full #avn-sign{display:none}}
-.avn-lnk{border:0;background:none;padding:4px 0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}
+.sat-classes i.avn-ring{background:none;box-shadow:inset 0 0 0 2px var(--c)}
+.ly-busy::after,.avn-spin{content:"";display:inline-block;flex:none;width:12px;height:12px;border-radius:50%;border:2px solid #cbd5e1;border-top-color:#1f5f7a;animation:map-load-turn .9s linear infinite;vertical-align:-2px;margin-inline:5px}
+.ly-bad::after{content:"לא נטען";flex:none;margin-inline:5px;padding:0 6px;border-radius:8px;background:#fdecea;color:#a01616;font-size:11.5px;font-weight:600}
+@media (prefers-reduced-motion:reduce){.ly-busy::after,.avn-spin{animation:none}}
+/* the bar at the bottom of the map: the warning never folds */
+#avn-bar{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:5;width:max-content;max-width:min(560px,max(300px,100% - 860px));min-width:300px;padding:6px 12px;border-radius:12px;background:var(--bg);box-shadow:var(--shadow);font-size:12.5px;line-height:1.45}
+#avn-bar[hidden],#avn-bar [hidden]{display:none}
+#avn-bar p{margin:0 0 4px}
+#avn-bar .sat-classes{margin:0 0 4px}
+#avn-bar .link,#avn-card .link{font-size:inherit;padding:0;color:var(--accent);text-decoration:underline;font-weight:600}
+.avn-wait{animation:map-load-in .3s .4s both}
+.avn-bad{color:#a01616}
+.avn-hid{font-weight:600}
+#avn-h-row{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+#avn-h-row output{min-width:84px;font-weight:600}
+#avn-h-row input{flex:1;min-width:90px}
+.avn-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
+@media (min-width:761px){
+  body.dock-on #avn-bar{bottom:calc(var(--dock-h,0px) + 54px)}
+  body:has(#rr-bar:not([hidden])) #avn-bar{bottom:calc(max(72px + var(--rr-h,130px),var(--dock-h,0px) + 40px) + 14px)}
+}
+@media (max-width:760px){
+  #avn-bar{left:64px;right:8px;transform:none;width:auto;min-width:0;max-width:none;padding:5px 10px;font-size:12px;bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 26px)}
+  body.sheet-closed #avn-bar{bottom:calc(var(--sb,78px) + var(--dock-h,0px) + 26px)}
+  body:has(#rr-bar:not([hidden])) #avn-bar{bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 38px + var(--rr-h,134px))}
+  body.sheet-full #avn-bar,body.kb-in #avn-bar{display:none}
+  body:not(.sheet-closed):has(#rr-bar:not([hidden])) :is(#avn-bar-more,#avn-bar-x){display:none}   /* a panel, the radar player and the key together would reach the search box: the warning stays */
+  #avn-bar .link{padding:7px 0}
+  #avn-bar-more{max-height:32vh;overflow:auto}
+}
+.avn-stick{position:absolute;top:0;left:0;z-index:2;padding:1px 7px;border-radius:7px;background:#111827;color:#fff;font-size:11.5px;line-height:1.5;white-space:nowrap;pointer-events:none}
+.avn-stick[hidden]{display:none}
+/* its card, first under the height */
+#sheet #pt-card #avn-card{margin:6px 0 10px;padding:8px 10px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
+#sheet #pt-card #avn-card[hidden]{display:none}
+.avn-top{display:flex;flex-direction:column;margin:0 0 4px 26px}
+.avn-top small{color:#a01616;font-weight:600;font-size:12px}
+.avn-it{border-top:1px solid var(--line)}
+.avn-it>summary{display:flex;align-items:flex-start;gap:8px;padding:7px 0;cursor:pointer;list-style:none}
+.avn-it>summary::-webkit-details-marker{display:none}
+.avn-it>summary::after{content:"‹";margin-inline-start:auto;color:var(--muted);transition:transform .15s}
+.avn-it[open]>summary::after{transform:rotate(-90deg)}
+.avn-it>summary .ov-sw{flex:none;margin-top:4px}
+.avn-it>summary b{font-size:14px}
+.avn-it>summary small{display:block;font-size:13px;color:#1d2420}
+.avn-it .avn-code{font-size:12px;color:var(--muted)}
+.avn-it>:not(summary){margin-inline-start:20px}
+.avn-it>p.fine{margin-block:0 5px}
+.avn-src>summary,.avn-more>summary{padding:5px 0;font-size:12.5px;color:var(--accent);cursor:pointer}
+@media (max-width:760px){.avn-it>summary{min-height:44px;box-sizing:border-box}}

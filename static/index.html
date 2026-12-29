@@ -68,6 +68,20 @@
     var at = location.hash.length < 4 && qs && !u.get("m") && P[prof] && P[prof].box ? "#map=" + window.TOPO_BOX_VIEW(P[prof].box) : location.hash;
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + at);
   }
+  // a link with airspace layers: its files are asked for now, about a second before the map can draw them (aviation.js
+  // uses these answers; the same request, so nothing is read twice)
+  var avn = /(?:^|;)on:([a-z.]+)/.exec(u.get("avn") || "");
+  if (avn) {
+    var F = { ra: ["restricted_areas"], cz: ["control_zones", "tma"], dr: ["drone_prohibited_areas", "drone_flying_areas", "lla_drone_activities"],
+      na: ["nature_areas"], fd: ["airfields", "helipads", "runways", "offshore_rigs"], rt: ["cvfr_routes", "cvfr_points"] };
+    var off = ((/(?:^|;)n:([a-z_.]+)/.exec(u.get("avn")) || [])[1] || "").split(".");
+    window.TOPO_AVN = {};
+    avn[1].split(".").forEach(function (k) { (F[k] || []).forEach(function (f) {
+      if (off.indexOf(f) >= 0) return;
+      var r = window.TOPO_AVN[f] = fetch("https://www.over.org.il/api/aviation/layers/" + f + ".geojson", { credentials: "omit", referrerPolicy: "no-referrer" });
+      r.catch(function () {});
+    }); });
+  }
   // a clean link (no query, no #map= camera) opens on one of a few chosen views, a
   // different one than last time; main.js then reads it as the start camera
   if (location.search.length > 1 || location.hash.length > 3) return;
@@ -93,7 +107,6 @@
 <body data-mode="explore" data-pane="mode" class="sheet-closed">
 <!-- Layout, button types, wording and notices follow docs/ux-spec.md -->
 <div id="map" aria-label="מפה"></div>
-<div id="avn-sign" role="status" hidden></div>
 <div id="map-load" role="status"><i></i>המפה נטענת...</div>
 
 <header id="top">
@@ -181,6 +194,14 @@
     <button class="btn ghost" id="tl-rec" title="הקלטת סבב אחד של ההנפשה לסרטון">⏺ הקלטה</button>
     <label class="chk"><input type="checkbox" id="tl-rec-date" checked> התאריך בסרטון</label>
   </div>
+</div>
+<!-- airspace layers (aviation.js): the key, what is loading or missing, and the warning, while one is on -->
+<div id="avn-bar" role="region" aria-label="שכבות התעופה" hidden>
+  <div id="avn-bar-st" role="status"></div>
+  <p id="avn-h-n" class="avn-hid" hidden></p>
+  <div id="avn-bar-more"><div class="sat-classes" id="avn-key"></div>
+    <label id="avn-h-row">להציג אזורים שמתחילים <output id="avn-h-v"></output> <input type="range" id="avn-h" min="0" step="1" aria-label="הצגת אזורים שמתחילים עד גובה מעל פני הים" data-noedit></label></div>
+  <div class="avn-foot"><b>לא לניווט ולא לתכנון טיסה</b><button type="button" class="link" id="avn-bar-x" aria-controls="avn-bar-more"></button></div>
 </div>
 <div id="rr-bar" hidden>
   <div class="tl-head"><span><b id="rr-now" aria-live="polite"></b> <span id="rr-ago"></span></span><button class="x" id="rr-bar-x" aria-label="סגירת נגן המכ&quot;ם" title="סגירה"></button></div>
@@ -432,7 +453,7 @@
     <div id="avn-ra-opts" class="sat-opts" hidden></div>
     <label class="chk" title="המרחב האווירי המבוקר: אזורי פיקוח סביב שדות תעופה, TMA ו-FIR. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-cz" data-name="אזורי פיקוח"> אזורי פיקוח: CTR, ATZ, CTA, TMA, FIR</label>
     <div id="avn-cz-opts" class="sat-opts" hidden></div>
-    <label class="chk" title="אזורים אסורים לכטב&quot;ם קטן, אזורי טיסה לכטב&quot;ם (נדרש אישור) ופעילויות רחפנים (LLA). אלה לא כל ההגבלות שחלות על רחפנים. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-dr" data-name="כטב&quot;ם ורחפנים"> כטב"ם ורחפנים: אזורים שפורסמו</label>
+    <label class="chk" title="אזורים אסורים לכטב&quot;ם קטן, אזורי טיסה לכטב&quot;ם (נדרש אישור) ופעילויות רחפנים (LLA), כפי שפורסמו. איפה מותר ואיפה אסור להטיס רחפן תלוי גם בשכבות האחרות ובתיאום. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-dr" data-name="כטב&quot;ם ורחפנים"> כטב"ם ורחפנים: אזורים שפורסמו</label>
     <div id="avn-dr-opts" class="sat-opts" hidden></div>
     <label class="chk" title="544 שמורות טבע, גנים לאומיים ואתרי קינון והאכלה, עם הגובה שמתחתיו אסור לטוס. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-na" data-name="הגבלות טיסה בשמורות טבע ובאתרי קינון"> הגבלות טיסה בשמורות טבע ובאתרי קינון</label>
     <div id="avn-na-opts" class="sat-opts" hidden></div>
@@ -548,6 +569,8 @@
     <div id="pt-card" hidden>
       <p id="pt-name" hidden></p>
       <div class="big"><span id="pt-ele">-</span><small> מ' מעל פני הים</small></div>
+      <!-- airspace: what is above the point, before anything else (docs/aviation/ux-review.md) -->
+      <div id="avn-card" class="ov-pop feat-card" hidden><button class="x" id="avn-card-x" aria-label="סגירה"></button><div id="avn-card-body"></div></div>
       <div class="feat-card bm-card" id="bm-card" hidden></div>
       <!-- the place under the click (placefacts.js, OVER): settlement, address, gush and helka -->
       <div id="pt-place" hidden>
@@ -585,7 +608,6 @@
     <div id="fl-card" class="ov-pop feat-card" hidden><button class="x" id="fl-card-x" aria-label="סגירה"></button><div id="fl-card-body"></div></div>
     <div id="moag-card" class="ov-pop feat-card" hidden><button class="x" id="moag-card-x" aria-label="סגירה"></button><div id="moag-card-body"></div></div>
     <div id="kkl-card" class="ov-pop feat-card" hidden><button class="x" id="kkl-card-x" aria-label="סגירה"></button><div id="kkl-card-body"></div></div>
-    <div id="avn-card" class="ov-pop feat-card" hidden><button class="x" id="avn-card-x" aria-label="סגירה"></button><div id="avn-card-body"></div></div>
     <p class="re-info feat-card" id="re-info" hidden></p>
     <p class="re-info feat-card" id="bld-info" hidden></p>
     <div class="pc-card" id="pc-card" hidden></div>

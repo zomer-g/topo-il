@@ -24,6 +24,7 @@ import * as commands from "./commands.js";
 import * as overlayers from "./overlayers.js";
 import * as placenames from "./placenames.js";
 import * as profiles from "./profiles.js";
+import * as aviation from "./aviation.js";
 import * as parcels from "./parcelsearch.js";
 import * as coords from "./coords.js";
 import { norm, stem } from "./layerpanel.js";
@@ -37,7 +38,7 @@ const RECENT = "topo-recent-search";
 
 // group: [title, cap on computers, cap on phones]
 const GROUPS = {
-  recent: ["אחרונים", 6, 5], coords: ["נקודת ציון", 1, 1], parcel: ["גוש וחלקה", 2, 2], tool: ["כלים ומפות רקע", 3, 3], layer: ["שכבות", 4, 3],
+  recent: ["אחרונים", 6, 5], coords: ["נקודת ציון", 1, 1], parcel: ["גוש וחלקה", 2, 2], tool: ["כלים ומפות רקע", 3, 3], layer: ["שכבות", 4, 3], avn: ["אזורים ונקודות תעופה", 5, 4],
   over: ["שכבות מ-OVER", 4, 3], place: ["מקומות", 6, 4], osm: ["מקומות ב-OpenStreetMap", 7, 5], feat: ["בתוך שכבות OVER", 8, 5],
 };
 const SCOPES = [["all", "הכול"], ["place", "מקומות"], ["tool", "כלים"], ["layer", "שכבות"], ["over", "OVER"], ["kkl", 'קק"ל']];
@@ -62,6 +63,7 @@ const SYN = [
   ["ניקוז", "אגן", "אגני", "נגר"], ["בניינים", "מבנים", "בנייה", "בניה"], ["אופניים", "רכיבה", "אופנים"],
   ["שמורה", "שמורות", "שמורות טבע", "גן לאומי", "גנים לאומיים"], ["רחוב", "רחובות", "כביש", "כבישים", "דרכים"],
   ["מטוס", "מטוסים", "כלי טיס", "טיסות"], ["היסטוריה", "היסטוריית", "זמן אחר", "הקלטות"], ["מספר זנב", "זנב", "רישום מטוס"],
+  ["רחפן", "רחפנים", "כטבם", "כטב ם", "drone", "drones", "uav"], ["מרחב אווירי", "airspace", "תעופה"],
   ["תאורה", "פנסים", "תאורת רחוב"], ["ביוב", "מים", "תשתיות"], ["ספורט", "מגרש", "מגרשים", "מגרשי ספורט"],
 ];
 const SYN_N = SYN.map((g) => g.map(norm));
@@ -391,7 +393,7 @@ function update(keep = false) {
   const vs = q.length >= 2 ? variants(q) : null;
   orgHits = [];
   const counts = {};
-  let order = ["coords", "parcel", "tool", "layer", "over", "place"];
+  let order = ["coords", "parcel", "tool", "layer", "avn", "over", "place"];
   const res = {};
   // gush and helka win over a coordinate ("6638 12" is a parcel; "31.77 35.21" is not); a
   // lone number ("11877") only adds the gush, when there is one, next to the other groups
@@ -413,6 +415,10 @@ function update(keep = false) {
     const pref = (a, b) => profiles.prefers(b.id) - profiles.prefers(a.id);
     if (inScope("tool") || inScope("base")) res.tool = rank(scope === "layer" ? tools.filter((t) => t.kind === "base") : tools, vs, cap("tool"), pref);
     if (inScope("layer")) res.layer = rank(lays, vs, cap("layer"), pref);
+    if (scope === "all" || scope === "layer") {
+      const l = aviation.find(q, () => { if (!$("sr").hidden) update(true); });
+      if (l.length) res.avn = { total: Math.min(l.length, cap("avn")), best: l[0].best, items: l.slice(0, cap("avn")) };
+    }
     if (inScope("over") && catalogue) {
       const list = org ? catalogue.filter((c) => c.org === org) : scope === "kkl" ? catalogue.filter(isKklOver) : catalogue;
       res.over = rank(list, vs, org ? Infinity : cap("over"), (a, b) => profiles.prefers(b.l.id) - profiles.prefers(a.l.id) || ((b.l.n || 0) > 0) - ((a.l.n || 0) > 0));
@@ -453,7 +459,7 @@ function update(keep = false) {
       }
     }
     const strong = (k) => res[k] && res[k].best !== null && res[k].best <= 1;
-    if (res.place && res.place.best === 0 && !strong("tool") && !strong("layer")) order = ["coords", "parcel", "place", "tool", "layer", "over"];
+    if (res.place && res.place.best === 0 && !strong("tool") && !strong("layer")) order = ["coords", "parcel", "place", "tool", "layer", "avn", "over"];
     const first = (k) => k === "coords" || k === "parcel";
     order = [...order.filter((k) => first(k) || strong(k)), ...order.filter((k) => !first(k) && !strong(k))];
   } else if (!vs && scope !== "all") {
@@ -525,6 +531,7 @@ function drawItem(g, k, it) {
       run: () => hooks.goTo({ lng: it.lng, lat: it.lat }) });
   }
   if (k === "parcel") return parcelRow(g, it);
+  if (k === "avn") return option(g, { name: it.name, sub: it.sub, kind: "avn", run: () => { $("q").value = ""; show(false); it.run(); } });
   if (k === "tool" || k === "layer") {
     const on = it.on ? it.on() : false;
     const sub = it.sub + (on ? (it.kind === "base" ? " (מוצגת)" : it.kind === "layer" ? " · דלוקה" : "") : "");

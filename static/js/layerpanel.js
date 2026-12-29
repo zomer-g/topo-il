@@ -56,16 +56,9 @@ const LAYER_IDS = {
   ...Object.fromEntries(["s2", "s1", "wc", "lst", "sst", "ai"].map((id) => ["sat-" + id, ["x-sat-" + id]])),
 };
 // modules that add toggles later (plugins.js) name the map layers behind them
-// (onOp: told the factor, for what a module draws outside MapLibre's own layers)
-const onOp = {};
-export function addLayerIds(key, ids, fn) { LAYER_IDS[key] = ids; if (fn) onOp[key] = fn; }
-/** A layer that is still loading ("wait") or did not load ("bad"), said beside its name in the list and on its chip. */
-export function sign(id, how) {
-  const lab = $(id) && $(id).closest("label.chk");
-  if (!lab || (lab.dataset.sign || "") === (how || "")) return;
-  if (how) lab.dataset.sign = how; else delete lab.dataset.sign;
-  if (panel) chips();
-}
+// (fn: also told the factor, for what is drawn outside the style's layers, like airspace bodies)
+const OP_FN = {};
+export function addLayerIds(key, ids, fn) { LAYER_IDS[key] = ids; if (fn) OP_FN[key] = fn; }
 const OPACITY = { fill: ["fill-opacity"], line: ["line-opacity"], circle: ["circle-opacity", "circle-stroke-opacity"], raster: ["raster-opacity"],
   "fill-extrusion": ["fill-extrusion-opacity"], symbol: ["text-opacity", "icon-opacity"], hillshade: ["hillshade-exaggeration"] };
 const DEFAULT = { "hillshade-exaggeration": 0.5 };
@@ -93,7 +86,6 @@ function layersOf(key) {
 }
 function applyOp(key) {
   const f = op.get(key) ?? 1;
-  if (onOp[key]) onOp[key](f);
   for (const id of layersOf(key)) {
     const l = map.getLayer(id);
     if (!l) continue;
@@ -121,6 +113,7 @@ function opRow(key, name) {
     const n = +e.target.value;
     $("ly-op-v").textContent = n + "%";
     op.set(key, n / 100); applyOp(key);
+    if (OP_FN[key]) OP_FN[key](n / 100);
   };
 }
 
@@ -133,8 +126,6 @@ function chips() {
     const w = document.createElement("span");
     w.className = "ly-chip-w" + (opKey === key ? " sel" : "");
     w.dataset.key = id || key;
-    const how = $(key) && $(key).closest("label.chk") && $(key).closest("label.chk").dataset.sign;
-    if (how) w.dataset.sign = how;
     const canOp = !!map && (key.startsWith("ov:") || !!LAYER_IDS[key]);
     const canSet = !!settingsOf(key);
     w.className += canSet && setKey === key ? " set" : "";
@@ -192,7 +183,9 @@ export function quickDraw() {
   const box = $("ly-quick-grid");
   if (!box || !panel) return;
   const starred = [...panel.querySelectorAll(".ly-grp > label.chk.prof-star:not(.prof-ov) input")].map((i) => i.id);
-  const all = [...new Set([...starred, ...QUICK])].filter((id) => id !== "sat-s2" && usable($(id)));
+  // phones: what is on comes first, since its chips are far below (as it was when the pane opened: tiles do not jump on a press)
+  const lit = matchMedia("(max-width: 760px)").matches ? [...panel.querySelectorAll(".ly-grp > label.chk:not(.prof-ov) input:checked")].map((i) => i.id) : [];
+  const all = [...new Set([...lit, ...starred, ...QUICK])].filter((id) => id !== "sat-s2" && usable($(id)));
   const ids = all.slice(0, 8);
   if (all.includes("ly-bm") && !ids.includes("ly-bm")) ids[7] = "ly-bm";
   box.innerHTML = "";
