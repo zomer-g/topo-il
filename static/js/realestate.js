@@ -31,6 +31,7 @@ let map, active = false;
 let level = "hood", kind = "apt", years = 3, metric = "p", sel = null, linkSel = null;
 const cache = new Map();        // tile url -> features
 let drawQueued = false;
+let shown = "", held = null;     // the tiles drawn now, and the source holding them
 let ctrl = null, retryT = null;
 
 const K = (v) => (v >= 1000 ? Math.round(v / 1000) + "K" : String(v));
@@ -112,18 +113,21 @@ function current() {
 }
 
 function draw() {
-  const byId = new Map();
-  for (const [x, y] of tilesInView(LEVELS[level].z).slice(0, MAX_TILES)) {
-    const fs = cache.get(tileUrl(x, y));
-    if (fs) for (const f of fs) if (!byId.has(f.properties.id)) byId.set(f.properties.id, f);
+  const byId = new Map(), have = tilesInView(LEVELS[level].z).slice(0, MAX_TILES).map(([x, y]) => tileUrl(x, y)).filter((u) => cache.has(u));
+  // every move ends here: with the same tiles in view there is nothing to redraw, and handing the map the same
+  // areas again made it cut them all once more
+  const key = have.slice().sort().join("|"), src = map.getSource("x-re");
+  if (src && src === held && key === shown && !linkSel) return;
+  for (const u of have) {
+    for (const f of cache.get(u)) if (!byId.has(f.properties.id)) byId.set(f.properties.id, f);
   }
   setFC({ type: "FeatureCollection", features: [...byId.values()] });
+  shown = key; held = map.getSource("x-re");
   if (!active) vis(false);
   if (linkSel) {   // a selection from a link waits for its area to arrive
     const p = byId.get(linkSel);
     if (p) { sel = linkSel; linkSel = null; map.setFilter("x-re-sel", ["==", ["get", "id"], sel]); showInfo(p.properties); }
   }
-  return byId.size;
 }
 
 // the source and its three layers, made on first use (and again if a new base map style
@@ -157,6 +161,7 @@ async function load() {
   const L = LEVELS[level];
   if (map.getZoom() < L.min) {
     setFC(emptyFC);
+    shown = ""; held = null;
     status(`התקרבו למפה כדי לראות ${L.name}.`);
     return;
   }
