@@ -42,6 +42,7 @@
     eco: { q: "b=sat", v: ["12/33.07/35.61/0/45", "12/32.67/34.98/0/50"] },
     avi: { q: "air=on:1", v: ["11.2/32.0/34.86/0/50", "11.5/32.8/35.03/0/50"] },
     law: { q: "b=streets&pl=on:tabu-verdicts", v: ["12/31.78/35.2/0/30", "12/32.07/34.8/0/30"] },
+    crime: { q: "b=streets&cr=on:1", v: ["8.6/31.95/34.95/0/0", "9.6/32.05/34.9/0/0", "9.4/32.8/35.15/0/0"] },
     welfare: { q: "b=streets&wf=on:1", v: ["11/32.07/34.8/0/0", "11/32.8/35.02/0/0", "11.5/31.78/35.2/0/0"] },
     env: { q: "b=streets&aq=on:1", v: ["10/32.75/35.1/0/0", "9.5/32.0/34.85/0/0", "10/31.8/34.75/0/0"] },
     // box: the view holds all of it on any screen (the communities of the Gaza envelope; Guy, 2026-12-26)
@@ -425,8 +426,17 @@
     <p class="fine" id="sat-zoom" hidden></p>
   </details>
   <details class="ly-grp" id="lg-law" data-g="law">
-    <summary><span class="lg-t">משפט ופסיקה</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
-
+    <summary><span class="lg-t">משפט, משטרה ופסיקה</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
+    <label class="chk" title="תיקים שנפתחו במשטרה לפי יישוב, אזור סטטיסטי או תחנה, לכל 1,000 תושבים או במספר: פשיעה, עבירות, אלימות, רכוש, סמים (משטרת ישראל, 2010 עד 2026)"><input type="checkbox" id="ly-cr" data-name="תיקי משטרה"> תיקי משטרה</label>
+    <div id="ly-cr-opts" class="sat-opts" hidden>
+      <p class="fine" id="crl-info" role="status"></p>
+      <label class="field">לפי <select id="crl-l"><option value="t">יישובים ומועצות</option><option value="a">אזורים בעיר</option><option value="s">תחנות משטרה</option></select></label>
+      <label class="field">עבירות <select id="crl-g"><option value="0">כל העבירות</option></select></label>
+      <label class="field">שנה <select id="crl-y"></select></label>
+      <label class="field">מה לצבוע <select id="crl-v"><option value="r">לכל 1,000 תושבים</option><option value="n">מספר תיקים</option></select></label>
+      <div class="legend cr-legend" id="crl-legend"></div>
+      <div class="actions"><button type="button" class="btn ghost" id="crl-tool">ציר זמן, השוואה ופירוט בכלי ›</button></div>
+    </div>
   </details>
   <details class="ly-grp" id="lg-war" data-g="war">
     <summary><span class="lg-t">מלחמה וזיכרון</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
@@ -492,7 +502,7 @@
     <h3 class="sub">משפט ופשיעה</h3>
     <div class="tl-grid">
       <button class="tl-item" data-mode="rulings" title="ציר זמן של פסיקה: פסקי דין וגזרי דין לפי מקום לאורך הזמן, הנפשה במהירות משתנה, המפה קבועה או עוקבת אחרי המסמכים. TAG-IT, המפקחים על רישום מקרקעין, תכנון ובנייה"><svg viewBox="0 0 24 24"><path d="M12 3v3M5 6h14M7 6l-3 7h6zM17 6l-3 7h6z"/><path d="M4 13a3 3 0 0 0 6 0M14 13a3 3 0 0 0 6 0"/><path d="M3 21h18M12 6v15"/></svg>ציר זמן של פסיקה</button>
-      <button class="tl-item" data-mode="crime" title="פשיעה, עבירות, תיקי משטרה, אלימות, רכוש, מרמה, סמים, לפי אזור סטטיסטי או יישוב, לכל 1,000 תושבים (משטרת ישראל, 2021 עד 2025)"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6z"/><path d="M9 12h6M12 9v6"/></svg>פשיעה במרחב</button>
+      <button class="tl-item" data-mode="crime" title="פשיעה, עבירות, תיקי משטרה, אלימות, רכוש, מרמה, סמים, לפי יישוב, אזור בעיר או תחנה, ציר זמן והשוואה בין שנים (משטרת ישראל, 2010 עד 2026)"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v5c0 5 3.4 8.6 8 10 4.6-1.4 8-5 8-10V6z"/><path d="M9 12h6M12 9v6"/></svg>פשיעה במרחב</button>
     </div>
     <h3 class="sub">מלחמה וזיכרון</h3>
     <div class="tl-grid">
@@ -548,6 +558,7 @@
     <div id="rr-card" class="feat-card" hidden></div>
     <div id="aq-card" class="feat-card" hidden></div>
     <div id="o7l-card" class="feat-card o7l-card" hidden></div>
+    <div id="crl-card" class="feat-card cr-c" hidden></div>
     <div id="wf-card" class="feat-card" hidden></div>
     <template id="air-card-home"></template>
     <div id="air-card" class="air-card feat-card" hidden></div>
@@ -966,29 +977,32 @@
 
   <section data-panel="crime" hidden>
     <h2>פשיעה במרחב</h2>
-    <p class="hint">תיקים שנפתחו במשטרה לפי המקום שבו נרשמה העבירה: בערים לפי אזור סטטיסטי, ובכל הארץ לפי יישוב. לחצו על אזור או על יישוב לפרטים.</p>
+    <p class="hint">תיקים שנפתחו במשטרה, לפי המקום שבו נרשמה העבירה, כפי שהמשטרה מפרסמת אותם. לחצו על מקום במפה לפרטים.</p>
     <p class="fine" id="cr-status" role="status"></p>
+    <div class="seg small" id="cr-l" role="group" aria-label="לפי מה"><button type="button" data-l="t" class="on">יישובים ומועצות</button><button type="button" data-l="a">אזורים בעיר</button><button type="button" data-l="s">תחנות</button></div>
     <label class="field">קבוצת עבירות <select id="cr-g"><option value="0">כל העבירות</option></select></label>
     <div class="field" id="cr-ty-row" hidden><span id="cr-ty-l">עבירה</span><div class="cr-tyw"><button type="button" id="cr-ty" class="cr-tyb" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="cr-ty-l cr-ty">כל העבירות בקבוצה</button><ul id="cr-ty-list" class="cr-tyl" role="listbox" aria-labelledby="cr-ty-l" hidden></ul></div></div>
-    <div class="seg" id="cr-l"><button type="button" data-l="a" class="on">אזורים סטטיסטיים</button><button type="button" data-l="t">יישובים</button></div>
-    <div class="seg small" id="cr-v"><button type="button" data-v="r" class="on">לכל 1,000 תושבים</button><button type="button" data-v="n">מספר תיקים</button></div>
-    <label class="field" id="cr-y-row" hidden>שנה <select id="cr-y"></select></label>
-    <div class="seg small" id="cr-m"><button type="button" data-m="s" class="on">שנה אחת</button><button type="button" data-m="t">ציר זמן, 2021 עד 2025</button></div>
+    <div class="seg small" id="cr-v" role="group" aria-label="מה לצבוע"><button type="button" data-v="r" class="on">לכל 1,000 תושבים</button><button type="button" data-v="n">מספר תיקים</button></div>
+    <div class="seg small" id="cr-m" role="group" aria-label="זמן"><button type="button" data-m="y" class="on">שנה אחת</button><button type="button" data-m="t">ציר זמן</button><button type="button" data-m="d">לפני ואחרי</button></div>
+    <label class="field" id="cr-y-row">שנה <select id="cr-y"></select></label>
+    <div id="cr-d-row" class="cr-two" hidden><label>משנת <select id="cr-y1"></select></label><label>לשנת <select id="cr-y2"></select></label></div>
     <div id="cr-time" hidden>
       <div class="rt-now"><b id="cr-tnow">-</b></div>
       <p class="fine" id="cr-tsub"></p>
       <div id="cr-spark" class="cr-spark" title="לאורך הזמן, של המקום שנבחר או של כל הארץ. לחיצה עוברת לתקופה"></div>
       <div class="rt-hlab fine"><span id="cr-sp0"></span><span id="cr-sp1"></span></div>
-      <input type="range" id="cr-tf" min="0" max="19" step="1" value="19" aria-label="תקופה">
-      <div class="actions rt-play"><button type="button" class="btn ghost" id="cr-tback" aria-label="התקופה הקודמת">◀</button><button type="button" class="btn" id="cr-tplay" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="cr-tfwd" aria-label="התקופה הבאה">▶</button></div>
-      <div class="seg small" id="cr-tu"><button type="button" data-u="q" class="on">לפי רבעון</button><button type="button" data-u="y">לפי שנה</button></div>
-      <div class="seg small" id="cr-tsp"><button type="button" data-sp="1">איטי</button><button type="button" data-sp="2" class="on">רגיל</button><button type="button" data-sp="3">מהיר</button></div>
+      <input type="range" id="cr-tf" min="0" max="16" step="1" value="16" aria-label="תקופה">
+      <div class="actions rt-play"><button type="button" class="btn ghost" id="cr-tback" aria-label="התקופה הקודמת">▶</button><button type="button" class="btn" id="cr-tplay" aria-pressed="false">הפעלה</button><button type="button" class="btn ghost" id="cr-tfwd" aria-label="התקופה הבאה">◀</button></div>
+      <div class="seg small" id="cr-tu" role="group" aria-label="יחידת זמן"><button type="button" data-u="y" class="on">לפי שנה</button><button type="button" data-u="q">לפי רבעון (מ-2021)</button></div>
+      <div class="seg small" id="cr-tsp" role="group" aria-label="מהירות"><button type="button" data-sp="1">איטי</button><button type="button" data-sp="2" class="on">רגיל</button><button type="button" data-sp="3">מהיר</button></div>
     </div>
     <div class="legend cr-legend" id="cr-legend"></div>
-    <div id="cr-card" class="ov-pop feat-card" hidden><button class="x" id="cr-x" aria-label="סגירה"></button><div id="cr-card-body" dir="rtl"></div></div>
+    <div id="cr-card" class="ov-pop feat-card cr-c" hidden><button class="x" id="cr-x" aria-label="סגירה"></button><div id="cr-card-body" dir="rtl"></div></div>
     <details class="about"><summary>על הנתונים ומה לא להסיק מהם</summary>
-      <p class="fine">המקור: נתוני הפשיעה של משטרת ישראל באתר data.gov.il (כל תיק נספר פעם אחת בכל קבוצת עבירות שיש בו), דרך גרסאות לעם. האזורים הסטטיסטיים הם של הלשכה המרכזית לסטטיסטיקה, חלוקת 2011, עם אוכלוסיית 2019. המשטרה מפרסמת אזורים רק ב-114 ערים. בתצוגת "שנה אחת" האזורים הם של 2025 והיישובים של כל שנה מ-2021; בציר הזמן גם האזורים לכל רבעון מ-2021. השיעור מחושב לפי האוכלוסייה של היום (ביישובים) ושל 2019 (באזורים), גם לשנים קודמות.</p>
-      <p class="fine">התיקים נרשמים במקום העבירה, לא במקום מגוריו של מי שביצע אותה. לכן אזורי מסחר, תעשייה, בילוי ותחבורה נראים "פשיעתיים" ביחס למספר התושבים המועט בהם. אזור עם פחות מ-500 תושבים (או יישוב עם פחות מ-2,000) לא נצבע לפי שיעור. מספר התיקים משקף גם אכיפה ודיווח, לא רק את היקף הפשיעה. לפני כל מסקנה כדאי לבדוק מול המאגר המקורי.</p>
+      <p class="fine">המקור: משטרת ישראל. מ-2021 הקבצים השנתיים ב-data.gov.il, ומ-2010 עד 2020 תשובות המשטרה לבקשות חופש מידע (יישוב או מועצה, קבוצת עבירות ושנה, בלי פירוט העבירה). המספרים מוצגים כפי שפורסמו, גם כשהם קטנים. כל תיק נספר פעם אחת, ובכל קבוצת עבירות שיש בו.</p>
+      <p class="fine">מועצה אזורית נספרת יחד, חוץ מיישובים שהמשטרה מונה בשמם. האזורים בעיר הם האזורים הסטטיסטיים של הלמ"ס בחלוקת 2011, והמשטרה מפרסמת אותם רק בחלק מהיישובים. תושבים: לפי אוכלוסיית אותה שנה ביישובים, ולפי 2022 באזורים. לאזור של תחנה אין נתון תושבים, ולכן מוצג שם רק מספר תיקים. שטח מקווקו: המשטרה לא פרסמה נתון, וזה אינו אפס.</p>
+      <p class="fine">מספר התיקים אינו מדד לפשיעה: הוא תלוי גם בדיווח ובאכיפה. התיקים נרשמים במקום העבירה, לא במקום מגוריו של מי שביצע אותה, ולכן אזורי מסחר, תעשייה ובילוי בולטים. בעבירות נגד אדם (רצח והריגה) הפרסומים של המשטרה סותרים זה את זה: בקבצים השנתיים יש יותר תיקים מאשר בתשובות אחרות שלה.</p>
+      <p class="fine"><a href="https://www.over.org.il/projects/crime" target="_blank" rel="noopener">כל הנתונים, המקורות וההסברים בפרויקט הפשיעה של גרסאות לעם ↗</a></p>
     </details>
   </section>
 

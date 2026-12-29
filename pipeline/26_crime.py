@@ -29,11 +29,14 @@ each: summing types gives offences, not cases.
 
 Also "yg" [[year, place, group or -1 for any offence, cases]] and "ag" [[area, group or -1, cases]]:
 distinct cases per offence group, since summing the types counts a case once per type (6% to 35%
-too many in a group). --areas writes the CBS 2011 statistical areas with their 2019 population
+too many in a group). --areas writes the CBS 2011 statistical areas with their 2022 population
 (static/data/stat-areas-2011.json, the "stat_areas" source).
 
+Since 2026-12-29 the yearly files come from pipeline/33_crime_fetch.py (data.gov.il itself): give its
+folder as --cache.
+
 Usage: python -I pipeline/26_crime.py static/data/crime.json --areas static/data/stat-areas-2011.json --cache <dir>
-Rerun when the police publish a new year (add it to TABLES).
+Rerun when the police publish a new year (add it to TABLES, and move FULL when the year is whole).
 """
 import http.client
 import importlib.util
@@ -52,13 +55,15 @@ TABLES = {  # year -> OVER dataset id of the police table
     2023: "daa38036-0de5-4bbe-9226-c929e9267453",
     2024: "a7958e37-2086-4514-a302-48fc1e71d687",
     2025: "69a37f7d-b7c0-4563-9aaf-0e928322d0af",
+    2026: None,
 }
+FULL = 2025          # the last year the police have published whole; 2026 is quarters 1 to 3
 CSV = "https://www.over.org.il/api/append/{}/download.csv"
 POINTS = "append_cbs_pub_file_ddf6e5c7_e6182f55"   # CBS settlement points (15_settlements.py)
 # The police's StatisticAreaKod is the CBS 2011 division (YISHUV_STAT11: town code x 10,000 + area, no
 # padding; all 1,776 codes of 2025 are there, a third are missing from the 2022 division): the 2011
-# areas with their 2019 population give each area its population and middle point.
-STAT11 = "append_cbs_pub_file_3a8a81fc_bff0351f"
+# areas with their 2022 population give each area its population and middle point.
+STAT11 = "append_cbs_pub_file_903aed88_72ab26e6"
 FEAT = "https://www.over.org.il/api/tables/{}/features?limit=5000&offset={}"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HDR = {"User-Agent": "topo-il pipeline", **({"X-API-Key": os.environ["OVER_API_KEY"]} if os.environ.get("OVER_API_KEY") else {})}
@@ -154,7 +159,7 @@ def stat11():
                 pop = int(float(p.get("Pop_Total")))
             except (TypeError, ValueError):
                 pop = None
-            out[c] = [c, clean(p.get("SHEM_YISHUV")), code(p.get("STAT11")), pop, round(lng, 5), round(lat, 5),
+            out[c] = [c, clean(p.get("Shem_Yishuv")), code(p.get("STAT11")), pop, round(lng, 5), round(lat, 5),
                       clean(p.get("Main_Function_Txt"))]
         if len(fs) < 5000:
             return out
@@ -183,7 +188,7 @@ def main(out, cache=None, areas_out=None):
     cells = {}                      # (year, place, type) -> set of cases
     acells, areas, arix = {}, [], {}
     gcells, agcells = {}, {}         # the same per offence group, and -1 for any offence: distinct cases
-    last = max(TABLES)
+    last = FULL                     # the areas are of the last whole year
     lost_town = set()
 
     def place_of(r):
@@ -250,7 +255,7 @@ def main(out, cache=None, areas_out=None):
         json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
     miss = sum(1 for r in areas if r[1] not in sa)
     if areas_out:
-        sdoc = {"v": 1, "src": "הלשכה המרכזית לסטטיסטיקה, אזורים סטטיסטיים 2011 עם אוכלוסיית 2019, דרך גרסאות לעם",
+        sdoc = {"v": 1, "src": "הלשכה המרכזית לסטטיסטיקה, אזורים סטטיסטיים 2011 עם אוכלוסיית 2022, דרך גרסאות לעם",
                 "cols": ["code", "town", "stat", "population", "lng", "lat", "function"], "a": sorted(sa.values())}
         with open(areas_out, "w", encoding="utf-8") as fh:
             json.dump(sdoc, fh, ensure_ascii=False, separators=(",", ":"))

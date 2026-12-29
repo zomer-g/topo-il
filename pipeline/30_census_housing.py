@@ -28,7 +28,7 @@ HDR = {"User-Agent": "topo-il pipeline", **({"X-API-Key": os.environ["OVER_API_K
 
 def dp(pts, tol):
     import importlib
-    return importlib.import_module("27_crime_map").dp(pts, tol)
+    return importlib.import_module("thin").dp(pts, tol)
 
 
 def pull():

@@ -275,13 +275,48 @@ export const PROFILES = {
       { name: "המאגר על צילום אוויר", q: "b=sat&o7l=on:1&bm=on:1", title: "המקומות שבהם נרצחו, נפלו או נחטפו אנשים מאז 7 באוקטובר 2023, על צילום אוויר, עם מודלים של מבנים. מקור לא רשמי: oct7database.com, באישור המאגר" },
     ],
   },
+  crime: {
+    page: "/crime",
+    name: "פשיעה ואכיפה",
+    // Israel Police cases (crime.js: tool and layer), police and prison layers through OVER, TAG-IT rulings
+    org: "פשיעה ואכיפה", orgAll: "כל שכבות האכיפה",
+    tools: ["crime", "rulings", "bld", "measure"],
+    layers: [["ly-cr", "תיקי משטרה"],
+      ["ov:govmap_168_0c0bc394_a838cf10", "תחנות ונקודות משטרה"],
+      ["ov:govmap_24_62c3f626_b10742b8", "אזורי תחנות משטרה"],
+      ["ov:govmap_200550_04b24106_4300aed4", "מרחבי משטרה"],
+      ["ov:govmap_458_4597e4c0_5d88a3ec", "מחוזות משטרה"],
+      ["ov:append_police_receptions_99a2b126", "יחידות משטרה שמקבלות קהל"],
+      ["ov:govmap_191_a0246bf9_2ae2dcb8", "מעצרים ועצורים לפי תחנה"],
+      ["ov:govmap_200719_595bbcaf_d3e3f7aa", "מתקני כליאה ומעצר"],
+      ["ov:govmap_364_631345fb_bc867f43", "מצלמות אכיפה"],
+      ["ov:govmap_227452_eb8b3726_b968186c", "תאונות דרכים"],
+      ["ov:append_accid_taz_1037def1_4bca30f8", "תאונות דרכים לפי אזורי תנועה"],
+      ["pl-tagit-sentences", "גזרי דין פליליים"],
+      ["pl-tagit-arrests", "החלטות מעצר"],
+      ["pl-tagit-appeals", "ערעורים פליליים"],
+      ["pl-tagit-conditional", "הסדרים מותנים"],
+      ["ov:append_cbs_pub_file_afb48290_5fa5cab4", "מדד חברתי-כלכלי, 2021"],
+      ["ov:govmap_215_a1837a6d_30cd114d", "בתי המשפט"]],
+    sets: [
+      { name: "כל התיקים לפי יישוב", q: "b=streets&cr=on:1", title: "תיקים שנפתחו לכל 1,000 תושבים בשנה המלאה האחרונה, בכל יישוב ומועצה. תיקים שנפתחו, לא מדד לפשיעה." },
+      { name: "עבירות רכוש", q: "b=streets&cr=g:3", title: "תיקים בעבירות כלפי הרכוש לכל 1,000 תושבים. תיקים שנפתחו, לא מדד לפשיעה." },
+      { name: "אלימות (נגד גוף)", q: "b=streets&cr=g:1", title: "תיקים בעבירות נגד גוף לכל 1,000 תושבים. תיקים שנפתחו, לא מדד לפשיעה." },
+      { name: "בתוך הערים", q: "b=streets&cr=l:a", title: "תיקים לכל 1,000 תושבים בכל אזור סטטיסטי, ביישובים שהמשטרה מפרסמת בהם אזורים. תיקים שנפתחו, לא מדד לפשיעה." },
+      { name: "היערכות המשטרה", q: "b=streets&ov=i:govmap_168_0c0bc394_a838cf10.govmap_24_62c3f626_b10742b8.govmap_200550_04b24106_4300aed4.append_police_receptions_99a2b126", title: "תחנות ונקודות משטרה, אזורי התחנות והמרחבים, ויחידות שמקבלות קהל" },
+      { name: "מעצרים וכליאה", q: "b=streets&ov=i:govmap_191_a0246bf9_2ae2dcb8.govmap_200719_595bbcaf_d3e3f7aa", title: "מעצרים ועצורים לפי תחנה, ומתקני הכליאה של שירות בתי הסוהר" },
+      { name: "אכיפה בדרכים", q: "b=streets&ov=i:govmap_364_631345fb_bc867f43.govmap_227452_eb8b3726_b968186c", title: "מצלמות האכיפה האלקטרוניות ותאונות הדרכים. התאונות נראות מקרוב" },
+      { name: "גזרי דין והחלטות מעצר", q: "b=streets&pl=on:tagit-sentences.tagit-arrests.tagit-appeals.tagit-conditional", title: "גזרי דין, החלטות מעצר, ערעורים פליליים והסדרים מותנים, כל מסמך במקומות שהוא מזכיר. לא כל מקום הוא מקום התיק" },
+      { name: "מדד חברתי-כלכלי", q: "b=streets&ov=i:append_cbs_pub_file_afb48290_5fa5cab4", title: "המדד החברתי-כלכלי של הלמ\"ס לפי אזור סטטיסטי, לקריאה לצד תיקי המשטרה. ששני דברים נמצאים באותו מקום לא אומר שאחד גורם לשני" },
+    ],
+  },
   jlm: {
     page: "/jerusalem",
     name: "ירושלים",
     // a city, not a field: models from permit drawings, the municipality's GIS server and its
     // licensing archive, all through OVER. org: the ready views end with a button that lists all
     // of that source's layers; area/home: a ready view pressed outside the city flies to it
-    org: "GIS ירושלים",
+    org: "GIS ירושלים", orgAll: "כל שכבות העירייה",
     area: [35.08, 31.70, 35.27, 31.89],
     home: "12.6/31.778/35.215/0/0",
     tools: ["bm", "bld", "sun", "sight", "measure", "re"],
@@ -447,7 +482,7 @@ function layersSync() {
 }
 // the subject group (static/index.html, .ly-grp) a profile's OVER layers join
 const OV_GROUP = { ride: "hike", hike: "hike", tree: "agri", agri: "agri", hydro: "water", plan: "city", edu: "city",
-  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci", war: "war", jlm: "city" };
+  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci", war: "war", jlm: "city", crime: "law" };
 // a toggle moves with what follows it up to the next toggle (its option block, notes)
 const unit = (lab) => {
   const u = [lab];
@@ -521,7 +556,7 @@ function layersDraw() {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "chip prof-set";
-    b.textContent = "כל שכבות העירייה";
+    b.textContent = p.orgAll;
     b.title = `חיפוש בכל השכבות של ${p.org}`;
     b.onclick = () => document.dispatchEvent(new CustomEvent("topo:search-open", { detail: { scope: "org:" + p.org } }));
     box.appendChild(b);
@@ -564,7 +599,7 @@ function setChip(name, title, q, cls) {
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm", "cr"];
 function applyStart(q) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);

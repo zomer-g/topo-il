@@ -100,6 +100,7 @@ const jlmLegend = () => ({
   other: { c: "#b0b0b0", l: "גוש שלם, בלי חלקה" },
 });
 
+const ENFORCE = /^(over_crime_(stat_area|station)|govmap_(24|168|200550|458|191|210|211|364|200719|242999|227452|249455|249832|232868)_[0-9a-f]{8}_[0-9a-f]{8}|append_accid_taz_\w+|append_police_receptions_\w+|append_20\d\d_puf_\w+)$/;
 export const ORGS = [
   // before the municipality's GIS server and the parcel_join tag: OVER lists it under another city
   { tag: "ארכיון הרישוי ירושלים", name: "תיקי רישוי ובנייה, ארכיון ההנדסה של עיריית ירושלים", credit: "עיריית ירושלים",
@@ -111,6 +112,10 @@ export const ORGS = [
   { tag: "GIS ירושלים", name: "שרת ה-GIS של עיריית ירושלים", credit: "עיריית ירושלים",
     test: (l) => l.org === "jerusalem-municipality" || /^append_jerusalem_gis_/.test(l.id || ""),
     prefix: /^עיריית ירושלים\s*[‐-―-]\s*/ },
+  // police, prisons, enforcement and road accidents: one tag over layers of several owners, so the
+  // credit is each layer's own (the profile "פשיעה ואכיפה")
+  { tag: "פשיעה ואכיפה", name: "משטרה, כליאה, אכיפה ותאונות דרכים", credit: (d) => d.credit || "GovMap",
+    test: (l) => ENFORCE.test(l.id || l.table || "") },
   // The Ministry of Environmental Protection's climate risk portal
   // (israel-climate-risks.sviva.gov.il, ArcGIS FeatureServer layers): OVER source
   // climate_risks, tables append_climate_risks_layer_*, titles "סיכוני אקלים", a dash, the layer.
@@ -345,7 +350,16 @@ const OWN = { t: "cb", f: "own_pcnt", cap: "אחוז משקי הבית שגרי�
   c: [[0, 30, "#fee5d9"], [30, 45, "#fcbba1"], [45, 55, "#fc9272"], [55, 65, "#fb6a4a"],
     [65, 75, "#ef3b2c"], [75, 85, "#cb181d"], [85, 100, "#99000d"]]
     .map(([a, b, c], i) => ({ v: [a, b], l: i ? (b === 100 ? `מעל ${a}%` : `${a}% עד ${b}%`) : `עד ${b}%`, c })) };
+// OVER's two crime layers (its crime project) come without a renderer: the colours of our own tool
+const CASES = (f, cap, cuts) => ({ t: "cb", f, cap, c: cuts.map((a, i) => ({ v: [a, cuts[i + 1] ?? 1e6], l: cuts[i + 1] ? (i ? `${a} עד ${cuts[i + 1]}` : `עד ${cuts[1]}`) : `${a} ומעלה`,
+  c: ["#FDE3A0", "#FBC56B", "#F69A45", "#E8682E", "#C93D22", "#8E1B16"][i] })) });
+// CBS socio-economic index 2021 by statistical area: its ten clusters in pairs, 1 the lowest
+const ESHKOL = { t: "cb", f: "eshkol_madad2021", cap: "אשכול חברתי-כלכלי (1 נמוך, 10 גבוה)",
+  c: ["#C6E3DF", "#8CC5C4", "#4E9FA8", "#21748A", "#0A4A66"].map((c, i) => ({ v: [i * 2, i * 2 + 2], l: `אשכול ${i * 2 + 1} עד ${i * 2 + 2}`, c })) };
 const TABLE_LEGEND = {
+  append_cbs_pub_file_afb48290_5fa5cab4: ESHKOL,
+  over_crime_stat_area: CASES("rate_2025", "תיקים לכל 1,000 תושבים, 2025", [0, 11, 16, 21, 28, 41]),
+  over_crime_station: CASES("cases_2025", "תיקים שנפתחו ב-2025", [0, 1500, 2500, 3500, 4500, 6000]),
   append_cbs_pub_file_7a4d3897_38170565: OWN,
   govmap_318_c99d164a_ef831cfc: OWN,
   append_cbs_pub_file_49cd4e06_dc0fcb8f: OWN,

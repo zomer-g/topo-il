@@ -147,7 +147,9 @@ CASES = [
     {"id": "burglary_by_stat_area", "field": "law", "q": "באילו אזורים סטטיסטיים בתל אביב היו הכי הרבה התפרצויות לדירות?",
      "expect": {"source": "crime_areas", "ops": ["group", "sort"], "filter": [["town", "תל אביב"], ["type", "התפרצות"]], "by": "area", "rows": [10, None]}},
     {"id": "violence_trend", "field": "law", "q": "איך השתנה מספר תיקי האלימות בישראל משנה לשנה?",
-     "expect": {"source": "crime_groups", "ops": ["group"], "by": "year", "filter": [["group", "גוף"]], "rows": [4, 6]}},
+     "expect": {"source": ["crime_series", "crime_groups"], "ops": ["group"], "by": "year", "filter": [["group", "גוף"]], "rows": [4, 17]}},
+    {"id": "crime_since_2010_town", "field": "law", "q": "איך השתנה מספר תיקי הפשיעה לכל 1,000 תושבים בלוד מאז 2010?",
+     "expect": {"source": "crime_series", "ops": ["ratio"], "filter": [["town", "לוד"], ["group", "כל העבירות"]], "rows": [16, 17]}},
     {"id": "crime_per_capita_stat_area_2022", "field": "law", "q": "כמה תיקי פשיעה יש לכל 1,000 תושבים בכל אזור סטטיסטי לפי החלוקה של 2022?",
      "expect": {"source": "crime_area_groups", "ops": ["group", "join", "ratio"], "join": ["stat_area_xwalk", "stat_areas_2022"],
                 "filter": [["group", "כל העבירות"]], "floor": 300, "top_pop": 300, "rows": [900, 1300], "says": ["פוצל", "פיצול", "2011"]}},
@@ -191,7 +193,7 @@ def check(case, recipe, rows, res=None, answer=None):
     if not steps:
         return ["אין מתכון"]
     src = str(steps[0].get("from") or "")
-    if "source" in e and not (src.startswith("over:") if e["source"] == "over:" else src == e["source"]):
+    if "source" in e and not (src.startswith("over:") if e["source"] == "over:" else src in ([e["source"]] if isinstance(e["source"], str) else e["source"])):
         bad.append(f"מקור {src or '?'} ולא {e['source']}")
     ops = {s.get("op") for s in steps}
     for op in e.get("ops", []):

@@ -256,8 +256,30 @@ def _load_crime_area_groups():
     return rows, {}
 
 
+def _load_crime_series():
+    """Cases per year since 2010, by settlement or regional council and offence group, with that year's
+    residents (static/data/crime/places.json, pipeline/34_crime_build.py): the figures of the map tool."""
+    d = json.loads((ROOT / "static/data/crime/places.json").read_text(encoding="utf-8"))
+    known = {p[2]: p for p in _crime()["p"] if p[2]}
+    rows, w = [], d["w"]
+    for code, name, kind, _, lng, lat, pop, n, _, _ in d["p"]:
+        k = known.get(code)
+        base = {"place": k[1] if k else name, "town": (k[1] if k else name) if kind == "t" else "",
+                "town_code": code if kind == "t" else "", "authority": k[3] if k else name.replace("מועצה אזורית ", ""),
+                "place_kind": "מועצה אזורית" if kind == "c" else "יישוב", "lng": lng, "lat": lat}
+        people = next((v for v in pop if v is not None), None)     # 2010 takes 2011, the first published
+        for i, year in enumerate(d["years"]):
+            if i < len(pop) and pop[i] is not None:
+                people = pop[i]
+            for g in range(w):
+                v = n[i * w + g]
+                if v is not None:
+                    rows.append({**base, "year": year, "group": d["g"][g - 1] if g else ALL_OFFENCES, "cases": v, "population": people})
+    return rows, {}
+
+
 def _load_stat_areas():
-    """CBS 2011 statistical areas with their 2019 population (pipeline/26_crime.py --areas): the
+    """CBS 2011 statistical areas with their 2022 population (pipeline/26_crime.py --areas): the
     division the police use, so crime_areas joins it on area_code."""
     a = json.loads((ROOT / "static/data/stat-areas-2011.json").read_text(encoding="utf-8"))
     ix = {c: i for i, c in enumerate(a["cols"])}
@@ -324,9 +346,15 @@ SOURCES = {
                    "office": (T, "לשכה"), "subject": (T, "נושא"), "placed": (T, "איך מוקם")},
     },
     "crime": {
-        "label": "תיקי פשיעה של המשטרה לפי שנה, יישוב וסוג עבירה (2021 עד 2025)", "load": _load_crime,
-        "credit": "משטרת ישראל, נתוני פשיעה, data.gov.il, דרך גרסאות לעם", "licence": "gov.il", "max_in": 120000,
+        "label": "תיקי פשיעה של המשטרה לפי שנה, יישוב וסוג עבירה (2021 עד ספטמבר 2026)", "load": _load_crime,
+        "credit": "משטרת ישראל, נתוני פשיעה, data.gov.il", "licence": "gov.il", "max_in": 120000,
         "fields": {"year": (N, "שנה"), **_CRIME_PLACE},
+    },
+    "crime_series": {
+        "label": "תיקי פשיעה של המשטרה לאורך השנים, לפי יישוב או מועצה וקבוצת עבירות, עם תושבים (2010 עד ספטמבר 2026)", "load": _load_crime_series,
+        "credit": "משטרת ישראל: תשובות לבקשות חופש מידע (2010 עד 2020) וקובצי data.gov.il (מ-2021), דרך גרסאות לעם; אוכלוסייה: הלמ\"ס", "licence": "gov.il", "max_in": 120000,
+        "fields": {"year": (N, "שנה"), "place": (T, "מקום"), "town": (T, "יישוב"), "town_code": (T, "סמל יישוב"), "authority": (T, "רשות"),
+                   "place_kind": (T, "סוג מקום"), "group": (T, "קבוצת עבירות"), "cases": (N, "תיקים"), "population": (N, "תושבים באותה שנה")},
     },
     "crime_areas": {
         "label": "תיקי פשיעה של המשטרה לפי אזור סטטיסטי וסוג עבירה (2025)", "load": _load_crime_areas,
@@ -334,7 +362,7 @@ SOURCES = {
         "fields": {"area": (T, "אזור סטטיסטי"), "area_code": (T, "סמל אזור סטטיסטי (הלמ\"ס 2011)"), "year": (N, "שנה"), **_CRIME_PLACE},
     },
     "crime_groups": {
-        "label": "תיקי פשיעה של המשטרה לפי שנה, יישוב וקבוצת עבירות (2021 עד 2025, תיק נספר פעם אחת)", "load": _load_crime_groups,
+        "label": "תיקי פשיעה של המשטרה לפי שנה, יישוב וקבוצת עבירות (2021 עד ספטמבר 2026, תיק נספר פעם אחת)", "load": _load_crime_groups,
         "credit": "משטרת ישראל, נתוני פשיעה, data.gov.il, דרך גרסאות לעם", "licence": "gov.il",
         "fields": {"year": (N, "שנה"), **{k: v for k, v in _CRIME_PLACE.items() if k not in ("type", "type_code")}},
     },
@@ -345,10 +373,10 @@ SOURCES = {
                    **{k: v for k, v in _CRIME_PLACE.items() if k not in ("type", "type_code")}},
     },
     "stat_areas": {
-        "label": "אזורים סטטיסטיים 2011 ואוכלוסייתם (הלמ\"ס, 2019)", "load": _load_stat_areas,
+        "label": "אזורים סטטיסטיים 2011 ואוכלוסייתם (הלמ\"ס, 2022)", "load": _load_stat_areas,
         "credit": "הלשכה המרכזית לסטטיסטיקה, דרך גרסאות לעם", "licence": "gov.il",
         "fields": {"area_code": (T, "סמל אזור סטטיסטי (הלמ\"ס 2011)"), "town": (T, "יישוב"), "stat": (T, "מספר האזור ביישוב"),
-                   "population": (N, "אוכלוסייה (2019)"), "function": (T, "תפקוד עיקרי")},
+                   "population": (N, "אוכלוסייה (2022)"), "function": (T, "תפקוד עיקרי")},
     },
     "stat_areas_2022": {
         "label": "אזורים סטטיסטיים 2022 ואוכלוסייתם (הלמ\"ס, 2024)", "load": _load_stat_areas_2022,
