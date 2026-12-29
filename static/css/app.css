@@ -1470,3 +1470,18 @@ section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin:
 }
 /* airspace layers (aviation.js) */
 .sat-classes i.avn-dash{width:18px;height:0;border-top:2px dashed currentColor;border-radius:0;background:none;box-shadow:none;vertical-align:3px}
+.sat-classes i.avn-bare{background:none;border:2px solid var(--c);box-shadow:none}
+.avn-more{background:var(--warn-bg);color:var(--warn-fg);border-radius:9px;padding:7px 10px}
+.avn-part{color:var(--danger)}
+#avn-sign{position:absolute;z-index:7;bottom:44px;left:50%;transform:translateX(-50%);max-width:min(440px,calc(100% - 24px));display:flex;flex-direction:column;gap:6px;font-size:13.5px;line-height:1.4}
+#avn-sign[hidden]{display:none}
+#avn-sign div{display:flex;align-items:center;gap:9px;padding:8px 13px;border-radius:14px;background:var(--bg);box-shadow:var(--shadow)}
+#avn-sign .avn-b{background:var(--danger-bg);color:var(--danger)}
+#avn-sign i,.ly-grp>label.chk[data-sign=wait]::after,.ly-chip-w[data-sign=wait]::before{content:"";flex:none;display:inline-block;width:12px;height:12px;border:2px solid var(--accent);border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+#avn-sign button{flex:none;border:1px solid currentColor;background:none;color:inherit;font:inherit;font-weight:700;border-radius:9px;padding:4px 10px;min-height:32px;cursor:pointer}
+.ly-grp>label.chk[data-sign]::after{margin-inline-start:7px}
+.ly-grp>label.chk[data-sign=bad]::after{content:"לא נטען במלואו";color:var(--danger);font-size:12px}
+.ly-chip-w[data-sign=wait]::before{align-self:center;margin-inline-start:8px}
+.ly-chip-w[data-sign=bad]{outline:2px solid var(--danger)}
+@media (max-width:760px){#avn-sign{left:66px;right:12px;transform:none;width:fit-content;max-width:none;margin-inline:auto;bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 34px)} #avn-sign button{min-height:44px} body.sheet-full #avn-sign{display:none}}
+.avn-lnk{border:0;background:none;padding:4px 0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer}

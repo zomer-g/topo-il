@@ -35,7 +35,12 @@ const L_ICON = "x-air-icon", L_SEL = "x-air-sel", L_3D = "x-air-3d", L_STALK = "
 const L_FULL = "x-air-full", L_END = "x-air-end", L_ENDT = "x-air-endt";
 const ATTR = '<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL)';
 const FT = 0.3048, KT = 1.852;
-const MAX_DR = 300;          // seconds of dead reckoning before an aircraft stops and fades
+// Seconds an aircraft is moved on by its last speed and course before it stops and fades. Measured on two days
+// of recordings (2026-12-29): within a minute the guess is right to a few hundred metres; at 1 to 4 minutes one in
+// ten is 10 to 50 km off for aircraft that climb, land, turn or circle (an air force plane that turned back over
+// Samaria was drawn deep in Jordan), and only civil aircraft in level cruise stay close.
+const MAX_DR = 60, CRUISE_DR = 240;
+const drMax = (r) => (!r[16] && r[4] >= 25000 && Math.abs(r[8] || 0) < 500 ? CRUISE_DR : MAX_DR);
 const EASE = 2000;           // ms to ease a correction after a new report
 const FRAME = 200;           // ms between redraws of the moving aircraft
 // altitude bands (feet): colour of the icon, the 3D plane and the legend
@@ -106,9 +111,9 @@ function moved(lon, lat, trackDeg, metres) {
   const a = trackDeg * Math.PI / 180;
   return [lon + metres * Math.sin(a) / (M_LAT * Math.cos(lat * Math.PI / 180)), lat + metres * Math.cos(a) / M_LAT];
 }
-/** Where an aircraft is now by its last report: [lon, lat, altFt, secondsSinceReport]. */
+/** Where an aircraft is now by its last report: [lon, lat, altFt, secondsSinceReport, stopped: too long to guess on]. */
 function predict(o, now) {
-  const r = o.r, dt = Math.max(0, (now - o.t0) / 1000), d = Math.min(dt, MAX_DR);
+  const r = o.r, dt = Math.max(0, (now - o.t0) / 1000), max = drMax(r), d = Math.min(dt, max);
   let lon = r[2], lat = r[3];
   if (r[6] && r[7] != null && !r[14]) [lon, lat] = moved(lon, lat, r[7], r[6] * KT / 3.6 * d);
   let alt = altFt(r);
@@ -117,7 +122,7 @@ function predict(o, now) {
     const k = 1 - (now - o.corr.t) / EASE;
     if (k > 0) { lon += o.corr.dx * k; lat += o.corr.dy * k; } else o.corr = null;
   }
-  return [lon, lat, alt, dt];
+  return [lon, lat, alt, dt, dt > max];
 }
 
 function ingest(d) {
@@ -197,8 +202,8 @@ function at(samples, t) {
   }
   // after its last sample: on by its speed and course for a little while, then gone
   if (t - a.t > Math.min(GAP_MAX, histRec * 1500)) return null;
-  const [lon, lat, alt] = predict({ r: a.r, t0: a.t, corr: null }, t);
-  return { r: a.r, lon, lat, alt, trk: a.r[7] || 0, ts: a.t };
+  const [lon, lat, alt, , held] = predict({ r: a.r, t0: a.t, corr: null }, t);
+  return { r: a.r, lon, lat, alt, trk: a.r[7] || 0, ts: a.t, est: true, held };
 }
 
 /** What to draw at time `now` (live: by the last reports; replay: from the recorded samples). */
@@ -212,8 +217,8 @@ function view(now) {
   } else {
     for (const [hex, o] of ac) {
       if (!ground && o.r[14]) continue;
-      const [lon, lat, alt, dt] = predict(o, now);
-      out.push({ hex, r: o.r, lon, lat, alt, trk: o.r[7] || 0, dt, ts: o.t0 });
+      const [lon, lat, alt, dt, held] = predict(o, now);
+      out.push({ hex, r: o.r, lon, lat, alt, trk: o.r[7] || 0, dt, ts: o.t0, est: true, held });
     }
   }
   return out;
@@ -224,11 +229,11 @@ function features() {
   const pts = [], solids = [], stalks = [];
   const is3d = !!map.getTerrain() && map.getPitch() > 15;
   const mpp = 40075016 * Math.cos(map.getCenter().lat * Math.PI / 180) / (512 * 2 ** map.getZoom());
-  for (const { hex, r, lon, lat, alt, trk, dt } of cur) {
+  for (const { hex, r, lon, lat, alt, trk, held } of cur) {
     const ft = alt == null ? 0 : alt, b = r[14] ? 0 : band(ft) + 1;
     const props = { h: hex, i: `air-${shapeOf(r[12])}-${b}`, s: sizeOf(r[12]), tr: trk,
       cs: r[1] || r[10] || hex.toUpperCase(), fl: r[14] ? "קרקע" : alt == null ? "" : String(Math.round(ft / 100)).padStart(3, "0"),
-      old: !past && dt > MAX_DR ? 1 : 0, sel: hex === sel ? 1 : 0, c: b ? BANDS[b - 1][1] : GROUND, alt: ft };
+      old: held && !r[14] ? 1 : 0, sel: hex === sel ? 1 : 0, c: b ? BANDS[b - 1][1] : GROUND, alt: ft };
     pts.push({ type: "Feature", geometry: { type: "Point", coordinates: [lon, lat] }, properties: props });
     if (is3d && !r[14] && alt != null) {
       const m = ft * FT;
@@ -285,7 +290,7 @@ function draw() {
   map.getSource(SRC3 + "-s").setData({ type: "FeatureCollection", features: stalks });
   if (is3d !== was3d && map.getLayer(L_ICON)) {
     was3d = is3d;
-    map.setPaintProperty(L_ICON, "icon-opacity", is3d ? ["case", ["==", ["get", "old"], 1], 0.2, 0.45] : ["case", ["==", ["get", "old"], 1], 0.35, 1]);
+    map.setPaintProperty(L_ICON, "icon-opacity", is3d ? ["case", ["==", ["get", "old"], 1], 0.2, 0.45] : ["case", ["==", ["get", "old"], 1], 0.45, 1]);
   }
   if (sel && trailOn) drawTrail(now);
   if (sel && fullOn && toolOn) needFull(now);
@@ -301,7 +306,9 @@ function drawTrail(now) {
   const p = curBy.get(sel);
   const pts = past ? (tracks.get(sel) || []).filter((s) => s.t <= now && s.t >= now - 20 * 60000).map((s) => [s.t, s.lon, s.lat, s.alt])
     : selTrail.slice();
-  if (p) pts.push([now, p.lon, p.lat, p.alt]);
+  // the line ends at the last report: only places that were received, never the guess after them
+  if (p && !p.est) pts.push([now, p.lon, p.lat, p.alt]);
+  else if (p && (!pts.length || pts[pts.length - 1][0] < p.ts - 1000)) pts.push([p.ts, p.r[2], p.r[3], p.alt]);
   const f = [];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i], ft = b[3] == null ? 0 : b[3];
@@ -398,7 +405,10 @@ async function photo(hex) {
   try {
     p = await ask("hex/" + encodeURIComponent(hex));
     const reg = (infoOf(hex) || {}).r || (rowOf(hex) || [])[10];
-    if (!p && reg) p = await ask("reg/" + encodeURIComponent(reg));
+    // by registration only when it names one aircraft in the world (4X-EKA, N123AB): an air force's
+    // tail number does not (the Israeli 452 brought a Greek Rafale with the same number)
+    const mil = (rowOf(hex) || [])[16] || (infoOf(hex) || {}).mil;
+    if (!p && reg && !mil && /^(?=.*[A-Z])([A-Z0-9]{1,2}-[A-Z0-9]{3,5}|N[1-9][0-9A-Z]{1,4}|(HL|JA)[0-9A-Z]{4})$/.test(reg)) p = await ask("reg/" + encodeURIComponent(reg));
   } catch (e) { console.warn("aircraft photo", e); }
   photoCache.set(hex, { t: Date.now(), p: okPhoto(p) });
   while (photoCache.size > 200) photoCache.delete(photoCache.keys().next().value);
@@ -727,6 +737,7 @@ function pickHit(h) {
   if (!past) { notNow = { hex, t }; setPast(true, t); } else if (t !== playT) seek(t);
   select(hex);
 }
+const HELD = `. <b>לא ידוע לאן המשיך מאז</b>, ולכן הוא נעצר במפה ומוצג חיוור עד הדיווח הבא`;
 function card() {
   const el = $("air-card");
   const o = sel && curBy.get(sel);
@@ -741,7 +752,7 @@ function card() {
     placeOpts();
     return;
   }
-  const { r, alt, dt, ts } = o;
+  const { r, alt, dt, ts, est, held } = o;
   const row = (k, v) => (v === "" || v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
   const altTxt = r[14] ? "על הקרקע" : alt == null ? "" : `${nf(Math.round(alt / 25) * 25)} רגל (${nf(Math.round(alt * FT / 5) * 5)} מ')`;
   const geom = !r[14] && r[5] != null && r[4] != null && Math.abs(r[5] - r[4]) > 150 ? `<br><span class="fine">לפי GPS: ${nf(r[5])} רגל</span>` : "";
@@ -750,7 +761,7 @@ function card() {
   const trk = r[7] != null ? `<span dir="ltr">${Math.round(r[7])}°</span> (${DIRS[Math.round(r[7] / 45) % 8]})` : "";
   const sq = r[11] ? `<span dir="ltr">${esc(r[11])}</span>${SQK[r[11]] ? ` <b class="air-alert">${SQK[r[11]]}</b>` : ""}` : "";
   const src = r[17] === "m" ? "מולטילטרציה (חישוב מכמה מקלטים)" : r[17] === "t" ? "TIS-B (ממכ\"ם)" : "ADS-B (המטוס משדר את מיקומו)";
-  const posAge = past ? `נקלט ב-${fmtIL(ts, true)}` + (dt > 30 ? ", ומכאן מוצג משוער" : "") : dt < 2 ? "עכשיו" : ago(dt);
+  const posAge = past ? `נקלט ב-${fmtIL(ts, true)}` + (est && dt > 30 && !r[14] ? (held ? HELD : ", ומכאן מוצג משוער") : "") : dt < 2 ? "עכשיו" : ago(dt);
   el.hidden = false;
   setCard(`<div class="air-head"><b dir="ltr">${esc(r[1] || r[10] || r[0].toUpperCase())}</b>`
     + (r[15] ? ` <b class="air-alert">חירום: ${esc(r[15])}</b>` : "")
@@ -758,7 +769,7 @@ function card() {
     `<dl>${row("גובה", altTxt + geom)}${row("קצב אנכי", vr)}${row("מהירות קרקע", spd)}${row("כיוון", trk)}`
     + row("סוג", r[9] ? `<span dir="ltr">${esc(r[9])}</span>` : "") + row("רישום", r[10] ? `<span dir="ltr">${esc(r[10])}</span>` : "")
     + row("קטגוריה", CAT[r[12]] || "") + row("סקווק", sq) + row("כתובת ICAO", `<span dir="ltr">${esc(r[0].toUpperCase())}</span>`)
-    + row("מיקום מדווח", posAge + (!past && dt > 20 ? ", מוצג משוער לפי המהירות והכיוון" : "")) + row("מקור", src)
+    + row("מיקום מדווח", posAge + (!past && dt > 20 && !r[14] ? (held ? HELD : ", מוצג משוער לפי המהירות והכיוון") : "")) + row("מקור", src)
     + (r[16] ? row("הערה", "כלי טיס צבאי לפי מאגר adsb.lol") : "") + `</dl>`, extraHtml(),
     `<p class="fine"><a href="https://adsb.lol/?icao=${encodeURIComponent(r[0])}${past ? `&showTrace=${new Date(ts).toISOString().slice(0, 10)}&timestamp=${Math.round(ts / 1000)}` : ""}" target="_blank" rel="noopener">פתיחה ב-adsb.lol ↗</a></p>`);
 }

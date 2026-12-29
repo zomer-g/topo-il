@@ -93,6 +93,7 @@
 <body data-mode="explore" data-pane="mode" class="sheet-closed">
 <!-- Layout, button types, wording and notices follow docs/ux-spec.md -->
 <div id="map" aria-label="מפה"></div>
+<div id="avn-sign" role="status" hidden></div>
 <div id="map-load" role="status"><i></i>המפה נטענת...</div>
 
 <header id="top">
@@ -298,7 +299,7 @@
       <details class="about"><summary>על הנתונים</summary>
         <p class="fine">הצבע לפי הגובה. לחיצה על מטוס במצב חקירה מציגה את פרטיו ואת המסלול שעשה ב-20 הדקות האחרונות, וממנו אפשר לעבור למעקב אחריו. בתלת-ממד, כשהמפה מוטה, המטוסים מרחפים בגובה שלהם.</p>
         <p class="fine">המיקומים מ-<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, רשת קהילתית של מקלטי ADS-B, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. מטוס שיש בו משדר ADS-B מודיע בעצמו על מיקומו, גובהו, מהירותו וזהותו, ומקלטים של מתנדבים קולטים את השידור. מטוסים בלי משדר כזה, ורוב המטוסים הצבאיים, לא מופיעים, ובאזורים שאין בהם מקלט קרוב המיקום חסר או מאחר.</p>
-        <p class="fine">השרת שלנו מבקש את הנתונים בשביל כל הצופים יחד, רק כשמישהו מסתכל, ולכן העדכון יכול להגיע כל כמה דקות. בין עדכון לעדכון המטוס נע על המפה לפי המהירות, הכיוון וקצב הטיפוס שדיווח, וכשמגיע עדכון הוא מחליק למקום המדווח. הגובה הוא גובה ברומטרי ברגל, כמו שמקובל בתעופה (בערך מעל פני הים), ובקירוב לגובה האמיתי.</p>
+        <p class="fine">השרת שלנו מבקש את הנתונים בשביל כל הצופים יחד, רק כשמישהו מסתכל, ולכן העדכון יכול להגיע כל כמה דקות. בין עדכון לעדכון המטוס נע על המפה לפי המהירות, הכיוון וקצב הטיפוס שדיווח, עד דקה (מטוס אזרחי בגובה שיוט: עד 4 דקות). אחר כך הוא נעצר ומוצג חיוור, כי ייתכן שפנה, וכשמגיע עדכון הוא מחליק למקום המדווח. הגובה הוא גובה ברומטרי ברגל, כמו שמקובל בתעופה (בערך מעל פני הים), ובקירוב לגובה האמיתי.</p>
         <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
       </details>
     </div>
@@ -431,7 +432,7 @@
     <div id="avn-ra-opts" class="sat-opts" hidden></div>
     <label class="chk" title="המרחב האווירי המבוקר: אזורי פיקוח סביב שדות תעופה, TMA ו-FIR. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-cz" data-name="אזורי פיקוח"> אזורי פיקוח: CTR, ATZ, CTA, TMA, FIR</label>
     <div id="avn-cz-opts" class="sat-opts" hidden></div>
-    <label class="chk" title="אזורים אסורים לכטב&quot;ם קטן, אזורי טיסה לכטב&quot;ם ופעילויות רחפנים (LLA). לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-dr" data-name="כטב&quot;ם ורחפנים"> כטב"ם ורחפנים: איפה אסור ואיפה מותר</label>
+    <label class="chk" title="אזורים אסורים לכטב&quot;ם קטן, אזורי טיסה לכטב&quot;ם (נדרש אישור) ופעילויות רחפנים (LLA). אלה לא כל ההגבלות שחלות על רחפנים. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-dr" data-name="כטב&quot;ם ורחפנים"> כטב"ם ורחפנים: אזורים שפורסמו</label>
     <div id="avn-dr-opts" class="sat-opts" hidden></div>
     <label class="chk" title="544 שמורות טבע, גנים לאומיים ואתרי קינון והאכלה, עם הגובה שמתחתיו אסור לטוס. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-na" data-name="הגבלות טיסה בשמורות טבע ובאתרי קינון"> הגבלות טיסה בשמורות טבע ובאתרי קינון</label>
     <div id="avn-na-opts" class="sat-opts" hidden></div>

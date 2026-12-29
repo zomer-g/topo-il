@@ -56,7 +56,16 @@ const LAYER_IDS = {
   ...Object.fromEntries(["s2", "s1", "wc", "lst", "sst", "ai"].map((id) => ["sat-" + id, ["x-sat-" + id]])),
 };
 // modules that add toggles later (plugins.js) name the map layers behind them
-export function addLayerIds(key, ids) { LAYER_IDS[key] = ids; }
+// (onOp: told the factor, for what a module draws outside MapLibre's own layers)
+const onOp = {};
+export function addLayerIds(key, ids, fn) { LAYER_IDS[key] = ids; if (fn) onOp[key] = fn; }
+/** A layer that is still loading ("wait") or did not load ("bad"), said beside its name in the list and on its chip. */
+export function sign(id, how) {
+  const lab = $(id) && $(id).closest("label.chk");
+  if (!lab || (lab.dataset.sign || "") === (how || "")) return;
+  if (how) lab.dataset.sign = how; else delete lab.dataset.sign;
+  if (panel) chips();
+}
 const OPACITY = { fill: ["fill-opacity"], line: ["line-opacity"], circle: ["circle-opacity", "circle-stroke-opacity"], raster: ["raster-opacity"],
   "fill-extrusion": ["fill-extrusion-opacity"], symbol: ["text-opacity", "icon-opacity"], hillshade: ["hillshade-exaggeration"] };
 const DEFAULT = { "hillshade-exaggeration": 0.5 };
@@ -84,6 +93,7 @@ function layersOf(key) {
 }
 function applyOp(key) {
   const f = op.get(key) ?? 1;
+  if (onOp[key]) onOp[key](f);
   for (const id of layersOf(key)) {
     const l = map.getLayer(id);
     if (!l) continue;
@@ -123,6 +133,8 @@ function chips() {
     const w = document.createElement("span");
     w.className = "ly-chip-w" + (opKey === key ? " sel" : "");
     w.dataset.key = id || key;
+    const how = $(key) && $(key).closest("label.chk") && $(key).closest("label.chk").dataset.sign;
+    if (how) w.dataset.sign = how;
     const canOp = !!map && (key.startsWith("ov:") || !!LAYER_IDS[key]);
     const canSet = !!settingsOf(key);
     w.className += canSet && setKey === key ? " set" : "";

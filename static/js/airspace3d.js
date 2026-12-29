@@ -180,8 +180,8 @@ function mul(a, b) {
 }
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 
-/** The map layer. `list()` gives the bodies to draw: { ...body(), color, dashed, f }. */
-export function layer(map, id, list) {
+/** The map layer. `list()` gives the bodies to draw: { ...body(), color, dashed, f }; `strength(b)`, 0 to 1, fades one (0: not drawn, not picked). */
+export function layer(map, id, list, strength = () => 1) {
   let gl, pr, a, u;
   return {
     id, type: "custom", renderingMode: "3d",
@@ -207,14 +207,16 @@ export function layer(map, id, list) {
       a.forEach((n) => gl.enableVertexAttribArray(n));
       const bind = (buf) => { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.vertexAttribPointer(a[0], 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(a[1], 2, gl.FLOAT, false, 20, 12); };
       for (const b of all) {
+        const k = strength(b);
+        if (!k) { b.M = null; continue; }
         if (!b.buf) b.buf = [b.T, b.E].map((d) => { const x = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, x); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return x; });
         const mc = maplibregl.MercatorCoordinate.fromLngLat(b.at), s = mc.meterInMercatorCoordinateUnits();
         b.M = mul(vp, [s, 0, 0, 0, 0, -s, 0, 0, 0, 0, up, 0, mc.x, mc.y, 0, 1]);
         const c = rgb(b.color);
         gl.uniformMatrix4fv(u.u_mvp, false, new Float32Array(b.M));
-        gl.uniform4f(u.u_col, ...c, b.alpha || .2); gl.uniform2f(u.u_line, 0, 0);
+        gl.uniform4f(u.u_col, ...c, (b.alpha ?? .2) * k); gl.uniform2f(u.u_line, 0, 0);
         bind(b.buf[0]); gl.drawArrays(gl.TRIANGLES, 0, b.T.length / 5);
-        gl.uniform4f(u.u_col, c[0] * .75, c[1] * .75, c[2] * .75, .9); gl.uniform2f(u.u_line, 1, b.dashed ? dash : 0);
+        gl.uniform4f(u.u_col, c[0] * .75, c[1] * .75, c[2] * .75, .9 * k); gl.uniform2f(u.u_line, 1, b.dashed ? dash : 0);
         bind(b.buf[1]); gl.drawArrays(gl.LINES, 0, b.E.length / 5);
       }
       gl.depthMask(true);
