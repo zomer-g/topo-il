@@ -154,7 +154,7 @@ export const PROFILES = {
     page: "/fly",
     name: "תעופה",
     tools: ["flt", "sim", "flight", "sight", "section"],
-    layers: ["ly-air", "avn-ra", "avn-cz", "avn-rt", "avn-fd", "avn-dr", "avn-na",
+    layers: ["ly-air", "avn-ra", "avn-cz", "avn-rt", "avn-fd", "avn-dr", "avn-na", "avn-lm",
       ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"],
       ["ov:govmap_301_6b519171_91b518f8", "חשיפה לרעש משדות תעופה"],
       ["ov:govmap_243692_5d5ee4ad_3b0aa95e", "שדות תעופה (תמ\"א 35)"],

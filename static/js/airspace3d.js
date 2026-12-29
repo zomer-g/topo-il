@@ -52,6 +52,25 @@ export function inside(f, [x, y]) {
     return k;
   });
 }
+/** Where an area's name goes: the point farthest from every outline, of those that are in it and in none of the areas
+ *  `over` it (smaller areas drawn on top). A ring's middle, or a point under a smaller area, would name the wrong one. */
+export function ownPoint(f, over = []) {
+  const rings = (x) => (x.geometry.type === "Polygon" ? [x.geometry.coordinates] : x.geometry.coordinates).flat();
+  const all = [f, ...over].flatMap(rings), xy = rings(f).flat(), N = 48;
+  const x0 = Math.min(...xy.map((p) => p[0])), x1 = Math.max(...xy.map((p) => p[0])), y0 = Math.min(...xy.map((p) => p[1])), y1 = Math.max(...xy.map((p) => p[1]));
+  const k = Math.cos((y0 + y1) / 2 * Math.PI / 180);
+  const far = ([x, y]) => { let d = Infinity; for (const r of all) for (let i = 1; i < r.length; i++) {
+    const ax = (r[i - 1][0] - x) * k, ay = r[i - 1][1] - y, bx = (r[i][0] - r[i - 1][0]) * k, by = r[i][1] - r[i - 1][1], t = Math.max(0, Math.min(1, -(ax * bx + ay * by) / (bx * bx + by * by || 1)));
+    d = Math.min(d, Math.hypot(ax + t * bx, ay + t * by)); } return d; };
+  let best = null, top = 0;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const p = [x0 + (x1 - x0) * (i + .5) / N, y0 + (y1 - y0) * (j + .5) / N];
+    if (!inside(f, p) || over.some((o) => inside(o, p))) continue;
+    const d = far(p);
+    if (d > top) { top = d; best = p; }
+  }
+  return best || [(x0 + x1) / 2, (y0 + y1) / 2];
+}
 const clean = (poly, local) => poly.map((r) => {
   const q = r.map(local).filter((p, i, a) => !i || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > .5);
   if (q.length > 1 && Math.hypot(q[0][0] - q.at(-1)[0], q[0][1] - q.at(-1)[1]) <= .5) q.pop();
