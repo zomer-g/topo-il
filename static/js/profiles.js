@@ -315,6 +315,38 @@ export const PROFILES = {
       { name: "מדד חברתי-כלכלי", q: "b=streets&ov=i:append_cbs_pub_file_afb48290_5fa5cab4", title: "המדד החברתי-כלכלי של הלמ\"ס לפי אזור סטטיסטי, לקריאה לצד תיקי המשטרה. ששני דברים נמצאים באותו מקום לא אומר שאחד גורם לשני" },
     ],
   },
+  arch: {
+    page: "/architecture",
+    name: "אדריכלות",
+    // buildings: the models from permit plans first, then heritage, renewal, green building and plans. A ready view with
+    // area and home is of one city: pressed while looking elsewhere, it goes there; with home alone it always goes
+    tools: ["bm", "sun", "sight", "filelayer", "export", "section", "measure", "bld"],
+    layers: [["ly-bm", "מודלים לפי תוכניות היתר"], "ly-bld", "l-buildings",
+      ["ov:govmap_442_7e4323a2_2c6b3fe1", "אתרי מורשת לאומית"],
+      ["ov:govmap_233568_cb42176a_641cbfb5", "אתרי מורשת עולמית"],
+      ["ov:govmap_248355_c37dbc80_5c04f467", "מכלולי שימור (תמ\"א 35)"],
+      ["ov:append_jerusalem_gis_layer_4e14a822_4bd1732f", "רשימת השימור, ירושלים"],
+      ["ov:append_jerusalem_gis_layer_f0d44222_bccf516a", "מתחמים לשימור, ירושלים"],
+      ["ov:govmap_211891_ee0fe07e_8b88b2e8", "מבנים לשימור, באר שבע"],
+      ["ov:govmap_237392_28d22b89_ce016236", "תיקי תיעוד, באר שבע"],
+      ["ov:govmap_249567_03a215f8_2bdce5bb", "אתרים לשימור, אשקלון"],
+      ["ov:append_gis_urban_renewal_fbc765da_a225ac29", "מתחמי התחדשות עירונית"],
+      ["ov:append_gis_urban_renewal_fbc765da_c7587560", "תוכניות התחדשות עירונית"],
+      ["ov:append_greenbuildings_4da69da6", "מבנים ירוקים"],
+      ["ov:govmap_268_a385d740_d3965af2", "בנייה ירוקה בתוכניות בניין עיר"],
+      ["ov:append_mavat_landuse_eb1a4cf3_92bc707f", "ייעודי קרקע לפי תוכנית"],
+      ["ov:parcelref_76f0e069", "תיקי רישוי ובנייה, ירושלים"]],
+    sets: [
+      { name: "מגדלי תל אביב ורמת גן", q: "b=streets&bm=on:1", area: [34.77, 32.05, 34.82, 32.10], home: "15.4/32.0735/34.7905/-20/62", title: "מודלים של המגדלים לפי תוכניות ההיתר, עם תצלום על הגגות ועל הקירות. מודל לפי התוכנית, לא לפי מה שנבנה" },
+      { name: "מבני ציבור בירושלים", q: "b=streets&bm=on:1", area: [35.18, 31.76, 35.24, 31.79], home: "15.6/31.7768/35.2035/-20/55", title: "קריית הממשלה, מוזיאון ישראל, גבעת רם ומבנים נוספים, קומה אחרי קומה, לפי תוכניות ההיתר" },
+      { name: "גובה בניינים", q: "b=streets&buildings=on:1", title: "מספר הקומות והגובה של כל בניין, וכרטיס חלקה בלחיצה" },
+      { name: "אתרי מורשת", q: "b=terrain&ov=i:govmap_442_7e4323a2_2c6b3fe1.govmap_233568_cb42176a_641cbfb5.govmap_248355_c37dbc80_5c04f467", home: "7.8/31.75/35/0/0", title: "אתרי המורשת הלאומית, אתרי מורשת עולמית ומכלולי השימור של תמ\"א 35, בכל הארץ" },
+      { name: "שימור בירושלים", q: "b=streets&ov=i:append_jerusalem_gis_layer_f0d44222_bccf516a.append_jerusalem_gis_layer_4e14a822_4bd1732f", area: [35.15, 31.73, 35.26, 31.82], home: "14.5/31.7815/35.2185/0/0", title: "רשימת השימור העירונית ומתחמי השימור" },
+      { name: "שימור בבאר שבע", q: "b=streets&ov=i:govmap_211891_ee0fe07e_8b88b2e8.govmap_237392_28d22b89_ce016236", area: [34.76, 31.22, 34.83, 31.28], home: "15/31.2405/34.788/0/0", title: "מבנים לשימור לפי דרגת השימור, ותיקי התיעוד" },
+      { name: "התחדשות עירונית", q: "b=streets&ov=i:append_gis_urban_renewal_fbc765da_a225ac29.append_gis_urban_renewal_fbc765da_c7587560", title: "מתחמי ההתחדשות העירונית המוכרזים ותוכניות ההתחדשות (משרד הבינוי והשיכון)" },
+      { name: "בנייה ירוקה", q: "b=streets&ov=i:append_greenbuildings_4da69da6.govmap_268_a385d740_d3965af2", title: "מבנים שנבדקו לפי התקן לבנייה ירוקה, ותוכניות בניין עיר עם הוראות לבנייה ירוקה" },
+    ],
+  },
   jlm: {
     page: "/jerusalem",
     name: "ירושלים",
@@ -487,7 +519,7 @@ function layersSync() {
 }
 // the subject group (static/index.html, .ly-grp) a profile's OVER layers join
 const OV_GROUP = { ride: "hike", hike: "hike", tree: "agri", agri: "agri", hydro: "water", plan: "city", edu: "city",
-  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci", war: "war", jlm: "city", crime: "law" };
+  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci", war: "war", jlm: "city", arch: "city", crime: "law" };
 // a toggle moves with what follows it up to the next toggle (its option block, notes)
 const unit = (lab) => {
   const u = [lab];
@@ -556,7 +588,7 @@ function layersDraw() {
   const start = (window.TOPO_PROFILE_START || {})[cur];
   if (start && start.q) box.appendChild(setChip(`ברירת המחדל של ${p.name}`,
     "מחליף את מפת הרקע והשכבות בתצוגה הזאת בברירות המחדל של התחום (המפה נטענת מחדש, המקום נשמר)", start.q, "prof-def"));
-  for (const s of p.sets || []) box.appendChild(setChip(s.name, s.title || "", s.q));
+  for (const s of p.sets || []) box.appendChild(setChip(s.name, s.title || "", s.q, "", s));
   if (p.org) {
     const b = document.createElement("button");
     b.type = "button";
@@ -594,24 +626,25 @@ function ovLabel(t, short) {
 }
 // a ready view of the field: one press shows its base map and layers in place of the view's own
 // (the map reloads, the place stays)
-function setChip(name, title, q, cls) {
+function setChip(name, title, q, cls, place) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "chip prof-set" + (cls ? " " + cls : "");
   b.textContent = name;
   b.title = title;
-  b.onclick = () => applyStart(q);
+  b.onclick = () => applyStart(q, place);
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
 const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "avn", "mt", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm", "cr"];
-function applyStart(q) {
+function applyStart(q, place) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);
   for (const [k, v] of new URLSearchParams(q)) u.searchParams.set(k, v);
-  // a city's view pressed while looking elsewhere goes to the city
-  const { area, home } = PROFILES[cur] || {}, at = /[#&]map=[\d.]+\/(-?[\d.]+)\/(-?[\d.]+)/.exec(u.hash);
-  if (area && !(at && +at[2] > area[0] && +at[2] < area[2] && +at[1] > area[1] && +at[1] < area[3])) u.hash = "map=" + (home || window.TOPO_BOX_VIEW(area));
+  // a city's view (the profile's, or this ready view's own) pressed while looking elsewhere goes to the city
+  const { area, home } = place && place.home ? place : PROFILES[cur] || {}, at = /[#&]map=[\d.]+\/(-?[\d.]+)\/(-?[\d.]+)/.exec(u.hash);
+  if (home && !area) u.hash = "map=" + home;      // a view of the whole country
+  else if (area && !(at && +at[2] > area[0] && +at[2] < area[2] && +at[1] > area[1] && +at[1] < area[3])) u.hash = "map=" + (home || window.TOPO_BOX_VIEW(area));
   location.replace(u.toString());
 }
 

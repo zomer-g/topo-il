@@ -11,6 +11,7 @@ tiles (Terrarium WebP in the PMTiles archive), with the brand panel on the right
 Needs Pillow, numpy, pmtiles and the Rubik TTF (Windows fonts folder by default,
 or RUBIK_DIR). Pillow here has no raqm, so Hebrew lines are written reversed.
 """
+import json
 import io, math, os, sys
 
 import numpy as np
@@ -48,6 +49,7 @@ PAGES = {
     "environment": ((35.25, 32.80), "לאיכות הסביבה", ["איכות האוויר עכשיו, זיהום,", "פסולת, נחלים, קרינה וחום"]),
     "ironswords": ((34.75, 31.40), "מלחמת חרבות ברזל", ["מאגר 7 באוקטובר: סיור באתרים", "וציר זמן של המלחמה"]),
     "crime": ((35.20, 32.00), "פשיעה ואכיפה", ["תיקי המשטרה לפי יישוב ושכונה,", "ציר זמן מ-2010 והשוואה בין שנים"]),
+    "architecture": ((35.20, 32.02), "לאדריכלות", ["מודלים של בניינים מתוכניות היתר,", "אור וצל, שימור והתחדשות"]),
     "jerusalem": ((35.42, 31.78), "לירושלים", ["מודלים תלת-ממדיים של בניינים,", "תיקי בנייה ושכבות העירייה"]),
     "analysis": ((35.18, 31.95), "ניתוח נתונים", ["מסגרות רווחה, בתי ספר ופסקי דין", "לפי יישוב, אזור שמציירים או קובץ"]),
 }
@@ -75,6 +77,46 @@ def chart(img):
         d.ellipse([x - r - 3, y - r - 3, x + r + 3, y + r + 3], fill="white")
         d.ellipse([x - r, y - r, x + r, y + r], fill=(199, 106, 120))
     return img.convert("RGB")
+
+
+def towers(img):
+    """The architecture page: our models of the Tel Aviv towers, drawn from their floors, on a drawing sheet's grid."""
+    root = os.path.join(os.path.dirname(__file__), "..")
+    path = [p for p in (os.path.join(root, d, "building-models-telaviv.json") for d in ("server/private", "static/data")) if os.path.exists(p)][0]
+    with open(path, encoding="utf-8") as f:
+        models = json.load(f)["m"]
+    lon0, lat0, turn, S = 34.7892, 32.0722, math.radians(35), 2                 # S: drawn twice as large, then reduced
+    k, up, cx, cy = 0.44 * S, 0.8 * S, 300 * S, 400 * S
+
+    def at(x, y, z):
+        a, b = x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)
+        return cx + a * k, cy - b * k * 0.5 - z * up
+
+    big = Image.new("RGB", (W * S, H * S), (238, 242, 243))
+    d = ImageDraw.Draw(big)
+    for g in range(-3000, 3001, 100):
+        for line in (((g, -3000), (g, 3000)), ((-3000, g), (3000, g))):
+            d.line([at(*line[0], 0), at(*line[1], 0)], fill=(208, 220, 224), width=S)
+    near = []
+    for m in models:
+        ox, oy = (m["at"][0] - lon0) * 111320 * math.cos(math.radians(lat0)), (m["at"][1] - lat0) * 110900
+        if at(ox, oy, 0)[0] < 520 * S and abs(oy) < 2500:                            # clear of the words
+            near.append((ox * math.sin(turn) + oy * math.cos(turn), ox, oy, m))
+    for _, ox, oy, m in sorted(near, key=lambda n: -n[0]):                        # the far ones first
+        for fl in sorted(m["f"], key=lambda q: q["b"]):
+            ring = [(ox + x, oy + y) for x, y in fl["r"][0]]
+            b, t = max(0, fl["b"]), fl["t"]
+            if t <= 0:
+                continue
+            walls = []
+            for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+                depth = (x0 + x1) * math.sin(turn) + (y0 + y1) * math.cos(turn)
+                face = math.atan2((y1 - y0) * math.cos(turn) + (x1 - x0) * math.sin(turn), (x1 - x0) * math.cos(turn) - (y1 - y0) * math.sin(turn))
+                walls.append((depth, 0.62 + 0.3 * abs(math.cos(face)), (x0, y0), (x1, y1)))
+            for _, light, p, q in sorted(walls, key=lambda w: -w[0]):
+                d.polygon([at(*p, b), at(*q, b), at(*q, t), at(*p, t)], fill=tuple(int(v * light) for v in (92, 172, 196)))
+            d.polygon([at(x, y, t) for x, y in ring], fill=(226, 240, 244), outline=(4, 78, 102))
+    return big.resize((W, H), Image.LANCZOS)
 
 
 def tile_xy(lon, lat, z):
@@ -196,7 +238,7 @@ def main():
         if only and path not in only:
             continue
         URL = "omap.org.il/" + path
-        build(sys.argv[1], os.path.join(folder, path + ".jpg"), chart if path in CHART else None)
+        build(sys.argv[1], os.path.join(folder, path + ".jpg"), chart if path in CHART else towers if path == "architecture" else None)
 
 
 if __name__ == "__main__":
