@@ -98,6 +98,7 @@
   <a href="#over"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>שכבות מ-OVER</a>
   <a href="#soil"><svg viewBox="0 0 24 24"><path d="M3 9h18M3 14h18M3 19h18"/><path d="M7 4v5M12 4v5M17 4v5"/></svg>קרקעות</a>
   <a href="#kkl"><svg viewBox="0 0 24 24"><path d="M12 3 6 12h4l-4 6h12l-4-6h4z"/><path d="M12 18v3"/></svg>שכבות קק"ל</a>
+  <a href="#aviation"><svg viewBox="0 0 24 24"><path d="M4 9l8-4 8 4-8 4z"/><path d="M4 9v6l8 4 8-4V9M12 13v6"/></svg>תעופה ומרחב אווירי</a>
   <a href="#explore"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>חקירה</a>
   <a href="#section"><svg viewBox="0 0 24 24"><path d="M3 18 8 9l4 5 3-3 6 7z"/><path d="M3 21h18"/></svg>חתך שטח</a>
   <a href="#ride"><svg viewBox="0 0 24 24"><circle cx="6" cy="16" r="4"/><circle cx="18" cy="16" r="4"/><path d="m6 16 4-8h5l3 8M9 6h3"/></svg>רכיבה</a>
@@ -268,6 +269,22 @@
   <p>הכי מהר למצוא אותן בחיפוש: הכפתור <span class="k">קק"ל</span> בראש רשימת החיפוש מראה את כל שכבות קק"ל, ואחריהן גם את שכבות קק"ל שב-OVER (מ-GovMap, למשל חניונים וגבולות האזורים).</p>
   <p>במצב חקירה, לחיצה על שטח, קו או נקודה של השכבות פותחת כרטיס עם הפרטים. נטען רק מה שבתצוגה, וחלק מהשכבות רק מזום קרוב, כמו שכתוב מתחתיהן.</p>
   <p class="note">השכבות נקראות ישירות מהשרתים של קק"ל, לא דרך השרת שלנו, ולא מוצגות במפה מוטמעת באתרים אחרים. קק"ל מעדכנת את המידע מעת לעת, והוא אינו מהווה אסמכתא לצורכי רישום, לצורך מקצועי או לכל צורך אחר. שמות וטלפונים של עובדי קק"ל ושמות החוקרים לא מוצגים.</p>
+</section>
+
+<section id="aviation">
+  <h3><span class="ic"><svg viewBox="0 0 24 24"><path d="M4 9l8-4 8 4-8 4z"/><path d="M4 9v6l8 4 8-4V9M12 13v6"/></svg></span>תעופה ומרחב אווירי</h3>
+  <p class="where">בחלונית <span class="k">שכבות</span>, בקבוצה "תעופה ומרחב אווירי". <b>לא לניווט ולא לתכנון טיסה.</b></p>
+  <ul>
+    <li><b>אזורים אסורים, מוגבלים ומסוכנים:</b> 93 אזורים, גם כגופים תלת-ממדיים שעומדים בין התחתית לתקרה שלהם.</li>
+    <li><b>אזורי פיקוח:</b> CTR, ATZ ו-CTA, אזורי TMA, ובהגדרות גם FIR וקווי הגבלה.</li>
+    <li><b>כטב"ם ורחפנים:</b> אזורים אסורים לכטב"ם קטן, אזורי טיסה לכטב"ם ופעילויות רחפנים.</li>
+    <li><b>הגבלות טיסה בשמורות טבע</b>, גנים לאומיים ואתרי קינון.</li>
+    <li><b>שדות תעופה, מנחתים, מסלולים ואסדות ימיות.</b></li>
+    <li><b>נתיבי טיסה:</b> CVFR, ובהגדרות גם תעופה ספורטיבית ו-IFR, עם נקודות הדיווח.</li>
+  </ul>
+  <p>הגופים נראים כשהתלת-ממד של המפה פועל והמפה מוטה. גובה מעל פני הים נמתח יחד עם השטח, לפי הגזמת הגובה שבחרתם, ולכן היחס בין התקרה להרים נשמר. גוף בלי תקרה נמוג כלפי מעלה. אפשר לכבות את הגופים ולהישאר עם השטח בלבד.</p>
+  <p>לחיצה במצב חקירה, על גוף או על השטח, מציגה את גבולות הגובה כפי שנכתבו במקור, שעות פעילות, תיאום, מצב הבדיקה וקישור למסמך. קו מקווקו פירושו שהרשומה דורשת בדיקה, והכרטיס אומר מדוע.</p>
+  <p class="note">המקור: רשות התעופה האזרחית, הפמ"ת הפנים-ארצי, דרך <a href="https://www.over.org.il/projects/aviation" target="_blank" rel="noopener">תעופה לעם</a>. המידע חולץ אוטומטית ושום רשומה לא אושרה בידי אדם. השכבות לא מוצגות במפה מוטמעת.</p>
 </section>
 
 <section id="explore">
@@ -687,6 +704,7 @@
     <li>מפת OSM: אותה מפה וקטורית של OpenFreeMap, מצוירת בצבעים של OpenStreetMap Carto. הנתונים מ-<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</li>
     <li>תעלות ומאגרים בגולן: רשות הטבע והגנים, לפי הדוח והמפה של נהרא ופשטיה מ-2011, בעדכון מדצמבר 2026. מוצגים באישור.</li>
     <li>שכבות קק"ל (יערות, עומדי יער, יחידות ממשק, שריפות, מרעה, מאגרים, בריכות חורף, שבילי אופניים, מצפורים, מחקרים): <a href="https://open-data-kkl.hub.arcgis.com" target="_blank" rel="noopener">אתר המידע הפתוח של ממ"ג קק"ל</a>, נקראות ישירות משם. המידע אינו מהווה אסמכתא לכל צורך, וקק"ל לא נושאת באחריות לשימוש בו.</li>
+    <li>תעופה ומרחב אווירי: רשות התעופה האזרחית, דרך <a href="https://www.over.org.il/projects/aviation" target="_blank" rel="noopener">תעופה לעם</a>.</li>
     <li>מחירי דיור: מאגר עסקאות הנדל"ן של רשות המסים, שכבות שכונות, גושים וחלקות של המרכז למיפוי ישראל ואזורים סטטיסטיים של הלמ"ס, דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>.</li>
     <li>כלי טיס: <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, רשת קהילתית של מקלטי ADS-B, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>. השרת שלנו מבקש את הנתונים בשביל כל הצופים יחד. פרטי הדגם וחברת התעופה: מכיל מידע מ-<a href="https://github.com/Mictronics/aircraft-database" target="_blank" rel="noopener">Mictronics aircraft database</a>, הזמין ברישיון <a href="https://opendatacommons.org/licenses/by/1-0/" target="_blank" rel="noopener">ODC Attribution License</a>. תמונות המטוסים מ-<a href="https://www.planespotters.net" target="_blank" rel="noopener">Planespotters.net</a>, בשם הצלם וקישור לעמוד התמונה שם, לפי תנאי השימוש שלהם; הזכויות בתמונות שמורות לצלמים.</li>
     <li>תחנות מזג אוויר: <a href="https://ims.gov.il" target="_blank" rel="noopener">השירות המטאורולוגי</a> (קובץ התצפיות הציבורי של השעה האחרונה), עם מיקומי התחנות ממאגר תחנות השירות ב-<a href="https://data.gov.il" target="_blank" rel="noopener">data.gov.il</a>, תחנות <a href="https://www.agrometeorology.co.il/MeasuredStationsScreen" target="_blank" rel="noopener">השירות המטאורולוגי החקלאי של משרד החקלאות</a> (דרך ה-API הפתוח של האתר), ותחנות ביתיות ציבוריות של <a href="https://weathermap.netatmo.com" target="_blank" rel="noopener">Netatmo</a> דרך ה-API שלה.</li>

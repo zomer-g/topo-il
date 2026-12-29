@@ -677,3 +677,4 @@ async function save(md, x) {
 }
 export const getState = () => (on ? { on: 1, r: how === "x" ? "x" : null, d: draft && "r" + draft, p: photo ? null : 0 } : null);
 export async function setState(o) { how = o.r === "x" ? "x" : "m"; draft = /^r[0-9a-f]{16}$/.test(o.d) ? o.d.slice(1) : null; setPhoto(o.p !== 0); await show(true); }
+export { ears, joined };   // for airspace3d.js
