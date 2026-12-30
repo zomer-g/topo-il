@@ -15,7 +15,7 @@ const FIT = {
   20250204: { o: [0, 0], L: [-.08, -.21] },         // Jerusalem, a strip in it (one tall building)
   20231106: { o: [-.56, .5], L: [.08, -.09] },      // Tel Aviv
   20231021: { o: [0, 0], L: [.05, .11] },           // Tel Aviv, a part
-  20250226: { o: [-.4, .3], L: [0, 0] },            // Jaffa; low buildings only
+  20250226: { o: [-.57, 1.07], L: [.13, -.19] },    // Jaffa to Rehovot
   20250228: { o: [1.2, -2], L: [.08, -.445] },      // Haifa
   20230515: { o: [-1.2, -1.4], L: [.56, -.1] },     // Beer Sheva
   20241107: { o: [0, 0], L: [.42, .12] },           // Beer Sheva, a part; low buildings only
