@@ -31,6 +31,16 @@
 .wk-num input{width:62px;text-align:center;font:inherit;font-size:14px;border:1px solid #CBD5E1;border-radius:8px;padding:4px;appearance:textfield;-moz-appearance:textfield}
 .wk-num input::-webkit-inner-spin-button,.wk-num input::-webkit-outer-spin-button{appearance:none;margin:0}
 #walk-more{display:none}
+#walk-go{min-height:32px;padding:3px 10px;font-size:13px}
+#walk-help{width:32px;min-height:32px;padding:0;border-radius:50%;font-weight:700;font-size:16px}
+#walk-help[aria-expanded=true]{background:var(--accent);color:#fff}
+#walk:not(.lite) #walk-go{display:none}
+@media (min-width:760.02px){
+  /* one line, until "?" asks for the buttons */
+  #walk.lite{width:auto;padding:6px 10px}
+  #walk.lite .ph{gap:8px}
+  #walk.lite>:not(.ph):not(.sr-only),#walk.lite #walk-keys-btn{display:none}
+}
 #walk-person{min-height:34px;padding:3px 9px;font-size:13px}
 
 /* the focus on the map itself: a frame, and how to go on from there */
@@ -38,7 +48,7 @@
 #map:has(.maplibregl-canvas:focus-visible)::after{content:"";position:absolute;inset:0;border:4px solid var(--accent);box-shadow:inset 0 0 0 2px #fff;pointer-events:none;z-index:3}
 #walk-hint{display:none;position:absolute;z-index:6;top:70px;left:50%;transform:translateX(-50%);margin:0;background:#111827;color:#fff;border-radius:12px;padding:7px 13px;font-size:13.5px;pointer-events:none;white-space:nowrap}
 #map:has(.maplibregl-canvas:focus-visible)+#walk-hint{display:block}
-body.walking #walk-hint{display:none!important}
+body.walking #walk-hint,body:has(#walk:not([hidden])) #walk-hint{display:none!important}
 #walk-hint kbd,#walk-keys kbd,.keys kbd{display:inline-block;min-width:22px;text-align:center;border:1px solid #94A3B8;border-bottom-width:2px;border-radius:6px;padding:1px 6px;margin:0 1px;font:600 12.5px/1.5 inherit;font-family:inherit}
 
 #walk-keys{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:16px;box-shadow:0 12px 50px rgba(0,0,0,.35);padding:12px 18px 16px;color:var(--fg);font-size:14px}
@@ -64,6 +74,7 @@ body.walking .maplibregl-canvas-container:active{cursor:grabbing}
   #walk-more[aria-expanded=true]{background:var(--accent-2)}
   #walk kbd,#walk-how{display:none}
   .wk-pad svg,.wk-lift svg{transform:none}
+  #walk-help,#walk-go{display:none}
   #walk-keys-btn,#walk:not(.more) .wk-speed,#walk:not(.more) .wk-h,#walk:not(.more) #walk-note span{display:none}
   #walk .x{width:44px;height:44px}
   .wk-main .btn{min-height:44px}

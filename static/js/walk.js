@@ -451,7 +451,7 @@ function land() {
   want = { k: "m", v: w.EYE_M };
   show(true);
   enter(map.getCenter());
-  if (S) toast(small.matches ? "ירדתם לגובה אדם" : "ירדתם לגובה אדם. E עולה, Esc חוזר למפה", 3500);
+  if (S) toast(small.matches ? "ירדתם לגובה אדם" : "ירדתם לגובה אדם", 3500);
 }
 
 // ---------- single actions ----------
@@ -527,11 +527,11 @@ const cap = (k) => `<kbd aria-hidden="true">${k}</kbd>`;
 const btn = (a) => `<button type="button" data-go="${a}" aria-label="${NAME[a]}" title="${NAME[a]} (${KEYCAP[a]})">${ic(ARROW[a])}${cap(KEYCAP[a])}</button>`;
 function build() {
   pad = document.createElement("div");
-  pad.id = "walk"; pad.hidden = true; pad.dataset.panel = "walk";
+  pad.id = "walk"; pad.className = "lite"; pad.hidden = true; pad.dataset.panel = "walk";
   pad.setAttribute("role", "region");
   pad.setAttribute("aria-label", "ניווט במפה בכפתורים");
   pad.innerHTML = `
-    <div class="ph"><b id="walk-title"></b><button type="button" class="btn quiet" id="walk-keys-btn" data-once="keys" title="רשימת המקשים (?)">כל המקשים</button><button type="button" class="btn ghost" id="walk-more" aria-expanded="false">גובה ומהירות</button><button type="button" class="x" id="walk-x" aria-label="סגירה" title="סגירה"></button></div>
+    <div class="ph"><b id="walk-title"></b><button type="button" class="btn" id="walk-go" data-once="enter"></button><button type="button" class="btn quiet" id="walk-keys-btn" data-once="keys" title="רשימת המקשים (?)">כל המקשים</button><button type="button" class="btn ghost" id="walk-more" aria-expanded="false">גובה ומהירות</button><button type="button" class="btn ghost" id="walk-help">?</button><button type="button" class="x" id="walk-x" aria-label="סגירה" title="סגירה"></button></div>
     <div class="wk-grid">
       <div class="wk-pad" dir="ltr" role="group" aria-label="תנועה וסיבוב">${["tl", "fwd", "tr", "left", "", "right", "up", "back", "down"].map((a) => (a ? btn(a) : "<i></i>")).join("")}</div>
       <div class="wk-lift" role="group" aria-label="עלייה וירידה">${btn("rise")}${btn("sink")}</div>
@@ -569,14 +569,18 @@ function build() {
     else if (b.dataset.level) setLevel(+b.dataset.level);
     else if (b.dataset.kind && b.dataset.kind !== want.k) b.dataset.kind === "f" ? setHeight("f", S && S.floor != null ? S.floor : w.floorOf(want.v), true) : setHeight("m", S && S.ground != null ? rnd(S.alt - S.ground, 10) : w.floorEye(want.v), true);
     else if (b.id === "walk-more") b.setAttribute("aria-expanded", String(pad.classList.toggle("more")));
+    else if (b.id === "walk-help") lite(!pad.classList.contains("lite"));
     else if (b.id === "walk-x") { S ? leave() : 0; show(false); focusMap(); }
   });
   const h = $("walk-h");
   h.onchange = () => setHeight(want.k, parseFloat(h.value));
   h.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); h.onchange(); focusMap(); } else if (e.key === "Escape") { draw(); focusMap(); e.stopPropagation(); } };
 }
+/** On a computer the pad is one line; its "?" opens the buttons, each with its key (Guy: they crowd the view otherwise). */
+function lite(v) { pad.classList.toggle("lite", v); draw(); }
 function show(v) {
   pad.hidden = !v;
+  if (!v) lite(true);                       // the next time starts small again
   $("btn-walk").setAttribute("aria-expanded", String(v));
   $("btn-walk").classList.toggle("on", v);
   if (v) draw();
@@ -585,7 +589,10 @@ function show(v) {
 export function open(ll) { show(true); if (ll) { enter(ll); focusMap(); } }
 function draw() {
   if (!pad || pad.hidden) return;
-  $("walk-title").textContent = S ? "מבט מהקרקע" : "ניווט במפה";
+  const few = pad.classList.contains("lite") && !small.matches, help = $("walk-help"), helpT = few ? "הצגת הכפתורים והמקשים" : "הסתרת הכפתורים והמקשים";
+  $("walk-title").textContent = !S ? "ניווט במפה" : few && S.alt != null && S.ground != null && !S.flying ? (S.on === "roof" ? "על הגג, " : "גובה ") + rnd(S.alt - S.ground, 10) + " מ'" : "מבט מהקרקע";
+  $("walk-go").textContent = S ? "חזרה למפה" : "עמידה על הקרקע";
+  help.setAttribute("aria-expanded", String(!few)); help.setAttribute("aria-label", helpT); help.title = helpT;
   $("walk-enter").innerHTML = (S ? "חזרה למפה" : "עמידה על הקרקע") + cap(S ? "Esc" : "G");
   $("walk-enter").title = S ? "חזרה למפה (Esc)" : "מבט מגובה אדם, או מהגובה שנקבע למטה, במרכז המפה (G)";
   $("walk-pick").textContent = S ? "עמידה בנקודה אחרת" : "בחירת נקודה במפה";
