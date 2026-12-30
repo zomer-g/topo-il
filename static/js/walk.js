@@ -86,17 +86,25 @@ function engine() {
   map._requestedCameraState = null;
   tr.setMaxPitch(180); tr.setMaxZoom(24);
   undo.push(() => { map._requestedCameraState = null; const t = map.transform; t.clearNearFarZOverride(); t.setFov(was.fov); t.setMaxZoom(was.zoom); t.setMaxPitch(was.pitch); });
+  // a sharp screen (2 and up) quadruples the work, and up close the photo has nothing finer to show
+  if (map.getPixelRatio() > 1) {
+    undo.push(() => map.setPixelRatio(undefined));
+    if (map.getPixelRatio() > 1.5) map.setPixelRatio(1.5);
+  }
   // each tile as fine as its own distance asks for, whatever the angle
   coarse = 0; slow = [];
   const lod = (z, d, g, v) => z - coarse + Math.log2(v / Math.max(d, v * 0.02));
   // the terrain's own tiles carry the painted ground (2048 pixels each) and the engine keeps only 30 of them painted: past that
   // it paints every one again on every frame. A z18 tile is 6 cm a pixel, finer than any photo here
   const ground = (z, d, g, v) => Math.min(18, z - 0.6 - coarse + Math.log2(v / Math.max(d, v * 0.02)));
+  // roads, names and contours are drawn from the same z14 tile however near it is, but its names and arrows are laid out again for each
+  // finer level, twice as dense every time: at z20 one tile had 7,000 one-way arrows, and placing them held a frame for 0.2 s
+  const drawn = (...a) => Math.min(16, lod(...a));
   const tuned = new Map();
   const tune = () => {
     for (const id in map.style.tileManagers) {
       const src = map.style.tileManagers[id].getSource();
-      const f = id === "terrain" ? ground : lod;
+      const f = id === "terrain" ? ground : src.type.startsWith("raster") ? lod : drawn;
       if (src.calculateTileZoom === f) continue;
       tuned.set(src, src.calculateTileZoom);
       src.calculateTileZoom = f;
@@ -383,10 +391,8 @@ function pace(ms) {
   const m = slow.slice(2).sort((p, q) => p - q)[(slow.length - 2) >> 1];
   slow = [];
   if (m < SLOW_MS || coarse >= 1) return;
-  if (map.getPixelRatio() > 1) {
-    map.setPixelRatio(1);
-    undo.push(() => map.setPixelRatio(undefined));
-  } else coarse = 1;
+  if (map.getPixelRatio() > 1) map.setPixelRatio(1);
+  else coarse = 1;
 }
 const fast = () => (shift ? 3 : 1);
 function viewStep(dt, now) {

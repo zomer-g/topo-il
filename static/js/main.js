@@ -418,6 +418,7 @@ function applyBase() {
     if (l.id === "building-3d") on = $("l-buildings").checked || walk.on();   // on the ground there are always buildings
     if (l.id === "building" && PHOTO(base)) on = false;
     if (walk.on() && l.id.startsWith("boundary")) on = false;   // above the buildings, they make the engine paint the ground twice
+    if (walk.on() && l.id.startsWith("road_one_way")) on = false;
     vis(l.id, on);
   }
   vis("sat", !EMBED && (base === "sat" || base === "m15"));
@@ -432,7 +433,7 @@ function applyBase() {
   $("s2-box").hidden = base !== "s2";
   s2Note();
   timelapse.onBase();
-  vis("hillshade", $("l-hillshade").checked);
+  vis("hillshade", $("l-hillshade").checked && !(walk.on() && PHOTO(base)));   // on the ground the photo is enough, and the shade is painted anew with every tile
   vis("contour-lines", $("l-contours").checked);
   vis("contour-labels", $("l-contours").checked);
   vis("bike-osm", $("l-bike").checked);
