@@ -117,6 +117,12 @@ function opRow(key, name) {
   };
 }
 
+/** The layers that are on now, as the chips list them: [{ key, name }], an OVER layer as { key: "ov:<slot>", name, table }. */
+export const shown = () => [
+  ...toggles().filter((l) => l.querySelector("input").checked).map((l) => ({ key: l.querySelector("input").id, name: nameOf(l) })),
+  ...[...document.querySelectorAll("#ov-on .ov-row")].filter((r) => r.querySelector("input")?.checked)
+    .map((r) => ({ key: "ov:" + r.dataset.slot, name: r.querySelector("label span").textContent, table: r.dataset.table })),
+];
 function chips() {
   const box = $("ly-chips");
   box.innerHTML = "";

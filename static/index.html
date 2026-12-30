@@ -104,6 +104,7 @@
 <link rel="stylesheet" href="/static/css/app.css">
 <link rel="stylesheet" href="/static/css/section.css">
 <link rel="stylesheet" href="/static/css/profiles.css">
+<link rel="stylesheet" href="/static/css/walk.css">
 <link rel="preconnect" href="https://tiles.openfreemap.org">
 </head>
 <body data-mode="explore" data-pane="mode" class="sheet-closed">
@@ -155,6 +156,8 @@
     <svg viewBox="0 0 24 24"><path d="M12 2 7 20l5-4 5 4z"/></svg></button>
   <button id="btn-locate" class="tool" title="המיקום שלי" aria-label="המיקום שלי">
     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button>
+  <button id="btn-walk" class="tool" title="ניווט בכפתורים ובמקלדת, ומבט מהקרקע" aria-label="ניווט ומבט מהקרקע" aria-expanded="false" aria-controls="walk">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2.5"/><path d="M12 7.5v7M7.5 10.5 12 8.5l4.5 2M12 14.5 8.5 21M12 14.5 15.5 21"/></svg></button>
   </div>
 </div>
 <!-- The old panel buttons: no longer shown (the nav bar and the tools list open their
@@ -260,11 +263,14 @@
   </details>
 </div>
 
+<div id="cut-pop" class="pop" dir="rtl" hidden></div>
+
 <div id="layers" class="pop" hidden>
   <div class="ph"><b>שכבות מעל המפה</b><button id="layers-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
   <div id="ly-top">
   <button type="button" id="ly-find" class="ov-q ly-find" title="פותח את תיבת החיפוש הראשית על השכבות (Ctrl+K)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>חיפוש בכל השכבות</button>
   <div id="ly-on" hidden><h3>מוצגות עכשיו <button type="button" class="link" id="ly-save" title="שמירת השכבות ומפת הרקע של עכשיו בשם, כדי לחזור אליהן בלחיצה (צירוף)">שמירת התצוגה</button></h3><div class="chips" id="ly-chips"></div>
+    <button type="button" class="link" id="ly-cut" title="השכבות שמוצגות עכשיו, רק בשטח שבמסך, כקבצים">הורדת מה שמוצג, רק מהשטח שבמסך</button>
     <div id="ly-op" hidden><span id="ly-op-n"></span><input type="range" id="ly-op-r" min="10" max="100" step="5" aria-label="שקיפות השכבה"><output id="ly-op-v"></output></div></div>
   </div>
   <div id="ly-set" hidden><h3><span id="ly-set-n"></span><button type="button" class="x" id="ly-set-x" aria-label="סגירת ההגדרות" title="סגירת ההגדרות"></button></h3><div id="ly-set-body"></div></div>
@@ -564,7 +570,9 @@
     <div class="tl-grid">
       <button class="tl-item" data-act="timelapse" title="לוויין לאורך זמן: הנפשה של צילומי Sentinel-2 לפי שנה או רבעון, מ-2016"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5v4m8-4v4"/><path d="m10 12 4 2.5-4 2.5z"/></svg>לוויין לאורך זמן</button>
       <button class="tl-item" data-act="filelayer" title="פתיחת שכבת GIS מקובץ במחשב: Shapefile (shp, zip), GeoJSON, KML, KMZ, GPX, CSV, שרטוט DXF (אוטוקאד, CAD), גם ברשת ישראל (ITM). העלאה, ייבוא, קבצים"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="m8.5 15 3.5-2 3.5 2-3.5 2z"/><path d="m8.5 17.5 3.5 2 3.5-2"/></svg>שכבה מקובץ</button>
+      <button class="tl-item" data-act="cut" title="הורדת מה שמוצג במפה: השכבות שדלוקות עכשיו, רק בשטח שבמסך (GeoJSON, DXF). קווי גובה, מודלים של בניינים, שכבות GIS. ייצוא, חיתוך, שמירה, קובץ"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M4 15v5h5M20 15v5h-5"/><path d="M12 7v8m-3-3 3 3 3-3"/></svg>הורדת מה שמוצג</button>
       <button class="tl-item" data-act="export" title="ייצוא מודל תלת-ממדי של אזור (DXF, OBJ, STL)"><svg viewBox="0 0 24 24"><path d="m3 15 5-6 4 4 3-3 6 5"/><path d="M12 3v7m-3-3 3 3 3-3"/><path d="M3 15v4h18v-4"/></svg>מודל תלת-ממדי</button>
+      <button class="tl-item" data-act="walk" title="מבט מהקרקע בגובה אדם או קומה, כמו סטריט וויו (Street View) על השטח והבניינים של המפה, וניווט במקלדת או בכפתורים בלי עכבר"><svg viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2.5"/><path d="M12 7.5v7M7.5 10.5 12 8.5l4.5 2M12 14.5 8.5 21M12 14.5 15.5 21"/></svg>מבט מהקרקע</button>
       <button class="tl-item" data-act="cam" title="נקודת הצפייה: כיוון, זווית, גובה ונ&quot;צ של המצלמה"><svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg>נקודת הצפייה</button>
     </div>
   </section>
@@ -593,6 +601,7 @@
         <dt>נ"צ</dt><dd class="pt-ll"><button class="link" id="pt-coord" title="העתקה">-</button> <select id="coord-fmt" aria-label="תצוגת הקואורדינטות" title="תצוגת הקואורדינטות"></select></dd>
       </dl>
       <div class="actions">
+        <button class="btn ghost" id="pt-walk" title="עמידה בנקודה הזאת בגובה אדם או קומה, והליכה ממנה">מבט מהקרקע</button>
         <button class="btn ghost" id="pt-view">תצפית מכאן</button>
         <button class="btn ghost" id="pt-from">מסלול מכאן</button>
         <button class="btn ghost" id="pt-to">מסלול לכאן</button>

@@ -183,3 +183,16 @@ export function init(m, trailsMeta) {
   map.on("moveend", () => on && note());
   panel();
 }
+
+/** For the download of what the map shows (viewexport.js): where the tiles are, which features are drawn, and a feature's fields in words. */
+export const forCut = () => ({ url: location.origin + meta.url, z: meta.maxzoom, layer: "trails", seen: (p) => kind === "a" || p.k === (kind === "b" ? 1 : 0),
+  same: (p, id) => [id, p.k, p.o, p.c, p.r].join("|"),
+  fields(p, id) {
+    let rs = [];
+    try { rs = JSON.parse(p.r || "[]"); } catch {}
+    const all = (f) => [...new Set(rs.map(f).filter(Boolean))].join("; "), ms = parseInt(p.ms, 10);
+    const o = { "שביל": all((r) => r[3]), "סוג": all((r) => ROUTE_HE[r[1]]), "צבע הסימון": COLOUR_HE[p.c] || "", "רשת": all((r) => NET_HE[r[2]]), "מספר": all((r) => r[4]),
+      "גוף מסמן": all((r) => OP_HE[String(r[5]).toLowerCase()] || r[5]), "שם הדרך": p.wn, "סוג הדרך": HW_HE[p.hw] || p.hw, "קושי בהליכה": SAC_HE[p.ss], "קושי באופניים (0 עד 6)": Number.isFinite(ms) ? ms : "",
+      osm_way: id, osm_relations: rs.map((r) => r[0]).join("; ") };
+    return Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== ""));
+  } });

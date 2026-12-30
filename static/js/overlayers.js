@@ -944,3 +944,29 @@ export function init(m) {
   map.on("moveend", scheduleNote);
   map.on("sourcedata", (e) => { if (e.sourceId && e.sourceId.startsWith("x-ov") && e.isSourceLoaded) scheduleNote(); });
 }
+
+// ---------- the features themselves, for the download of what the map shows (viewexport.js) ----------
+const MAX_FEATS = 5000;                          // OVER's own limit in one answer
+/** The layers shown, by the panel's key: { "ov:<slot>": { table, info, tag, tiles } }; tiles: OVER has no features of it, only its map tiles. */
+export const forCut = () => Object.fromEntries(on.filter((o) => o.visible).map((o) => {
+  const org = orgOf(o.info);
+  return ["ov:" + o.slot, { table: o.id, info: o.info, tag: org && org.tag, credit: org ? creditOf(org, o.info) : o.info.credit || o.info.owner || srcName(o.info), tiles: o.info.kind === "parcel_join",
+    // hidden legend classes stay out, as on the map
+    seen(p) { const lg = o.legend; if (!lg || !o.off.size) return true; const k = keyOf(lg, p), i = lg.c.findIndex((c) => vals(c).includes(k)); return !o.off.has(i < 0 ? lg.c.length : i); },
+    /** The table's fields by their captions, bookkeeping left out, numbers as numbers. */
+    fields(p) {
+      const labels = o.info.labels || {}, kinds = o.info.kinds || {}, dom = o.info.domains || {}, out = {};
+      for (const [k, v] of Object.entries(p)) {
+        if (/^(_.*|first_seen|shape_.*)$/i.test(k) || v == null || v === "" || (org && org.hide && org.hide.test(k)) || WKT.test(String(v))) continue;
+        const l = labels[k] && !(labels[k] in out) ? labels[k] : k, coded = dom[k] && dom[k][String(v)];
+        out[l] = coded ?? (kinds[k] && kinds[k].k === "number" && Number.isFinite(+v) ? +v : v);
+      }
+      return out;
+    } }];
+}));
+/** One request: the table's own features in the box, not the simplified ones of the tiles. { features, more } */
+export async function features(table, box, signal) {
+  const j = await getJSON(`${API}/tables/${table}/features?bbox=${box.map((v) => v.toFixed(6)).join(",")}&limit=${MAX_FEATS}`, signal);
+  return { features: j.features || [], more: !!j.exceededTransferLimit || (j.features || []).length >= MAX_FEATS };
+}
+export const tile = async (table, z, x, y, signal) => (await loadTile({ url: `${PROTO}://${table}/${z}/${x}/${y}` }, { signal })).data;

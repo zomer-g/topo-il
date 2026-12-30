@@ -140,23 +140,48 @@ function cellUrl(L, z, x, y, offset) {
   if (L.kind !== "point") { p.set("maxAllowableOffset", String((e - w) / thinAt(L, z))); p.set("geometryPrecision", "6"); }
   return `${SVC}${encodeURIComponent(L.svc)}/FeatureServer/0/query?${p}`;
 }
+async function ask(url, signal) {
+  const r = await fetch(url, { signal });
+  if (r.status === 429 || r.status >= 500) {
+    if (Date.now() >= pauseUntil) {
+      const ra = +r.headers.get("Retry-After");
+      backoff = Math.min(300, Math.max(backoff * 2 || 5, ra || 0));
+      pauseUntil = Date.now() + backoff * 1000;
+    }
+    throw new Error("moag " + r.status);
+  }
+  if (!r.ok) throw new Error("moag " + r.status);
+  const j = await r.json();
+  if (j.error) throw new Error("moag " + (j.error.message || j.error.code));
+  backoff = 0;
+  return j;
+}
+/** A layer's features in a box as the ministry keeps them, not thinned (the download of what the map shows, viewexport.js):
+ *  one request after another, up to `pages`. { features, more } */
+export async function features(id, [w, s, e, n], { signal, pages = 3 }) {
+  const L = BY_ID[id], out = [];
+  let more = true;
+  for (let page = 0; page < pages && more; page++) {
+    if (Date.now() < pauseUntil) throw new Error("paused");
+    const u = new URL(cellUrl(L, 0, 0, 0, out.length));
+    u.searchParams.set("geometry", [w, s, e, n].join(","));
+    u.searchParams.delete("maxAllowableOffset"); u.searchParams.set("geometryPrecision", "7");
+    const j = await ask(u, signal);
+    out.push(...(j.features || []));
+    more = !!(j.properties && j.properties.exceededTransferLimit) && !!(j.features || []).length;
+  }
+  const names = [[L.title, "שם"], ...L.fields], used = (p) => {
+    const o = {};
+    for (const [k, l, kind] of names) if (p[k] != null && String(p[k]).trim() !== "") o[l] = kind === "d" ? new Date(+p[k]).toISOString().slice(0, 10) : p[k];
+    return o;
+  };
+  return { features: out.map((f) => ({ ...f, properties: used(f.properties) })), more };
+}
 async function fetchCell(key) {
   const [id, z, x, y] = key.split("/"), L = BY_ID[id];
   const feats = [];
   for (let page = 0, offset = 0; page < MAX_PAGES; page++) {
-    const r = await fetch(cellUrl(L, +z, +x, +y, offset));
-    if (r.status === 429 || r.status >= 500) {
-      if (Date.now() >= pauseUntil) {
-        const ra = +r.headers.get("Retry-After");
-        backoff = Math.min(300, Math.max(backoff * 2 || 5, ra || 0));
-        pauseUntil = Date.now() + backoff * 1000;
-      }
-      throw new Error("moag " + r.status);
-    }
-    if (!r.ok) throw new Error("moag " + r.status);
-    const j = await r.json();
-    if (j.error) throw new Error("moag " + (j.error.message || j.error.code));
-    backoff = 0;
+    const j = await ask(cellUrl(L, +z, +x, +y, offset));
     feats.push(...(j.features || []));
     if (!(j.properties && j.properties.exceededTransferLimit) || !(j.features || []).length) break;
     offset += j.features.length;

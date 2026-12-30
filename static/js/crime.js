@@ -659,3 +659,13 @@ export const layer = {
     layerSet(true);
   },
 };
+
+/** What the layer draws now, for the download of what the map shows (viewexport.js): the figures as published. */
+export function forCut() {
+  if (!lOn || !L[LS.l] || !lYear) return null;
+  const s = lst(), fr = { y: lYear }, { items, feats } = L[LS.l];
+  return { credit: "משטרת ישראל, דרך גרסאות לעם; אזורים: הלמ\"ס ו-GovMap", features: items.map((x, i) => {
+    const n = cases(s, x, fr), r = rate(s, x, fr), pop = residents(x, lYear);
+    return { type: "Feature", geometry: feats[i].geometry, properties: { "קוד": x.code, "שם": itemName(x), "עבירות": label(s), "שנה": frameName(fr), "תיקים": n, ...(s.l !== "s" && { "תושבים": pop, "תיקים לכל 1,000 תושבים בשנה": r == null ? null : +r.toFixed(2) }) } };
+  }) };
+}

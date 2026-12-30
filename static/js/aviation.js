@@ -732,3 +732,13 @@ export function init(m, h = {}) {
   map.on("pitch", () => { if (on.size && tilted() !== wasUp) { fills(); SETS.filter((S) => S.d3).forEach(note3); } });
   map.on("moveend", () => { if (!on.size) return; SETS.filter((S) => S.d3).forEach(note3); gather(); near().catch((e) => console.warn("aviation 3D", e)); });
 }
+
+/** What a row draws now, for the download of what the map shows (viewexport.js): the source's own records, those the height slider hides left out. */
+export function forCut(id) {
+  const S = SETS.find((x) => x.id === id), files = S.files.filter(([f]) => want(f, S)).map(([f]) => f), names = files.flatMap(drawn), have = names.filter((n) => fcs.has(n));
+  return { missing: names.length - have.length, credit: S.credit || CREDIT, notes: S.plan ? [NOT_PERMIT, "הנוסח המחייב הוא התכנית עצמה."] : ["המידע " + NOT_NAV + "."],
+    features: have.flatMap((n) => fcs.get(n).features.filter((f) => under(f.properties)).map((f) => {
+      const { _lo, ...p } = f.properties;
+      return { type: "Feature", properties: { "שכבה": labelOf(main(n)), ...p }, geometry: f.geometry };
+    })) };
+}

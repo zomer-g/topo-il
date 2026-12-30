@@ -197,3 +197,9 @@ async function agroCard(card, p) {
     agromet.mount(hist, { "מזהה תחנה": d.daily.id, "שם תחנה": d.daily.name, "סוג תחנה": "יומי" });
   } catch { /* the live reading stays */ }
 }
+
+/** The official stations, for the download of what the map shows (viewexport.js); never the Netatmo ones, whose terms do not allow it. */
+export const forCut = () => (last ? { features: geojson(last).features.filter((f) => f.properties.ims > 0).map((f) => {
+  const p = f.properties;
+  return { type: "Feature", geometry: f.geometry, properties: { "תחנה": p.name, "מקור": p.ims === 1 ? "השירות המטאורולוגי" : "משרד החקלאות", "טמפרטורה (מעלות)": p.t, "לחות יחסית (%)": p.h, "גובה (מ')": p.alt, "זמן המדידה": new Date(p.ts * 1000).toISOString() } };
+}) } : null);

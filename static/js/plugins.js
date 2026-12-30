@@ -520,3 +520,20 @@ export function init(m) {
   });
   return ready;
 }
+
+/** The plugin behind a toggle and its data as drawn, for the download of what the map shows (viewexport.js). */
+export function forCut(id) {
+  const p = byId.get(id);
+  if (!p) return null;
+  const src = p.data.type === "geojson" && map.getSource(srcId(id)), d = src && src.serialize().data, F = (p.card && p.card.fields) || [];
+  const fields = (q) => {
+    const o = {};
+    for (const [k, v] of Object.entries(q || {})) {
+      if (k === "_n" || v == null || v === "") continue;
+      const f = F.find((x) => x.field === k);
+      o[f && !(f.label in o) ? f.label + (f.unit ? ` (${f.unit})` : "") : k] = f && f.values ? f.values[String(v)] ?? v : f && /^date/.test(f.format || "") && typeof v === "number" ? new Date(v).toISOString() : v;
+    }
+    return o;
+  };
+  return { p, features: d && typeof d === "object" ? d.features || [d] : null, fields };
+}

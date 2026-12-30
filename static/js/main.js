@@ -50,6 +50,7 @@ import * as oct7 from "./oct7.js";
 import * as p53 from "./pluga53.js";
 import * as idf from "./idf.js";
 import * as rulings from "./rulings.js";
+import * as walk from "./walk.js";
 
 // load performance notes: docs/perf-research.md
 maplibregl.setMaxParallelImageRequests(32);
@@ -107,6 +108,8 @@ const dem = new mlcontour.DemSource({
   sparse: true, worker: true, cacheSize: 160, timeoutMs: 20000,
 });
 dem.setupMaplibre(maplibregl);
+// contour intervals [line, bold line] in metres from each zoom on; the download of what the map shows draws the same ones
+const CONTOUR_STEPS = { 9: [100, 500], 11: [50, 250], 12: [20, 100], 13: [10, 50], 15: [5, 25] };
 
 // ---------- style: OpenFreeMap "liberty" + our terrain layers ----------
 // Label trimming (docs/perf-audit.md #4b): symbol placement is 12% to 16% of frame time.
@@ -197,7 +200,7 @@ async function buildStyle() {
     contours: {
       type: "vector", maxzoom: 15, minzoom: 9, bounds: b,
       tiles: [dem.contourProtocolUrl({
-        thresholds: { 9: [100, 500], 11: [50, 250], 12: [20, 100], 13: [10, 50], 15: [5, 25] },
+        thresholds: CONTOUR_STEPS,
         elevationKey: "ele", levelKey: "level", contourLayer: "contours", overzoom: 1,
       })],
     },
@@ -358,7 +361,7 @@ map.addControl(scale, "bottom-left");
 // A flight moves the camera with jumpTo, which fires "moveend" on every frame, so
 // the scale waits for the flight to stop.
 map.off("move", scale._onMove);
-map.on("moveend", () => { if (!flight.isPlaying() && !sim.isPlaying() && !air.holdsCamera() && !p53.holdsCamera()) scale._onMove(); });
+map.on("moveend", () => { if (!flight.isPlaying() && !sim.isPlaying() && !air.holdsCamera() && !p53.holdsCamera() && !walk.holdsCamera()) scale._onMove(); });
 // credits always start open; on narrow screens MapLibre folds them to an (i)
 // once the map is dragged, which the OSM attribution guidelines allow
 // phones in landscape are wider than MapLibre's 640 px fold limit, so phones ask for compact
@@ -412,8 +415,9 @@ function applyBase() {
     if (PHOTO(base) && (l.type === "fill" || l.id === "park_outline")) on = false;
     if (PHOTO(base) && PHOTO_HIDDEN.has(l.id)) on = false;
     if (!$("l-roads").checked && !AREA_TYPES.has(l.type)) on = false;
-    if (l.id === "building-3d") on = $("l-buildings").checked;
+    if (l.id === "building-3d") on = $("l-buildings").checked || walk.on();   // on the ground there are always buildings
     if (l.id === "building" && PHOTO(base)) on = false;
+    if (walk.on() && l.id.startsWith("boundary")) on = false;   // above the buildings, they make the engine paint the ground twice
     vis(l.id, on);
   }
   vis("sat", !EMBED && (base === "sat" || base === "m15"));
@@ -563,11 +567,11 @@ $("exag").oninput = () => {
   if (exagRaf) return;
   exagRaf = requestAnimationFrame(() => {
     exagRaf = 0;
-    if (is3d) map.setTerrain({ source: "terrain", exaggeration: exag() });
+    if (is3d && !walk.on()) map.setTerrain({ source: "terrain", exaggeration: exag() });   // true proportions on the ground
     camUpdate();
   });
 };
-$("exag").onchange = () => settleCenter();
+$("exag").onchange = () => { settleCenter(); if (walk.on()) toast("במבט מהקרקע הגבהים תמיד בפרופורציה האמיתית. ההגזמה תחול בחזרה למפה"); };
 
 // The zoom "jump": with centerClampedToGround MapLibre re-reads the ground
 // height under the centre on every frame, so as finer terrain tiles arrive
@@ -581,7 +585,7 @@ $("exag").onchange = () => settleCenter();
 map.on("movestart", (e) => { if (e.originalEvent) opening = false; });
 function settleCenter(ev) {
   // the flight sets the centre itself (see cameraOptions in flight.js)
-  if (!map.terrain || map.isMoving() || flight.holdsCamera() || sim.holdsCamera() || air.holdsCamera() || p53.holdsCamera() || mousemode.orbiting()) return;
+  if (!map.terrain || map.isMoving() || flight.holdsCamera() || sim.holdsCamera() || air.holdsCamera() || p53.holdsCamera() || walk.holdsCamera() || mousemode.orbiting()) return;
   const cur = map.transform;
   const e = map.terrain.getElevationForLngLatZoom(cur.center, cur.tileZoom);
   if (!Number.isFinite(e)) return;
@@ -748,6 +752,7 @@ for (const k of Object.keys(LAYER_MODS)) $(LAYER_MODS[k][1]).onchange = (e) => l
 let mode = "explore";
 export function setMode(m) {
   if (m === mode) return;
+  if ([m, mode].some((k) => k === "sim" || k === "flight")) walk.release();   // these set their own camera limits
   modules[mode] && modules[mode].deactivate && modules[mode].deactivate();
   if (mode === "explore" && ptMarker) ptMarker.remove();
   mode = m;
@@ -763,11 +768,11 @@ export function setMode(m) {
 // ---------- panes: one panel slot (docs/ux-research.md §4.3) ----------
 // The side panel (the bottom sheet on phones) shows one pane at a time: "mode" (the active
 // mode's section, explore included), "tools" (the list of all tools), "layers" (base map
-// and data layers), "files" (route files, tracks.js) or "export" (3D model, export3d.js).
+// and data layers), "files" (route files, tracks.js), "export" (3D model, export3d.js) or "cut" (what the map shows, viewexport.js).
 // A mode keeps running on the map while another pane is shown; the nav bar and the tool
 // chip bring its panel back. Graphs and players stay in the dock at the bottom.
-const PANE_POPS = { layers: ["basemap", "layers"], files: ["trk-pop"], export: ["exp-pop"], tools: [], mode: [] };
-const POP_CLOSE = { "trk-pop": "trk-close", "exp-pop": "exp-close" };
+const PANE_POPS = { layers: ["basemap", "layers"], files: ["trk-pop"], export: ["exp-pop"], cut: ["cut-pop"], tools: [], mode: [] };
+const POP_CLOSE = { "trk-pop": "trk-close", "exp-pop": "exp-close", "cut-pop": "cut-close" };
 let pane = "mode";
 let lastShown = "";   // the pane and mode last shown, so a new one starts at its top
 let thSrc = null, thQueued = false;   // the tool's hint strip (thSync, below)
@@ -839,6 +844,7 @@ function toLayer(id) {
   if (under > 0) sheet.scrollTop -= under;
 }
 // shortcuts in the tools list that are not modes
+let cutter = null;
 const ACTS = {
   section() {
     setMode("explore");
@@ -855,6 +861,11 @@ const ACTS = {
     showPane("mode");
   },
   export() { showPane("export"); },
+  // the layers on the map, cut to the rectangle in sight; its code is read on the first opening
+  cut() {
+    cutter = cutter || import("./viewexport.js").then((m) => { m.init(map, { free: cutArea, is3d: () => is3d, flat: () => { set3d(false, false); map.easeTo({ pitch: 0, bearing: 0, duration: 700 }); }, contours: CONTOUR_STEPS, maxzoom: meta.maxzoom }); return m; });
+    cutter.then((m) => { m.open(); showPane("cut"); }).catch(() => { cutter = null; notify("הכלי לא נטען. נסו שוב.", { error: true }); });
+  },
   // the two data layers: turn on, and show their settings in the layers pane
   re() { layerMod("realestate", true); showPane("layers"); layerpanel.openGroupOf("ly-re"); toLayer("ly-re"); },
   bld() { layerMod("buildings", true); showPane("layers"); layerpanel.openGroupOf("ly-bld"); toLayer("ly-bld"); },
@@ -863,6 +874,7 @@ const ACTS = {
     bldmodels.fromTools().catch(() => notify("המודלים לא נטענו. נסו שוב.", { error: true })).then(() => toLayer("ly-bm"));
   },
   cam() { $("btn-cam").click(); showPane("mode"); },
+  walk() { sheetClose(); walk.open(); },
   // a GIS layer from a file on this device (filelayers.js): the layers pane at "השכבות שלי", and the file picker
   filelayer() { showPane("layers"); const g = $("lg-mine"); if (g) { g.open = true; $("fl-foot")?.scrollIntoView({ block: "center" }); } filelayers.pick(); },
 };
@@ -887,7 +899,7 @@ function navSync() {
   // never explore, so the bar says that a tool is on (docs/mobile-ux-plan.md A9)
   const toolLit = tool && phone.matches;
   const on = !open ? { explore: !tool, tools: toolLit } : { explore: pane === "mode" && !tool, layers: pane === "layers", files: pane === "files",
-    tools: pane === "tools" || pane === "export" || (toolLit && pane === "mode") };
+    tools: pane === "tools" || pane === "export" || pane === "cut" || (toolLit && pane === "mode") };
   document.querySelectorAll("#modes [data-nav]").forEach((b) => {
     b.classList.toggle("on", !!on[b.dataset.nav]);
     b.setAttribute("aria-pressed", String(!!on[b.dataset.nav]));
@@ -951,8 +963,10 @@ function panesInit() {
   navSync();
 }
 map.on("click", (e) => {
+  if (walk.onMapClick(e)) return;   // picking where to stand, or a click on the sky from the ground
   if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
   if (section.onMapClick(e)) return;
+  if (pane === "cut") return;   // the frame is moved by drags, and a drag that ends short is a click: it must not open a card over the tool
   if (mode === "explore") {
     // one card: the point, then a station, OVER features, a price area, the parcel
     // an aircraft under the click: its card alone, not the ground under it
@@ -1222,6 +1236,13 @@ function freeArea() {
   if (a.b - a.t < 80) a.b = a.t + 80;   // never aim at a sliver
   return a;
 }
+// the same for the download of what the map shows, on computers too: there the panel and the rail are at the side
+function cutArea() {
+  if (phone.matches) return freeArea();
+  const c = map.getContainer(), side = [modesEl, ...(document.body.classList.contains("sheet-closed") ? [] : [sheet])];
+  const wide = [...document.querySelectorAll(".dock")].filter((d) => d.offsetHeight && d.getBoundingClientRect().width > c.clientWidth / 2);
+  return { l: 0, t: 0, r: Math.min(c.clientWidth, ...side.map((e) => e.getBoundingClientRect().left)), b: Math.min(c.clientHeight, ...wide.map((d) => d.getBoundingClientRect().top)) };
+}
 // the offset for flyTo that puts its target in the middle of that area (computers: none)
 function freeOffset() {
   if (!phone.matches) return [0, 0];
@@ -1238,7 +1259,7 @@ function freePadding(px) {
 // (easeTo with an offset, not panBy: in a tilted view a pixel pan overshoots)
 function keepVisible(ll) {
   // an SDK host without our card (card: false) handles clicks itself: the map must stay put
-  if (!phone.matches || document.documentElement.classList.contains("sdk-nocard")) return;
+  if (!phone.matches || walk.on() || document.documentElement.classList.contains("sdk-nocard")) return;
   const a = freeArea(), p = map.project(ll), m = 24;
   if (p.x >= a.l + m && p.x <= a.r - m && p.y >= a.t + m && p.y <= a.b - m) return;
   map.easeTo({ center: ll, offset: freeOffset(), duration: 350 });
@@ -1323,10 +1344,10 @@ function camUpdate() {
   $("cam-needle").style.transform = `rotate(${b}deg)`;
   $("cam-bearing").textContent = Math.round(b) + "° " + aspectName(b);
   const p = map.getPitch();
-  $("cam-pitch").textContent = p < 1 ? "מבט אנכי" : Math.round(90 - p) + "° מתחת לאופק";
+  $("cam-pitch").textContent = p < 1 ? "מבט אנכי" : Math.abs(90 - p) < 0.6 ? "אל האופק" : p > 90 ? Math.round(p - 90) + "° מעל לאופק" : Math.round(90 - p) + "° מתחת לאופק";
   // the 3D scene stretches heights by the exaggeration; divide it out so the
   // numbers are real metres, like every other height in the app
-  const k = map.terrain ? exag() : 1;
+  const k = map.terrain ? map.terrain.exaggeration : 1;   // 1 on the ground, whatever the slider says (walk.js)
   const ground = map.terrain ? map.terrain.getElevationForLngLatZoom(camLL, tr.tileZoom) : 0;
   $("cam-alt").textContent = fmt.m(alt / k);
   $("cam-agl").textContent = map.terrain ? fmt.m((alt - ground) / k) : "-";
@@ -1469,6 +1490,7 @@ state.register("sec", section, { mode: false });
 if (EMBED) { $("ly-bm").closest("label").remove(); document.querySelector('.tl-item[data-act="bm"]').remove(); }
 else { bldmodels.init(map); modelreq.init(map, { raise(ll) { if (phone.matches) { sheetSet("half"); keepVisible(ll); } } }); state.register("bm", bldmodels, { mode: false }); $("ly-bm").onchange = (e) => bldmodels.show(e.target.checked); }
 $("btn-share").onclick = state.share;
+if (EMBED) { $("ly-cut").remove(); document.querySelector('.tl-item[data-act="cut"]').remove(); } else $("ly-cut").onclick = ACTS.cut;
 if (!EMBED) embedcode.init();
 exp3d.init(map, { maxzoom: meta.maxzoom });
 section.init(map, { sheetMin, maxzoom: meta.maxzoom });
@@ -1500,6 +1522,16 @@ if (!EMBED) state.register("cr", crime.layer, { mode: false });
 state.register("pl", plugins.pl, { mode: false });
 state.register("ext", plugins.extState, { mode: false });
 state.register("tl", timelapse, { mode: false });
+// moving by keyboard and buttons, and the view from the ground: not in an embed, whose map keeps MapLibre's own keys
+if (EMBED) { $("btn-walk").remove(); $("pt-walk").remove(); document.querySelector('.tl-item[data-act="walk"]').remove(); }
+else {
+  walk.init(map, {
+    busy: () => flight.holdsCamera() || sim.holdsCamera() || air.holdsCamera() || p53.holdsCamera(),
+    terrain: () => map.setTerrain(is3d ? { source: "terrain", exaggeration: exag() } : null),
+    applyBase, point: () => ptLL, fold: () => (exploreHas() ? sheetMin(true) : sheetClose()),
+  });
+  state.register("walk", walk, { mode: false });
+}
 panesInit();
 // docks that modules built after the panel observer started (the section) are watched too
 document.querySelectorAll(".dock").forEach((d) => spaceObs.observe(d));

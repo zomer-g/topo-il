@@ -249,3 +249,20 @@ export function setState(o) {
   if (o.s != null) linkSel = String(o.s);
   load();
 }
+
+/** For the download of what the map shows (viewexport.js): the level, kind and years chosen, and its areas in a box from the
+ *  same tiles, those the map has read already from memory. `tiles` is viewcut.js's tilesOf. */
+export const forCut = () => {
+  const L = LEVELS[level], lv = level, k = kind, yr = years, url = (x, y) => `${API}/${lv}/${L.z}/${x}/${y}.geojson?kind=${k}&years=${yr}`;
+  return { level, z: L.z, min: L.min, name: L.name, kind: { apt: "דירות", house: "בתים צמודי קרקע", res: "כל הדיור" }[k] || k, years,
+    async tile(x, y, signal) {
+      const u = url(x, y);
+      if (!cache.has(u)) {
+        const r = await fetch(u, { signal });
+        if (!r.ok) throw new Error("price map " + r.status);
+        cache.set(u, (await r.json()).features);
+      }
+      return cache.get(u);
+    },
+    fields: (p) => ({ "אזור": p.name, "עסקאות": p.n, "מחיר חציוני למ\"ר (₪)": p.med ?? null, "עסקאות בתקופה הקודמת": p.n0 ?? null, "שינוי במחיר (%)": p.chg ?? null, id: p.id }) };
+};

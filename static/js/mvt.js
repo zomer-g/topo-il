@@ -95,7 +95,7 @@ export function decodePoints(arrayBuffer, layers, z, x, y) {
 // Line features of chosen layers, for snapping to roads and streams (snapline.js).
 // Coordinates are global tile units at zoom z: (x + px / extent) * 4096, the same
 // grid for every tile of that zoom, so a vertex shared by two tiles gets one value.
-// Returns [{ layer, props, lines: [[[gx, gy], ...], ...] }].
+// Returns [{ layer, id, props, lines: [[[gx, gy], ...], ...] }], id only when the tile gives one.
 export function decodeLines(arrayBuffer, layers, z, x, y) {
   const buf = new Uint8Array(arrayBuffer), r = reader(buf), out = [], want = new Set(layers);
   while (r.pos < buf.length) {
@@ -116,7 +116,7 @@ export function decodePolygons(arrayBuffer, layers, z, x, y) {
     else r.skip(tag & 7);
   }
   const area = (g) => { let a = 0; for (let i = 0, j = g.length - 1; i < g.length; j = i++) a += (g[j][0] - g[0][0]) * (g[i][1] - g[0][1]) - (g[i][0] - g[0][0]) * (g[j][1] - g[0][1]); return a; };
-  return out.map(({ layer, props, lines }) => {
+  return out.map(({ layer, id, props, lines }) => {
     // the first ring is an outer one; rings turning the same way start a new polygon, others are holes
     const polys = [];
     let sign = 0;
@@ -127,7 +127,7 @@ export function decodePolygons(arrayBuffer, layers, z, x, y) {
       g.push(g[0]);
       if (a === sign) polys.push([g]); else polys[polys.length - 1].push(g);
     }
-    return { layer, props, polys };
+    return { layer, id, props, polys };
   });
 }
 
@@ -149,10 +149,11 @@ function lineLayer(buf, want, x, y, out, geomType = 2) {
   const zz = (v) => (v % 2 ? -(v + 1) / 2 : v / 2);
   for (const fb of feats) {
     const q = reader(fb);
-    let type = 0, tags = null, geom = null;
+    let type = 0, tags = null, geom = null, id;
     while (q.pos < fb.length) {
       const tag = q.varint(), f = tag >> 3, wt = tag & 7;
       if (f === 3) type = q.varint();
+      else if (f === 1) id = q.varint();
       else if (f === 2 || f === 4) {
         const b = q.bytes(), p = reader(b), arr = [];
         while (p.pos < b.length) arr.push(p.varint());
@@ -175,6 +176,6 @@ function lineLayer(buf, want, x, y, out, geomType = 2) {
     const props = {};
     if (tags) for (let i = 0; i + 1 < tags.length; i += 2) props[keys[tags[i]]] = vals[tags[i + 1]];
     const ls = lines.filter((l) => l.length > 1);
-    if (ls.length) out.push({ layer: name, props, lines: ls });
+    if (ls.length) out.push({ layer: name, id, props, lines: ls });
   }
 }

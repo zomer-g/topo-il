@@ -195,3 +195,10 @@ export function init(m) {
   map.on("styledata", () => { if (on && data && !map.getSource(SRC)) draw(); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && on && Date.now() - loadedAt > EVERY) load(); });
 }
+
+/** The stations as drawn, for the download of what the map shows (viewexport.js). */
+export const forCut = () => (data ? { credit: CREDIT, features: data.features.map((f) => {
+  const p = f.properties, o = { "תחנה": p.name, "עיר": p.city, "מפעיל": p.owner, "זמן המדידה": p.t ? new Date(p.t).toISOString() : "", "מדד איכות אוויר": p.i, "דרגת המדד": p.lvl, "המזהם הקובע": p.key };
+  for (const [k, l] of POLL.concat(MET)) if (p[k] != null) o[l + (p[k + "u"] ? ` (${p[k + "u"]})` : "")] = p[k];
+  return { type: "Feature", geometry: f.geometry, properties: o };
+}) } : null);

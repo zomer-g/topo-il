@@ -1,0 +1,102 @@
+// node tests/walk.mjs : the sums of moving by keyboard and of the view from a height (static/js/walkmath.js)
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+const src = readFileSync(new URL("../static/js/walkmath.js", import.meta.url), "utf8");
+const w = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+const near = (a, b, d = 1e-6, m = "") => assert.ok(Math.abs(a - b) <= d, `${m} ${a} is not ${b}`);
+const at = (p, q, d = 1e-6) => { near(p[0], q[0], d, "x"); near(p[1], q[1], d, "y"); };
+
+// metres and degrees, there and back
+const f = w.frame(35.2137, 31.7683);
+at(f.ll(f.xy([35.22, 31.77])), [35.22, 31.77], 1e-12);
+near(f.xy([35.2137, 31.7783])[1], 1111.95, 0.01);
+
+// moving follows the gaze: north, east, and sideways to its right
+at(w.stride(1, 0, 0, 10), [0, 10]);
+at(w.stride(1, 0, 90, 10), [10, 0]);
+at(w.stride(0, 1, 0, 10), [10, 0]);
+at(w.stride(0, 1, 90, 10), [0, -10]);
+at(w.stride(-1, 0, 180, 10), [0, 10]);
+near(Math.hypot(...w.stride(1, 1, 37, 10)), 10, 1e-9, "a diagonal");
+near(Math.hypot(...w.stride(0.5, 0, 37, 10)), 5, 1e-9);
+
+// bearings
+assert.equal(w.wrap(190), -170); assert.equal(w.wrap(-540), 180); assert.equal(w.turnTo(170, -170), 20); assert.equal(w.turnTo(-170, 170), -20);
+
+// speed: the same after a second whatever the frame rate, and it stops altogether
+const run = (hz) => { let v = 0; for (let i = 0; i < hz; i++) v = w.ease(v, 4, 1 / hz); return v; };
+near(run(60), run(20), 1e-2); assert.equal(run(60), 4);
+let v = 4; for (let i = 0; i < 90; i++) v = w.ease(v, 0, 1 / 60); assert.equal(v, 0);
+
+// floors: 3 m each, the eye 1.7 m over the floor
+near(w.floorEye(0), 1.7); near(w.floorEye(4), 13.7);
+for (const n of [0, 1, 2, 7, 30]) assert.equal(w.floorOf(w.floorEye(n)), n);
+assert.equal(w.floorOf(0.5), 0);
+
+// on the street, and in the air with no building
+near(w.eyeAt({ k: "m", v: 1.7 }, 780, null).alt, 781.7);
+assert.equal(w.eyeAt({ k: "m", v: 1.7 }, 780, null).on, "ground");
+assert.equal(w.eyeAt({ k: "f", v: 3 }, 780, null).on, "air");
+near(w.eyeAt({ k: "f", v: 3 }, 780, null).alt, 790.7);
+
+// a building of 12 m: four floors, then the roof
+const b = { base: 100, top: 112 };
+near(w.eyeAt({ k: "f", v: 0 }, 100, b).alt, 101.7);
+near(w.eyeAt({ k: "f", v: 3 }, 100, b).alt, 110.7); assert.equal(w.eyeAt({ k: "f", v: 3 }, 100, b).on, "floor");
+near(w.eyeAt({ k: "f", v: 4 }, 100, b).alt, 113.7); assert.equal(w.eyeAt({ k: "f", v: 4 }, 100, b).on, "roof");
+near(w.eyeAt({ k: "f", v: 40 }, 100, b).alt, 113.7);
+assert.equal(w.floorCount(b), 4);
+// on a slope the ground floor's eye never goes under the ground where one stands
+near(w.eyeAt({ k: "f", v: 0 }, 103, b).alt, 104.7);
+near(w.eyeAt({ k: "f", v: 1 }, 103, b).alt, 104.7);
+// metres stay metres, inside or not
+near(w.eyeAt({ k: "m", v: 25 }, 100, b).alt, 125); assert.equal(w.eyeAt({ k: "m", v: 5 }, 100, b).on, "floor");
+
+// a building whose ground floor is above the ground where one stands: still inside it
+assert.equal(w.eyeAt({ k: "m", v: 1.7 }, 97, b).on, "floor"); assert.equal(w.eyeAt({ k: "m", v: 30 }, 97, b).on, "air");
+
+// a drawing's own levels: basement and balcony are not floors, split parts of one floor are one
+const lv = w.levels([{ k: "basement", b: -3, t: 0 }, { k: "upper", b: 4.2, t: 7.5 }, { k: "ground", b: 0, t: 4.2 }, { k: "upper", b: 4.6, t: 7.6 },
+  { k: "balcony", b: 4.2, t: 5.2 }, { k: "upper", b: 7.5, t: 10.8 }, { k: "roof_room", b: 10.8, t: 13 }]);
+assert.deepEqual(lv.map((l) => l.b), [0, 4.2, 7.5, 10.8]);
+const m = { base: 750, top: 763, levels: lv.map((l) => ({ b: l.b + 750, t: l.t + 750 })) };
+near(w.eyeAt({ k: "f", v: 1 }, 750, m).alt, 755.9); assert.ok(w.eyeAt({ k: "f", v: 1 }, 750, m).known);
+near(w.eyeAt({ k: "f", v: 3 }, 750, m).alt, 762.5);
+assert.equal(w.eyeAt({ k: "f", v: 4 }, 750, m).on, "roof"); near(w.eyeAt({ k: "f", v: 4 }, 750, m).alt, 764.7);
+assert.equal(w.floorCount(m), 4);
+// under a lower wing the roof comes sooner, and a room on the roof elsewhere is not a floor here
+assert.equal(w.floorCount({ ...m, top: 760.8 }), 3); assert.equal(w.floorCount({ base: 0, top: 1.5 }), 1);
+
+// walls
+const box = (x0, y0, x1, y1) => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]];
+const A = box(0, 0, 20, 10);
+assert.ok(w.inside(A, 5, 5)); assert.ok(!w.inside(A, 5, 11));
+// from a floor the view starts outside the wall one looks at
+at(w.facade([A], 5, 5, 0), [5, 10.6]); at(w.facade([A], 5, 5, 90), [20.6, 5]);
+// two parts of one building that touch: past both; a courtyard: into it
+at(w.facade([A, box(20, 0, 30, 10)], 5, 5, 90), [30.6, 5]);
+at(w.facade([[...A, box(8, 3, 14, 7)[0]]], 5, 5, 90), [8.6, 5]);
+// arriving with one's face to a wall: turn to the open side; with room ahead: as asked
+near(Math.abs(w.turnTo(w.openWay([A], -2, 5, 90), 90)), 70, 10.1); assert.equal(w.openWay([A], -40, 5, 90), 90); assert.equal(w.openWay([A], -2, 5, 0), 0);
+// walking: free, stopped straight ahead, along the wall at an angle, never through it
+at(w.walk([A], -10, 5, 3, 0), [-7, 5]);
+at(w.walk([A], -0.8, 5, 1, 0), [-0.8, 5]);
+at(w.walk([A], -0.8, 5, 1, 1), [-0.8, 6]);
+let p = [-3, 2]; for (let i = 0; i < 400; i++) { p = w.walk([A], ...p, 0.3, 0.05); assert.ok(!w.inside(A, ...p)); }
+assert.ok(p[0] > 20, "round the corner and on");
+// fast: a step longer than the building does not jump over it
+assert.ok(w.walk([A], -5, 5, 60, 0)[0] < 0);
+// a corner between two buildings holds
+p = [-5, -5]; for (let i = 0; i < 200; i++) p = w.walk([box(0, -20, 10, 20), box(-20, 0, 0, 10)], ...p, 0.2, 0.2);
+assert.ok(p[0] < 0 && p[1] < 0);
+// inside already: out it goes
+at(w.walk([A], 1, 5, -3, 0), [-2, 5]);
+// an upper floor holds one in, and lets one go along the wall
+at(w.stay([A], 5, 5, 1, 0), [6, 5]); at(w.stay([A], 5, 9.2, 0, 1), [5, 9.2]); at(w.stay([A], 5, 9.2, 1, 1), [6, 9.2]);
+
+// the middle of the screen from the eye: level it is as high as the eye, looking up it is above
+const mid = w.middle(90, 90, 350); near(mid.x, 350); near(mid.up, 0, 1e-9);
+assert.ok(w.middle(0, 100, 350).up > 0); assert.ok(w.middle(0, 60, 350).up < 0);
+assert.equal(w.level(90), 89.9); assert.equal(w.level(95), 95);
+near(w.fovFor(1400, 900), 55, 1e-9); assert.ok(w.fovFor(390, 800) > 70);
+console.log("walk: all good");

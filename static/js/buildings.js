@@ -247,7 +247,7 @@ async function osmTile(x, y) {
         for (const rings of f.polys) {
           const poly = rings.map((g) => g.map(([gx, gy]) => [(gx / n) * 360 - 180, tile2lat(gy / 4096, 14)]));
           const { c, area } = ringStats(poly[0]);
-          if (area > 0) out.push({ poly, c, area, osmH: +f.props.render_height || 0 });
+          if (area > 0) out.push({ poly, c, area, osmH: +f.props.render_height || 0, low: +f.props.render_min_height || 0 });
         }
       }
       return out;
@@ -438,6 +438,19 @@ export async function obstacles(pts, m, { cached = false } = {}) {
   return { ...withModels(out, tiles), noModels: v ? v.short : true };
 }
 
+/** The buildings as the map draws them (the base map's own heights, no floors and no OVER) around the points, for walking among
+ *  them (walk.js): { list: [{ poly, c, h, low, cut? }], models: volumes as in obstacles }. With models: false the layer is off. */
+export async function drawnAround(pts, m, models) {
+  const tiles = tilesNear(pts, m), up = [...new Set(tiles.map((k) => k.split("/").map((v) => v >> 1).join("/")))];
+  const got = await Promise.all(up.map((k) => osmTile(...k.split("/").map(Number))));
+  const v = models ? await volumes(pts, m).catch(() => null) : null;
+  const all = got.flat().filter((b) => b.osmH > b.low).map((b) => ({ poly: b.poly, c: b.c, h: b.osmH, low: b.low }));
+  if (!v) return { list: all, models: [] };
+  setVols(v.list);
+  const out = withModels({ list: all, unknown: [] }, tiles).list;
+  return { list: out.filter((b) => b.poly), models: out.filter((b) => b.parts) };
+}
+
 // ---------- build the layer ----------
 const refresh = latestOnly(async () => {
   refresh.busy = true;
@@ -602,4 +615,29 @@ export function getState() { const p = card.selected(); return p ? { p } : null;
 export function setState(o) {
   refresh();
   if (o && o.p) card.openParcel(String(o.p));
+}
+
+/** For the download of what the map shows (viewexport.js): the height of each footprint ([rings], whole) by the layer's own
+ *  rule. `tiles` are the z15 tiles ([x, y]) they lie in. A height nobody knows is null. */
+export async function heightsOf(polys, tiles, { signal, progress }) {
+  await loadFloors();
+  const parcels = [];
+  for (let i = 0; i < tiles.length; i += 4) {
+    signal.throwIfAborted();
+    for (const t of await Promise.all(tiles.slice(i, i + 4).map(([x, y]) => floorsTile(x, y)))) {
+      if (t.failed) throw new Error("floors 503");
+      parcels.push(...t.list);
+    }
+    progress(Math.min(1, (i + 4) / tiles.length));
+  }
+  const pts = [], idx = [], st = polys.map(({ poly }) => ringStats(poly[0]));
+  polys.forEach(({ poly }, i) => { for (const q of groundPts(st[i].c, poly[0])) { pts.push(q); idx.push(i); } });
+  const ele = pts.length ? await call("elevations", { points: pts }) : [], g = new Array(polys.length).fill(Infinity);
+  ele.forEach((v, j) => { if (Number.isFinite(v)) g[idx[j]] = Math.min(g[idx[j]], v); });
+  const r1 = (v) => Math.round(v * 10) / 10;
+  return polys.map(({ osmH }, i) => {
+    const { p, fl, useF, h } = heightOf(st[i].c, st[i].area, osmH, parcels), known = useF ? fl > 0 : osmH > 0 && osmH !== OSM_DEFAULT, land = Number.isFinite(g[i]);
+    return { "גובה הבניין (מ')": known ? r1(h) : null, "גובה הקרקע מעל פני הים (מ')": land ? r1(g[i]) : null, "גובה הגג מעל פני הים (מ')": known && land ? r1(g[i] + h) : null,
+      "קומות": useF && known ? fl : null, "מקור הגובה": !known ? "לא ידוע" : useF ? "קומות בחלקה" : "OpenStreetMap", "גוש": p ? p.gush : null, "חלקה": p ? p.parcel : null };
+  });
 }

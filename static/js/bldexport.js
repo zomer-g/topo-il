@@ -73,11 +73,11 @@ export function geojson(md, source) {
 }
 /** Many models (all, or one city's) in one file: each floor also says which building it is of, and the building's source and remarks. */
 export function geojsonAll(models, source) {
+  return JSON.stringify({ type: "FeatureCollection", name: "מודלים של בניינים, מפה לעם (omap.org.il)", note: NOTE, features: featuresOf(models, source) });
+}
+export function featuresOf(models, source) {
   const plain = (s) => s && s.replace(/<[^>]*>/g, "");
-  return JSON.stringify({
-    type: "FeatureCollection", name: "מודלים של בניינים, מפה לעם (omap.org.il)", note: NOTE,
-    features: models.flatMap((md) => floors(md, { id: md.id, city: md.city || "ירושלים", year: md.year, source: source(md), placed: md.place, zero_estimated: !!md.zest, remark: plain(md.more) })),
-  });
+  return models.flatMap((md) => floors(md, { id: md.id, city: md.city || "ירושלים", year: md.year, source: source(md), placed: md.place, zero_estimated: !!md.zest, remark: plain(md.more) }));
 }
 const floors = (md, more) => md.f.map((f) => ({
   type: "Feature", properties: { ...more, building: md.name, kind: f.k, "סוג": KIND[f.k] || f.k, base_m: r2(f.b), top_m: r2(f.t), base_asl_m: r2(md.zero + f.b), top_asl_m: r2(md.zero + f.t), area_m2: f.a },

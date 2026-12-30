@@ -286,3 +286,7 @@ export function init(m) {
     setState({ a: a.includes("") ? "" : a.join(".") });
   }
 }
+
+/** The frames that pass the filters, for the download of what the map shows (viewexport.js). */
+export const forCut = () => (data ? { credit: CREDIT, features: filtered().map((r) => ({ type: "Feature", geometry: { type: "Point", coordinates: [r.lng, r.lat] },
+  properties: { "שם": r.name, "אוכלוסייה": AUD_NAME[r.a] || "", "סוג מסגרת": r.t, "בעלות": r.o, "גוף מפעיל": r.org, "מקומות": r.cap, "כתובת": r.addr || "", "יישוב": r.city || "", "טלפון": r.tel || "", "מיקום משוער": !!r.ap, id: r.id } })) } : null);

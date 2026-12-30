@@ -85,6 +85,19 @@ function groundOver(md) {
   md.hv = groundV; md.hk = groundK; md.hf = md.f; md.ha = md.at;
   return (md.high0 = high);
 }
+// from the ground (walk.js) the middle of the map is far ahead of the viewer: what is near is near the eye
+let eyeLL = null;
+export const eyeAt = (ll) => { eyeLL = ll; };
+/** How far a model stands above its own levels now (the exaggeration, a raised one), and its floors: { up, floors: [{ k, b, t }] },
+ *  levels in metres above sea level before that. null: not read yet, or no ground there yet. */
+export function standing(id) {
+  const md = (models || []).find((m) => m.id === id);
+  if (!md || !md.f || !map.terrain) return null;
+  let zero = md.zero * exag();
+  if (md.cut != null) zero = Math.max(zero, groundOver(md) - md.cut);
+  return Number.isFinite(zero) ? { up: zero - md.zero, name: md.name, floors: md.f.map((f) => ({ k: f.k, b: md.zero + f.b, t: md.zero + f.t })) } : null;
+}
+export const shownNow = () => on;
 const toLL = (md, [x, y]) => [md.at[0] + x / (111320 * Math.cos((md.at[1] * Math.PI) / 180)), md.at[1] + y / M_LAT];
 
 let loading = null;
@@ -97,7 +110,7 @@ async function read() {
   models = all.map(entry);
   if (draft) {
     const r = await fetch(`/api/admin/models/${encodeURIComponent(draft)}/work`).then((q) => (q.ok ? q.json() : null)).catch(() => null);
-    if (r && r.model) { models = models.filter((m) => m.id !== r.model.id); models.push(r.model); ready(r.model); }
+    if (r && r.model) { models = models.filter((m) => m.id !== r.model.id); models.push(r.model); ready(r.model); r.model.draft = true; }
   }
 }
 // ---------- the geometry, a few models at a time ----------
@@ -128,7 +141,7 @@ async function ask(part) {
 /** The models this view needs, the nearest to its middle first. */
 function forView() {
   if (map.getZoom() < LOAD_Z) return [];
-  const b = map.getBounds(), c = map.getCenter(), k = Math.cos((c.lat * Math.PI) / 180), far = (m) => Math.hypot((m.mid[0] - c.lng) * k, m.mid[1] - c.lat);
+  const b = map.getBounds(), c = eyeLL || map.getCenter(), k = Math.cos((c.lat * Math.PI) / 180), far = (m) => Math.hypot((m.mid[0] - c.lng) * k, m.mid[1] - c.lat);
   // a tilted map sees far: past about a screen's length from the middle the buildings are small, and stay a dot
   const { clientWidth: W, clientHeight: H } = map.getCanvas(), reach = Math.hypot(W, H) * 78271.5 * k / 2 ** map.getZoom() / M_LAT;
   return models.filter((m) => far(m) < reach && m.mid[0] > b.getWest() - .003 && m.mid[0] < b.getEast() + .003 && m.mid[1] > b.getSouth() - .003 && m.mid[1] < b.getNorth() + .003)
@@ -726,3 +739,21 @@ async function save(md, x) {
 export const getState = () => (on ? { on: 1, r: how === "x" ? "x" : null, d: draft && "r" + draft, p: photo ? null : 0 } : null);
 export async function setState(o) { how = o.r === "x" ? "x" : "m"; draft = /^r[0-9a-f]{16}$/.test(o.d) ? o.d.slice(1) : null; setPhoto(o.p !== 0); await show(true); }
 export { ears, joined };   // for airspace3d.js
+
+// ---------- the models of a rectangle, for the download of what the map shows (viewexport.js) ----------
+const reaches = (m, [w, s, e, n]) => { const dy = (m.r || 100) / M_LAT, dx = dy / Math.cos((m.mid[1] * Math.PI) / 180); return m.mid[0] > w - dx && m.mid[0] < e + dx && m.mid[1] > s - dy && m.mid[1] < n + dy; };
+/** How many models may touch the box; null while the list is not here. */
+export const countIn = (box) => (models ? models.filter((m) => !m.draft && reaches(m, box)).length : null);
+/** These models, whole, with their floors; what is missing is read four requests at a time. */
+export async function inBox(box, { signal, progress }) {
+  await load();
+  const all = models.filter((m) => !m.draft && reaches(m, box));
+  for (let i = 0; i < all.length; i += 4 * BATCH) {
+    signal.throwIfAborted();
+    await want(all.slice(i, i + 4 * BATCH));
+    progress(Math.min(1, i / all.length + 0.2));
+  }
+  if (on) drawn();
+  // the reach is a circle: only a model with a floor's corner, or the box's middle, inside
+  return all.filter((m) => m.f && m.f.some((f) => { const c = f.r[0].map((p) => toLL(m, p)), x = c.map((p) => p[0]), y = c.map((p) => p[1]); return Math.min(...x) <= box[2] && Math.max(...x) >= box[0] && Math.min(...y) <= box[3] && Math.max(...y) >= box[1]; }));
+}

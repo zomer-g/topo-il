@@ -1,0 +1,79 @@
+/* The navigation pad, the view from the ground and the list of keys (static/js/walk.js) */
+#walk{position:absolute;z-index:6;left:var(--lbar-w,80px);bottom:44px;width:372px;max-width:calc(100% - 20px);background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:6px 12px 10px}
+#walk[hidden]{display:none}
+#walk .ph>b{flex:1}
+#walk .fine{margin:6px 0 0}
+#walk [hidden]{display:none}
+.wk-grid{display:flex;gap:8px;align-items:stretch;margin-top:4px}
+.wk-pad{display:grid;grid-template-columns:repeat(3,44px);grid-auto-rows:40px;gap:4px;flex:none}
+.wk-lift{display:grid;grid-template-rows:1fr 1fr;gap:4px;width:44px;flex:none}
+.wk-pad button,.wk-lift button,.wk-num button{border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:0;display:grid;place-items:center;color:var(--fg);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.wk-pad svg,.wk-lift svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.wk-pad button:active,.wk-lift button:active,.wk-num button:active{background:var(--accent);color:#fff}
+@media (hover:hover){.wk-pad button:hover:not(:active),.wk-lift button:hover:not(:active),.wk-num button:hover:not(:active){background:var(--accent-2);border-color:var(--accent)}}
+.wk-pad button,.wk-lift button{position:relative}
+#walk kbd{font-family:inherit;font-size:11px;font-weight:600;line-height:1.25;border:1px solid #94A3B8;border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--bg);color:var(--fg)}
+.wk-pad kbd,.wk-lift kbd{position:absolute;bottom:2px;right:2px;padding:0 3px;min-width:0}
+.wk-pad svg,.wk-lift svg{transform:translate(-7px,-5px) scale(.9)}
+.wk-main .wk-row .btn{padding:3px 2px;white-space:nowrap;gap:0}
+.wk-main kbd{margin-inline-start:4px;pointer-events:none}
+.wk-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.wk-main .btn{flex:1;padding:3px 6px;font-size:13px;min-height:36px}
+.wk-row{display:flex;align-items:center;gap:6px}
+.wk-main .wk-row{flex:1}
+.wk-speed,.wk-h{margin-top:8px;font-size:13px;flex-wrap:wrap}
+.wk-speed .seg{flex:1;margin:0}
+#walk .seg{margin:0}
+#walk .seg button{padding:5px 8px;min-height:30px}
+#walk .seg button.on{background:var(--accent);color:#fff}
+.wk-num{display:flex;gap:3px;direction:ltr}
+.wk-num button{width:34px;height:34px;font-size:18px;line-height:1}
+.wk-num input{width:62px;text-align:center;font:inherit;font-size:14px;border:1px solid #CBD5E1;border-radius:8px;padding:4px;appearance:textfield;-moz-appearance:textfield}
+.wk-num input::-webkit-inner-spin-button,.wk-num input::-webkit-outer-spin-button{appearance:none;margin:0}
+#walk-more{display:none}
+#walk-person{min-height:34px;padding:3px 9px;font-size:13px}
+
+/* the focus on the map itself: a frame, and how to go on from there */
+#map .maplibregl-canvas:focus-visible{outline:none}
+#map:has(.maplibregl-canvas:focus-visible)::after{content:"";position:absolute;inset:0;border:4px solid var(--accent);box-shadow:inset 0 0 0 2px #fff;pointer-events:none;z-index:3}
+#walk-hint{display:none;position:absolute;z-index:6;top:70px;left:50%;transform:translateX(-50%);margin:0;background:#111827;color:#fff;border-radius:12px;padding:7px 13px;font-size:13.5px;pointer-events:none;white-space:nowrap}
+#map:has(.maplibregl-canvas:focus-visible)+#walk-hint{display:block}
+body.walking #walk-hint{display:none!important}
+#walk-hint kbd,#walk-keys kbd,.keys kbd{display:inline-block;min-width:22px;text-align:center;border:1px solid #94A3B8;border-bottom-width:2px;border-radius:6px;padding:1px 6px;margin:0 1px;font:600 12.5px/1.5 inherit;font-family:inherit}
+
+#walk-keys{width:min(520px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:16px;box-shadow:0 12px 50px rgba(0,0,0,.35);padding:12px 18px 16px;color:var(--fg);font-size:14px}
+#walk-keys::backdrop{background:rgba(17,24,39,.45)}
+#walk-keys .ph>b{flex:1;font-size:17px}
+#walk-keys dl{display:grid;grid-template-columns:1fr auto;gap:0;margin:8px 0}
+#walk-keys dt,#walk-keys dd{margin:0;padding:6px 0;border-top:1px solid var(--line);color:inherit}
+#walk-keys dt small{display:block;color:var(--muted);font-size:12.5px}
+#walk-keys dd{padding-inline-start:12px;white-space:nowrap}
+
+/* on the ground the map's scale and the note about the photo's detail mean nothing */
+body.walking .maplibregl-ctrl-scale,body.walking #s2-note,body.walking #readout{display:none}
+body.walking .maplibregl-canvas-container{touch-action:none;cursor:grab}
+body.walking .maplibregl-canvas-container:active{cursor:grabbing}
+
+@media (max-width:760px){
+  #walk{left:8px;right:8px;width:auto;max-width:none;bottom:calc(var(--sb) + var(--sheet-h,0px) + 8px);padding:2px 10px 8px;max-height:calc(100dvh - 80px - var(--sb));overflow:auto}
+  body.sheet-closed #walk{bottom:calc(var(--sb) + 4px)}
+  body:not(.sheet-closed):not(.sheet-min) #walk{display:none}   /* an open panel takes the room, the pad comes back after it */
+  .wk-pad{grid-template-columns:repeat(3,46px);grid-auto-rows:44px}
+  /* the view is the point: only the arrows at first, height and speed a tap away */
+  #walk-more{display:block;min-height:40px;padding:3px 10px;font-size:13px}
+  #walk-more[aria-expanded=true]{background:var(--accent-2)}
+  #walk kbd,#walk-how{display:none}
+  .wk-pad svg,.wk-lift svg{transform:none}
+  #walk-keys-btn,#walk:not(.more) .wk-speed,#walk:not(.more) .wk-h,#walk:not(.more) #walk-note span{display:none}
+  #walk .x{width:44px;height:44px}
+  .wk-main .btn{min-height:44px}
+  .wk-num input{font-size:16px}
+  .wk-num button,#walk-person,#walk .seg button{min-height:40px}
+  .wk-num button{width:40px;height:40px}
+  body:not(.walking) #walk-note{display:none}
+  body:has(#walk:not([hidden])) #tools{display:none}
+  #walk-hint{white-space:normal;width:calc(100% - 40px);text-align:center;top:120px}
+}
+@media (max-width:760px) and (max-height:500px){
+  #walk{right:auto;width:360px;top:60px;bottom:8px!important}
+}

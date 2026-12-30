@@ -617,3 +617,9 @@ export const count = () => layers.length;
 
 /** Open the file picker for a layer (the tools list item "שכבה מקובץ"). */
 export function pick() { const i = $("fl-input"); if (i) i.click(); }
+
+/** A layer of the viewer's own, as drawn, for the download of what the map shows (viewexport.js, in this browser only). */
+export function forCut(id) {
+  const L = layers.find((x) => x.id === id), hide = new Set((L && L.hide) || []);
+  return L ? { features: L.fc.features.filter((f) => !(L.dxf && hide.has(f.properties?.["שכבה"]))).map((f) => ({ ...f, properties: Object.fromEntries(Object.entries(f.properties || {}).filter(([k]) => k[0] !== "_")) })) } : null;
+}
