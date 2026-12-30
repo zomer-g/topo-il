@@ -204,7 +204,7 @@ function frame() {
   } else { const a = hooks.free(); [l, t, r, b] = [a.l + INSET, a.t + INSET, a.r - INSET, a.b - INSET]; }
   Object.assign(f.style, { left: l + "px", top: t + "px", width: Math.max(0, r - l) + "px", height: Math.max(0, b - t) + "px" });
 }
-const sizeText = (at) => `השטח במסגרת: ${C.num(at.km2)} קמ"ר (${km(at.width)} על ${km(at.height)}).`;
+const sizeText = (at) => `השטח במסגרת: ${at.km2 < 0.1 ? C.num(Math.round(at.km2 * 1e6)) + ' מ"ר' : C.num(at.km2) + ' קמ"ר'} (${km(at.width)} על ${km(at.height)}).`;
 let raf = 0;
 function moving() {
   if (!openNow() || raf) return;
@@ -216,7 +216,7 @@ const fitZoom = (it, at) => { const z = map.getZoom(), k = Math.min(it.lim.km2 |
 // ---------- the pane ----------
 const HTML = `
 <div class="ph"><b>הורדת מה שמוצג במפה</b><button id="cut-close" class="x" aria-label="סגירה" title="סגירה"></button></div>
-<p class="hint">השכבות שדלוקות עכשיו, רק מה שבתוך המסגרת הכתומה. המסגרת קבועה וממלאת את המסך: מזיזים ומקרבים את המפה שמתחתיה.</p>
+<p class="hint">השכבות שדלוקות עכשיו, רק מה שבתוך המסגרת הכתומה. המסגרת קבועה וממלאת את המסך: מזיזים את המפה שמתחתיה, ומתקרבים עד מבנה בודד.</p>
 <div class="notice warn" id="cut-turn" hidden><span id="cut-turn-t"></span> <button type="button" class="btn" id="cut-turn-go"></button></div>
 <div id="cut-body">
   <p id="cut-size"></p>
@@ -301,7 +301,7 @@ async function run() {
       let slug = it.slug;
       for (let k = 2; names.has(slug); k++) slug = `${it.slug}-${k}`;
       names.add(slug);
-      const how = it.how || REST, notes = [...(it.notes || []), ...(r.notes || [])], credit = r.credit || it.credit, many = r.count ?? r.features.length, count = many === 1 && !r.unit ? "פריט אחד" : `${C.num(many)} ${r.unit || "פריטים"}`;
+      const how = it.how || REST, notes = [...(it.notes || []), ...(r.notes || [])], credit = r.credit || it.credit, many = r.count ?? r.features.length, count = many === 1 && (!r.unit || r.unit === "קווים") ? (r.unit ? "קו אחד" : "פריט אחד") : `${C.num(many)} ${r.unit || "פריטים"}`;
       files.push({ name: slug + ".geojson", type: "application/geo+json", parts: C.fileText({ name: it.name, credit, licence: it.licence, notes, how, features: r.features }, { box: at, date, page: location.origin }) });
       for (const f of r.files || []) files.push({ name: `${slug}.${f.ext}`, type: f.type, parts: f.parts });
       report.push([`${it.name} (${slug}.geojson${(r.files || []).map((f) => `, ${slug}.${f.ext}`).join("")}): ${count}`, "מקור: " + C.plain(credit), it.licence && "רישיון: " + it.licence, how, ...notes.map(C.plain)].filter(Boolean).join("\n"));
@@ -344,6 +344,7 @@ export function init(m, h) {
   f.id = "cut-frame"; f.hidden = true;
   map.getContainer().appendChild(f);
   map.on("move", moving);
+  map.on("zoomend", limitBack);
   $("cut-near").onclick = () => map.easeTo({ zoom: fitZoom({ lim: {} }, C.sizeOf(boxNow())), duration: 600 });
   $("cut-close").onclick = close;
   $("cut-turn-go").onclick = () => (flat() ? map.easeTo({ bearing: 0, duration: 500 }) : hooks.flat());
@@ -355,5 +356,23 @@ export function init(m, h) {
   new ResizeObserver(() => { if (openNow()) { moving(); soon(); } }).observe($("sheet"));
   $("sheet").addEventListener("transitionend", (e) => { if (openNow() && e.target === $("sheet")) soon(); });
 }
-export function open() { say(""); lastHtml = ""; $("cut-pop").hidden = false; moving(); soon(); }
-export function close() { if (job) job.abort(); $("cut-pop").hidden = true; $("cut-frame").hidden = true; }
+// the map stops at zoom 18, some 380 by 260 m on a wide screen; here one goes on down to a single building
+const CLOSEST = 22;
+let mapMax = 0;                                  // the map's own limit
+// closed (to turn a layer on, say), the map stays where it is: its limit comes back as the viewer zooms out
+function limitBack() {
+  if (!mapMax || openNow() || document.body.classList.contains("walking")) return;   // walk.js holds the limits while on the ground
+  const z = map.getZoom();
+  map.setMaxZoom(Math.max(mapMax, z));
+  if (z <= mapMax) mapMax = 0;
+}
+export function open() {
+  mapMax = mapMax || map.getMaxZoom();
+  map.setMaxZoom(Math.max(mapMax, CLOSEST));
+  say(""); lastHtml = ""; $("cut-pop").hidden = false; moving(); soon();
+}
+export function close() {
+  if (job) job.abort();
+  $("cut-pop").hidden = true; $("cut-frame").hidden = true;
+  limitBack();
+}

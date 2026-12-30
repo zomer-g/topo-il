@@ -1528,7 +1528,7 @@ else {
   walk.init(map, {
     busy: () => flight.holdsCamera() || sim.holdsCamera() || air.holdsCamera() || p53.holdsCamera(),
     terrain: () => map.setTerrain(is3d ? { source: "terrain", exaggeration: exag() } : null),
-    applyBase, point: () => ptLL, fold: () => (exploreHas() ? sheetMin(true) : sheetClose()),
+    applyBase, point: () => ptLL, entering: () => { if (pane === "cut") $("cut-close").click(); }, fold: () => (exploreHas() ? sheetMin(true) : sheetClose()),
   });
   state.register("walk", walk, { mode: false });
 }

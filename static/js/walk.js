@@ -210,6 +210,7 @@ const fov = () => { const c = map.getCanvas(); return w.fovFor(c.clientWidth || 
 export async function enter(ll, o = {}) {
   if (!map.style) return;
   if (hooks.busy()) { toast("הכלי הפעיל מחזיק עכשיו את המצלמה. עצרו או סגרו אותו, ואז אפשר לעמוד על הקרקע"); return; }
+  hooks.entering();
   pickEnd();
   const a = [ll.lng, ll.lat];
   if (S) { S.a = a; S.ground = null; S.read = null; S.blds = []; const s = S; if (!place()) wait(s); status(); readAround().then(() => lookOut(s)); return; }
@@ -707,7 +708,7 @@ export function setState(o) {
   enter({ lng: o.lo, lat: o.la }, { b: Number.isFinite(o.b) ? o.b : 0, p: Number.isFinite(o.v) ? o.v : 88, lent: o.m === 0, instant: true });   // not awaited: the rest of the link goes on
 }
 
-/** h: { busy(): another tool holds the camera, terrain(): puts the 3D switch and the exaggeration back, applyBase(), fold(): folds the phone's panel } */
+/** h: { busy(): another tool holds the camera, terrain(): puts the 3D switch and the exaggeration back, applyBase(), entering(): closes the download frame, which holds its own closest zoom, fold(): folds the phone's panel } */
 export function init(m, h) {
   map = m; hooks = h;
   try { keysOff = localStorage.getItem(OFF_KEY) === "1"; } catch {}
