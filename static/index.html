@@ -75,12 +75,12 @@
   if (avn) {
     var F = { ra: ["restricted_areas"], cz: ["control_zones", "tma"], dr: ["drone_prohibited_areas", "drone_flying_areas", "lla_drone_activities"],
       na: ["nature_areas"], fd: ["airfields", "helipads", "runways", "offshore_rigs"], rt: ["cvfr_routes", "cvfr_points"],
-      lm: ["herzliya_height", "herzliya_noise", "natbag_height", "natbag_limits", "natbag_noise"] };
+      lm: ["herzliya_height", "herzliya_noise", "natbag_height", "natbag_limits", "natbag_noise"], nt: ["notams"] };
     var off = ((/(?:^|;)n:([a-z_.]+)/.exec(u.get("avn")) || [])[1] || "").split(".");
     window.TOPO_AVN = {};
     avn[1].split(".").forEach(function (k) { (F[k] || []).forEach(function (f) {
       if (off.indexOf(f) >= 0) return;
-      var r = window.TOPO_AVN[f] = fetch("https://www.over.org.il/api/aviation/layers/" + f + ".geojson", { credentials: "omit", referrerPolicy: "no-referrer" });
+      var r = window.TOPO_AVN[f] = fetch("https://www.over.org.il/api/aviation/" + (f === "notams" ? "" : "layers/") + f + ".geojson", { credentials: "omit", referrerPolicy: "no-referrer" });
       r.catch(function () {});
     }); });
   }
@@ -465,6 +465,8 @@
     <div id="avn-rt-opts" class="sat-opts" hidden></div>
     <label class="chk" title="מגבלות גובה לבנייה ואזורי רעש סביב שדה התעופה הרצליה (תמ&quot;א 15/ב), וקווי מגבלת גובה, ציפורים ורעש סביב נתב&quot;ג (תמ&quot;מ 3/21). הנוסח המחייב הוא התכנית עצמה. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-lm" data-name="מגבלות בנייה ורעש סביב שדות"> מגבלות בנייה ורעש סביב שדות: הרצליה ונתב"ג</label>
     <div id="avn-lm-opts" class="sat-opts" hidden></div>
+    <label class="chk" title="הודעות NOTAM של רשות שדות התעופה שבתוקף עכשיו ויש להן מקום: אזורים סגורים, עגורנים, פעילות רחפנים ועוד. נוטאם. לא לניווט ולא לתכנון טיסה"><input type="checkbox" id="avn-nt" data-name="הודעות לטייסים (NOTAM)"> הודעות לטייסים (NOTAM)</label>
+    <div id="avn-nt-opts" class="sat-opts" hidden></div>
   </details>
   <details class="ly-grp" id="lg-law" data-g="law">
     <summary><span class="lg-t">משפט, משטרה ופסיקה</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
@@ -508,7 +510,7 @@
     <p class="fine">צילומי הלוויין: נקראים ישירות מ-Microsoft Planetary Computer (Sentinel-1, Sentinel-2, ESA WorldCover), NASA GIBS (חום הקרקע והים) ו-DLR (אבק ועשן). הרזולוציה של כל שכבה מופיעה כשמרחפים מעליה.</p>
     <p class="fine">חקלאות, יער, קרקע וניקוז: נקרא ישירות מ<a href="https://data1-moag.opendata.arcgis.com" target="_blank" rel="noopener">אתר המידע הגיאוגרפי הפתוח</a> של משרד החקלאות וביטחון המזון. השכבות אינן מהוות אסמכתא לכל עניין, והמשרד לא נותן חסות לאתר הזה.</p>
     <p class="fine" id="ly-src-kkl">שכבות קק"ל (יערות, עומדי יער, שריפות, מרעה, מאגרים, מצפורים ועוד): נקראות ישירות מ<a href="https://open-data-kkl.hub.arcgis.com" target="_blank" rel="noopener">אתר המידע הפתוח של ממ"ג קק"ל</a>. קק"ל מעדכנת את המידע מעת לעת, והוא אינו מהווה אסמכתא לצורכי רישום, לצורך מקצועי או לכל צורך אחר. קק"ל לא נותנת חסות לאתר הזה.</p>
-    <p class="fine" id="ly-src-avn">תעופה ומרחב אווירי: <a href="https://www.over.org.il/projects/aviation" target="_blank" rel="noopener">רשות התעופה האזרחית, דרך תעופה לעם</a>. מגבלות בנייה ורעש סביב הרצליה ונתב"ג: <a href="https://www.over.org.il/projects/aviation" target="_blank" rel="noopener">מינהל התכנון, דרך תעופה לעם</a>. לא לניווט ולא לתכנון טיסה.</p>
+    <p class="fine" id="ly-src-avn">תעופה ומרחב אווירי: <a href="https://www.over.org.il/projects/aviation" target="_blank" rel="noopener">רשות התעופה האזרחית, דרך תעופה לעם</a>. מגבלות בנייה ורעש סביב הרצליה ונתב"ג: <a href="https://www.over.org.il/projects/aviation" target="_blank" rel="noopener">מינהל התכנון, דרך תעופה לעם</a>. הודעות לטייסים (NOTAM): <a href="https://aeroinfo.iaa.gov.il/" target="_blank" rel="noopener">רשות שדות התעופה</a>, דרך תעופה לעם. לא לניווט ולא לתכנון טיסה.</p>
     <p class="fine">השכבות הממשלתיות והעירוניות (GovMap, data.gov.il, ה-GIS של עיריית ירושלים ועוד) מגיעות דרך <a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a> (OVER). שכבות גדולות נטענות רק בזום קרוב.</p>
     <p class="fine" id="ly-src-pl">תוספים: שכבות נתונים שמישהו הציע ואושרו, בלי קוד שרץ באתר. <a href="/plugins" target="_blank" rel="noopener">איך מוסיפים שכבה</a></p>
   </details>

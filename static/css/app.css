@@ -1509,6 +1509,8 @@ section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin:
 #sheet #pt-card #avn-card{margin:6px 0 10px;padding:8px 10px;border:1.5px solid var(--line);border-radius:12px;background:#fff}
 #sheet #pt-card #avn-card[hidden]{display:none}
 .avn-top{display:flex;flex-direction:column;margin:0 0 4px 26px}
+.avn-notam{margin:6px 0 8px;padding:8px 10px;background:#fff;border:1px solid #d5dee2;border-radius:8px;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}
+.avn-asof{margin:0;font-size:12px}
 .avn-top small{color:#a01616;font-weight:600;font-size:12px}
 .avn-it{border-top:1px solid var(--line)}
 .avn-it>summary{display:flex;align-items:flex-start;gap:8px;padding:7px 0;cursor:pointer;list-style:none}
@@ -1522,4 +1524,8 @@ section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin:
 .avn-it>:not(summary){margin-inline-start:20px}
 .avn-it>p.fine{margin-block:0 5px}
 .avn-src>summary,.avn-more>summary{padding:5px 0;font-size:12.5px;color:var(--accent);cursor:pointer}
-@media (max-width:760px){.avn-it>summary{min-height:44px;box-sizing:border-box}}
+.avn-it>.avn-cut{margin-inline-start:0}
+.avn-cut figure{margin:2px 0 10px}
+.avn-cut figcaption{font-size:12px;color:var(--muted);margin-bottom:3px}
+.avn-cut img{display:block;max-width:100%;height:auto;border:1px solid #d5dee2;border-radius:6px;background:#fff}
+@media (max-width:760px){.avn-it>summary{min-height:44px;box-sizing:border-box}.avn-cut>summary{min-height:44px;box-sizing:border-box;padding-top:12px}}

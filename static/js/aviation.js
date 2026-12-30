@@ -4,7 +4,8 @@
 //
 // Read from OVER each time a layer is first turned on, so a new edition arrives by itself; our server holds no copy. The
 // browser keeps the last good answer of each file (Cache Storage): it is drawn at once while OVER is asked again, and
-// stays, with its date, when OVER does not answer. Seven rows and not twenty three: each row is a subject, its files are
+// stays, with its date, when OVER does not answer. NOTAMs ("nt") are the exception: they are short lived, so no copy is
+// kept and they are read again when ten minutes old. Eight rows and not twenty four: each row is a subject, its files are
 // switches under it. Not data plugins: a plugin is one address and one row, and heights above the sea need code of our
 // own (airspace3d.js). Never in an embed, like the other gov.il data.
 //
@@ -49,6 +50,10 @@ export const SETS = [
   { id: "lm", name: "מגבלות בנייה ורעש סביב שדות", d3: true, plan: true, alpha: .3, credit: CREDIT_PLAN, files: [["herzliya_height", "הרצליה: מישורי גובה לבנייה", "#3b5bdb", 1], ["herzliya_noise", "הרצליה: אזורי רעש", NOISE, 1],
     ["natbag_height", "נתב\"ג: מישורי גובה לבנייה", "#7048e8", 1], ["natbag_limits", "נתב\"ג: קווי מגבלת גובה וציפורים", [["מגבלת גובה", "#9c36b5", "נתב\"ג: קו מגבלת גובה"], ["מגבלת ציפורים", "#0b7285", "נתב\"ג: מגבלת ציפורים"]], 1], ["natbag_noise", "נתב\"ג: קווי רעש", NOISE, 1]] },
 ];
+// notices to pilots, from the airports authority's page through OVER: only what is in force and has a shape. Their heights are
+// words inside the text, so they are drawn on the ground and never as bodies
+SETS.push({ id: "nt", name: "הודעות לטייסים (NOTAM)", live: true, credit: `<a href="${PAGE}" target="_blank" rel="noopener">רשות שדות התעופה, דרך תעופה לעם</a>`, files: [["notams", "הודעות לטייסים (NOTAM)", "#d6006c", 1]] });
+const LIVE = "notams", LIVE_PAGE = "https://aeroinfo.iaa.gov.il/", LIVE_MS = 10 * 60000;
 const BY = { herzliya_noise: "noise_from", natbag_noise: "noise_from", natbag_limits: "name" };   // what a file is coloured by, when not "kind"
 const byOf = (file, p) => p[BY[file] || "kind"];
 const HOLLOW = new Set(["drone_flying_areas", "lla_drone_activities"]);   // an outline only
@@ -94,6 +99,7 @@ function parse(text) {
   if (!j || !Array.isArray(j.features)) throw new Error("תשובה לא צפויה");
   j.nowhere = j.features.filter((f) => f && f.properties && !f.geometry).map((f) => String(f.properties.designator));   // three LLA records have no place
   j.features = j.features.filter((f) => f && f.properties && f.geometry);
+  if (j.features.some((f) => f.properties.notam_id) || "in_force" in j) notams(j);
   j.features.forEach((f, i) => {
     f.id = i;
     const p = f.properties, c = /Polygon$/.test(f.geometry.type) ? (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates).flat(2)
@@ -105,7 +111,12 @@ function parse(text) {
   });
   return j;
 }
-const url = (name) => API + name + ".geojson";
+/** A NOTAM in the shape of the other records; one of several points becomes a record at each. */
+function notams(j) {
+  j.features = j.features.flatMap((f) => (f.geometry.type === "MultiPoint" ? f.geometry.coordinates.map((c) => ({ ...f, properties: { ...f.properties }, geometry: { type: "Point", coordinates: c } })) : [f]));
+  for (const { properties: p } of j.features) Object.assign(p, { designator: p.notam_id, name: p.notam_id, kind: "הודעה לטייסים (NOTAM)" });
+}
+const url = (name) => (name === LIVE ? API.replace("layers/", "") : API) + name + ".geojson";
 /** The browser's own last good answer, or null (none, too old, or a browser that keeps nothing). */
 async function copyOf(name) {
   try {
@@ -140,17 +151,17 @@ async function fromOver(name, S) {
 }
 function read(name) {
   if (data.has(name)) return data.get(name);
-  const S = { s: "load", since: Date.now() };
+  const S = { s: "load", since: Date.now() }, live = name === LIVE;
   st.set(name, S); status();
   const net = fromOver(name, S);
   net.catch(() => {});
   const p = (async () => {
-    const c = await Promise.race([copyOf(name), wait(1500).then(() => null)]);   // a store that hangs must not hold OVER's answer
+    const c = live ? null : await Promise.race([copyOf(name), wait(1500).then(() => null)]);   // a store that hangs must not hold OVER's answer
     let fc = null;
     if (c) try { fc = parse(c.text); } catch { /* a broken copy: wait for OVER */ }
     if (!fc) {
       const n = await net;
-      fcs.set(name, n.fc); S.s = "ok"; keepCopy(name, n.text);
+      fcs.set(name, n.fc); S.s = "ok"; S.got = Date.now(); if (!live) keepCopy(name, n.text);
       return n.fc;
     }
     fcs.set(name, fc); S.s = "copy"; S.at = c.at;
@@ -189,7 +200,7 @@ function names(name, fc, plan) {
     const x = r.map((q) => q[0]), y = r.map((q) => q[1]);
     // far: the code (a zone's name, since its code only repeats it); near: the name with the code under it
     const own = p.name && p.name !== p.designator, zone = name === "control_zones" || name === "tma" || name === "fir";
-    return { type: "Feature", properties: { kind: p.kind, far: zone ? p.name || p.designator : p.designator, near: zone ? p.name || p.designator : own ? `${p.name}\n${p.designator}` : p.designator, ...(p._lo != null && { _lo: p._lo }) },
+    return { type: "Feature", id: i, properties: { kind: p.kind, area: 1, far: zone ? p.name || p.designator : p.designator, near: zone ? p.name || p.designator : own ? `${p.name}\n${p.designator}` : p.designator, ...(p._lo != null && { _lo: p._lo }) },
       geometry: { type: "Point", coordinates: [(Math.min(...x) + Math.max(...x)) / 2, (Math.min(...y) + Math.max(...y)) / 2] } };
   }).filter(Boolean) };
 }
@@ -207,18 +218,22 @@ async function draw(file, S) {
     const width = ["interpolate", ["linear"], ["zoom"], 7, HOLLOW.has(name) ? 1.6 : 1, 12, HOLLOW.has(name) ? 3 : 2.4], notPt = ["!=", ["geometry-type"], "Point"];
     if (area) add({ id: fill, type: "fill", source: id, filter: ["==", ["geometry-type"], "Polygon"], paint: { "fill-color": c, "fill-opacity": 0.14 } }, before);
     if (area || lines) {
-      const before = S.plan ? UNDER_LABELS : UNDER_BRIDGES;   // in a town the buildings would cut a full line into what looks like a dashed one
+      const before = S.plan || S.live ? UNDER_LABELS : UNDER_BRIDGES;   // in a town the buildings would cut a full line into what looks like a dashed one
       add({ id: line, type: "line", source: id, filter: ["all", notPt, ["!", review]], paint: { "line-color": c, "line-width": width, "line-opacity": 0.9 } }, before);
       add({ id: dash, type: "line", source: id, filter: ["all", notPt, review], paint: { "line-color": c, "line-width": width, "line-opacity": 0.9, "line-dasharray": [3, 2] } }, before);
     }
     const routePoint = name !== file, minzoom = routePoint ? 9 : 0;
-    if (kinds.has("Point")) add({ id: pt, type: "circle", source: id, minzoom, filter: ["==", ["geometry-type"], "Point"],
+    if (kinds.has("Point") && !S.live) add({ id: pt, type: "circle", source: id, minzoom, filter: ["==", ["geometry-type"], "Point"],
       paint: { "circle-color": ["case", review, "#ffffff", c], "circle-radius": ["interpolate", ["linear"], ["zoom"], 7, routePoint ? 2.5 : 4, 13, routePoint ? 4.5 : 7],
         "circle-stroke-color": ["case", review, c, "#ffffff"], "circle-stroke-width": 1.5 } });
+    // most NOTAM areas are a few hundred metres wide: from afar each has a dot
+    if (S.live) map.addSource(id + "-n", { type: "geojson", data: names(name, fc) });
+    if (S.live) add({ id: pt, type: "circle", source: id + "-n", filter: ["has", "far"], paint: { "circle-color": c, "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 4, 11, 6], "circle-stroke-color": "#ffffff", "circle-stroke-width": 1.5,
+      "circle-opacity": ["step", ["zoom"], 1, 12, ["case", ["has", "area"], 0, 1]], "circle-stroke-opacity": ["step", ["zoom"], 1, 12, ["case", ["has", "area"], 0, 1]] } });
     const halo = { "text-color": dark, "text-halo-color": "#ffffff", "text-halo-width": 1.8 };
     if (area || kinds.has("Point")) {
-      map.addSource(id + "-n", { type: "geojson", data: names(name, fc, S.plan) });
-      add({ id: lbl, type: "symbol", source: id + "-n", filter: ["has", "far"], minzoom: kinds.has("Point") ? 10 : S.plan ? 11 : name === "nature_areas" ? 11 : 8.5,
+      if (!S.live) map.addSource(id + "-n", { type: "geojson", data: names(name, fc, S.plan) });
+      add({ id: lbl, type: "symbol", source: id + "-n", filter: ["has", "far"], minzoom: S.live ? 7 : kinds.has("Point") ? 10 : S.plan ? 11 : name === "nature_areas" ? 11 : 8.5,
         layout: { "text-field": ["step", ["zoom"], ["get", "far"], 12, ["get", "near"]], "text-font": FONT, "text-size": 11, "text-max-width": 9,
           "text-offset": kinds.has("Point") ? [0, 1.1] : [0, 0], "text-anchor": kinds.has("Point") ? "top" : "center" }, paint: halo });
     }
@@ -405,7 +420,9 @@ function status() {
   // many files: their rows' names, or the line would fill the bar
   const list = (l) => esc((l.length > 3 ? [...new Set(l.map((f) => setOf(f).name))] : l.map(labelOf)).join(", "));
   const kept = (l) => Math.min(...l.flatMap((f) => drawn(f)).map((n) => (st.get(n) || {}).at || Infinity));
+  const L = files.includes(LIVE) && by("ok").includes(LIVE) && fcs.get(LIVE);
   const say = [
+    L ? `<p class="avn-asof">NOTAM: נכון ל-${stamp(L.data_as_of)}</p>` : "",
     load.length ? `<p class="avn-wait"><i class="avn-spin"></i>${slow ? "OVER מגיב לאט. עדיין טוען" : "טוען"}: ${list(load)}${slow ? ' <button type="button" class="link" data-do="cancel">ביטול</button>' : ""}</p>` : "",
     fail.length ? `<p class="avn-bad">לא נטען: ${list(fail)}. המפה לא מלאה. <button type="button" class="link" data-do="retry">ניסיון חוזר</button></p>` : "",
     old.length ? `<p class="avn-bad">OVER לא ענה. מוצג עותק מ-${day(kept(old))} ששמור בדפדפן: ${list(old)}. <button type="button" class="link" data-do="again">בדיקה חוזרת</button></p>` : "",
@@ -431,10 +448,20 @@ function status() {
     const box = $(`avn-${S.id}-opts`), row = box.querySelector("[data-st]"), mine = S.files.map((f) => f[0]).filter((f) => want(f, S));
     const t = !on.has(S.id) ? "" : [mine.some((f) => load.includes(f)) && "טוען: " + list(mine.filter((f) => load.includes(f))),
       mine.some((f) => fail.includes(f)) && `לא נטען: ${list(mine.filter((f) => fail.includes(f)))}. <button type="button" class="link" data-do="retry">ניסיון חוזר</button>`,
-      ...mine.filter((f) => fcs.has(f) && fcs.get(f).nowhere.length).map((f) => `${fcs.get(f).nowhere.length === 1 ? "רשומה אחת" : fcs.get(f).nowhere.length + " רשומות"} בלי מיקום במקור, ולכן לא במפה: ${esc(fcs.get(f).nowhere.join(", "))}`)].filter(Boolean).join("<br>");
+      S.live && fcs.has(LIVE) && liveSays(fcs.get(LIVE)),
+      ...mine.filter((f) => !S.live && fcs.has(f) && fcs.get(f).nowhere.length).map((f) => `${fcs.get(f).nowhere.length === 1 ? "רשומה אחת" : fcs.get(f).nowhere.length + " רשומות"} בלי מיקום במקור, ולכן לא במפה: ${esc(fcs.get(f).nowhere.join(", "))}`)].filter(Boolean).join("<br>");
     if (row.innerHTML !== t) row.innerHTML = t;
     row.hidden = !t;
   }
+}
+/** The source writes UTC; the viewer reads Israel time. */
+function stamp(v) {
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? new Date(t).toLocaleString("he-IL", { timeZone: "Asia/Jerusalem", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", " בשעה") : "";
+}
+function liveSays(j) {
+  const k = new Set(j.features.map((f) => f.properties.notam_id)).size;
+  return `במפה ${k} מתוך ${esc(j.in_force)} ההודעות שבתוקף, נכון ל-${stamp(j.data_as_of)}. ${j.without_shape ? `ב-${esc(j.without_shape)} אין מיקום שאפשר לצייר, והן נמצאות רק ב` : "הרשימה המלאה נמצאת ב"}<a href="${LIVE_PAGE}" target="_blank" rel="noopener">אתר רשות שדות התעופה ↗</a>`;
 }
 function setHeight(h) {
   upTo = h;
@@ -482,6 +509,7 @@ function build(S) {
       <p class="fine">הנוסח המחייב הוא התכנית עצמה. מה שידוע על תוקפה כתוב בכרטיס.</p>
       <p class="fine">הרצליה, תמ"א 15/ב: השטחים הם ספרות שלנו מהתשריט. נתב"ג, תמ"א 2/4: מישורי הגובה מקובץ המפה הרשמי של התשריט, בקנה מידה 1:50,000. נתב"ג, תמ"מ 3/21: קווי גבול כפי שפורסמו בשירות המפות של מינהל התכנון, ולא שטחים. מספרי הרעש הם Ldn, מדד רעש ליממה שלמה.</p>
       <p class="fine">לחיצה על המפה במצב חקירה מציגה את הפרטים.</p>`
+      : S.live ? '<p class="fine">הודעות זמניות: סגירת אזור, עגורן, פעילות רחפנים ועוד. לחיצה במצב חקירה מציגה את נוסח ההודעה. הצורות הופקו אוטומטית מהנוסח ולא נבדקו בידי אדם, והגובה כתוב בנוסח ולא מצויר. מה שקובע הוא מה שפרסמה רשות שדות התעופה.</p>'
       : '<p class="fine">לחיצה על המפה במצב חקירה מציגה את הפרטים. המידע חולץ אוטומטית מהפמ"ת, ושום רשומה לא אושרה בידי אדם.</p>'}
       <p class="fine">מקור: ${S.credit || CREDIT}</p>`;
   box.addEventListener("click", act);
@@ -509,7 +537,11 @@ function note3(S) {
   n.hidden = !n.textContent;
   t.hidden = !(up && map.terrain && !tilted());
 }
-function set(S, yes) { if (yes) on.add(S.id); else on.delete(S.id); if (!yes) hide(); return sync(S); }
+function set(S, yes) {
+  const L = st.get(LIVE);
+  if (yes && S.live && L && L.s === "ok" && Date.now() - L.got > LIVE_MS) { undraw(LIVE); data.delete(LIVE); fcs.delete(LIVE); }
+  if (yes) on.add(S.id); else on.delete(S.id); if (!yes) hide(); return sync(S);
+}
 
 // ---------- the click card ----------
 const ROWS = [["rule", "הוראה"], ["clause", "סעיף בתכנית"], ["applies_to", "חל על"], ["coordination", "תיאום"], ["activity_hours", "שעות פעילות"], ["season", "עונה"], ["exceptions", "חריגים"], ["limits_note", "הערה לגבולות"]];
@@ -520,6 +552,7 @@ const isArea = (f) => /Polygon$/.test(f.geometry.type);
 /** The limits in the source's words; a missing one is said, never filled in. */
 export function limitsText(f) {
   const p = f.properties;
+  if (p.notam_id) return p.valid_to ? "בתוקף עד " + stamp(p.valid_to) : "בתוקף בלי מועד סיום";
   if (p.altitude) return p.altitude;
   if (p.build_height) return "גובה לפי התכנית: " + p.build_height;
   if (p.noise) return "רעש: " + p.noise;
@@ -530,7 +563,48 @@ export function limitsText(f) {
   if (p.elevation) return "גובה השדה: " + p.elevation;
   return isArea(f) ? "במקור לא נרשמו גבולות גובה" : "";
 }
+/** A NOTAM's card: its own words, as they were published. */
+function notam(f, i, opened) {
+  const p = f.properties, row = (l, v) => (v ? `<dt>${l}</dt><dd>${v}</dd>` : "");
+  return `<details class="avn-it" data-i="${i}"${opened ? " open" : ""}><summary><i class="ov-sw" style="background:${colorOf(LIVE)}"></i><span><b><bdi dir="ltr">${esc(p.notam_id)}</bdi></b><small>${esc(limitsText(f))}</small></span></summary>
+    <p class="fine">${esc(p.kind)}</p>${p.status === "overdue" ? '<p class="fine"><b>המועד המשוער לסיום עבר</b>, אבל ההודעה לא בוטלה ולכן היא עדיין בתוקף.</p>' : ""}
+    <pre class="avn-notam" dir="ltr" lang="en">${esc(p.text)}</pre>
+    <dl>${row("מקום", p.location ? `<bdi dir="ltr">${esc(p.location)} ${esc(p.location_name)}</bdi>` : "")}${row("בתוקף מ", stamp(p.valid_from))}${row("עד", p.valid_to ? stamp(p.valid_to) + (p.estimated_end === "כן" ? " (משוער)" : "") : "לא צוין מועד סיום")}${row("שעות (UTC)", p.schedule && `<bdi dir="ltr">${esc(p.schedule)}</bdi>`)}${row("פורסם", stamp(p.created))}${row("הערה לצורה", esc(p.geometry_note))}
+    ${row("מקור", `<a href="${LIVE_PAGE}" target="_blank" rel="noopener">רשות שדות התעופה, Aeroinfo ↗</a>`)}</dl></details>`;
+}
+// ---------- the passage of the source itself, as pictures cut from the document at OVER (localStorage "avn-api": another OVER) ----------
+const CUT = new Set(["restricted_areas", "drone_prohibited_areas", "drone_flying_areas", "lla_drone_activities", "nature_areas", "airfields", "helipads", "offshore_rigs"]), cuts = new Map();   // the files that have them; file -> promise of the list
+const overBase = () => { try { return localStorage.getItem("avn-api") || "https://www.over.org.il"; } catch { return "https://www.over.org.il"; } };
+function cutsOf(file) {
+  if (!cuts.has(file)) {
+    const p = fetch(`${overBase()}/api/aviation/sources/${file}.json`, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(20000) })
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+    cuts.set(file, p);
+    p.catch(() => cuts.delete(file));   // asked again at the next opening
+  }
+  return cuts.get(file);
+}
+async function showCut(el, file, p) {
+  const box = el.lastElementChild;
+  if (el.dataset.s) return;
+  el.dataset.s = "load"; box.innerHTML = '<p class="fine" role="status">טוען את קטע המקור...</p>';
+  const page = (n) => `<a href="${esc(String(p.source_url).split("#")[0])}#page=${+n}" target="_blank" rel="noopener">עמוד ${+n} במסמך ↗</a>`;
+  try {
+    const j = await cutsOf(file), A = j.areas || {}, code = p.designator;
+    const list = (code ? A[code] || A[`${code}|${p.name}`] : A[p.name]) || [];   // two records may share a code
+    el.dataset.s = "ok";
+    box.innerHTML = list.length ? list.map((c) => { const u = esc(overBase() + c.url); return `<figure><figcaption>${esc(c.title)}, ${page(c.page)}</figcaption>
+      <a href="${u}" target="_blank" rel="noopener" title="פתיחה בגודל מלא"><img src="${u}" width="${+c.width}" height="${+c.height}" loading="lazy" alt="${esc(`${c.title} של ${code || p.name}, צילום מהמסמך`)}"></a></figure>`; }).join("")
+      + `<p class="fine">לחיצה על הצילום מגדילה אותו. המסמך: ${esc(j.document || p.source_title)}${p.amendment ? `, עדכון ${esc(p.amendment)}` : ""}.</p>`
+      : `<p class="fine">אין צילום של הקטע לרשומה הזאת. ${page(p.source_page)}</p>`;
+    box.querySelectorAll("img").forEach((im) => { im.onerror = () => { im.parentElement.outerHTML = '<p class="fine avn-bad">התמונה לא נטענה.</p>'; }; });
+  } catch {
+    el.dataset.s = "";
+    box.innerHTML = `<p class="fine avn-bad">קטע המקור לא נטען. אפשר לסגור ולפתוח שוב, או לעבור אל ${page(p.source_page)}</p>`;
+  }
+}
 function item(file, f, i, opened) {
+  if (f.properties.notam_id) return notam(f, i, opened);
   const p = f.properties, name = p.name || p.designator, code = p.designator && p.designator !== name ? ` <bdi dir="auto" class="avn-code">${esc(p.designator)}</bdi>` : "";
   const check = p.status === "matched" ? "תואם למקור נוסף (הצלבה אוטומטית)" : p.status === "review" ? "דורש בדיקה" : "לא נבדק מול מקור נוסף";
   const src = /^https:\/\//.test(p.source_url || "") ? `<a href="${esc(p.source_url)}" target="_blank" rel="noopener">${esc(p.source_title || "המסמך")}${p.source_page ? `, עמוד ${esc(p.source_page)}` : ""} ↗</a>` : esc(p.source_title);
@@ -544,7 +618,7 @@ function item(file, f, i, opened) {
   const dl = (rows) => rows.filter(([k]) => p[k] != null && p[k] !== "").map(([k, l]) => `<dt>${l}</dt><dd>${esc(date(String(p[k])))}</dd>`).join("");
   return `<details class="avn-it" data-i="${i}"${opened ? " open" : ""}><summary><i class="ov-sw" style="background:${colorOf(main(file), byOf(main(file), p))}"></i><span><b>${esc(name)}</b>${code}<small>${esc(limitsText(f))}</small></span></summary>
     ${S.plan ? "" : `<p class="fine">${esc(p.kind)}</p>`}${notes.map((n) => `<p class="fine">${n}</p>`).join("")}<dl>${dl(ROWS)}</dl>
-    <details class="avn-src"><summary>מקור ובדיקה</summary><dl><dt>מצב הבדיקה</dt><dd>${check}</dd>${dl(CHECK)}<dt>מקור</dt><dd>${src}</dd></dl></details></details>`;
+    ${CUT.has(file) && src.startsWith("<a") && p.source_page ? '<details class="avn-src avn-cut"><summary>כך זה כתוב במקור</summary><div></div></details>' : ""}<details class="avn-src"><summary>מקור ובדיקה</summary><dl><dt>מצב הבדיקה</dt><dd>${check}</dd>${dl(CHECK)}<dt>מקור</dt><dd>${src}</dd></dl></details></details>`;
 }
 const height = (f) => { const p = f.properties, m = Number.isFinite(p.lower_m) && p.lower_ref !== "ground" && p.lower_ref !== "surface" ? p.lower_m : p.lower_ref ? 0 : 1e6; return m * 1e5 + (Number.isFinite(p.upper_m) ? p.upper_m : 5e4); };
 /** What the click found, in two groups: at the point itself, and what only lies near it or in the line of sight. */
@@ -557,7 +631,7 @@ export function onMapClick(e) {
   for (const file of files) if (fcs.has(file)) for (const f of fcs.get(file).features) if (isArea(f) && inside(f, P)) { if (under(f.properties)) put(at, file, f); else over++; }
   const ids = files.flatMap(drawn).flatMap((n) => parts(n).slice(1, 4)).filter((id) => map.getLayer(id));
   const fs = ids.length ? map.queryRenderedFeatures([[e.point.x - pad, e.point.y - pad], [e.point.x + pad, e.point.y + pad]], { layers: ids }) : [];
-  for (const h of fs) { const name = h.layer.id.replace(/^x-avn-|-(line|dash|pt)$/g, ""), f = fcs.get(name).features[h.id]; if (f) put(isArea(f) ? by : at, name, f); }
+  for (const h of fs) { const name = h.layer.id.replace(/^x-avn-|-(line|dash|pt)$/g, ""), f = fcs.get(name).features[h.id]; if (f) put(isArea(f) && name !== LIVE ? by : at, name, f); }
   if (map.getLayer(ID3) && map.terrain) for (const h of pick(map, bodies, e.point)) put(by, h.b.file, h.b.f);
   const zones = SETS.some((S) => S.d3 && !S.plan && on.has(S.id));
   if (!at.size && !by.size && !zones) return false;
@@ -587,6 +661,8 @@ function card(at, by, over) {
     el.firstElementChild.addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") go(); });
     el.firstElementChild.addEventListener("focus", go);
     el.firstElementChild.addEventListener("click", go);
+    const cut = el.querySelector(".avn-cut");
+    if (cut) cut.addEventListener("toggle", () => { if (cut.open) showCut(cut, r[0], r[1].properties); });
   });
   $("avn-card").hidden = false;
   if (n) select(...A[0]); else select(null);

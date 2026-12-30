@@ -49,7 +49,7 @@ PAGES = {
     "environment": ((35.25, 32.80), "לאיכות הסביבה", ["איכות האוויר עכשיו, זיהום,", "פסולת, נחלים, קרינה וחום"]),
     "ironswords": ((34.75, 31.40), "מלחמת חרבות ברזל", ["מאגר 7 באוקטובר: סיור באתרים", "וציר זמן של המלחמה"]),
     "crime": ((35.20, 32.00), "פשיעה ואכיפה", ["תיקי המשטרה לפי יישוב ושכונה,", "ציר זמן מ-2010 והשוואה בין שנים"]),
-    "architecture": ((35.20, 32.02), "לאדריכלות", ["מודלים של בניינים מתוכניות היתר,", "אור וצל, שימור והתחדשות"]),
+    "building": ((35.20, 32.02), "לתכנון ובנייה", ["מודלים של בניינים מתוכניות היתר,", "התחדשות עירונית, שימור וצל"]),
     "jerusalem": ((35.42, 31.78), "לירושלים", ["מודלים תלת-ממדיים של בניינים,", "תיקי בנייה ושכבות העירייה"]),
     "analysis": ((35.18, 31.95), "ניתוח נתונים", ["מסגרות רווחה, בתי ספר ופסקי דין", "לפי יישוב, אזור שמציירים או קובץ"]),
 }
@@ -80,7 +80,7 @@ def chart(img):
 
 
 def towers(img):
-    """The architecture page: our models of the Tel Aviv towers, drawn from their floors, on a drawing sheet's grid."""
+    """The planning and building page: our models of the Tel Aviv towers, drawn from their floors, on a drawing sheet's grid."""
     root = os.path.join(os.path.dirname(__file__), "..")
     path = [p for p in (os.path.join(root, d, "building-models-telaviv.json") for d in ("server/private", "static/data")) if os.path.exists(p)][0]
     with open(path, encoding="utf-8") as f:
@@ -238,7 +238,7 @@ def main():
         if only and path not in only:
             continue
         URL = "omap.org.il/" + path
-        build(sys.argv[1], os.path.join(folder, path + ".jpg"), chart if path in CHART else towers if path == "architecture" else None)
+        build(sys.argv[1], os.path.join(folder, path + ".jpg"), chart if path in CHART else towers if path == "building" else None)
 
 
 if __name__ == "__main__":

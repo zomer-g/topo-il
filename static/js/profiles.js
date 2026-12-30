@@ -154,7 +154,7 @@ export const PROFILES = {
     page: "/fly",
     name: "תעופה",
     tools: ["flt", "sim", "flight", "sight", "section"],
-    layers: ["ly-air", "avn-ra", "avn-cz", "avn-rt", "avn-fd", "avn-dr", "avn-na", "avn-lm",
+    layers: ["ly-air", "avn-ra", "avn-cz", "avn-rt", "avn-fd", "avn-dr", "avn-na", "avn-nt", "avn-lm",
       ["ov:govmap_227260_99ef66dd_21998e35", "רעש מטוסים"],
       ["ov:govmap_301_6b519171_91b518f8", "חשיפה לרעש משדות תעופה"],
       ["ov:govmap_243692_5d5ee4ad_3b0aa95e", "שדות תעופה (תמ\"א 35)"],
@@ -316,8 +316,8 @@ export const PROFILES = {
     ],
   },
   arch: {
-    page: "/architecture",
-    name: "אדריכלות",
+    page: "/building",
+    name: "תכנון ובנייה",                        // was "אדריכלות" at /architecture until 2026-12-30; the id stays, viewers have it stored
     // buildings: the models from permit plans first, then heritage, renewal, green building and plans. A ready view with
     // area and home is of one city: pressed while looking elsewhere, it goes there; with home alone it always goes
     tools: ["bm", "sun", "sight", "filelayer", "export", "section", "measure", "bld"],
@@ -334,7 +334,7 @@ export const PROFILES = {
       ["ov:append_gis_urban_renewal_fbc765da_c7587560", "תוכניות התחדשות עירונית"],
       ["ov:append_greenbuildings_4da69da6", "מבנים ירוקים"],
       ["ov:govmap_268_a385d740_d3965af2", "בנייה ירוקה בתוכניות בניין עיר"],
-      ["ov:append_mavat_landuse_eb1a4cf3_92bc707f", "ייעודי קרקע לפי תוכנית"],
+      ["ov:append_mavat_landuse_eb1a4cf3_92bc707f", "ייעודי קרקע לפי תוכנית"], "avn-lm",
       ["ov:parcelref_76f0e069", "תיקי רישוי ובנייה, ירושלים"]],
     sets: [
       { name: "מגדלי תל אביב ורמת גן", q: "b=streets&bm=on:1", area: [34.77, 32.05, 34.82, 32.10], home: "15.4/32.0735/34.7905/-20/62", title: "מודלים של המגדלים לפי תוכניות ההיתר, עם תצלום על הגגות ועל הקירות. מודל לפי התוכנית, לא לפי מה שנבנה" },
@@ -345,6 +345,7 @@ export const PROFILES = {
       { name: "שימור בבאר שבע", q: "b=streets&ov=i:govmap_211891_ee0fe07e_8b88b2e8.govmap_237392_28d22b89_ce016236", area: [34.76, 31.22, 34.83, 31.28], home: "15/31.2405/34.788/0/0", title: "מבנים לשימור לפי דרגת השימור, ותיקי התיעוד" },
       { name: "התחדשות עירונית", q: "b=streets&ov=i:append_gis_urban_renewal_fbc765da_a225ac29.append_gis_urban_renewal_fbc765da_c7587560", title: "מתחמי ההתחדשות העירונית המוכרזים ותוכניות ההתחדשות (משרד הבינוי והשיכון)" },
       { name: "בנייה ירוקה", q: "b=streets&ov=i:append_greenbuildings_4da69da6.govmap_268_a385d740_d3965af2", title: "מבנים שנבדקו לפי התקן לבנייה ירוקה, ותוכניות בניין עיר עם הוראות לבנייה ירוקה" },
+      { name: "מגבלות סביב שדות תעופה", q: "b=streets&avn=on:lm", area: [34.76, 31.92, 34.97, 32.22], home: "10.4/32.05/34.87/0/0", title: "מישורי גובה לבנייה ואזורי רעש סביב שדה התעופה הרצליה, וקווי מגבלת גובה, ציפורים ורעש סביב נתב\"ג. לא תשובה לשאלה אם מותר לבנות" },
     ],
   },
   jlm: {

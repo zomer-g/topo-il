@@ -2,7 +2,7 @@
 
 - /                 the viewer (static/)
 - /about            about page: why the site exists, privacy, accessibility
-- /ride, /trees, /farm, /water, /hike, /plan, /teach, /nature, /fly, /law, /welfare, /environment, /ironswords, /crime, /architecture, /jerusalem
+- /ride, /trees, /farm, /water, /hike, /plan, /teach, /nature, /fly, /law, /welfare, /environment, /ironswords, /crime, /building, /jerusalem
                     profile landing pages (server/landing.py, static/landing.html)
 - /help             guide to every tool and how to use it
 - /embed            the map for other sites' iframes: trimmed to the sources they may show
@@ -81,7 +81,8 @@ _O7 = ("m=oct7", "oct7database", "מאגר 7 באוקטובר במפה | מפה 
        "איפה נרצחו, נפלו ונחטפו אנשים מאז 7 באוקטובר 2023: סיור באתרים של הימים הראשונים וציר זמן של כל המלחמה, לפי oct7database.com (מקור לא רשמי, באישור המאגר).")
 # path -> (query of the map; the page's own name, for its address and preview image static/og/<name>.jpg; title; description)
 SHORT = {"/oct7database": _O7, "/oct7database/": _O7, "/oct7": _O7, "/oct7/": _O7}
-PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS, *SHORT, "/p53", "/models/request", "/admin", "/admin/models"}
+MOVED = {"/architecture": "/building"}         # a page that got a new address (Guy, 2026-12-30): old links go on
+PAGES = {"/", "/about", "/help", "/feedback", "/plugins", "/analysis", "/analysis/privacy", *landing.PATHS, *SHORT, *MOVED, "/p53", "/models/request", "/admin", "/admin/models"}
 
 
 @app.middleware("http")
@@ -780,6 +781,15 @@ def _landing(slug):
 
 for _slug in landing.PAGES:
     app.get("/" + _slug)(_landing(_slug))
+
+
+def _moved(request: Request):
+    q = request.url.query
+    return Response(status_code=301, headers={"Location": MOVED[request.url.path] + (f"?{q}" if q else ""), "Cache-Control": "public, max-age=86400"})
+
+
+for _p in MOVED:
+    app.add_api_route(_p, _moved, methods=["GET", "HEAD"], include_in_schema=False)
 
 
 @app.get("/robots.txt")
