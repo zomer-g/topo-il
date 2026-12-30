@@ -158,6 +158,31 @@ export function middle(bearing, pitch, d) {
 }
 /** Exactly level is a singular case in MapLibre (tan 90): the view bounds shrink to one point. */
 export const level = (p) => (Math.abs(p - 90) < 0.1 ? 89.9 : p);
+
+// ---------- the phone as a window: which way its back looks ----------
+/** From a deviceorientation event (degrees) and the turn of the screen (screen.orientation.angle): the gaze and the top of the
+ *  screen as directions, [east, north, up]. Its angles are Z-X'-Y'', counted against the clock. */
+export function gaze(alpha, beta, gamma, screen = 0) {
+  const [ca, sa, cb, sb, cg, sg] = [alpha, beta, gamma].flatMap((v) => [Math.cos(v * RAD), Math.sin(v * RAD)]);
+  const X = [ca * cg - sa * sb * sg, sa * cg + ca * sb * sg, -cb * sg], Y = [-sa * cb, ca * cb, sb];
+  const Z = [ca * sg + sa * sb * cg, sa * sg - ca * sb * cg, cb * cg], c = Math.cos(screen * RAD), s = Math.sin(screen * RAD);
+  return { f: Z.map((v) => -v), u: X.map((v, i) => v * s + Y[i] * c) };
+}
+/** That gaze as a camera: bearing, pitch and roll; go: the way ahead, steady also when looking straight up or down. */
+export function facing({ f, u }) {
+  const b = Math.atan2(f[0], f[1]), p = clamp(Math.acos(clamp(-f[2], -1, 1)) / RAD, 1, 179);
+  const cr = [Math.cos(b), -Math.sin(b), 0], cu = [cr[1] * f[2], -cr[0] * f[2], cr[0] * f[1] - cr[1] * f[0]];
+  const dot = (v, w) => v[0] * w[0] + v[1] * w[1] + v[2] * w[2];
+  return { b: b / RAD, p, roll: Math.atan2(dot(u, cr), dot(u, cu)) / RAD, go: Math.atan2(f[0] - u[0] * f[2], f[1] - u[1] * f[2]) / RAD };
+}
+/** From one gaze towards another, by a part k of the way. */
+export function follow(a, b, k) {
+  const unit = (v) => { const n = Math.hypot(...v) || 1; return v.map((q) => q / n); };
+  const f = unit(a.f.map((v, i) => v + (b.f[i] - v) * k)), u = a.u.map((v, i) => v + (b.u[i] - v) * k), d = u[0] * f[0] + u[1] * f[1] + u[2] * f[2];
+  return { f, u: unit(u.map((v, i) => v - d * f[i])) };
+}
+/** Degrees between two gazes, the turn of the screen included. */
+export const apart = (a, b) => Math.max(...["f", "u"].map((k) => 2 * Math.asin(Math.min(1, Math.hypot(...a[k].map((v, i) => v - b[k][i])) / 2)))) / RAD;
 /** The field of view, up and down: MapLibre's 37 degrees feel like a telescope from the ground. Taller screens get more, so
  *  that the sides are not a slit. */
 export const fovFor = (w, h) => clamp(2 * Math.atan(Math.tan(27.5 * RAD) * Math.max(1, Math.min(1.6, (1.1 * h) / w))) / RAD, 55, 80);

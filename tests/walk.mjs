@@ -99,4 +99,28 @@ const mid = w.middle(90, 90, 350); near(mid.x, 350); near(mid.up, 0, 1e-9);
 assert.ok(w.middle(0, 100, 350).up > 0); assert.ok(w.middle(0, 60, 350).up < 0);
 assert.equal(w.level(90), 89.9); assert.equal(w.level(95), 95);
 near(w.fovFor(1400, 900), 55, 1e-9); assert.ok(w.fovFor(390, 800) > 70);
+
+// the phone as a window. Upright facing north, then turned to the east (its angles count against the clock)
+const see = (...a) => w.facing(w.gaze(...a));
+let c = see(0, 90, 0); near(c.b, 0); near(c.p, 90); near(c.roll, 0); near(c.go, 0);
+c = see(270, 90, 0); near(c.b, 90); near(c.p, 90); near(c.roll, 0);
+// flat on a table: straight down, and ahead is where its top points; leaning back past upright: up to the sky
+c = see(-40, 0, 0); near(c.p, 1); near(c.go, 40);
+c = see(-40, 130, 0); near(c.p, 130); near(c.b, 40); near(c.go, 40);
+c = see(-40, 180, 0); near(c.p, 179); near(c.go, 40);
+// on its side (the screen turned with it) the horizon is level; the screen locked: the view is rolled
+c = see(90, 0, -90, 90); near(c.p, 90); near(Math.abs(c.roll), 0);
+near(Math.abs(see(90, 0, -90, 0).roll), 90);
+// two ways to say the same place give the same gaze, all round the ball
+for (let a = 0; a < 360; a += 37) for (let b = -170; b < 180; b += 31) for (let g = -80; g < 90; g += 23) {
+  assert.ok(w.apart(w.gaze(a, b, g), w.gaze(a + 180, 180 - b, g + 180)) < 1e-4);
+  // the camera built back from bearing, pitch and roll looks where the phone does
+  const q = w.gaze(a, b, g), k = w.facing(q);
+  if (k.p > 1 && k.p < 179) near(w.apart(q, rolled(k)), 0, 1e-3);
+}
+function rolled({ b, p, roll }) {           // an upright camera, then turned about its own gaze
+  const R = Math.PI / 180, e = w.gaze(-b, p, 0), r = [Math.cos(b * R), -Math.sin(b * R), 0];
+  return { f: e.f, u: e.u.map((v, i) => v * Math.cos(roll * R) + r[i] * Math.sin(roll * R)) };
+}
+near(w.apart(w.follow(w.gaze(0, 90, 0), w.gaze(-10, 90, 0), 0.5), w.gaze(-5, 90, 0)), 0, 1e-6);
 console.log("walk: all good");

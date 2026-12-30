@@ -49,7 +49,7 @@ function groundAt(p) {
   return Number.isFinite(e) && e !== 0 ? e : null;
 }
 let mine = false;                           // the "move" being fired is ours
-function putCamera({ ll, alt, b, p, fov }) {
+function putCamera({ ll, alt, b, p, fov, roll = 0 }) {
   const RAD = Math.PI / 180;
   p = w.level(p);
   const f = w.frame(...ll), m = w.middle(b, p, D), s = maplibregl.MercatorCoordinate.fromLngLat(LL(ll), alt).meterInMercatorCoordinateUnits();
@@ -61,6 +61,7 @@ function putCamera({ ll, alt, b, p, fov }) {
   tr.setElevation(alt + m.up);
   tr.setBearing(b);
   tr.setPitch(p);
+  tr.setRoll(roll);
   const px = tr.cameraToCenterDistance / D;
   tr.overrideNearFarZ(NEAR * px, FAR * px);
   map._applyUpdatedTransform(tr);
@@ -80,16 +81,18 @@ let at = [];
 
 // engine settings of the ground view, and their way back
 let undo = [];
+// the engine fires "move" for it, which is not somebody taking the camera (it ended the view at once on every later entry)
+function sharp(r) { mine = true; try { map.setPixelRatio(r); } finally { mine = false; } }
 function engine() {
   const tr = map.transform, was = { pitch: tr.maxPitch, zoom: tr.maxZoom, fov: tr.fov };
   map.stop();
   map._requestedCameraState = null;
   tr.setMaxPitch(180); tr.setMaxZoom(24);
-  undo.push(() => { map._requestedCameraState = null; const t = map.transform; t.clearNearFarZOverride(); t.setFov(was.fov); t.setMaxZoom(was.zoom); t.setMaxPitch(was.pitch); });
+  undo.push(() => { map._requestedCameraState = null; const t = map.transform; t.clearNearFarZOverride(); t.setRoll(0); t.setFov(was.fov); t.setMaxZoom(was.zoom); t.setMaxPitch(was.pitch); });
   // a sharp screen (2 and up) quadruples the work, and up close the photo has nothing finer to show
   if (map.getPixelRatio() > 1) {
     undo.push(() => map.setPixelRatio(undefined));
-    if (map.getPixelRatio() > 1.5) map.setPixelRatio(1.5);
+    if (map.getPixelRatio() > 1.5) sharp(1.5);
   }
   // each tile as fine as its own distance asks for, whatever the angle
   coarse = 0; slow = [];
@@ -209,7 +212,7 @@ function place() {
   const under = groundAt(S.eye);
   S.alt = under == null ? e.alt : Math.max(e.alt, under + MIN_H);
   bm.eyeAt({ lng: S.eye[0], lat: S.eye[1] });
-  putCamera({ ll: S.eye, alt: S.alt, b: S.b, p: S.p, fov: fov() });
+  putCamera({ ll: S.eye, alt: S.alt, b: S.b, p: S.p, roll: S.roll, fov: fov() });
   return true;
 }
 const fov = () => { const c = map.getCanvas(); return w.fovFor(c.clientWidth || 1, c.clientHeight || 1); };
@@ -247,7 +250,7 @@ export async function enter(ll, o = {}) {
 }
 // on arrival nobody stands with their face to a wall
 function lookOut(s) {
-  if (S !== s || moving || !s.read) return;
+  if (S !== s || moving || !s.read || sense) return;
   const [x, y] = s.read.xy(s.a), b = w.openWay(s.blds.filter((q) => !s.bld || q !== s.bld.b).flatMap((q) => walls(q, s.alt)), x, y, s.b);
   if (b !== s.b) glance(b, s.p);
 }
@@ -298,6 +301,7 @@ export function leave() {
 /** Gives the camera back as it is (someone else is moving it). */
 export function release() {
   if (!S) return;
+  senseEnd();
   stopAll();
   const todo = undo;
   undo = [];
@@ -316,7 +320,8 @@ export function onMapClick(e) {
   if (picking) { enter(e.lngLat); return true; }
   if (!S) return false;
   // the sky has no place on the map
-  const t = map.transform, up = (e.point.y / t.height - 0.5) * t.fov;
+  const t = map.transform, r = ((S.roll || 0) * Math.PI) / 180;
+  const up = (((e.point.y - t.height / 2) * Math.cos(r) - (e.point.x - t.width / 2) * Math.sin(r)) / t.height) * t.fov;
   return t.pitch - up > 89.5;
 }
 function pickStart() {
@@ -373,7 +378,7 @@ function frame(now) {
   for (const [c, t] of held) if (t < 0 && now > -t) held.delete(c);   // a press by Enter lasts a moment
   const acts = new Set([...held.keys()].map(act)), axis = (a, b) => (acts.has(a) ? 1 : 0) - (acts.has(b) ? 1 : 0);
   const to = { f: axis("fwd", "back"), r: axis("right", "left"), t: axis("tr", "tl"), l: axis("up", "down"), z: axis("rise", "sink"), s: axis("spinr", "spinl"), p: axis("tiltup", "tiltdown") };
-  let live = false;
+  let live = senseStep(dt);
   for (const k in to) { vel[k] = calm.matches ? to[k] : w.ease(vel[k] || 0, to[k], dt); if (vel[k]) live = true; }
   if (hooks.busy() || (S && S.flying)) { stopAll(); return; }
   if (!live && !held.size) { if (moving) ended(); return; }
@@ -391,14 +396,17 @@ function pace(ms) {
   const m = slow.slice(2).sort((p, q) => p - q)[(slow.length - 2) >> 1];
   slow = [];
   if (m < SLOW_MS || coarse >= 1) return;
-  if (map.getPixelRatio() > 1) map.setPixelRatio(1);
+  if (map.getPixelRatio() > 1) sharp(1);
   else coarse = 1;
 }
 const fast = () => (shift ? 3 : 1);
 function viewStep(dt, now) {
-  S.b = w.wrap(S.b + vel.t * 75 * dt);
-  S.p = w.clamp(S.p + vel.l * 45 * dt, ...PITCH);
-  if (vel.f || vel.r) step(...w.stride(vel.f, vel.r, S.b, SPEED.view[level - 1] * fast() * dt));
+  if (sense) sense.turn += vel.t * 75 * dt;
+  else {
+    S.b = w.wrap(S.b + vel.t * 75 * dt);
+    S.p = w.clamp(S.p + vel.l * 45 * dt, ...PITCH);
+  }
+  if (vel.f || vel.r) step(...w.stride(vel.f, vel.r, sense ? S.go : S.b, SPEED.view[level - 1] * fast() * dt));
   if (vel.z) {
     if (want.k === "f") { if (now - floorAt > 380) { floorAt = now; floorBy(Math.sign(vel.z)); } }
     else { want.v = w.clamp(want.v + vel.z * Math.max(1.2, want.v * 0.8) * (0.5 + level * 0.25) * fast() * dt, MIN_H, MAX_H); }
@@ -458,14 +466,83 @@ function land() {
   want = { k: "m", v: w.EYE_M };
   show(true);
   enter(map.getCenter());
-  if (S) toast(small.matches ? "ירדתם לגובה אדם" : "ירדתם לגובה אדם", 3500);
+  if (S) toast("ירדתם לגובה אדם", 3500);
+}
+
+// ---------- the phone as a window: the view turns with it, all round, up and down ----------
+// Android tells where north is by itself (deviceorientationabsolute). An iPhone's angles start anywhere, and its compass comes
+// beside them: `off` is the difference, learnt from the compass slowly, so that its jumps do not shake the view. A phone with no
+// compass goes on from where one was looking. `turn`: what the viewer added by hand (a drag, or the turning buttons).
+const NORTH = 5;                            // degrees: magnetic north is this much east of true north in Israel
+const canSense = () => "DeviceOrientationEvent" in window && matchMedia("(pointer: coarse)").matches;
+let sense = null;
+async function senseStart() {
+  const DOE = window.DeviceOrientationEvent;
+  if (typeof DOE.requestPermission === "function") {   // an iPhone asks, and only from a tap
+    let ok = false;
+    // true: north too, in browsers that ask for the compass apart
+    for (const north of [true, false]) try { ok = ok || (await DOE.requestPermission(north)) === "granted"; } catch {}
+    if (!ok) { notify("אין הרשאה לחיישן התנועה, ולכן המבט לא יכול להסתובב עם הטלפון. באייפון: סוגרים את הדף, פותחים אותו שוב ומאשרים.", { type: "error" }); return; }
+  }
+  if (!S || sense) return;
+  const s = sense = { off: null, turn: 0, raw: null, now: null, abs: false, t0: performance.now() };
+  addEventListener("deviceorientationabsolute", onSense);
+  addEventListener("deviceorientation", onSense);
+  setTimeout(() => {
+    if (sense !== s || s.raw) return;
+    senseEnd();
+    draw();
+    notify("הטלפון לא מדווח על התנועה שלו. ייתכן שהחיישנים חסומים בהגדרות הדפדפן.", { type: "error" });
+  }, 2500);
+  // nobody touches the screen while looking around, and it must not go dark
+  navigator.wakeLock?.request("screen").then((l) => { if (sense === s) s.lock = l; else l.release(); }).catch(() => {});
+  toast("הזיזו את הטלפון כדי להסתכל סביב. אם הכיוון לא מדויק, גררו הצידה לתיקון", 5000);
+  draw();
+}
+/** Leaves the phone's movement; `level`: the view settles to an upright one, the way it faces. */
+function senseEnd(level) {
+  if (!sense) return;
+  removeEventListener("deviceorientationabsolute", onSense);
+  removeEventListener("deviceorientation", onSense);
+  sense.lock?.release().catch(() => {});
+  sense = null;
+  if (level && S && S.go != null) glance(S.go, w.clamp(S.p, 30, 130));
+}
+function onSense(e) {
+  const s = sense;
+  if (!s || !S || e.beta == null || e.gamma == null || e.alpha == null) return;
+  const abs = e.type === "deviceorientationabsolute" || e.absolute === true, apple = Number.isFinite(e.webkitCompassHeading) && !(e.webkitCompassAccuracy < 0);
+  if (s.abs && !abs) return;                // both kinds arrive on Android: the one that knows north
+  if (!abs && !apple && performance.now() - s.t0 < 400) return;   // the other kind may still come
+  const g = w.gaze(e.alpha, e.beta, e.gamma, screen.orientation ? screen.orientation.angle : window.orientation || 0);
+  if (abs && !s.abs) { s.abs = true; s.off = NORTH; }
+  else if (!abs && apple) {
+    // the compass reads the phone's top: comparable while it is neither flat nor upright
+    const top = w.wrap(e.webkitCompassHeading + NORTH + e.alpha), fair = Math.abs(e.beta) < 75 && Math.abs(e.gamma) < 45;
+    if (s.off == null) { s.off = top; s.rough = !fair; }
+    else if (fair) { s.off = w.wrap(s.off + w.turnTo(s.off, top) * (s.rough ? 1 : 0.02)); s.rough = false; }
+  } else if (s.off == null) s.off = w.turnTo(w.facing(g).go, S.b);
+  s.raw = [e.alpha, e.beta, e.gamma];
+  if (!S.flying && !raf && (!s.now || w.apart(s.now, aim()) > 0.25)) go();
+}
+const aim = () => w.gaze(sense.raw[0] - sense.off - sense.turn, sense.raw[1], sense.raw[2], screen.orientation ? screen.orientation.angle : window.orientation || 0);
+/** One frame of it: the view goes most of the way to where the phone looks. True while it is not there yet. */
+function senseStep(dt) {
+  if (!sense || !sense.raw || !S || S.flying) return false;
+  const to = aim(), from = sense.now || w.gaze(-S.b, S.p, 0);
+  const far = w.apart(from, to);
+  sense.now = far > 170 ? to : w.follow(from, to, calm.matches ? 1 : 1 - Math.exp(-dt / 0.07));
+  const c = w.facing(sense.now);
+  S.b = w.wrap(c.b); S.p = c.p; S.roll = c.roll; S.go = c.go;
+  return far > 0.1;
 }
 
 // ---------- single actions ----------
 const once = {
   enter() { S ? leave() : enter(map.getCenter()); },
   pick() { picking ? pickEnd() : pickStart(); },
-  north() { S ? glance(0, S.p) : map.easeTo({ bearing: 0, duration: calm.matches ? 0 : 500 }); },
+  sense() { if (sense) senseEnd(true); else if (S) senseStart(); draw(); },
+  north() { if (sense) { sense.turn = 0; go(); } else S ? glance(0, S.p) : map.easeTo({ bearing: 0, duration: calm.matches ? 0 : 500 }); },
   top() { S ? glance(S.b, 90) : map.easeTo({ pitch: map.getPitch() < 1 ? 60 : 0, duration: calm.matches ? 0 : 600 }); },
   floorup() { if (S) floorBy(1); },
   floordown() { if (S) floorBy(-1); },
@@ -477,10 +554,11 @@ const once = {
 function setLevel(n) { level = n; draw(); }
 /** Turns the head, in a third of a second. */
 function glance(b, p) {
-  const s = S, b0 = s.b, p0 = s.p, d = w.turnTo(b0, b), t0 = performance.now(), T = calm.matches ? 1 : 350;
+  const s = S, b0 = s.b, p0 = s.p, r0 = s.roll || 0, d = w.turnTo(b0, b), t0 = performance.now(), T = calm.matches ? 1 : 350;
   const f = () => {
-    if (S !== s) return;
+    if (S !== s || sense) return;
     const t = Math.min(1, (performance.now() - t0) / T), k = t * t * (3 - 2 * t);
+    s.roll = w.wrap(r0) * (1 - k);
     s.b = w.wrap(b0 + d * k); s.p = p0 + (p - p0) * k;
     place();
     t < 1 ? requestAnimationFrame(f) : ended();
@@ -539,6 +617,7 @@ function build() {
   pad.setAttribute("aria-label", "ניווט במפה בכפתורים");
   pad.innerHTML = `
     <div class="ph"><b id="walk-title"></b><button type="button" class="btn" id="walk-go" data-once="enter"></button><button type="button" class="btn quiet" id="walk-keys-btn" data-once="keys" title="רשימת המקשים (?)">כל המקשים</button><button type="button" class="btn ghost" id="walk-more" aria-expanded="false">גובה ומהירות</button><button type="button" class="btn ghost" id="walk-help">?</button><button type="button" class="x" id="walk-x" aria-label="סגירה" title="סגירה"></button></div>
+    <div class="wk-sense"><button type="button" class="wk-fwd" data-go="fwd">${ic(ARROW.fwd)}קדימה</button><button type="button" class="wk-back" data-go="back" aria-label="אחורה" title="אחורה">${ic(ARROW.back)}</button><button type="button" class="btn" id="walk-sense" data-once="sense"></button></div>
     <div class="wk-grid">
       <div class="wk-pad" dir="ltr" role="group" aria-label="תנועה וסיבוב">${["tl", "fwd", "tr", "left", "", "right", "up", "back", "down"].map((a) => (a ? btn(a) : "<i></i>")).join("")}</div>
       <div class="wk-lift" role="group" aria-label="עלייה וירידה">${btn("rise")}${btn("sink")}</div>
@@ -597,6 +676,10 @@ export function open(ll) { show(true); if (ll) { enter(ll); focusMap(); } }
 function draw() {
   if (!pad || pad.hidden) return;
   const few = pad.classList.contains("lite") && !small.matches, help = $("walk-help"), helpT = few ? "הצגת הכפתורים והמקשים" : "הסתרת הכפתורים והמקשים";
+  pad.classList.toggle("sense", !!sense);
+  pad.querySelector(".wk-sense").hidden = !S || !canSense();
+  $("walk-sense").textContent = sense ? "עצירת הסיבוב" : "הסתכלות סביב עם הטלפון";
+  $("walk-sense").title = sense ? "המבט נשאר במקומו, ומסתובבים שוב באצבע" : "המבט מסתובב עם הטלפון, לכל הכיוונים, למעלה ולמטה";
   $("walk-title").textContent = !S ? "ניווט במפה" : few && S.alt != null && S.ground != null && !S.flying ? (S.on === "roof" ? "על הגג, " : "גובה ") + rnd(S.alt - S.ground, 10) + " מ'" : "מבט מהקרקע";
   $("walk-go").textContent = S ? "חזרה למפה" : "עמידה על הקרקע";
   help.setAttribute("aria-expanded", String(!few)); help.setAttribute("aria-label", helpT); help.title = helpT;
@@ -688,10 +771,11 @@ function hands() {
     if (!drag.go && Math.hypot(dx, dy) < 4) return;
     drag.go = true; drag.x = e.clientX; drag.y = e.clientY;
     const k = map.transform.fov / map.getCanvas().clientHeight;   // the scene stays under the finger
+    if (sense) { sense.turn -= dx * k; go(); return; }   // up and down are the phone's, the direction can be put right by hand
     S.b = w.wrap(S.b - dx * k); S.p = w.clamp(S.p + dy * k, ...PITCH);
     if (!drag.raf) { const d = drag; d.raf = requestAnimationFrame(() => { d.raf = 0; place(); }); }
   });
-  const end = (e) => { if (drag && e.pointerId === drag.id) { const g = drag.go; drag = null; if (g && S) { place(); ended(); } } };
+  const end = (e) => { if (drag && e.pointerId === drag.id) { const g = drag.go; drag = null; if (g && S && !sense) { place(); ended(); } } };
   addEventListener("pointerup", end); addEventListener("pointercancel", end);
   let wheelT = 0;
   el.addEventListener("wheel", (e) => {
@@ -706,7 +790,7 @@ function hands() {
 // ---------- the link ----------
 export function getState() {
   if (!S) return null;
-  return { la: S.a[1].toFixed(6), lo: S.a[0].toFixed(6), b: rnd(S.b, 10) || null, v: rnd(S.p, 10), [want.k === "f" ? "f" : "h"]: rnd(want.v, 100), m: S.lent ? 0 : null };
+  return { la: S.a[1].toFixed(6), lo: S.a[0].toFixed(6), b: rnd(S.b, 10) || null, v: rnd(w.clamp(S.p, ...PITCH), 10), [want.k === "f" ? "f" : "h"]: rnd(want.v, 100), m: S.lent ? 0 : null };
 }
 export function setState(o) {
   if (!Number.isFinite(o.la) || !Number.isFinite(o.lo) || Math.abs(o.la) > 85 || Math.abs(o.lo) > 180) return;

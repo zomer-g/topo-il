@@ -29,6 +29,9 @@ function setFollow(on) {
   }
 }
 
+/** Another view takes the camera (the view from the ground): the map stops following the device. */
+export const stop = () => { if (following) setFollow(false); };
+
 const title = () => touch ? "צפון למעלה. לחיצה נוספת: המפה מסתובבת לפי כיוון המכשיר" : "צפון למעלה. לחיצה נוספת: מבט מלמעלה";
 
 function onOrient(e) {
