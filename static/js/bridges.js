@@ -5,7 +5,7 @@
 // height this way and stay lines on the map. Like the tunnels, the layer is on by default (key "brg" only when it is off).
 import { $, UNDER_BRIDGES, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
-import { esc, flatAt, len, mul, source } from "./tunnels.js";
+import { cellsOf, esc, flatAt, inSight, len, mul, source } from "./tunnels.js";
 
 const ID3 = "x-brg-3d", RAD = Math.PI / 180, IN = 13, FULL = 13.5, S = 1e5;
 let map = null, hooks = {}, T = null, SIDES = [], on = true, op = 1;
@@ -104,13 +104,14 @@ void main() {
   vec3 c = q.z >= 0. ? vec3(.80, .78, .74) * q.z : mix(a, b, smoothstep(q.y - .5 * mpp, q.y + .5 * mpp, abs(q.x)));
   gl_FragColor = vec4(c, 1.) * al;
 }`;
-let O = null, M = null, gl = null, pr = null, u = {}, bufs = null, ex = 1, look = null;
+let O = null, M = null, gl = null, pr = null, u = {}, at = [], cells = null, ex = 1, look = null;
 const F = 12, near = (p) => { const c = maplibregl.MercatorCoordinate.fromLngLat([p[0], p[1]]); return [(c.x - O.x) * S, (c.y - O.y) * S]; };
-function mesh() {
-  const out = [], each = [];
-  for (const t of [...T.filter((t) => t.ok), ...SIDES]) {
+// the decks of one square of the country, made when it first comes into sight (all of them at once held the opening for 0.15 s)
+function mesh(cell) {
+  const out = [];
+  for (const t of cell.list) {
     const wall = !t.id;         // the raised road beside a bridge: it stands on walls down to the ground, with no pillars
-    const p = t.p, xy = p.map(near), kind = kindOf(t), from = out.length / F;
+    const p = t.p, xy = p.map(near), kind = kindOf(t);
     const dir = (a, b) => { const x = xy[b][0] - xy[a][0], y = xy[b][1] - xy[a][1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
     const st = p.map((q, i) => {
       const a = i ? dir(i - 1, i) : dir(0, 1), b = i < p.length - 1 ? dir(i, i + 1) : a, x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1, mi = Math.min(1.6, 1 / Math.max(0.3, (a[0] * x + a[1] * y) / l));
@@ -142,10 +143,9 @@ function mesh() {
       for (const [c1, c2, shade] of [[[-w, -1], [w, -1], 0.84], [[w, 1], [-w, 1], 0.84], [[w, -1], [w, 1], 0.68], [[-w, 1], [-w, -1], 0.90]])
         quad((i2, j) => { const c = i2 ? c2 : c1; v(s, j ? s.g - 6 : s.h, c[0], c[1], 1, shade * (j ? 0.88 : 1), 2, l); });
     }
-    each.push({ pts: st.filter((_, i) => i % 5 === 0 || i === st.length - 1).map((s) => [s.x, s.y, s.h]), from, n: out.length / F - from });
   }
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
-  bufs = { b, each };
+  cell.b = b; cell.n = out.length / F;
 }
 // the base map's own widths and colours, so that a road goes on over its bridge as it was
 function widthAt(id, z) {
@@ -160,8 +160,9 @@ function widthAt(id, z) {
   }
   return s.at(-1);
 }
+let dab = null;
 function rgb(id, or) {
-  const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const c = (dab = dab || document.createElement("canvas").getContext("2d", { willReadFrequently: true }));
   c.fillStyle = or; const v = id && map.getLayer(id) && map.getPaintProperty(id, "line-color"); if (typeof v === "string") c.fillStyle = v;
   c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((x) => x / 255);
 }
@@ -173,38 +174,43 @@ function colours() {
 const layer3d = {
   id: ID3, type: "custom", renderingMode: "3d",
   onAdd(m, g) {
-    gl = g; pr = gl.createProgram(); bufs = null;
+    gl = g; pr = cells = null;
+    O = maplibregl.MercatorCoordinate.fromLngLat([35, 31.8]);
+  },
+  // only once there is a deck to draw: the browser stops until a program is compiled
+  program() {
+    pr = gl.createProgram();
     for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error("bridges:", gl.getShaderInfoLog(x)); gl.attachShader(pr, x); }
     gl.linkProgram(pr);
     u = Object.fromEntries(["m", "mu", "ex", "mpp", "px", "inC", "edC", "al"].map((k) => [k, gl.getUniformLocation(pr, k)]));
-    O = maplibregl.MercatorCoordinate.fromLngLat([35, 31.8]);
+    at = [["c", 3, 0], ["l", 2, 12], ["e", 4, 20], ["k", 3, 36]].map(([k, n, o]) => [gl.getAttribLocation(pr, k), n, o]);
   },
-  onRemove() { if (gl) { if (bufs) gl.deleteBuffer(bufs.b); gl.deleteProgram(pr); } bufs = M = null; },
+  onRemove() { if (gl) { if (cells) for (const c of cells) if (c.b) gl.deleteBuffer(c.b); if (pr) gl.deleteProgram(pr); } pr = cells = M = null; },
   render(g, args) {
     M = null;
     const z = map.getZoom();
     if (z <= IN || !inAir() || !hooks.roads()) return;
-    if (!bufs) mesh();
-    if (!look) look = colours();
+    if (!cells) cells = cellsOf([...T.filter((t) => t.ok), ...SIDES], near);
     const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, c = map.getCenter();
     const up = maplibregl.MercatorCoordinate.fromLngLat(c).meterInMercatorCoordinateUnits(), mpp = 40075016.7 * Math.cos(c.lat * RAD) / 512 / 2 ** z;
     ex = map.terrain.exaggeration;
     M = mul(vp, [1 / S, 0, 0, 0, 0, 1 / S, 0, 0, 0, 0, up, 0, O.x, O.y, 0, 1]);
     const [cx, cy] = near([c.lng, c.lat]), e0 = map.getCenterElevation ? map.getCenterElevation() : 0, w0 = Math.abs(M[3] * cx + M[7] * cy + M[11] * e0 + M[15]);
-    const seen = bufs.each.filter(({ pts }) => pts.some(([x, y, h]) => {
-      const w = M[3] * x + M[7] * y + M[11] * h * ex + M[15];
-      return w > 0 && w < 6 * w0 + 2 && Math.abs(M[0] * x + M[4] * y + M[8] * h * ex + M[12]) < 1.6 * w && Math.abs(M[1] * x + M[5] * y + M[9] * h * ex + M[13]) < 1.6 * w;
-    }));
+    const seen = inSight(cells, M, ex, 6 * w0 + 2, 1.6, mesh, map);
     if (!seen.length) return;
+    if (!pr) this.program();
+    if (!look) look = colours();
     const px = FROM.flatMap(([fill, edge], i) => { if (i >= K.rail) { const w = Math.max(1.7, (i === K.rail ? 2.4 : 2) / mpp); return [w * 0.55, w]; }   // the base map's track is a hair: a bed of its real width
       const a = widthAt(fill, z) / 2, b = edge ? widthAt(edge, z) / 2 : a + 0.6; return [a, Math.max(a + 0.3, b, 0.8)]; });
     gl.useProgram(pr); gl.uniformMatrix4fv(u.m, false, new Float32Array(M));
     gl.uniform1f(u.mu, up * S); gl.uniform1f(u.ex, ex); gl.uniform1f(u.mpp, mpp); gl.uniform1f(u.al, op * Math.min(1, (z - IN) / (FULL - IN)));
     gl.uniform2fv(u.px, new Float32Array(px)); gl.uniform3fv(u.inC, look.a); gl.uniform3fv(u.edC, look.b);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
-    gl.bindBuffer(gl.ARRAY_BUFFER, bufs.b);
-    for (const [k, n, o] of [["c", 3, 0], ["l", 2, 12], ["e", 4, 20], ["k", 3, 36]]) { const l = gl.getAttribLocation(pr, k); if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, F * 4, o); } }
-    for (const t of seen) gl.drawArrays(gl.TRIANGLES, t.from, t.n);
+    for (const c of seen) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, c.b);
+      for (const [l, n, o] of at) if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, F * 4, o); }
+      gl.drawArrays(gl.TRIANGLES, 0, c.n);
+    }
   },
 };
 // right above the ground's own layers and the tunnels, under the names

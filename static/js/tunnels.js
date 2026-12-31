@@ -121,7 +121,7 @@ function marks() {
 // a bracket across the road, open toward the open road
 function mouthIcon() {
   const c = document.createElement("canvas"); c.width = c.height = 48;
-  const g = c.getContext("2d");
+  const g = c.getContext("2d", { willReadFrequently: true });
   for (const [w, col] of [[9, "#fff"], [4.5, "#5b3212"]]) {
     g.strokeStyle = col; g.lineWidth = w; g.lineCap = "round"; g.lineJoin = "round";
     g.beginPath(); g.moveTo(5, 33); g.lineTo(12, 24); g.lineTo(36, 24); g.lineTo(43, 33); g.stroke();
@@ -157,7 +157,7 @@ void main() {
   gl_FragColor = vec4(c, 1.) * al * q.z * clamp(.16 + .8 * rim + .3 * ring, 0., .95);
 }`;
 const S = 1e5;     // coordinates from an origin in the country, times S, stay within a float
-let O = null, M = null, gl = null, pr = null, u = {}, bufs = null, ex = 1;
+let O = null, M = null, gl = null, pr = null, u = {}, at = [], cells = null, ex = 1;
 const near = (p) => { const c = maplibregl.MercatorCoordinate.fromLngLat([p[0], p[1]]); return [(c.x - O.x) * S, (c.y - O.y) * S]; };
 export const len = (a, b) => Math.hypot((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]) * RAD * R;
 export const mul = (a, b) => { const r = new Float64Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) r[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return r; };
@@ -172,15 +172,33 @@ function thin(p) {
   }
   return out;
 }
+// The country in squares, so that a view makes and draws only what lies in it, a square in one call (also for bridges.js).
+const CELL = 0.1, BUILD_MS = 8;
+export function cellsOf(list, near) {
+  const by = new Map();
+  for (const t of list) {
+    const k = Math.floor(t.p[0][0] / CELL) + "," + Math.floor(t.p[0][1] / CELL), c = by.get(k) || { list: [], pts: [] };
+    by.set(k, c); c.list.push(t);
+    t.p.forEach((q, i) => { if (i % 5 === 0 || i === t.p.length - 1) c.pts.push([...near(q), q[2]]); });
+  }
+  return [...by.values()];
+}
+/** The squares with something in sight, their shapes made (`mesh`); a few at a time, the rest in the next frames. */
+export function inSight(cells, M, ex, far, edge, mesh, map) {
+  const seen = cells.filter(({ pts }) => pts.some(([x, y, h]) => {
+    const w = M[3] * x + M[7] * y + M[11] * h * ex + M[15];
+    return w > 0 && w < far && Math.abs(M[0] * x + M[4] * y + M[8] * h * ex + M[12]) < edge * w && Math.abs(M[1] * x + M[5] * y + M[9] * h * ex + M[13]) < edge * w;
+  })), end = performance.now() + BUILD_MS;
+  for (const c of seen) if (!c.b) { if (performance.now() > end) { map.triggerRepaint(); break; } mesh(c); }
+  return seen.filter((c) => c.b);
+}
 const SIDES = 14, F = 13;
-function mesh() {
-  const shell = [], deck = [], collar = [], each = [];
+function mesh(cell) {
+  const shell = [], deck = [], collar = [];
   const v = (out, s, nx, ny, nz, k, col, lift) => out.push(s.x, s.y, s.h, nx * k, ny * k, nz * k, s.d, s.R, s.deep, lift, ...col);
-  for (const t of T) {
-    if (!tubed(t)) continue;
+  for (const t of cell.list) {
     const p = thin(t.p), xy = p.map(near), C = COL[t.k], D = DECK[t.k];
     let d = 0;
-    const from = [shell, deck, collar].map((b) => b.length / F);
     const st = p.map((q, i) => {
       if (i) d += len(p[i - 1], q);
       const dir = (a, b) => { const x = xy[b][0] - xy[a][0], y = xy[b][1] - xy[a][1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
@@ -196,10 +214,9 @@ function mesh() {
     }
     for (const [open, s] of [[t.o[0], st[0]], [t.o[1], st.at(-1)]]) if (open) for (const [r0, r1, col] of [[1.2, 1.42, [0.30, 0.22, 0.16]], [0.96, 1.24, [0.97, 0.94, 0.89]]])
       for (let j = 0; j < SIDES; j++) for (const [k, o] of [[r0, 0], [r1, 0], [r0, 1], [r0, 1], [r1, 0], [r1, 1]]) at(collar, s, j + o, k, col);
-    each.push({ pts: st.map((q) => [q.x, q.y, q.h]), at: [shell, deck, collar].map((b, i) => [from[i], b.length / F - from[i]]) });
   }
   const put = (list) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW); return b; };
-  bufs = { of: [shell, deck, collar].map(put), each };
+  cell.b = [shell, deck, collar].map((l) => [put(l), l.length / F]);
 }
 // the eye: where the matrix sends x, y and w to nothing
 function eyeOf(m) {
@@ -210,40 +227,48 @@ function eyeOf(m) {
 const layer3d = {
   id: ID3, type: "custom", renderingMode: "3d",
   onAdd(m, g) {
-    gl = g; pr = gl.createProgram(); bufs = null;
+    gl = g; pr = cells = null;
+    O = maplibregl.MercatorCoordinate.fromLngLat([35, 31.8]);
+  },
+  // only once there is a tube to draw: the browser stops until a program is compiled
+  program() {
+    pr = gl.createProgram();
     for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error("tunnels:", gl.getShaderInfoLog(x)); gl.attachShader(pr, x); }
     gl.linkProgram(pr);
     u = Object.fromEntries(["m", "eye", "mu", "ex", "px", "w0", "al", "part"].map((k) => [k, gl.getUniformLocation(pr, k)]));
-    O = maplibregl.MercatorCoordinate.fromLngLat([35, 31.8]);
+    at = [["c", 3, 0], ["n", 3, 12], ["e", 4, 24], ["k", 3, 40]].map(([k, n, o]) => [gl.getAttribLocation(pr, k), n, o]);
   },
-  onRemove() { if (gl) { if (bufs) bufs.of.forEach((b) => gl.deleteBuffer(b)); gl.deleteProgram(pr); } bufs = M = null; },
+  onRemove() { if (gl) { if (cells) for (const c of cells) if (c.b) c.b.forEach(([b]) => gl.deleteBuffer(b)); if (pr) gl.deleteProgram(pr); } pr = cells = M = null; },
   render(g, args) {
     M = null;
     const z = map.getZoom();
     if (z <= IN || !inTubes() || !hooks.roads()) return;
-    if (!bufs) mesh();
+    if (!cells) cells = cellsOf(T.filter(tubed), near);
     const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, c = map.getCenter();
     const up = maplibregl.MercatorCoordinate.fromLngLat(c).meterInMercatorCoordinateUnits(), mpp = 40075016.7 * Math.cos(c.lat * RAD) / 512 / 2 ** z;
     ex = map.terrain.exaggeration;
     M = mul(vp, [1 / S, 0, 0, 0, 0, 1 / S, 0, 0, 0, 0, up, 0, O.x, O.y, 0, 1]);
     const [cx, cy] = near([c.lng, c.lat]), eye = eyeOf(M), e0 = map.getCenterElevation ? map.getCenterElevation() : 0;
+    // only the tunnels in sight
+    const w0 = M[3] * cx + M[7] * cy + M[11] * e0 + M[15], seen = inSight(cells, M, ex, 3.4 * w0, 1.4, mesh, map);
+    if (!seen.length) return;
+    if (!pr) this.program();
     gl.useProgram(pr);
     gl.uniformMatrix4fv(u.m, false, new Float32Array(M));
     gl.uniform3f(u.eye, ...eye); gl.uniform1f(u.mu, up * S); gl.uniform1f(u.ex, ex);
-    gl.uniform1f(u.px, mpp * (3 + 2 * Math.min(1, Math.max(0, (z - 12) / 3)))); gl.uniform1f(u.w0, M[3] * cx + M[7] * cy + M[11] * e0 + M[15]);
+    gl.uniform1f(u.px, mpp * (3 + 2 * Math.min(1, Math.max(0, (z - 12) / 3)))); gl.uniform1f(u.w0, w0);
     // no depth test: the ground is always in front of a tunnel, and what stands on the ground is drawn after it
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
-    const at = [["c", 3, 0], ["n", 3, 12], ["e", 4, 24], ["k", 3, 40]].map(([k, n, o]) => [gl.getAttribLocation(pr, k), n, o]), al = op * Math.min(1, (z - IN) / (FULL - IN));
-    // only the tunnels in sight
-    const w0 = M[3] * cx + M[7] * cy + M[11] * e0 + M[15], seen = bufs.each.filter(({ pts }) => pts.some(([x, y, h]) => {
-      const w = M[3] * x + M[7] * y + M[11] * h * ex + M[15];
-      return w > 0 && w < 3.4 * w0 && Math.abs(M[0] * x + M[4] * y + M[8] * h * ex + M[12]) < 1.4 * w && Math.abs(M[1] * x + M[5] * y + M[9] * h * ex + M[13]) < 1.4 * w;
-    }));
+    const al = op * Math.min(1, (z - IN) / (FULL - IN));
     [0, 1, 0, 2].forEach((of, part) => {
-      if (!seen.length) return;
-      gl.bindBuffer(gl.ARRAY_BUFFER, bufs.of[of]);
-      for (const [l, k, o] of at) if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, k, gl.FLOAT, false, F * 4, o); }
-      gl.uniform1i(u.part, part); gl.uniform1f(u.al, al); for (const t of seen) if (t.at[of][1]) gl.drawArrays(gl.TRIANGLES, ...t.at[of]);
+      gl.uniform1i(u.part, part); gl.uniform1f(u.al, al);
+      for (const c of seen) {
+        const [b, n] = c.b[of];
+        if (!n) continue;
+        gl.bindBuffer(gl.ARRAY_BUFFER, b);
+        for (const [l, k, o] of at) if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, k, gl.FLOAT, false, F * 4, o); }
+        gl.drawArrays(gl.TRIANGLES, 0, n);
+      }
     });
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
   },
@@ -366,9 +391,15 @@ export const setState = (s) => { if (s && s.on !== undefined) show(!!s.on); };
 /** For the download of what the map shows (viewexport.js). */
 export const forCut = () => T && { credit: "© OpenStreetMap contributors, דרך גרסאות לעם; הגובה: הערכה של מפה לעם", features: T.filter(tubed).map((t) => ({ type: "Feature",
   properties: { name: title(t), ref: t.r, kind: NAME[t.k], osm_way: t.id, length_m: t.L, height_is: "estimate" }, geometry: { type: "LineString", coordinates: t.p.map((p) => p.slice(0, 3)) } })) };
+/** The clear picture that keeps names off a tunnel, there before the first tile asks for it: added later, on
+    "styleimagemissing", it made the map read again every tile that uses it. */
+export function clear(m) {
+  const add = () => { if (!m.hasImage("tun-clear")) m.addImage("tun-clear", { width: 4, height: 4, data: new Uint8Array(64) }); };
+  m.once("style.load", add);
+  m.on("styleimagemissing", (e) => { if (e.id === "tun-clear") add(); });
+}
 export function init(m, h) {
   map = m; hooks = h;
-  map.on("styleimagemissing", (e) => { if (e.id === "tun-clear" && !map.hasImage("tun-clear")) map.addImage("tun-clear", { width: 4, height: 4, data: new Uint8Array(64) }); });
   $("ly-tun").onchange = (e) => show(e.target.checked);
   $("tun-card-x").onclick = hide;
   addLayerIds("ly-tun", [], (f) => { op = f; map.triggerRepaint(); });

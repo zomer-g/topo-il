@@ -32,7 +32,7 @@ listed, anyone may start an upload for it (it is discarded unless the hash
 matches, but it costs storage and bandwidth until then). Files ending in .pmtiles land in tiles/, .npz in routing/,
 .tif in downloads/, .sqlite in places/ (aircraft-db*.sqlite in aircraft/).
 """
-import base64, hashlib, json, logging, os, re, secrets, time, urllib.parse
+import base64, gzip, hashlib, json, logging, os, re, secrets, threading, time, urllib.parse
 from html import escape
 from urllib.parse import quote, urlsplit
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -70,7 +70,7 @@ async def static_revalidate(request, call_next):
     # without this, browsers keep the viewer's JS/CSS by heuristic and miss a
     # deploy; "no-cache" still uses the copy, after a cheap ETag check
     resp = await call_next(request)
-    if request.url.path.startswith("/static/"):
+    if request.url.path.startswith("/static/") and resp.headers.get("Cache-Control") != YEAR:
         resp.headers["Cache-Control"] = "no-cache"
     return resp
 
@@ -141,6 +141,7 @@ YEAR = "public, max-age=31536000, immutable"
 
 @app.on_event("startup")
 def startup():
+    threading.Thread(target=_pack_all, daemon=True, name="pack").start()
     router.load_async()
     places.load_async()
     acdb.load_async()      # aircraft registry for the aircraft card (server/acdb.py)
@@ -181,10 +182,13 @@ def allowed():
 # main.js's relative imports then resolve under the same path, so a visit re-checks only
 # the page itself, and a deploy changes the hash (docs/perf-audit.md #7).
 ASSET_DIRS = ("js", "css")
-_assets = {"key": None, "ver": ""}
+_assets = {"key": None, "ver": "", "at": 0.0}
 
 
 def asset_version():
+    # looked at once a second at most: an opening asks for over 80 files at once, and each used to stat all of them
+    if _assets["ver"] and time.monotonic() - _assets["at"] < 1:
+        return _assets["ver"]
     files = []
     for d in ASSET_DIRS:
         root = os.path.join(BASE, "static", d)
@@ -199,11 +203,51 @@ def asset_version():
             with open(os.path.join(BASE, "static", d, f), "rb") as fh:
                 h.update(fh.read())
         _assets.update(key=key, ver=h.hexdigest()[:10])
+    _assets["at"] = time.monotonic()
     return _assets["ver"]
 
 
+# Each file is packed once and kept (about 1 MB in all). Packing them anew for every visitor made the files of one
+# opening wait for each other, over a second in all (docs/performance/slow-map.md).
+_packs = {}
+
+
+def _packed(path):
+    """(gzipped bytes, ETag) of a file of the site, packed again only when the file changes."""
+    st = os.stat(path)
+    key, p = (st.st_mtime_ns, st.st_size), _packs.get(path)
+    if not p or p[0] != key:
+        with open(path, "rb") as fh:
+            b = gzip.compress(fh.read(), 9, mtime=0)
+        p = _packs[path] = (key, b, f'W/"{hashlib.sha256(b).hexdigest()[:20]}"')
+    return p[1], p[2]
+
+
+def _pack_response(request, path, cache):
+    b, tag = _packed(path)
+    h = {"Cache-Control": cache, "ETag": tag, "Vary": "Accept-Encoding"}
+    if tag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=h)
+    kind = "text/css; charset=utf-8" if path.endswith(".css") else "text/javascript; charset=utf-8"
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(b, media_type=kind, headers={**h, "Content-Encoding": "gzip"})
+    return Response(gzip.decompress(b), media_type=kind, headers=h)
+
+
+VENDOR = ("maplibre-gl.js", "maplibre-gl.css", "maplibre-contour.js", "mapbox-gl-rtl-text.js")
+
+
+def _pack_all():
+    for d in ASSET_DIRS:
+        for f in os.listdir(os.path.join(BASE, "static", d)):
+            if f.endswith((".js", ".css")):
+                _packed(os.path.join(BASE, "static", d, f))
+    for f in VENDOR:
+        _packed(os.path.join(BASE, "static", "vendor", f))
+
+
 @app.get("/v/{ver}/{kind}/{name}")
-def versioned_asset(ver: str, kind: str, name: str):
+def versioned_asset(request: Request, ver: str, kind: str, name: str):
     if kind not in ASSET_DIRS or not re.fullmatch(r"[\w.-]+\.(js|css)", name):
         raise HTTPException(404)
     path = os.path.join(BASE, "static", kind, name)
@@ -212,7 +256,7 @@ def versioned_asset(ver: str, kind: str, name: str):
     # a page from before a deploy may still ask for its old hash: answer with today's
     # file, but not as a year-long copy under that old name
     cache = YEAR if ver == asset_version() else "no-cache"
-    return FileResponse(path, headers={"Cache-Control": cache})
+    return _pack_response(request, path, cache)
 
 
 # What the map page would otherwise find out one step at a time (docs/perf-audit.md): all the modules
@@ -264,8 +308,10 @@ DEM_AHEAD = """<script>
 def _head_start(html):
     """Goes before the stylesheets, after the script that picks a clean link's view."""
     v, mods = _modules()
+    # high priority: until the page's body is there Chrome lets only two or three requests of a lower one go out at a
+    # time, so on a first visit the 80 modules went one after the other, about 3 seconds (docs/performance/slow-map.md)
     out = '<link rel="preload" as="script" href="/static/vendor/maplibre-gl.js">\n'
-    out += "".join(f'<link rel="modulepreload" href="/v/{v}/js/{f}">\n' for f in mods)
+    out += "".join(f'<link rel="modulepreload" fetchpriority="high" href="/v/{v}/js/{f}">\n' for f in mods)
     out += '<link rel="preload" as="fetch" crossorigin href="https://tiles.openfreemap.org/styles/liberty">\n'
     try:
         out += DEM_AHEAD % json.dumps(meta()).replace("<", "\\u003c")
@@ -1815,4 +1861,13 @@ def files(request: Request):
         out += [{"name": o["Key"], "bytes": o["Size"]} for o in r.get("Contents", [])]
     return out
 
-app.mount("/static", StaticFiles(directory=os.path.join(BASE, "static")), name="static")
+class Static(StaticFiles):
+    async def get_response(self, path, scope):
+        # the map library (1 MB, 0.1 s to pack) is packed once, like the modules (_packed)
+        d, f = os.path.split(path)
+        if d == "vendor" and f in VENDOR and scope["method"] == "GET":
+            return _pack_response(Request(scope), os.path.join(BASE, "static", "vendor", f), YEAR if b"v=" in scope["query_string"] else "no-cache")
+        return await super().get_response(path, scope)
+
+
+app.mount("/static", Static(directory=os.path.join(BASE, "static")), name="static")

@@ -98,7 +98,10 @@ function s2Source(y) {
   };
 }
 
-maplibregl.setRTLTextPlugin("/static/vendor/mapbox-gl-rtl-text.js", true);
+// at once and not "lazy": every opening has Hebrew names, and a plugin that arrives after the first of them makes the
+// map read every tile it has a second time (docs/performance/slow-map.md). The page asks for it as soon as the library
+// is in (index.html); this is for a page that did not, as an embed that waits for a click
+if (maplibregl.getRTLTextPluginStatus() === "unavailable") maplibregl.setRTLTextPlugin("/static/vendor/mapbox-gl-rtl-text.js?v=1", false).catch(() => {});
 
 const meta = await metaP;
 performance.mark("meta");
@@ -353,6 +356,20 @@ map = new maplibregl.Map({
 });
 } catch (e) { noMap(/webgl/i.test(e && e.message)); throw e; }
 window.__map = map; performance.mark("map-ctor");
+tunnels.clear(map);
+// When the right-to-left plugin is in, the engine reads all its vector tiles again. Asked for before the map, as here, the
+// worker has it before the first tile, so that one reload is only lost time: the tiles of the opening were read twice.
+// (_rtlPluginLoaded in MapLibre 5.24.1; the first reload after the status turns to "loaded" is always that one)
+map.once("style.load", () => {
+  if (maplibregl.getRTLTextPluginStatus() !== "loading") return;
+  for (const id of ["openmaptiles", "contours"]) {
+    const t = map.style.tileManagers?.[id], reload = t?.reload;
+    if (reload) t.reload = function (...a) {
+      if (maplibregl.getRTLTextPluginStatus() !== "loaded") return reload.apply(this, a);
+      delete t.reload;
+    };
+  }
+});
 openAtGround();
 loadNote();
 map.once("idle", () => performance.mark("first-idle"));   // the first full draw (perfbox.js, C3)
@@ -412,7 +429,12 @@ let s2y = s2Year(new URLSearchParams(location.search).get("y"));
 const PHOTO = (b) => b === "sat" || b === "s2" || b === "m15";
 function applyBase() {
   const style = map.getStyle();
-  const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+  // only a real change: a layer with no "visibility" of its own is visible already, but setting it to
+  // "visible" counts as a change, and the map then read every tile of the opening a second time
+  const vis = (id, on) => {
+    const l = map.getLayer(id), v = on ? "visible" : "none";
+    if (l && (l.visibility || "visible") !== v) map.setLayoutProperty(id, "visibility", v);
+  };
   for (const l of style.layers) {
     if (ours.has(l.id) || l.id.startsWith("x-")) continue;
     let on = true;

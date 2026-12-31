@@ -58,7 +58,7 @@ function poster(tpl) {
   go.addEventListener("click", () => {
     box.remove();
     // classic scripts in order, then the map's module
-    const srcs = [...tpl.content.querySelectorAll("script")];
+    const srcs = [...tpl.content.querySelectorAll("script[src]")];
     const next = (i) => {
       if (i >= srcs.length) return;
       const s = document.createElement("script");
