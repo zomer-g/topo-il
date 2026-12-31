@@ -35,6 +35,16 @@ class Bridges(unittest.TestCase):
         self.assertTrue(a["ok"] and b["ok"])
         self.assertEqual(a["p"][-1], b["p"][0])
 
+    def test_a_raised_road_that_ends_in_the_air_comes_down(self):
+        line = lambda x0, n, h: {"p": [[x0 + k * .0002, 32.0, h, 100] for k in range(n)]}
+        lone, joined, deck = line(35.0, 16, 106), line(35.1, 8, 106), {"ok": True, **line(35.1 + 7 * .0002, 5, 106)}
+        joined["p"][0][2] = 100
+        deck["p"][0][0] = joined["p"][-1][0]
+        bridges._down([deck], [lone, joined])
+        self.assertEqual([lone["p"][0][2], lone["p"][-1][2]], [100, 100])
+        self.assertEqual(lone["p"][8][2], 106)      # 150 m from either end: as it was
+        self.assertEqual(joined["p"][-1][2], 106)
+
     def test_stays_on_the_ground(self):
         no = lambda f, g=valley: self.assertTrue(all(not b["ok"] and len(b["p"][0]) == 2 for b in bridges.build(f, g)[0]))
         no([way(1, 0, 400)], lambda x, y: 50.0)                         # an overpass on flat ground: nobody knows its height

@@ -242,7 +242,28 @@ def build(features, ground, roads=None):
             p = new[0].get(w["id"]) if new else None
             p = p or (d[0] if ok[k] else None)
             out.append({**{x: w[x] for x in ("id", "c", "ramp", "n", "r", "w")}, "L": round(L), "ok": bool(p), "p": p or [[round(x, 6), round(y, 6)] for x, y in w["pts"]]})
+    _down(out, side)
     return out, side
+
+
+def _down(decks, side, over=80):
+    """A raised road that nothing raised goes on from comes down to the ground over its last metres, and is not cut in the air."""
+    at = {}                                 # every point of what is raised: a road may join a bridge in its middle
+    for n, d in enumerate([*(d for d in decks if d["ok"]), *side]):
+        for q in d["p"]:
+            at.setdefault((round(q[0], 5), round(q[1], 5)), []).append((n, q[2]))
+    first = sum(d["ok"] for d in decks)
+    near = lambda q: [x for i in (-1, 0, 1) for j in (-1, 0, 1) for x in at.get((round(q[0] + i * 1e-5, 5), round(q[1] + j * 1e-5, 5)), ())]
+    lone = [(s, q) for n, s in enumerate(side, first) for q in (s["p"], s["p"][::-1])
+            if q[0][2] - q[0][3] > 1 and not any(m != n and abs(h - q[0][2]) < 1.5 for m, h in near(q[0]))]
+    for s, q in lone:
+        up, way = q[0][2] - q[0][3], [0.0]
+        for a, z in zip(q, q[1:]):
+            way.append(way[-1] + _dist(a, z))
+            if way[-1] >= over or len(near(z)) > 1:      # another road leaves it here: this point stays as it was
+                break
+        for z, d in zip(q, way):            # the lists inside are the answer's own
+            z[2] = round(max(z[3], z[2] - up * (1 - d / max(way[-1], 1))), 1)
 
 
 class Weekly(Daily):
@@ -261,9 +282,9 @@ class Weekly(Daily):
         d = keep.load(self.kept)
         if d:
             return d
-        d = keep.load("bridges-2")          # the list of before the railways: shown until the first one is made, at once
+        d = keep.load("bridges-3")          # the list of the version before: shown until the first one is made, at once
         return {**d, "at": 0} if d and d.get("t") else None
 
 
-DAILY = Weekly("bridges", "osm_bridges", "bridges-3", build, "BRIDGES_FILE")
+DAILY = Weekly("bridges", "osm_bridges", "bridges-4", build, "BRIDGES_FILE")
 start, body = DAILY.start, DAILY.body

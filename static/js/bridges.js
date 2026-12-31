@@ -83,7 +83,9 @@ const FROM = [["bridge_motorway", "bridge_motorway_casing"], ["bridge_trunk_prim
   ["bridge_secondary_tertiary", "bridge_secondary_tertiary_casing"], ["bridge_street", null], ["bridge_motorway_link", "bridge_motorway_link_casing"], ["bridge_major_rail", null], ["bridge_transit_rail", null]];
 const kindOf = (t) => (t.c === "rail" || t.c === "transit" ? K[t.c] : t.ramp && t.c === "motorway" ? K.ramp : K[t.c]);
 // c: a point of the middle line; l: sideways (longer in a bend); e: how far sideways (-1..1), metres along, 1 for the under side,
-// shade; k: kind, half the real width (not used), 0 the road / 1 concrete
+// shade; k: kind, height over the ground (-1: a wall or a pillar), 0 the road / 1 concrete.
+// The ground on the screen is a coarser mesh than the one the heights come from, and may stand some metres over a road that
+// comes down to it: near the ground the deck is judged as if it were that much nearer the eye, so that it goes on to its end.
 const VS = `attribute vec3 c; attribute vec2 l; attribute vec4 e; attribute vec3 k; uniform mat4 m; uniform float mu, ex, mpp; uniform vec2 px[9]; uniform vec3 inC[9], edC[9];
 varying vec3 a, b; varying vec4 q;
 void main() {
@@ -91,6 +93,10 @@ void main() {
   vec2 along = vec2(l.y, -l.x);
   vec3 p = vec3(c.xy + (l * e.x * half_ + along * e.y * max(1.3, .7 * mpp)) * mu, c.z * ex + .4 + .5 * mpp - e.z * thick);
   gl_Position = m * vec4(p, 1.);
+  float near_ = k.y < 0. ? 0. : 8. * (1. - smoothstep(2., 9., k.y));
+  vec3 away = normalize(vec3(m[0][3] * mu, m[1][3] * mu, m[2][3]));
+  vec4 n = m * vec4(p - away * near_ * vec3(mu, mu, 1.), 1.);
+  if (near_ > 0. && n.w > 0.) gl_Position.z = n.z / n.w * gl_Position.w;
   a = inC[i]; b = edC[i]; q = vec4(e.x * half_, half_ * px[i].x / px[i].y, k.z > .5 ? e.w : -1., half_);
 }`;
 const FS = `precision highp float; varying vec3 a, b; varying vec4 q; uniform float al, mpp;
@@ -104,19 +110,22 @@ function mesh() {
   const out = [], each = [];
   for (const t of [...T.filter((t) => t.ok), ...SIDES]) {
     const wall = !t.id;         // the raised road beside a bridge: it stands on walls down to the ground, with no pillars
-    const p = t.p, xy = p.map(near), kind = kindOf(t), W = t.w / 2, from = out.length / F;
+    const p = t.p, xy = p.map(near), kind = kindOf(t), from = out.length / F;
     const dir = (a, b) => { const x = xy[b][0] - xy[a][0], y = xy[b][1] - xy[a][1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
     const st = p.map((q, i) => {
       const a = i ? dir(i - 1, i) : dir(0, 1), b = i < p.length - 1 ? dir(i, i + 1) : a, x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1, mi = Math.min(1.6, 1 / Math.max(0.3, (a[0] * x + a[1] * y) / l));
       return { x: xy[i][0], y: xy[i][1], h: q[2], g: q[3], l: [-y / l * mi, x / l * mi] };
     });
-    const v = (s, h, side, along, low, shade, stone, l = s.l) => out.push(s.x, s.y, h, ...l, side, along, low, shade, kind, W, stone);
+    const v = (s, h, side, along, low, shade, stone, l = s.l) => out.push(s.x, s.y, h, ...l, side, along, low, shade, kind, stone === 2 ? -1 : s.h - s.g, stone ? 1 : 0);
     const quad = (f) => { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) f(i, j); };
+    // a few metres of track between a bridge and a tunnel's mouth are more of the bridge, until it is near the ground (a road's
+    // wall stays: it hides the base map's own line of the road on the ground)
+    const short = wall && kind >= K.rail && p.reduce((d, q, i) => d + (i ? len(p[i - 1], q) : 0), 0) < 70;
     for (let i = 1; i < st.length; i++) {
       const s = [st[i - 1], st[i]];
       quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1, 0));
-      if (wall) {
-        for (const side of [-1, 1]) quad((i2, j) => v(s[i2], j ? s[i2].g - 3 : s[i2].h, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 1));
+      if (wall && !(short && Math.max(s[0].h - s[0].g, s[1].h - s[1].g) > 6)) {
+        for (const side of [-1, 1]) quad((i2, j) => v(s[i2], j ? s[i2].g - 3 : s[i2].h, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
         continue;
       }
       quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 1, 0.52, 1));
@@ -131,7 +140,7 @@ function mesh() {
       if (s.h - s.g < 5) continue;
       const o = dir(i - 1, i), l = [-o[1], o[0]], w = 0.42;
       for (const [c1, c2, shade] of [[[-w, -1], [w, -1], 0.84], [[w, 1], [-w, 1], 0.84], [[w, -1], [w, 1], 0.68], [[-w, 1], [-w, -1], 0.90]])
-        quad((i2, j) => { const c = i2 ? c2 : c1; v(s, j ? s.g - 6 : s.h, c[0], c[1], 1, shade * (j ? 0.88 : 1), 1, l); });
+        quad((i2, j) => { const c = i2 ? c2 : c1; v(s, j ? s.g - 6 : s.h, c[0], c[1], 1, shade * (j ? 0.88 : 1), 2, l); });
     }
     each.push({ pts: st.filter((_, i) => i % 5 === 0 || i === st.length - 1).map((s) => [s.x, s.y, s.h]), from, n: out.length / F - from });
   }
@@ -187,7 +196,8 @@ const layer3d = {
       return w > 0 && w < 6 * w0 + 2 && Math.abs(M[0] * x + M[4] * y + M[8] * h * ex + M[12]) < 1.6 * w && Math.abs(M[1] * x + M[5] * y + M[9] * h * ex + M[13]) < 1.6 * w;
     }));
     if (!seen.length) return;
-    const px = FROM.flatMap(([fill, edge], i) => { if (i >= K.rail) return [0.8, 1.7]; const a = widthAt(fill, z) / 2, b = edge ? widthAt(edge, z) / 2 : a + 0.6; return [a, Math.max(a + 0.3, b, 0.8)]; });
+    const px = FROM.flatMap(([fill, edge], i) => { if (i >= K.rail) { const w = Math.max(1.7, (i === K.rail ? 2.4 : 2) / mpp); return [w * 0.55, w]; }   // the base map's track is a hair: a bed of its real width
+      const a = widthAt(fill, z) / 2, b = edge ? widthAt(edge, z) / 2 : a + 0.6; return [a, Math.max(a + 0.3, b, 0.8)]; });
     gl.useProgram(pr); gl.uniformMatrix4fv(u.m, false, new Float32Array(M));
     gl.uniform1f(u.mu, up * S); gl.uniform1f(u.ex, ex); gl.uniform1f(u.mpp, mpp); gl.uniform1f(u.al, op * Math.min(1, (z - IN) / (FULL - IN)));
     gl.uniform2fv(u.px, new Float32Array(px)); gl.uniform3fv(u.inC, look.a); gl.uniform3fv(u.edC, look.b);
