@@ -208,6 +208,15 @@
     <label id="avn-h-row">להציג אזורים שמתחילים <output id="avn-h-v"></output> <input type="range" id="avn-h" min="0" step="1" aria-label="הצגת אזורים שמתחילים עד גובה מעל פני הים" data-noedit></label></div>
   <div class="avn-foot"><b>לא לניווט ולא לתכנון טיסה</b><button type="button" class="link" id="avn-bar-x" aria-controls="avn-bar-more"></button></div>
 </div>
+<div id="bf-bar" role="group" aria-label="קומות הבניין" hidden>
+  <div class="tl-head"><b id="bf-name"></b><button class="x" id="bf-x" aria-label="סגירת הגג" title="סגירת הגג"></button></div>
+  <div class="tl-ctl">
+    <button type="button" class="btn ghost" id="bf-up">▲ למעלה</button>
+    <select id="bf-pick" aria-label="קומה"></select>
+    <button type="button" class="btn ghost" id="bf-down">▼ למטה</button>
+  </div>
+  <p id="bf-info" role="status"></p>
+</div>
 <div id="rr-bar" hidden>
   <div class="tl-head"><span><b id="rr-now" aria-live="polite"></b> <span id="rr-ago"></span></span><button class="x" id="rr-bar-x" aria-label="סגירת נגן המכ&quot;ם" title="סגירה"></button></div>
   <span id="rr-load"></span>

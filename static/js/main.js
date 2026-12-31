@@ -1489,7 +1489,7 @@ for (const [k, [mod]] of Object.entries(LAYER_MODS)) state.register(k, {
 state.register("sec", section, { mode: false });
 // prototype: models from permit drawings, never in an embed (docs/building-models-in-map.md)
 if (EMBED) { $("ly-bm").closest("label").remove(); document.querySelector('.tl-item[data-act="bm"]').remove(); }
-else { bldmodels.init(map); modelreq.init(map, { raise(ll) { if (phone.matches) { sheetSet("half"); keepVisible(ll); } } }); state.register("bm", bldmodels, { mode: false }); $("ly-bm").onchange = (e) => bldmodels.show(e.target.checked); }
+else { bldmodels.init(map, { pad: freePadding, fold: () => { if (phone.matches) sheetMin(true); } }); modelreq.init(map, { raise(ll) { if (phone.matches) { sheetSet("half"); keepVisible(ll); } } }); state.register("bm", bldmodels, { mode: false }); $("ly-bm").onchange = (e) => bldmodels.show(e.target.checked); }
 $("btn-share").onclick = state.share;
 if (EMBED) { $("ly-cut").remove(); document.querySelector('.tl-item[data-act="cut"]').remove(); } else $("ly-cut").onclick = ACTS.cut;
 if (!EMBED) embedcode.init();
@@ -1529,7 +1529,7 @@ else {
   walk.init(map, {
     busy: () => flight.holdsCamera() || sim.holdsCamera() || air.holdsCamera() || p53.holdsCamera(),
     terrain: () => map.setTerrain(is3d ? { source: "terrain", exaggeration: exag() } : null),
-    applyBase, point: () => ptLL, entering: () => { compass.stop(); if (pane === "cut") $("cut-close").click(); }, fold: () => (exploreHas() ? sheetMin(true) : sheetClose()),
+    applyBase, point: () => ptLL, entering: () => { compass.stop(); bldmodels.closeRoof(); if (pane === "cut") $("cut-close").click(); }, fold: () => (exploreHas() ? sheetMin(true) : sheetClose()),
   });
   state.register("walk", walk, { mode: false });
 }

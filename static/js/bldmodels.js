@@ -4,8 +4,10 @@
 // Drawn by a custom WebGL layer, because MapLibre's fill-extrusion cannot show a drawing's levels on
 // 3D ground: it adds the ground under each polygon's own middle, so floors of different shapes slide
 // apart on a slope, and it takes no negative base, so no basements.
-// The place of 0.00 follows the terrain's exaggeration, the building's own height does not (as the
-// ordinary buildings). The lowest walls go down to the lowest ground under them.
+// The building's own height is not exaggerated (as the ordinary buildings), and where it stands is worked out by zeroAt: the
+// exaggeration moves it with the ground it stands on, and does not multiply how far its levels are from our ground model.
+// What is left between the bottom of the lowest floor and the ground is a plinth of its own colour (feet, plinth), with a line
+// at the floor's real bottom: until 2026-12-31 the floor's walls were stretched down, and a storey of 3 m was drawn 11 m high.
 // A model with `cut` stands in a slope that was dug away for it, while the ground model still has the hill there, and the
 // exaggeration makes it higher yet: it would be buried. It is drawn higher, so that the highest ground under it comes no
 // higher than its level `cut` (the drawing's metres). Only drawn so: its card, downloads, shadows and views keep `zero`.
@@ -25,6 +27,7 @@ import { decodePolygons } from "./mvt.js";
 import * as roofs from "./roofphoto.js";
 import * as wall from "./wallphoto.js";
 import { HOME, citiesOf, fillCities, fromPlan, hand, noPlan, source, sourceText, townOf, wire } from "./bldall.js";
+import { opened, storeys } from "./floors.js";
 
 const COL = { basement: [.6, .6, .63], ground: [.86, .74, .6], upper: [.93, .85, .74], roof_room: [.82, .7, .66], balcony: [.6, .74, .8] };
 const M_LAT = 110900;
@@ -32,7 +35,17 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 let draft = null, map, on = false, how = "m", models = null, layer = null, sel = null;
 
 let photo = true;
-export function init(m) { map = m; $("bm-photo").onchange = (e) => setPhoto(e.target.checked); map.on("sourcedata", onTerrainTile); map.on("styledata", restVis); map.on("moveend", () => { tilesIn++; if (on) fill(); }); }
+let hooks = {};
+export function init(m, h = {}) {
+  map = m; hooks = h;
+  $("bf-x").onclick = () => { shut(); const b = $("bm-card").querySelector("[data-open]"); if (b && b.offsetParent) b.focus(); };
+  // the camera goes up and down with the floor, until the viewer moves the map by hand
+  const go = (i) => { openAt(open1, i); if (framed) frame(open1); };
+  $("bf-up").onclick = () => go(at1 + 1);
+  $("bf-down").onclick = () => go(at1 - 1);
+  $("bf-pick").onchange = (e) => go(+e.target.value);
+  map.on("movestart", (e) => { if (e.originalEvent) framed = false; });
+  $("bm-photo").onchange = (e) => setPhoto(e.target.checked); map.on("sourcedata", onTerrainTile); map.on("styledata", restVis); map.on("moveend", () => { left(); tilesIn++; if (on) fill(); }); }
 const exag = () => (map.terrain ? map.terrain.exaggeration : 1);
 // The lowest ground under each outline. Not map.queryTerrainElevation: it works out all the tiles of the
 // view anew for every point, and with 291 models that took 4 of the first 7 seconds of a page. The heights
@@ -49,11 +62,39 @@ function groundTick(k) {
 }
 function groundUnder(md) {
   if (md.gv === groundV && md.gk === groundK && md.gr === md.ring && md.ga === md.at) return md.low0;
-  const z = map.terrain.tileManager.maxzoom;
-  let low = Infinity;
-  for (const p of md.ring) { const [lng, lat] = toLL(md, p), e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(lng, lat), z); if (e != null) low = Math.min(low, e); }
+  const z = map.terrain.tileManager.maxzoom, at = new Map(), read = (p) => {
+    const key = Math.round(p[0]) + "," + Math.round(p[1]);
+    if (!at.has(key)) { const [lng, lat] = toLL(md, p), e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(lng, lat), z); at.set(key, e ?? NaN); }
+    return at.get(key);
+  };
+  let low = Infinity, high = -Infinity;
+  const see = (ring) => { let h = -Infinity; for (const p of ring) { const e = read(p); if (e < low) low = e; if (e > h) h = e; } return h; };
+  high = see(md.ring);
+  // a mass over nothing gets a plinth only if it does stand on the ground somewhere; one that hangs higher is a passage or a canopy
+  md.feet = maybeFeet(md).filter((f) => { const h = see(f.r[0]); if (f.k !== "basement") high = Math.max(high, h); return f.b === md.base || md.zero + f.b < h / groundK + 1.5; });
+  md.high1 = high;
   md.gv = groundV; md.gk = groundK; md.gr = md.ring; md.ga = md.at;
   return (md.low0 = low);
+}
+/** The masses that may stand on the ground: the lowest, and ground floors and basements with nothing of the model under most of them. */
+function maybeFeet(md) {
+  if (md.feetOf === md.f) return md.feet0;
+  md.feetOf = md.f;
+  return (md.feet0 = md.main.filter((f) => f.b === md.base || ((f.k === "ground" || f.k === "basement") && f.t - f.b >= 1.5 && !lies(f, md.main.filter((g) => g.b < f.b - .01 && g.t > f.b - 1)))));
+}
+/** Where 0.00 is drawn, in the scene's metres. At exaggeration 1 it is simply its level above the sea. Otherwise the building goes with
+ *  the ground at one place under it, where its 0.00 meets the ground (the highest or lowest ground there when it is all under or over
+ *  0.00), and is as far from it as in truth. On a slope the exaggeration then shows as a taller plinth downhill or as floors
+ *  covered uphill: the building goes down by half of the plinth, and by no more than SINK. */
+const SINK = 1.5;
+function zeroAt(md) {
+  const k = exag(), low = groundUnder(md) / k, high = md.high1 / k;
+  let zero = md.zero * k;
+  if (k !== 1 && Number.isFinite(low) && Number.isFinite(high)) {
+    const ref = Math.min(Math.max(md.zero, low), high), over = (k - 1) * (ref - low), free = Math.max(0, md.zero + md.foot - high);
+    zero = k * ref + md.zero - ref - Math.min(over, free + Math.min(SINK, Math.max(0, over - free) / 2));
+  }
+  return md.cut != null ? Math.max(zero, groundOver(md) - md.cut) : zero;
 }
 // Models of the communities attacked on 7 October (Western Negev, Hof Ashkelon) are not shown beside the IDF debriefs' tool (idf). Beside the October 7 database, tool and
 // layer, they are (Guy, 2026-12-26). Looked at once a frame, so idf.js needs to know nothing of it.
@@ -93,8 +134,7 @@ export const eyeAt = (ll) => { eyeLL = ll; };
 export function standing(id) {
   const md = (models || []).find((m) => m.id === id);
   if (!md || !md.f || !map.terrain) return null;
-  let zero = md.zero * exag();
-  if (md.cut != null) zero = Math.max(zero, groundOver(md) - md.cut);
+  const zero = zeroAt(md);
   return Number.isFinite(zero) ? { up: zero - md.zero, name: md.name, floors: md.f.map((f) => ({ k: f.k, b: md.zero + f.b, t: md.zero + f.t })) } : null;
 }
 export const shownNow = () => on;
@@ -102,7 +142,7 @@ export const shownNow = () => on;
 export function raised(id) {
   const md = byId(id);
   if (!md || !md.f || !map.terrain) return null;
-  const zero = md.cut != null ? Math.max(md.zero * exag(), groundOver(md) - md.cut) : md.zero * exag();
+  const zero = zeroAt(md);
   return Number.isFinite(zero) ? zero - md.zero : null;
 }
 const byId = (id) => (models || []).find((m) => m.id === id);
@@ -119,6 +159,7 @@ let glass = new Set();
 export function seeThrough(ids) {
   if (ids.length === glass.size && ids.every((id) => glass.has(id))) return;
   glass = new Set(ids);
+  if (open1 && glass.has(open1.id)) shut();            // one walks through the whole building
   if (map) map.triggerRepaint();
 }
 /** A model's triangles and edges with no photos, for glass.js; null while its own mesh is not there. */
@@ -238,9 +279,9 @@ function got(pts, m) {
   const all = near(pts, m), have = all.filter((q) => q.f);
   return { short: all.length - have.length, list: vol(have) };
 }
-// most of the floor lies right on basement floors (by a grid of points)
-function onBasement(md, f) {
-  const under = md.f.filter((g) => g.k === "basement" && g.t > f.b - 1 && g.b < f.b);
+const onBasement = (md, f) => lies(f, md.f.filter((g) => g.k === "basement" && g.t > f.b - 1 && g.b < f.b));
+/** Most of the floor lies right on these (by a grid of points). */
+function lies(f, under) {
   if (!under.length) return false;
   const inside = ([x, y], rings) => {
     let c = false;
@@ -272,7 +313,9 @@ function ready(md) {
   md.mid = toLL(md, r.reduce((a, p) => [a[0] + p[0] / r.length, a[1] + p[1] / r.length], [0, 0]));
   if (md.tw === undefined) md.tw = md.mid;       // a point inside the same building on the base map; null: it is not there
   md.low = Math.min(...md.f.map((f) => f.b));
-  md.base = Math.min(...md.main.map((f) => f.b));   // walls go down to the ground from here, balconies do not
+  md.base = Math.min(...md.main.map((f) => f.b));   // from here a plinth goes down to the ground, not from balconies
+  md.foot = Math.min(...md.main.map((f) => (f.k === "basement" ? Infinity : f.b)));
+  if (md.foot === Infinity) md.foot = md.base;
   md.top = Math.max(...md.f.map((f) => f.t));
   md.ring = r;
 }
@@ -282,7 +325,7 @@ addEventListener("message", (e) => {
   if (!draft || !m || !models || e.origin !== location.origin || e.source !== parent) return;
   const i = models.findIndex((q) => q.id === m.id);
   ready(m);
-  if (i < 0) models.push(m); else { for (const k of ["bufs", "nr", "runs", "T", "n", "ne"]) m[k] = models[i][k]; models[i] = m; }      // the former mesh until the new one is made
+  if (i < 0) models.push(m); else { for (const k of ["bufs", "nr", "nd", "cutOn", "runs", "T", "n", "ne"]) m[k] = models[i][k]; models[i] = m; }      // the former mesh until the new one is made
   map.triggerRepaint();
 });
 
@@ -348,9 +391,9 @@ function joined([out, ...holes]) {
 /** Triangles T: the plain ones, the walls painted from each photo of md.wall (runs: [first, count] of each), the roofs that may
  *  take a photo last, from vertex nr on. S: the place whose picture each corner takes. Edges E. */
 function mesh(md, floor) {
-  const T = numbers(), E = numbers(), top = numbers(), paint = (md.wall || []).map(() => ({ T: numbers(), S: numbers() })), src = md.wall && wall.plan(md);
-  for (const f of md.f) {
-    const c = COL[f.k] || COL.upper, b = f.k !== "balcony" && f.b === md.base ? Math.min(f.b, floor) : f.b;
+  const T = numbers(), E = numbers(), top = numbers(), D = numbers(), paint = (md.wall || []).map(() => ({ T: numbers(), S: numbers() })), src = !md.cutAt && md.wall && wall.plan(md), pl = md.cutAt && md.cutAt.pl;
+  for (const f of md.cutAt ? md.cutAt.f : md.f) {
+    const c = COL[f.k] || COL.upper, b = f.b;
     f.r.forEach((r, h) => { const way = src && !h && f.k !== "basement" && src(r); r.forEach((p, i) => {
       const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / l, ny = (p[0] - q[0]) / l;
       for (const w of way ? way[i] : [{ k: -1, p, q }]) {
@@ -364,16 +407,37 @@ function mesh(md, floor) {
       E.three(p[0], p[1], f.t + .03); E.three(q[0], q[1], f.t + .03);
       E.three(p[0], p[1], b); E.three(p[0], p[1], f.t);
     }); });
-    const to = roofs.paintable(f) ? top : T;
-    for (const t of cut(md, f.r)) for (const p of t) to.corner(p[0], p[1], f.t, 0, 0, 1, c);
+    // an open floor has no lid: one sees down to its own bottom (floors.js)
+    const to = !md.cutAt && roofs.paintable(f) ? top : T, z = f.open ? f.b + .03 : f.t;
+    for (const t of cut(md, f.r)) for (const p of t) {
+      to.corner(p[0], p[1], z, 0, 0, 1, f.open ? SLAB : c);
+      if (pl && f.k !== "balcony" && Math.abs(z - pl.z) < .3) D.corner(p[0], p[1], z + .04, 0, 0, 1, SLAB);
+    }
   }
+  plinth(md, floor, T, E);
   // the plain ones take the picture of their own place; then the walls of each photo; then the roofs
   const S = numbers(), own = (from) => { const a = T.all(); for (let i = from; i < a.length; i += 9) S.two(a[i], a[i + 1]); };
   own(0);
   const runs = paint.map((w) => { const first = T.n / 9; T.more(w.T.all()); S.more(w.S.all()); return [first, w.T.n / 9]; }), nr = T.n / 9;
   T.more(top.all()); own(nr * 9);
-  return { nr, runs, T: T.all().slice(), S: S.all().slice(), E: E.all().slice() };
+  // last of all what the floor's drawing lies on, with its place in the picture
+  const nd = T.n / 9, d = D.all();
+  if (pl) for (let i = 0; i < d.length; i += 9) { const [a, b, c, e, f, g] = pl.uv; S.two(a * d[i] + b * d[i + 1] + c, e * d[i] + f * d[i + 1] + g); }
+  T.more(d);
+  return { nr, nd, runs, T: T.all().slice(), S: S.all().slice(), E: E.all().slice() };
 }
+/** What is between the building and the ground of the map: no floor of the drawing, so grey, with a line where the building ends. */
+const PLINTH = [.78, .78, .76];
+function plinth(md, floor, T, E) {
+  // opened at a floor: only under what is still drawn
+  const on = (f) => !md.cutAt || md.cutAt.f.some((g) => g.r === f.r);
+  for (const f of md.feet || []) if (floor < f.b && on(f)) for (const r of f.r) r.forEach((p, i) => {
+    const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / l, ny = (p[0] - q[0]) / l;
+    for (let k = 0; k < 6; k++) { const x = END[k] ? q : p; T.corner(x[0], x[1], HIGH[k] ? f.b : floor, nx, ny, 0, PLINTH); }
+    E.three(p[0], p[1], f.b); E.three(q[0], q[1], f.b);
+  });
+}
+const SLAB = [.97, .95, .91];
 const END = [0, 1, 1, 0, 1, 0], HIGH = [0, 0, 1, 0, 1, 1];
 /** A list of numbers for the graphics card that grows as it is filled; an ordinary array took most of the time of a mesh. */
 function numbers() {
@@ -424,6 +488,7 @@ function makeLayer() {
       for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(pr, h); }
       gl.linkProgram(pr);
       for (const md of models) md.buf = md.bufs = null;
+      pics.clear();
       roofs.clear();
       blank = gl.createTexture();      // something to read while no photo is drawn
       gl.bindTexture(gl.TEXTURE_2D, blank); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
@@ -434,8 +499,8 @@ function makeLayer() {
       const c = map.getCenter(), far = ({ md }) => (md.mid[0] - c.lng) ** 2 * .72 + (md.mid[1] - c.lat) ** 2, end = performance.now() + Math.min(BUILD_MS[1], Math.max(BUILD_MS[0], frame / 2));
       for (const { md, floor } of todo.sort((a, b) => !!a.md.bufs - !!b.md.bufs || far(a) - far(b))) {
         if (!cutAll(md, end)) break;
-        const { T, S, E, nr, runs } = mesh(md, floor);
-        md.floor = floor; md.nr = nr; md.runs = runs; md.T = T; md.n = T.length / 9; md.ne = E.length / 3; md.wallOf = md.wall;
+        const { T, S, E, nr, nd, runs } = mesh(md, floor);
+        md.floor = floor; md.feetN = md.feet.length; md.nr = nr; md.nd = nd; md.cutOn = md.cutAt; md.runs = runs; md.T = T; md.n = T.length / 9; md.ne = E.length / 3; md.wallOf = md.wall;
         md.buf = md.bufs = md.bufs || [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
         [T, E, S].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[i]); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); });
         if (performance.now() > end) break;
@@ -460,14 +525,15 @@ function makeLayer() {
         // the lowest ground under the outline, in the drawing's levels; read again when it changes (tiles arrive)
         const low = map.terrain ? groundUnder(md) : Infinity;
         // with 3D off the ground is flat at 0: the building stands with its ground floor on it
-        let zero = map.terrain ? md.zero * k : -Math.min(...md.main.filter((f) => f.k !== "basement").map((f) => f.b));
+        const zero = map.terrain ? zeroAt(md) : -md.foot;
         // the terrain's tile is not here yet (the ground reads exactly 0): a model now would hang high over it on endless walls;
         // the 80 m alone missed buildings that stand lower than that above the sea
         if (map.terrain && (!Number.isFinite(low) || low < zero + (md.low - 80) * k || (low === 0 && zero + md.low * k > 8))) { md.M = null; continue; }
-        if (map.terrain && md.cut != null) zero = Math.max(zero, groundOver(md) - md.cut);
-        const floor = Number.isFinite(low) ? Math.floor((low - zero - .5) * 2) / 2 : md.low;
-        let side = paint ? wall.walls(md, zoom, () => map.triggerRepaint()) : null;
-        if (!md.buf || md.floor !== floor) todo.push({ md, floor });
+        if (!map.terrain) { md.feet = maybeFeet(md).filter((f) => f.b < md.foot + 1.5); md.gv = -1; }
+        const floor = Number.isFinite(low) ? Math.floor((low - zero - .5) * 2) / 2 : md.foot;
+        md.gap = Number.isFinite(low) ? [zero + md.base - low, md.zero + md.base - low / k] : null;
+        let side = paint && !md.cutAt ? wall.walls(md, zoom, () => map.triggerRepaint()) : null;
+        if (!md.buf || md.floor !== floor || md.feetN !== md.feet.length || md.cutOn !== md.cutAt) todo.push({ md, floor });
         if (!md.bufs) { md.M = null; continue; }
         if (md.wallOf !== side) side = null;             // the photos came, the mesh with their walls did not yet
         // plain numbers, not Float32Array: 32 bits hold a Mercator place only to 2 m
@@ -481,10 +547,10 @@ function makeLayer() {
         [["a_pos", 0], ["a_nrm", 12], ["a_col", 24]].forEach(([n, o]) => { gl.enableVertexAttribArray(at(n)); gl.vertexAttribPointer(at(n), 3, gl.FLOAT, false, 36, o); });
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
         gl.bindBuffer(gl.ARRAY_BUFFER, md.bufs[2]); gl.enableVertexAttribArray(at("a_src")); gl.vertexAttribPointer(at("a_src"), 2, gl.FLOAT, false, 0, 0);
-        const ph = paint ? roofs.roof(md, zoom, () => map.triggerRepaint()) : null;
+        const ph = paint && !md.cutOn ? roofs.roof(md, zoom, () => map.triggerRepaint()) : null;
         const plain = side && md.runs.length ? md.runs[0][0] : md.nr;
         gl.drawArrays(gl.TRIANGLES, 0, plain);
-        if (!ph) gl.drawArrays(gl.TRIANGLES, md.nr, md.n - md.nr);
+        if (!ph) gl.drawArrays(gl.TRIANGLES, md.nr, md.nd - md.nr);
         if (side) {
           used = true;
           md.runs.forEach(([first, n], i) => {
@@ -500,7 +566,14 @@ function makeLayer() {
           used = true;
           gl.bindTexture(gl.TEXTURE_2D, roofs.texture(gl, md));
           gl.uniform4f(u("u_box"), ...ph.box); gl.uniform4f(u("u_lean"), ...ph.lean); gl.uniform1f(u("u_ph"), 1);
-          gl.drawArrays(gl.TRIANGLES, md.nr, md.n - md.nr);
+          gl.drawArrays(gl.TRIANGLES, md.nr, md.nd - md.nr);
+          gl.uniform1f(u("u_ph"), 0); gl.bindTexture(gl.TEXTURE_2D, blank);
+        }
+        const pic = md.n > md.nd && md.cutOn && drawing(gl, md.cutOn.pl);
+        if (pic) {
+          gl.bindTexture(gl.TEXTURE_2D, pic);
+          gl.uniform4f(u("u_box"), 0, 0, 1, 1); gl.uniform4f(u("u_lean"), 0, 0, 0, 0); gl.uniform1f(u("u_ph"), 1);
+          gl.drawArrays(gl.TRIANGLES, md.nd, md.n - md.nd);
           gl.uniform1f(u("u_ph"), 0); gl.bindTexture(gl.TEXTURE_2D, blank);
         }
         gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -534,6 +607,101 @@ function setPhoto(v) {
   $("bm-photo").checked = v;
   if (map) map.triggerRepaint();
   touch();
+}
+
+// ---------- a building opened at one of its floors (floors.js) ----------
+let open1 = null, S1 = [], at1 = 0, plans = null, asked = null;          // the open model, its floors, the one shown; the floor drawings of the site by model
+const pics = new Map();              // address -> the texture of a drawing, or null until it is read
+const getPlans = () => (asked = asked || fetch("/static/data/floorplans/index.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((j) => (plans = j)).catch(() => { asked = null; return {}; }));
+const planOf = (md, s) => ((plans || {})[md.id] || []).find((p) => Math.abs(p.z - s.z) < .3) || null;
+function drawing(gl, pl) {
+  if (!pl) return null;
+  if (pics.has(pl.img)) return pics.get(pl.img);
+  pics.set(pl.img, null);
+  const im = new Image();
+  im.onload = () => {
+    const t = gl.createTexture(), many = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
+    for (const w of [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL]) gl.pixelStorei(w, false);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+    if (many) gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, many ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+    for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, w, gl.CLAMP_TO_EDGE);
+    pics.set(pl.img, t); map.triggerRepaint();
+  };
+  im.onerror = () => { pics.delete(pl.img); if (open1) $("bf-info").textContent = "שרטוט הקומה לא נטען. נסו לעבור קומה ולחזור."; };
+  im.src = "/static/data/floorplans/" + pl.img;
+  return null;
+}
+/** Can this one be opened: it has more than one floor in the model, or a drawing of one. */
+const openable = (md) => how === "m" && !!md.f && (storeys(md).length > 1 || !!(plans || {})[md.id]);
+function openAt(md, i) {
+  if (open1 && open1 !== md) { open1.cutAt = null; open1 = null; }          // straight from one building to the next: the zoom limit stays
+  if (open1 !== md) { S1 = storeys(md); open1 = md; nearer(); }
+  at1 = Math.max(0, Math.min(S1.length - 1, i));
+  const s = S1[at1], pl = planOf(md, s);
+  md.cutAt = { f: opened(md, S1, at1), pl };
+  $("bf-bar").hidden = false;
+  $("bf-name").textContent = md.name;
+  const sel = $("bf-pick");
+  if (sel.dataset.id !== md.id) { sel.dataset.id = md.id; sel.replaceChildren(...S1.map((q, k) => new Option(q.name, k)).reverse()); }
+  sel.value = at1;
+  $("bf-up").disabled = at1 === S1.length - 1; $("bf-down").disabled = !at1;
+  $("bf-info").innerHTML = `מפלס <bdi dir="ltr">${s.z > 0 ? "+" : ""}${s.z.toFixed(2)}</bdi>, ${num(s.area, 0)} מ"ר לפי המודל. ${pl ? "השרטוט מהתוכנית." : "אין למודל הזה שרטוט פנים."}`;
+  cardOpen();
+  map.triggerRepaint(); touch();
+}
+// The map stops at zoom 18, where a drawing of a floor cannot be read: while a building is open one may come nearer.
+const NEAR = 21.5, hash0 = (/[#&]map=([\d.]+)\/([-\d.]+)\/([-\d.]+)/.exec(location.hash) || []).slice(1).map(Number);
+let far0 = null, framed = false;
+function nearer() { if (far0 == null) { far0 = map.getMaxZoom(); map.setMaxZoom(Math.max(far0, NEAR)); } }
+function farther(now) {
+  if (far0 == null) return;
+  const z = far0, back = () => { if (!open1) map.setMaxZoom(z); };
+  far0 = null;
+  if (now || map.getZoom() <= z) { back(); return; }
+  map.once("moveend", back);
+  map.easeTo({ zoom: z, duration: 500 });
+}
+/** The open building in the middle of the free part of the map, as large as it fits. */
+function frame(md) {
+  framed = true;
+  const c = map.getCanvas(), pad = hooks.pad ? hooks.pad(30) : 30, q = typeof pad === "number" ? { top: pad, bottom: pad, left: pad, right: pad } : { ...pad };
+  const sh = $("sheet").getBoundingClientRect(), m = c.getBoundingClientRect();
+  if (typeof pad === "number" && sh.width && sh.left > m.left + m.width / 2) q.right = m.right - sh.left + 20;       // the side panel of a computer
+  const xs = md.ring.map((p) => p[0]), ys = md.ring.map((p) => p[1]), wide = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const bar = $("bf-bar").offsetHeight + 40, w = c.clientWidth - q.left - q.right, h = c.clientHeight - q.top - q.bottom - bar, pitch = 42;
+  const round = (40075017 * Math.cos((md.mid[1] * Math.PI) / 180)) / 512, zoom = Math.max(16, Math.min(NEAR - .5, Math.log2((round * Math.max(120, Math.min(w, h * 1.3))) / wide)));
+  // the floor stands over the ground the map turns round
+  const up = raised(md.id), g = map.terrain ? groundUnder(md) : 0, high = Math.max(0, up == null || !Number.isFinite(g) ? S1[at1].z : md.zero + up + S1[at1].z - g);
+  map.easeTo({ center: md.mid, zoom, pitch, offset: [(q.left - q.right) / 2, (q.top - q.bottom - bar) / 2 + (high * Math.sin((pitch * Math.PI) / 180) * 2 ** zoom) / round], duration: matchMedia("(prefers-reduced-motion:reduce)").matches ? 0 : 1200 });
+}
+// gone from the map, the building closes: its bar over another place told of a building that is not there
+function left() {
+  if (!open1) return;
+  const k = 111320 * Math.cos((open1.mid[1] * Math.PI) / 180), c = map.getCenter();
+  if (map.getZoom() < 14.5 || (!map.getBounds().contains(open1.mid) && Math.hypot((c.lng - open1.mid[0]) * k, (c.lat - open1.mid[1]) * M_LAT) > 150)) shut();
+}
+/** The view from the ground (walk.js) starts from the whole building, and at once. */
+export const closeRoof = () => shut(true);
+function shut(now) {
+  if (!open1) return;
+  open1.cutAt = null; open1 = null;
+  farther(now === true); framed = false;
+  $("bf-bar").hidden = true;
+  cardOpen();
+  map.triggerRepaint(); touch();
+}
+function cardOpen() {
+  const b = $("bm-card").querySelector("[data-open]");
+  if (b) { const v = !!open1 && open1.id === sel; b.textContent = v ? "סגירת הגג" : "פתיחת הגג ומעבר בין קומות"; b.setAttribute("aria-expanded", v); }
+}
+/** From the card: open at the top floor. On a phone the panel makes way for the building. */
+function openFrom(md) {
+  if (open1 === md) { shut(); return; }
+  openAt(md, storeys(md).length - 1);
+  if (hooks.fold) hooks.fold();
+  requestAnimationFrame(() => { if (open1 === md) frame(md); });
 }
 /** The model under a screen point: its triangles projected as they were drawn, the nearest one wins. */
 function pick(pt) {
@@ -665,6 +833,7 @@ export async function show(v) {
     if (!lent) credit(false);
     $("bm-card").hidden = true;
   }
+  if (!v) shut();
   $("ly-bm").checked = v;
   $("ly-bm-opts").hidden = !v;
   touch();
@@ -674,6 +843,7 @@ export async function show(v) {
 // before the terrain ends up under it. A drag, a wheel or another flight on the way cancels the tilt.
 let trip = 0;
 function flyTo(md) {
+  if (open1 && open1 !== md) shut(true);
   want([md]).catch(() => {});       // on the way there
   const id = ++trip, stop = (e) => { if (e.originalEvent) trip++; };
   map.on("movestart", stop);
@@ -686,6 +856,7 @@ function flyTo(md) {
 }
 /** Turns the layer on and flies to one model (modelreq.js). */
 export async function open(id) {
+  shut();
   await show(true);
   const md = models.find((m) => m.id === id);
   if (md) flyTo(md);
@@ -739,6 +910,14 @@ const noPlanBox = (md) => `<div class="bm-noplan" role="note"><b>המודל הז
     <p>לא נמצאה בארכיון הציבורי תוכנית שמתאימה למבנה. <b>הגובה משוער.</b></p>
     <p><b>המקורות בפועל:</b></p>
     <ul><li><b>מתאר:</b> ${link(md.vol.outline)}</li><li><b>גובה:</b> ${link(md.vol.heights)}</li><li><b>מצב המבנה:</b> ${esc(md.vol.asof)}</li></ul></div>`;
+/** The grey plinth, when it is tall enough to be asked about. */
+const gapNote = (md) => {
+  const [g, own] = md.gap || [0, 0];
+  if (!(g >= 1)) return "";
+  if (md.base > 1.5) return `<p class="fine"><b>החלק האפור שמתחת לבניין</b>: המודל מתחיל ${num(md.base)} מ' מעל מפלס 0.00 של התוכנית, ומה שמתחתיו אינו במודל. האפור רק משלים אותו עד הקרקע שבמפה.</p>`;
+  const why = g - Math.max(0, own) >= .5 ? ` כ-${num(Math.max(0, own))} מ' הם הפרש בין מפלסי המודל למודל הקרקע שלנו, והשאר בגלל ההגבהה של השטח במפה (פי ${num(exag())}).` : " זה ההפרש בין מפלסי המודל למודל הקרקע שלנו, שאינו מדויק ליד בניינים.";
+  return `<p class="fine"><b>החלק האפור שמתחת לבניין</b> (עד ${num(g)} מ') אינו קומה ואינו בתוכנית: הוא משלים את הבניין עד הקרקע שבמפה.${why}</p>`;
+};
 const day = (d) => `<bdi>${+d.slice(6)}.${+d.slice(4, 6)}.${d.slice(0, 4)}</bdi>`;
 const photoRow = (md) => {
   const sw = `<button type="button" class="linkbtn" data-ph>${photo ? "הסתרה" : "הצגה"}</button>`, w = wall.dates(md), roof = md.ph && !md.ph.no;
@@ -759,6 +938,7 @@ export function onMapClick(e, taken = false) {
   box.hidden = !md;
   if (!md) return false;
   box.innerHTML = `<b>${esc(md.name)}</b>${noPlan(md) ? noPlanBox(md) : `<span class="bm-tag">${md.tag || "מודל לפי תוכנית היתר, לא לפי מה שנבנה"}</span>`}
+    <button type="button" class="btn ghost bm-open" data-open aria-controls="bf-bar" hidden></button>
     <table>${md.floors ? `<tr><td>קומות</td><td>${num(md.floors, 0)}${md.below ? " ומרתף" : ""}</td></tr>` : ""}<tr><td>גובה המודל</td><td>${num(md.top - Math.max(md.low, 0))} מ'${noPlan(md) ? " <b>(משוער)</b>" : ""}</td></tr>
     <tr><td>שטח קומה</td><td>${num(md.area[0])} מ"ר${md.area[1] ? ` (${num(md.area[1])} לפי השרטוט)` : ""}</td></tr>
     <tr><td>מפלס הכניסה</td><td>${num(md.zero, 2)} מ' מעל פני הים${md.zest ? " (משוער, לפי מודל הקרקע)" : ""}</td></tr>
@@ -768,9 +948,17 @@ export function onMapClick(e, taken = false) {
     ${md.st ? `<tr><td>סטטוס בתיק</td><td>${md.st}</td></tr>` : ""}
     <tr><td>איך נבנה</td><td>${noPlan(md) ? "מהמתאר ומהגובה המשוער שלמעלה" : "לפי תוכנית הבניין"}, בתהליך שמשלב מודל שפה (AI) וקוד. <a href="/help#models" target="_blank">התהליך</a></td></tr></table>
     ${md.more ? `<p class="fine">${md.more}</p>` : ""}
+    ${gapNote(md)}
     <div class="bm-dl"><b>הורדת המודל</b> <button type="button" class="btn ghost" data-x="glb" title="לתוכנות תלת-ממד">GLB</button> <button type="button" class="btn ghost" data-x="stl" title="להדפסה בתלת-ממד">STL</button> <button type="button" class="btn ghost" data-x="geojson" title="הקומות על המפה, לתוכנות GIS">GeoJSON</button>
       <p class="fine">GLB לתוכנות תלת-ממד, STL להדפסה (המידות במטרים, אז תוכנת הדפסה שקוראת מילימטרים תציג <bdi>1:1000</bdi>), GeoJSON לתוכנות GIS. בשימוש במודל ציינו את המקור.</p></div>
     <a class="btn ghost" href="mailto:guy@z-g.co.il?subject=${encodeURIComponent("טעות במודל בניין: " + md.name + " (" + md.id + ")")}">דיווח על טעות או בקשת הסרה</a>`;
+  const ob = box.querySelector("[data-open]");
+  ob.onclick = () => openFrom(md);
+  ob.hidden = !openable(md);
+  cardOpen();
+  // a building was open: the bar goes over to the one just picked, and closes when that one has a single floor
+  if (open1 && open1 !== md) { if (openable(md)) { openAt(md, storeys(md).length - 1); requestAnimationFrame(() => { if (open1 !== md) return; if (hooks.fold) hooks.fold(); frame(md); }); } else shut(); }
+  if (!plans) getPlans().then(() => { if (sel === md.id && ob.isConnected) ob.hidden = !openable(md); });
   if (box.querySelector("[data-ph]")) box.querySelector("[data-ph]").onclick = (ev) => { setPhoto(!photo); ev.target.textContent = photo ? "הסתרה" : "הצגה"; };
   for (const q of box.querySelectorAll("[data-x]")) q.onclick = () => save(md, q.dataset.x);
   return true;
@@ -782,8 +970,21 @@ async function save(md, x) {
     hand(data, { glb: "model/gltf-binary", stl: "model/stl", geojson: "application/geo+json" }[x], `omap-${md.id.replace(/[^\w.-]/g, "")}.${x}`);
   } catch { notify("ההורדה לא הצליחה. נסו שוב.", { type: "error" }); }
 }
-export const getState = () => (on ? { on: 1, r: how === "x" ? "x" : null, d: draft && "r" + draft, p: photo ? null : 0 } : null);
-export async function setState(o) { how = o.r === "x" ? "x" : "m"; draft = /^r[0-9a-f]{16}$/.test(o.d) ? o.d.slice(1) : null; setPhoto(o.p !== 0); await show(true); }
+export const getState = () => (on ? { on: 1, r: how === "x" ? "x" : null, d: draft && "r" + draft, p: photo ? null : 0, f: open1 && open1.id, fl: open1 && at1 } : null);
+export async function setState(o) { how = o.r === "x" ? "x" : "m"; draft = /^r[0-9a-f]{16}$/.test(o.d) ? o.d.slice(1) : null; setPhoto(o.p !== 0); await show(true);
+  if (o.f == null) return;
+  const md = models.find((q) => q.id === String(o.f));          // a building open at one of its floors
+  if (!md) return;
+  await Promise.all([want([md]), getPlans()]);
+  if (!on || !md.f || !openable(md)) return;
+  openAt(md, +o.fl || 0);
+  if (hash0[0] > map.getZoom() + .05) {           // the link was nearer than the map opens
+    map.jumpTo({ center: [hash0[2], hash0[1]], zoom: hash0[0] });
+    map.once("idle", () => map.jumpTo({}));           // the scale line is measured once more, on ground that is there
+  }
+  hash0.length = 0;
+  if (!map.getBounds().contains(md.mid) || map.getZoom() < 15) frame(md);        // a link with no place, or with another one
+}
 export { ears, joined };   // for airspace3d.js
 
 // ---------- the models of a rectangle, for the download of what the map shows (viewexport.js) ----------

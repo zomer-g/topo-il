@@ -705,6 +705,17 @@ body.recording #fly-rec{pointer-events:auto}
 @media (min-width:761px) and (min-height:600px){body.dock-on{--rr-b:calc(var(--dock-h,0px) + 54px)}}   /* a lower window has no room for both */
 /* phones: above the credits and scale line, which rides on the bottom bar, the panel and any dock */
 @media (max-width:760px){#rr-bar{bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 30px)} body.sheet-full #rr-bar{display:none}}
+/* a building model opened at one of its floors (bldmodels.js): in the radar player's place, and over it when both are open */
+#bf-bar{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);z-index:7;background:var(--bg);box-shadow:var(--shadow);border-radius:14px;padding:8px 12px;width:340px;max-width:calc(100% - 24px)}
+#bf-bar .tl-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#bf-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+#bf-bar .tl-ctl{display:flex;align-items:center;gap:8px;margin-top:4px}
+#bf-bar .btn{flex:none;padding-inline:10px}
+#bf-pick{flex:1;min-width:0;min-height:36px}
+#bf-info{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.bm-card .bm-open{width:100%;margin:2px 0 8px}
+@media (min-width:761px) and (min-height:600px){body.dock-on #bf-bar{bottom:calc(var(--dock-h,0px) + 54px)}}
+@media (max-width:760px){#bf-bar{bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 42px)} body.sheet-full #bf-bar{display:none} #bf-bar .btn,#bf-pick,.bm-card .bm-open{min-height:44px}}
 /* OVER feature card on phones: a card above the mode bar instead of a popup */
 #ov-card{position:absolute;z-index:6;left:8px;right:8px;bottom:calc(var(--sb,90px) + 8px);max-height:45vh;max-height:45dvh;overflow:auto;
   background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:10px 14px 8px;overscroll-behavior:contain}
@@ -1105,6 +1116,8 @@ html.touch #ly-save{padding:10px 2px}
   #tools{top:auto;bottom:calc(var(--sb) + var(--sheet-h,0px) + var(--dock-h,0px) + 30px);
     max-height:calc(100vh - 106px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px));max-height:calc(100dvh - 106px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px))}
   body.sheet-closed #tools{bottom:calc(var(--sb) + var(--dock-h,0px) + 30px)}
+  body:has(#bf-bar:not([hidden])) #tools{bottom:calc(var(--sb) + var(--sheet-h,0px) + var(--dock-h,0px) + 182px)}
+  body.sheet-closed:has(#bf-bar:not([hidden])) #tools{bottom:calc(var(--sb) + var(--dock-h,0px) + 182px)}
   /* B7: with the keyboard open the search list ends above it, and a panel whose field has
      the focus rides above it */
   body.kb #sr{max-height:max(140px,calc(100dvh - 72px - var(--kb,0px) - 8px))}
@@ -1123,7 +1136,7 @@ html.touch #ly-save{padding:10px 2px}
   #top{right:calc(var(--rail-w) + 8px)}
   #sheet,#sheet.full{right:calc(var(--rail-w) + 8px)}
   #tools{top:66px;bottom:auto;max-height:calc(100vh - 76px - var(--sb) - var(--dock-h,0px));max-height:calc(100dvh - 76px - var(--sb) - var(--dock-h,0px))}
-  body.sheet-closed #tools{bottom:auto}
+  body.sheet-closed #tools,body:has(#bf-bar:not([hidden])) #tools,body.sheet-closed:has(#bf-bar:not([hidden])) #tools{bottom:auto}
   .dock{right:calc(min(330px,48%) + 16px + var(--rail-w))}
   body.sheet-closed .dock{right:calc(var(--rail-w) + 8px)}
   .maplibregl-ctrl-bottom-right{right:calc(min(330px,48%) + 8px + var(--rail-w));max-width:calc(52% - 108px - var(--rail-w))}
