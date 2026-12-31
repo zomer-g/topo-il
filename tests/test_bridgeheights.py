@@ -39,6 +39,20 @@ def steepest(p):
 VALLEY = lambda x: 100 - (20 if 40 < x < 160 else 0)
 
 
+class Railway(unittest.TestCase):
+    def test_a_railway_bridge_goes_on_to_its_tunnels(self):
+        """The tracks up to the mouths lift it, though our ground at the deck's own ends is lower."""
+        bed = lambda x: 100 if x < -29 or x > 229 else 90 if x < 40 or x > 160 else 60
+        rail = lambda i, a, b, **k: road(i, a, b, "rail", **k)
+        f = deck(highway=None, railway="rail")
+        b, side = bridges.build([f], lambda x, y: bed((x - 35) / M), Roads(
+            rail(2, -30, 0), rail(3, 200, 230), rail(4, -900, -30, tunnel="yes"), rail(5, 230, 1100, tunnel="yes")))
+        self.assertTrue(b[0]["ok"])
+        self.assertGreater(min(q[2] for q in b[0]["p"]), 96)
+        self.assertEqual({s["c"] for s in side}, {"rail"})
+        self.assertLess(steepest(b[0]["p"]), .036)
+
+
 class Heights(unittest.TestCase):
     def test_true_ground_stays(self):
         b, side = run(VALLEY, road(2, -400, 0), road(3, 200, 600))

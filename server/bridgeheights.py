@@ -6,7 +6,7 @@ bridge is reckoned together with the roads that go on from it, up to REACH metre
   - bends gently and climbs no more than a road can,
   - keeps to the ground, loosely beside the bridge and firmly farther off, and to the mouths of tunnels,
   - passes high enough over whatever goes under it.
-Still an ESTIMATE. The roads come from OVER's osm_roads, whose lines share their points with osm_bridges.
+Still an ESTIMATE. The roads and railways come from OVER's osm_roads and osm_railways, whose lines share their points with osm_bridges.
 """
 import heapq
 import math
@@ -17,9 +17,10 @@ from scipy.sparse import csr_matrix, identity
 from scipy.sparse.linalg import spsolve
 
 REACH, STEP = 320, 20                       # metres of road beside a bridge; metres between reckoned points
-GRADE = {"rail": .045, "transit": .06}       # the steepest a line climbs; a road below, a ramp a little more
+RAILS = {"rail": "rail", "narrow_gauge": "rail", "light_rail": "transit", "tram": "transit", "subway": "transit", "funicular": "transit"}
+GRADE = {"rail": .035, "transit": .06}       # the steepest a line climbs; a road below, a ramp a little more
 ROAD, RAMP = .065, .08
-OVER_ROAD, OVER_PATH = 6.7, 4.2             # from the road below to the top of the deck: the gap and the deck itself
+OVER_ROAD, OVER_PATH, OVER_RAIL = 6.7, 4.2, 7.7             # from the road below to the top of the deck: the gap and the deck itself
 SMALL = {"service", "track", "pedestrian"}
 MX = 111320.0
 
@@ -36,6 +37,7 @@ def roads_of(features):
         if g.get("type") != "LineString" or len(g.get("coordinates") or []) < 2:
             continue
         t = p.get("tag_value") or ""
+        t = RAILS.get(t, t)
         out[int(p["osm_id"])] = {"id": int(p["osm_id"]), "t": t, "ramp": t.endswith("_link"), "small": t in SMALL, "tunnel": bool(p.get("tunnel")) and p["tunnel"] != "no",
                                  "bridge": bool(p.get("bridge")) and p["bridge"] != "no", "lanes": p.get("lanes"), "ref": p.get("ref") or "",
                                  "pts": [(round(c[0], 7), round(c[1], 7)) for c in g["coordinates"]]}
@@ -171,7 +173,7 @@ def solve(group, bridges, roads, ground):
     steep = []
     for i, run in segs:
         l = lines[i]
-        s = GRADE.get(l["w"]["c"], None) if l["b"] else None
+        s = GRADE.get(l["w"]["c"] if l["b"] else l["r"]["t"])
         s = s or (RAMP if l["ramp"] else ROAD)
         steep += [(a, b, max(1.0, dist(X[a], X[b])), s) for a, b in zip(run, run[1:])]
 
@@ -180,7 +182,7 @@ def solve(group, bridges, roads, ground):
     boxes = []
     for i, run in segs:
         boxes += [(i, a, b) for a, b in zip(run, run[1:])]
-    under = [(r["id"], p, q, r["small"]) for r in roads.values() if r["id"] not in other and not r["tunnel"] for p, q in zip(r["pts"], r["pts"][1:])]
+    under = [(r["id"], p, q, OVER_PATH if r["small"] else OVER_RAIL if r["t"] == "rail" else OVER_ROAD) for r in roads.values() if r["id"] not in other and not r["tunnel"] for p, q in zip(r["pts"], r["pts"][1:])]
     bx = [f(X[k][c] for i, run in segs if lines[i]["b"] for k in run) for f, c in ((min, 0), (min, 1), (max, 0), (max, 1))]
     under = [u for u in under if max(u[1][0], u[2][0]) >= bx[0] and min(u[1][0], u[2][0]) <= bx[2] and max(u[1][1], u[2][1]) >= bx[1] and min(u[1][1], u[2][1]) <= bx[3]]
     seg_at = {}
@@ -192,7 +194,7 @@ def solve(group, bridges, roads, ground):
             continue
         A, B = X[a], X[b]
         lo, hi = (min(A[0], B[0]), min(A[1], B[1])), (max(A[0], B[0]), max(A[1], B[1]))
-        for rid, p, q, small in under:
+        for rid, p, q, gap in under:
             if max(p[0], q[0]) < lo[0] or min(p[0], q[0]) > hi[0] or max(p[1], q[1]) < lo[1] or min(p[1], q[1]) > hi[1]:
                 continue
             c = _cross(A, B, p, q)
@@ -208,12 +210,12 @@ def solve(group, bridges, roads, ground):
                 continue
             if low[0] == "n":               # what passes under a bridge runs on the ground there: else two loops could lift each other
                 rows += [(2.0, [(e, 1.0)], g[e]) for e in low[1:3] if not deck[e]]
-            need.append((a, b, c[0], OVER_PATH if small else OVER_ROAD, low))
+            need.append((a, b, c[0], gap, low))
         for j, c1, d1 in boxes:
             if j != i and lines[j]["b"] and lay[j] < lay[i] and not {a, b} & {c1, d1}:
                 k = _cross(A, B, X[c1], X[d1])
                 if k:
-                    need.append((a, b, k[0], OVER_ROAD, ("n", c1, d1, k[1])))
+                    need.append((a, b, k[0], OVER_RAIL if lines[j]["w"]["c"] == "rail" else OVER_ROAD, ("n", c1, d1, k[1])))
 
     # every wish is a row of a sparse least squares problem
     def normal(rows):
