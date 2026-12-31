@@ -1412,7 +1412,7 @@ else kkl.init(map);
 if (EMBED) $("lg-air").remove();
 else aviation.init(map, { at(ll) { if (mode !== "explore") setMode("explore"); explorePoint(ll, { fly: true }); } });
 trails.init(map, meta.trails);
-tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base) });
+tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), ground: () => walk.on(), solid: () => $("l-buildings").checked });
 plugins.init(map);
 layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });

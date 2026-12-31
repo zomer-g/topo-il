@@ -8,7 +8,7 @@ line between them (an even spread along the way where tunnels branch). `ok` says
 false where it plainly fails: an end that is no portal (an underground station), a line that comes out above the ground, a
 grade no road or railway has.
 
-Read once a day in the background; the last answer is kept in storage (state/tunnels.json), so neither a restart nor OVER
+Read once a day in the background; the last answer is kept in storage (state/tunnels-2.json), so neither a restart nor OVER
 being down empties the map. TUNNELS_FILE points at a local file in the shape of OVER's answer.
 """
 import io, json, math, os, threading, time, urllib.parse, urllib.request
@@ -20,10 +20,12 @@ from server import keep
 
 TABLE = "osm_tunnels"
 API = os.environ.get("OVER_API", "https://www.over.org.il/api").rstrip("/")
+KEPT = "tunnels-2"      # a new name when the list changes its shape, so that a restart reads it afresh
 EVERY, AGAIN = 24 * 3600, 1800
-Z, STEP, MIN_L = 13, 40, 60          # the DEM's zoom, metres between points, shorter tunnels are left out
-ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "busway"}
-RAILS = {"rail": "rail", "light_rail": "light"}
+Z, STEP, MIN_L = 13, 40, 60          # the DEM's zoom, metres between points, shorter tunnels get no height
+ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "busway"}
+MAIN = {"motorway", "trunk", "primary", "secondary", "tertiary"}
+RAILS = {"rail": "rail", "light_rail": "light", "tram": "light", "funicular": "light"}
 MAX_GRADE = {"road": 8.0, "rail": 4.0, "light": 8.0}   # percent, over a whole tunnel
 _state = {"body": None, "t": 0, "error": None}
 
@@ -69,7 +71,7 @@ def _ways(features):
         if not kind or len(pts) < 2:
             continue
         name = next((p[k] for k in ("tunnel_name_he", "tunnel_name", "name_he", "name") if p.get(k)), "")
-        out.append({"id": int(p["osm_id"]), "k": kind, "n": str(name)[:80], "r": str(p.get("ref") or "")[:20], "pts": pts,
+        out.append({"id": int(p["osm_id"]), "k": kind, "n": str(name)[:80], "r": str(p.get("ref") or "")[:20], "pts": pts, "m": base in MAIN,
                     "open": (p.get("open_start") == "yes", p.get("open_end") == "yes")})
     return out
 
@@ -119,7 +121,7 @@ def _heights(ways, ground):
 
 
 def build(features, ground):
-    """The list the page draws: [{id, k, n, r, o: [portal at its start, at its end], L, ok, p: [[lng, lat, height, ground]]}]."""
+    """The list the page draws: [{id, k, n, r, m: a main road, o: [portal at its start, at its end], L, ok, p: [[lng, lat, height, ground]]}]."""
     ways = list({w["id"]: w for w in _ways(features)}.values())      # pages carry no order: a row may come twice
     H, blind, portal = _heights(ways, ground)
     out = []
@@ -134,17 +136,17 @@ def build(features, ground):
                     f = k / m
                     q.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, H[a] * (1 - f) + H[b] * f if have else math.nan))
             q.append((*b, H[b] if have else math.nan))
-        if L < MIN_L:
-            continue
-        g = [ground(x, y) for x, y, _ in q]
-        ok = have and pts[0] not in blind and all(v == v for v in g)
+        g = [ground(x, y) for x, y, _ in q] if L >= MIN_L else []
+        ok = L >= MIN_L and have and pts[0] not in blind and all(v == v for v in g)
         # a railway that does not run from portal to portal leads to a station under the ground, whose depth is unknown
         ok = ok and (w["k"] == "road" or (pts[0] in portal and pts[-1] in portal))
         if ok:
             over = sum(h > v + 2 for (_, _, h), v in zip(q, g)) / len(q)
             ok = over <= .03 and abs(q[-1][2] - q[0][2]) / L * 100 <= MAX_GRADE[w["k"]]
+        if not g:
+            q, g = [(*p, math.nan) for p in pts], pts
         num = lambda v: round(v, 1) if v == v else None
-        out.append({"id": w["id"], "k": w["k"], "n": w["n"], "r": w["r"], "o": [pts[0] in portal, pts[-1] in portal], "L": round(L), "ok": ok,
+        out.append({"id": w["id"], "k": w["k"], "n": w["n"], "r": w["r"], "m": w["m"], "o": [pts[0] in portal, pts[-1] in portal], "L": round(L), "ok": ok,
                     "p": [[round(x, 6), round(y, 6), *((num(min(h, v)), num(v)) if ok else ())] for (x, y, h), v in zip(q, g)]})
     return out
 
@@ -174,7 +176,7 @@ def refresh(src):
         raise ValueError("no tunnels in the answer")
     d = {"t": t, "at": int(time.time())}
     _put(d)
-    keep.save("tunnels", d)
+    keep.save(KEPT, d)
 
 
 def _put(d):
@@ -183,7 +185,7 @@ def _put(d):
 
 def start(src):
     def work():
-        old = keep.load("tunnels")
+        old = keep.load(KEPT)
         if old and old.get("t"):
             _put(old)
         while True:

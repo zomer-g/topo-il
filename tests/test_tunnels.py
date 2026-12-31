@@ -53,7 +53,14 @@ class Tunnels(unittest.TestCase):
         self.assertTrue(tunnels.build([way(1, 0, 1000, **rail)], hill)[0]["ok"])
 
     def test_left_out(self):
-        self.assertEqual(tunnels.build([way(1, 0, 1000, highway="footway"), way(2, 0, 30)], hill), [])
+        self.assertEqual(tunnels.build([way(1, 0, 1000, highway="footway")], hill), [])
+
+    def test_a_short_one_is_a_line_without_a_height(self):
+        """The page draws it as dashes in place of the base map's: left out, the road would have a gap."""
+        t, = tunnels.build([way(2, 0, 30)], hill)
+        self.assertFalse(t["ok"])
+        self.assertEqual({len(p) for p in t["p"]}, {2})
+        self.assertTrue(t["m"])
 
 
 if __name__ == "__main__":

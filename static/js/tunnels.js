@@ -1,16 +1,17 @@
 // Tunnels (docs/tunnels-research.md). Three things:
-//   on every base map   a tunnel is thin dashes on the ground above it, with no road names, numbers or arrows on it,
-//                       a mark at each portal and the tunnel's name once (style, tint, marks);
-//   the layer ly-tun    the tunnel itself under the ground, seen through it (off by default, link key "tun");
+//   the layer ly-tun    from zoom 12 the tunnel itself, a tube under the ground, in place of the road on it (on by
+//                       default; the link key "tun" is there only when it is off);
+//   everywhere else     (farther out, in 2D, the layer off, a tunnel without a height or a short one) thin dashes on the
+//                       ground above it. Either way no road names, numbers or arrows on it, and its name once;
 //   along a line        its height in the section and in a measurement (along).
 // The first needs only the base map's tiles. The rest reads /api/tunnels (server/tunnels.py), once, when it is needed.
 // Its heights are OUR ESTIMATE, a straight line between the ground at the two portals: every place that shows one says so.
-import { $, notify } from "./util.js";
+import { $, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
 
 const R = 6371008.8, RAD = Math.PI / 180, ID3 = "x-tun-3d", NAME = { road: "מנהרת כביש", rail: "מנהרת רכבת", light: "מנהרת רכבת קלה" };
 export const CREDIT = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
-let map = null, hooks = {}, T = null, on = false, op = 1, gone = false;
+let map = null, hooks = {}, T = null, on = true, op = 1;
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const title = (t) => t.n || (t.r ? NAME[t.k] + " (" + t.r + ")" : NAME[t.k]);
 
@@ -47,11 +48,26 @@ export function style(s, photo) {
   if (i >= 0) s.layers.splice(i + 1, 0, { id: "tunnel_no_labels", type: "symbol", source: "openmaptiles", "source-layer": "transportation", minzoom: 10, filter: ["all", TUN, ROAD],
     layout: { "symbol-placement": "line", "symbol-spacing": 12, "icon-image": "tun-clear", "icon-allow-overlap": true, "icon-rotation-alignment": "viewport", "icon-padding": 1 } });
 }
-/** The colours that fit the base map (applyBase in main.js). */
+// The tubes are drawn in place of the dashes: only with the terrain, and not for a viewer standing on the ground.
+const DASHES = [...HALO, ...MAIN, MINOR, ...RAIL], IN = 12, FULL = 12.5, FLAT = ["tunnel_flat_halo", "tunnel_flat_road", "tunnel_flat_rail"];
+const tubed = (t) => t.ok && t.L >= SHOWN, inTubes = () => !!(on && T && map.terrain && !hooks.ground());
+function swap() {
+  const v = inTubes();
+  if (v) place(); else if (map.getLayer(ID3)) map.removeLayer(ID3);
+  const fade = (a, b) => ["interpolate", ["linear"], ["zoom"], IN, a, FULL, b];
+  for (const id of DASHES) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", v ? fade(1, 0) : 1);
+  for (const id of FLAT) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", v ? fade(0, 1) : 0);
+  if (map.getLayer("tunnel_mouth")) map.setPaintProperty("tunnel_mouth", "icon-opacity", v ? ["step", ["zoom"], 1, FULL, ["case", ["get", "tube"], 0, 1]] : 1);
+}
+/** The colours that fit the base map, and what changes with it (applyBase in main.js). */
 export function tint(photo) {
   if (!map) return;
+  swap();
   for (const [id, c] of Object.entries(colours(photo))) if (map.getLayer(id)) map.setPaintProperty(id, "line-color", c);
   const L = LOOK[photo ? "photo" : "map"];
+  if (map.getLayer(FLAT[0])) {
+    map.setPaintProperty(FLAT[0], "line-color", L[0]); map.setPaintProperty(FLAT[1], "line-color", ["case", ["get", "main"], L[1], L[2]]); map.setPaintProperty(FLAT[2], "line-color", L[3]);
+  }
   if (map.getLayer("tunnel_name")) { map.setPaintProperty("tunnel_name", "text-color", L[4]); map.setPaintProperty("tunnel_name", "text-halo-color", L[5]); }
 }
 
@@ -61,7 +77,7 @@ let asked = null, askedAt = 0;
 export function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
-  return (asked = fetch("/api/tunnels").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return (asked = fetch("/api/tunnels?v=2").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || T) return T;
     T = d.t; marks();
     return T;
@@ -74,7 +90,7 @@ function marks() {
   const turn = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]) / RAD + 360) % 360;
   for (const t of [...T].sort((a, b) => b.L - a.L)) {
     if (t.L < (t.k === "road" ? 80 : 300)) continue;
-    const p = t.p, mouth = (a, b) => pts.push({ type: "Feature", properties: { r: turn(a, b), L: t.L }, geometry: { type: "Point", coordinates: a.slice(0, 2) } });
+    const p = t.p, mouth = (a, b) => pts.push({ type: "Feature", properties: { r: turn(a, b), L: t.L, tube: tubed(t) }, geometry: { type: "Point", coordinates: a.slice(0, 2) } });
     if (t.o[0]) mouth(p[0], p[1]);
     if (t.o[1]) mouth(p.at(-1), p.at(-2));
     if (!t.n || t.L < 250 || !/מנהר|תעלת|מעבר/.test(t.n)) continue;   // a road's own name is not the tunnel's
@@ -93,6 +109,13 @@ function marks() {
   map.addLayer({ id: "tunnel_name", type: "symbol", source: "x-tun-n", minzoom: 12.5,
     layout: { ...vis, "symbol-placement": "line-center", "text-field": ["get", "n"], "text-font": ["Noto Sans Regular"], "text-size": 11.5, "text-offset": [0, 1.1] },
     paint: { "text-halo-width": 1.5 } }, at);
+  // the tunnels that get no tube, as dashes of our own: the base map's do not say which is which
+  map.addSource("x-tun-f", src(T.filter((t) => !tubed(t)).map((t) => ({ type: "Feature", properties: { rail: t.k !== "road", main: !!t.m }, geometry: { type: "LineString", coordinates: t.p.map((q) => q.slice(0, 2)) } }))));
+  const up = over[Math.max(...DASHES.map((id) => over.indexOf(id))) + 1], z = (a, b) => ["interpolate", ["linear"], ["zoom"], 12, a, 17, b], road = ["!", ["get", "rail"]];
+  const line = (id, filter, width, dash) => map.addLayer({ id, type: "line", source: "x-tun-f", minzoom: IN, filter, layout: vis, paint: { "line-opacity": 0, "line-width": width, ...(dash ? { "line-dasharray": dash } : {}) } }, up);
+  line(FLAT[0], road, z(["case", ["get", "main"], 4, 2.5], ["case", ["get", "main"], 10, 7]));
+  line(FLAT[1], road, z(["case", ["get", "main"], 1.8, 0.8], ["case", ["get", "main"], 5, 3.5]), [2, 1.6]);
+  line(FLAT[2], ["get", "rail"], z(1.2, 2.6), [4, 2.5]);
   tint(hooks.photo());
 }
 // a bracket across the road, open toward the open road
@@ -106,94 +129,149 @@ function mouthIcon() {
   return g.getImageData(0, 0, 48, 48);
 }
 
-// ---------- the layer: under the ground ----------
-const COL = { road: [0.86, 0.36, 0.08], rail: [0.20, 0.30, 0.52], light: [0.55, 0.16, 0.45] }, SHOWN = 150;   // metres: shorter ones are not drawn in 3D
-const VS = `attribute vec3 a, b; attribute vec2 s; attribute vec3 c; uniform mat4 m; uniform vec2 px; uniform float w; varying float side; varying vec3 col;
+// ---------- the layer: tubes under the ground ----------
+// A tube with a real radius in metres (never thinner than a few pixels at the centre of the view, so near is thick and far is
+// thin), the road going on inside it in the colour it has outside, rings along it, and a collar at each portal. All of it is
+// drawn through the ground, and before the buildings and the names, so those stand in front of it as on the ground.
+const COL = { road: [0.72, 0.42, 0.22], rail: [0.30, 0.40, 0.60], light: [0.58, 0.28, 0.52] }, SIZE = { road: 6, rail: 4.5, light: 4 }, SHOWN = 150;   // metres: shorter ones stay dashes
+const DECK = { road: [1, 0.82, 0.48], rail: [0.88, 0.90, 0.94], light: [0.93, 0.86, 0.93] };
+const VS = `attribute vec3 c, n; attribute vec4 e; attribute vec3 k; uniform mat4 m; uniform vec3 eye; uniform float mu, ex, px, w0; varying vec3 col, nrm, see; varying vec4 q;
 void main() {
-  vec4 p = m * vec4(a, 1.), q = m * vec4(b, 1.);
-  vec2 t = (q.xy / max(q.w, 1e-6) - p.xy / max(p.w, 1e-6)) * px * s.y; float l = length(t); t = l > 1e-6 ? t / l : vec2(1., 0.);
-  p.xy += vec2(-t.y, t.x) * s.x * w / px * p.w;
-  gl_Position = p; side = s.x; col = c;
+  float r = max(e.y, px * e.y / 6.);   // px: the least radius of a road, in metres
+  vec3 p = vec3(c.xy + n.xy * r * mu, c.z * ex + (n.z + .35 * e.w) * r);
+  gl_Position = m * vec4(p, 1.);
+  float far = gl_Position.w / w0;
+  nrm = n; see = vec3((eye.xy - p.xy) / mu, eye.z - p.z); col = k;
+  float step = exp2(ceil(log2(4. * r)));
+  q = vec4(e.x / step, clamp((step / px * 5. / far - 5.) / 12., 0., 1.), (1. - smoothstep(1.7, 3.4, far)) * (1. - .42 * smoothstep(2., 45., e.z) - .16 * smoothstep(45., 250., e.z)), n.z);
 }`;
-const FS = `precision highp float; uniform float al; varying float side; varying vec3 col;
-void main() { gl_FragColor = vec4(mix(vec3(1.), col, smoothstep(1., .72, abs(side))), 1.) * al; }`;
+const FS = `precision highp float; uniform float al; uniform int part; varying vec3 col, nrm, see; varying vec4 q;
+void main() {
+  if (part == 1 || part == 3) { gl_FragColor = vec4(col, 1.) * al * (part == 1 ? .85 * q.z : 1.); return; }
+  vec3 n = normalize(nrm); float d = dot(n, normalize(see));
+  if (part == 0) { if (d > 0.) discard; gl_FragColor = vec4(col * .45, 1.) * al * q.z * .38; return; }
+  if (d < 0.) discard;
+  float rim = pow(1. - d, 1.6), ring = smoothstep(.80, .86, fract(q.x)) * (1. - smoothstep(.94, 1., fract(q.x))) * q.y;
+  vec3 c = col * (.72 + .5 * max(0., dot(n, vec3(-.45, -.35, .82)))) + .35 * pow(max(0., dot(n, vec3(-.3, -.2, .93))), 12.);
+  c = mix(c, col * .55, max(ring * .6, rim * .45));
+  gl_FragColor = vec4(c, 1.) * al * q.z * clamp(.16 + .8 * rim + .3 * ring, 0., .95);
+}`;
 const S = 1e5;     // coordinates from an origin in the country, times S, stay within a float
-let O = null, M = null, gl = null, pr = null, u = {}, tubes = null, posts = null;
+let O = null, M = null, gl = null, pr = null, u = {}, bufs = null, ex = 1;
 const near = (p) => { const c = maplibregl.MercatorCoordinate.fromLngLat([p[0], p[1]]); return [(c.x - O.x) * S, (c.y - O.y) * S]; };
 const len = (a, b) => Math.hypot((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]) * RAD * R;
 const mul = (a, b) => { const r = new Float64Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) r[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return r; };
-function mesh() {
-  const v = [], q = [];
-  const seg = (out, a, za, b, zb, k) => { const A = [...near(a), za], B = [...near(b), zb]; for (const [e, s] of [[0, -1], [0, 1], [1, -1], [1, -1], [0, 1], [1, 1]]) out.push(...(e ? B : A), ...(e ? A : B), s, e ? -1 : 1, ...COL[k]); };
-  for (const t of T) {
-    if (!t.ok || t.L < SHOWN) continue;
-    for (let i = 1, run = 0; i < t.p.length; i++) {
-      const a = t.p[i - 1], b = t.p[i];
-      seg(v, a, a[2], b, b[2], t.k);
-      run += len(a, b);
-      if (run > 250 && b[3] - b[2] > 8) { run = 0; seg(q, b, b[2], b, b[3], t.k); }   // a thin line up to the ground
-    }
+// the points that matter: where it bends by more than a metre, and at least every 160 m
+function thin(p) {
+  const out = [p[0]];
+  for (let i = 0; i < p.length - 1; ) {
+    let j = i + 1;
+    const a = p[i], cos = Math.cos(a[1] * RAD), off = (q, b) => { const x = (b[0] - a[0]) * cos, y = b[1] - a[1], l = Math.hypot(x, y) || 1e-12; return Math.abs((q[0] - a[0]) * cos * y - (q[1] - a[1]) * x) / l * RAD * R; };
+    while (j + 1 < p.length && len(a, p[j + 1]) < 160 && p.slice(i + 1, j + 1).every((q) => off(q, p[j + 1]) < 1)) j++;
+    out.push(p[j]); i = j;
   }
-  const put = (list) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW); return { b, n: list.length / 11 }; };
-  tubes = put(v); posts = put(q);
+  return out;
+}
+const SIDES = 14, F = 13;
+function mesh() {
+  const shell = [], deck = [], collar = [], each = [];
+  const v = (out, s, nx, ny, nz, k, col, lift) => out.push(s.x, s.y, s.h, nx * k, ny * k, nz * k, s.d, s.R, s.deep, lift, ...col);
+  for (const t of T) {
+    if (!tubed(t)) continue;
+    const p = thin(t.p), xy = p.map(near), C = COL[t.k], D = DECK[t.k];
+    let d = 0;
+    const from = [shell, deck, collar].map((b) => b.length / F);
+    const st = p.map((q, i) => {
+      if (i) d += len(p[i - 1], q);
+      const dir = (a, b) => { const x = xy[b][0] - xy[a][0], y = xy[b][1] - xy[a][1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+      const a = i ? dir(i - 1, i) : dir(0, 1), b = i < p.length - 1 ? dir(i, i + 1) : a, x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1;
+      const miter = Math.min(1.6, 1 / Math.max(0.3, (a[0] * x + a[1] * y) / l));
+      return { x: xy[i][0], y: xy[i][1], h: q[2], d, R: SIZE[t.k], deep: q[3] - q[2], l: [-y / l * miter, x / l * miter] };
+    });
+    const at = (out, s, j, k, col) => { const f = j / SIDES * 2 * Math.PI, c = Math.cos(f); v(out, s, s.l[0] * c, s.l[1] * c, Math.sin(f), k, col, 1); };
+    for (let i = 1; i < st.length; i++) {
+      const a = st[i - 1], b = st[i];
+      for (let j = 0; j < SIDES; j++) for (const [s, o] of [[a, 0], [b, 0], [a, 1], [a, 1], [b, 0], [b, 1]]) at(shell, s, j + o, 1, C);
+      for (const [w, col] of [[0.74, D.map((x) => x * 0.72)], [0.60, D]]) for (const [s, o] of [[a, -1], [b, -1], [a, 1], [a, 1], [b, -1], [b, 1]]) v(deck, s, s.l[0] * o, s.l[1] * o, 0, w, col, 0);
+    }
+    for (const [open, s] of [[t.o[0], st[0]], [t.o[1], st.at(-1)]]) if (open) for (const [r0, r1, col] of [[1.2, 1.42, [0.30, 0.22, 0.16]], [0.96, 1.24, [0.97, 0.94, 0.89]]])
+      for (let j = 0; j < SIDES; j++) for (const [k, o] of [[r0, 0], [r1, 0], [r0, 1], [r0, 1], [r1, 0], [r1, 1]]) at(collar, s, j + o, k, col);
+    each.push({ pts: st.map((q) => [q.x, q.y, q.h]), at: [shell, deck, collar].map((b, i) => [from[i], b.length / F - from[i]]) });
+  }
+  const put = (list) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW); return b; };
+  bufs = { of: [shell, deck, collar].map(put), each };
+}
+// the eye: where the matrix sends x, y and w to nothing
+function eyeOf(m) {
+  const r = [0, 1, 3].map((i) => [m[i], m[4 + i], m[8 + i], -m[12 + i]]), det = (a, b, c) => r[0][a] * (r[1][b] * r[2][c] - r[1][c] * r[2][b]) - r[0][b] * (r[1][a] * r[2][c] - r[1][c] * r[2][a]) + r[0][c] * (r[1][a] * r[2][b] - r[1][b] * r[2][a]);
+  const d = det(0, 1, 2);
+  return [det(3, 1, 2) / d, det(0, 3, 2) / d, det(0, 1, 3) / d];
 }
 const layer3d = {
   id: ID3, type: "custom", renderingMode: "3d",
   onAdd(m, g) {
-    gl = g; pr = gl.createProgram(); tubes = null;
-    for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); gl.attachShader(pr, x); }
+    gl = g; pr = gl.createProgram(); bufs = null;
+    for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error("tunnels:", gl.getShaderInfoLog(x)); gl.attachShader(pr, x); }
     gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) console.error("tunnels: ", gl.getProgramInfoLog(pr));
-    u = Object.fromEntries(["m", "px", "w", "al"].map((k) => [k, gl.getUniformLocation(pr, k)]));
+    u = Object.fromEntries(["m", "eye", "mu", "ex", "px", "w0", "al", "part"].map((k) => [k, gl.getUniformLocation(pr, k)]));
     O = maplibregl.MercatorCoordinate.fromLngLat([35, 31.8]);
   },
-  onRemove() { if (gl) { for (const b of [tubes, posts]) if (b) gl.deleteBuffer(b.b); gl.deleteProgram(pr); } tubes = posts = M = null; },
+  onRemove() { if (gl) { if (bufs) bufs.of.forEach((b) => gl.deleteBuffer(b)); gl.deleteProgram(pr); } bufs = M = null; },
   render(g, args) {
     M = null;
-    if (!T || map.getZoom() < 10) return;
-    if (!tubes) mesh();
-    const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix;
-    const up = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter()).meterInMercatorCoordinateUnits() * (map.terrain ? map.terrain.exaggeration : 0);
+    const z = map.getZoom();
+    if (z <= IN || !inTubes() || !hooks.roads()) return;
+    if (!bufs) mesh();
+    const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, c = map.getCenter();
+    const up = maplibregl.MercatorCoordinate.fromLngLat(c).meterInMercatorCoordinateUnits(), mpp = 40075016.7 * Math.cos(c.lat * RAD) / 512 / 2 ** z;
+    ex = map.terrain.exaggeration;
     M = mul(vp, [1 / S, 0, 0, 0, 0, 1 / S, 0, 0, 0, 0, up, 0, O.x, O.y, 0, 1]);
+    const [cx, cy] = near([c.lng, c.lat]), eye = eyeOf(M), e0 = map.getCenterElevation ? map.getCenterElevation() : 0;
     gl.useProgram(pr);
     gl.uniformMatrix4fv(u.m, false, new Float32Array(M));
-    gl.uniform2f(u.px, gl.canvas.width / 2, gl.canvas.height / 2);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthMask(false);
-    const at = [["a", 3, 0], ["b", 3, 12], ["s", 2, 24], ["c", 3, 32]].map(([k, n, o]) => [gl.getAttribLocation(pr, k), n, o]), dp = gl.canvas.width / gl.canvas.clientWidth;
-    const draw = ({ b, n }, w, al, f) => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      for (const [l, k, o] of at) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, k, gl.FLOAT, false, 44, o); }
-      gl.depthFunc(f); gl.uniform1f(u.w, w * dp); gl.uniform1f(u.al, al * op); gl.drawArrays(gl.TRIANGLES, 0, n);
-    };
-    const w = 1.4 + 2.2 * Math.min(1, Math.max(0, (map.getZoom() - 10) / 4));
-    draw(posts, 0.8, 0.45, gl.ALWAYS);
-    draw(tubes, w, 0.8, gl.GREATER);     // behind the ground: seen through it
-    draw(tubes, w, 1, gl.LEQUAL);
-    gl.depthMask(true); gl.depthFunc(gl.LEQUAL);
+    gl.uniform3f(u.eye, ...eye); gl.uniform1f(u.mu, up * S); gl.uniform1f(u.ex, ex);
+    gl.uniform1f(u.px, mpp * (3 + 2 * Math.min(1, Math.max(0, (z - 12) / 3)))); gl.uniform1f(u.w0, M[3] * cx + M[7] * cy + M[11] * e0 + M[15]);
+    // no depth test: the ground is always in front of a tunnel, and what stands on the ground is drawn after it
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+    const at = [["c", 3, 0], ["n", 3, 12], ["e", 4, 24], ["k", 3, 40]].map(([k, n, o]) => [gl.getAttribLocation(pr, k), n, o]), al = op * Math.min(1, (z - IN) / (FULL - IN));
+    // only the tunnels in sight
+    const w0 = M[3] * cx + M[7] * cy + M[11] * e0 + M[15], seen = bufs.each.filter(({ pts }) => pts.some(([x, y, h]) => {
+      const w = M[3] * x + M[7] * y + M[11] * h * ex + M[15];
+      return w > 0 && w < 3.4 * w0 && Math.abs(M[0] * x + M[4] * y + M[8] * h * ex + M[12]) < 1.4 * w && Math.abs(M[1] * x + M[5] * y + M[9] * h * ex + M[13]) < 1.4 * w;
+    }));
+    [0, 1, 0, 2].forEach((of, part) => {
+      if (!seen.length) return;
+      gl.bindBuffer(gl.ARRAY_BUFFER, bufs.of[of]);
+      for (const [l, k, o] of at) if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, k, gl.FLOAT, false, F * 4, o); }
+      gl.uniform1i(u.part, part); gl.uniform1f(u.al, al); for (const t of seen) if (t.at[of][1]) gl.drawArrays(gl.TRIANGLES, ...t.at[of]);
+    });
+    gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
   },
 };
+// right above the ground's own layers and under the buildings and the names. With the base map's 3D buildings on, below them.
+function place() {
+  const L = map.getLayersOrder(), want = hooks.solid() ? "building-3d" : L.slice(L.indexOf(UNDER_LABELS) + 1).find((id) => id !== ID3);
+  if (!map.getLayer(ID3)) map.addLayer(layer3d, want); else if (L[L.indexOf(ID3) + 1] !== want) map.moveLayer(ID3, want);
+}
 export async function show(v) {
   on = !!v; $("ly-tun").checked = on; $("ly-tun-opts").hidden = !on;
   hooks.changed && hooks.changed();
-  if (!on) { hide(); if (map.getLayer(ID3)) map.removeLayer(ID3); return; }
-  const t = await load();
-  if (!on) return;
-  $("tun-st").textContent = t ? "" : "הנתונים על המנהרות לא נטענו. כדאי לנסות שוב בעוד כמה דקות.";
-  $("tun-st").hidden = !!t;
-  if (t && !map.getLayer(ID3)) map.addLayer(layer3d);
-  if (!t && !gone) { gone = true; notify("שכבת המנהרות לא נטענה", { type: "error" }); }
+  if (!on) hide();
+  if (T) swap();
+  if (!on || (await load()) || !on) { $("tun-st").hidden = true; return; }
+  $("tun-st").textContent = "הנתונים על המנהרות לא נטענו. כדאי לנסות שוב בעוד כמה דקות."; $("tun-st").hidden = false;
 }
 
 // ---------- the card ----------
 // where a point of a tunnel is on the screen, as drawn; null when behind the eye
 function screen(p) {
-  const [x, y] = near(p), z = p[2], c = map.getCanvas(), w = M[3] * x + M[7] * y + M[11] * z + M[15];
+  const [x, y] = near(p), z = p[2] * ex, c = map.getCanvas(), w = M[3] * x + M[7] * y + M[11] * z + M[15];
   return w <= 0 ? null : [((M[0] * x + M[4] * y + M[8] * z + M[12]) / w + 1) / 2 * c.clientWidth, (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / w) / 2 * c.clientHeight];
 }
 function hit(pt) {
   let best = null, bd = matchMedia("(pointer: coarse)").matches ? 20 : 9;
   for (const t of T) {
-    if (!t.ok || t.L < SHOWN) continue;
+    if (!tubed(t)) continue;
     let a = screen(t.p[0]);
     for (let i = 1; i < t.p.length; i++) {
       const b = screen(t.p[i]);
@@ -209,7 +287,7 @@ function hit(pt) {
 export function hide() { const c = $("tun-card"); if (c) c.hidden = true; }
 export function onMapClick(e) {
   hide();
-  if (!on || !T || !M) return;
+  if (!M || !inTubes()) return;
   const t = hit(e.point);
   if (!t) return;
   const deep = Math.max(...t.p.map((p) => p[3] - p[2])), round = deep < 20 ? 5 : 10;
@@ -231,6 +309,7 @@ export function alongOf(list, { pts, dist, ele }) {
   const cos = Math.cos(pts[0][1] * RAD), X = (p) => p[0] * cos * RAD * R, Y = (p) => p[1] * RAD * R, P = pts.map((p) => [X(p), Y(p)]);
   const bb = P.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [1e12, 1e12, -1e12, -1e12]);
   for (const t of list) {
+    if (t.L < 60) continue;
     const q = t.p.map((p) => [X(p), Y(p), t.ok ? p[2] : 0]), tb = q.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [1e12, 1e12, -1e12, -1e12]);
     if (tb[2] < bb[0] - 50 || tb[0] > bb[2] + 50 || tb[3] < bb[1] - 50 || tb[1] > bb[3] + 50) continue;
     let from = -1, best = [];
@@ -269,10 +348,10 @@ export function alongOf(list, { pts, dist, ele }) {
 export const along = async (r) => { const t = r && (await load()); return t ? alongOf(t, r) : null; };
 
 // ---------- wiring ----------
-export const getState = () => (on ? { on: 1 } : null);
-export const setState = (s) => { if (s && s.on) show(true); };
+export const getState = () => (on ? null : { on: 0 });
+export const setState = (s) => { if (s && s.on !== undefined) show(!!s.on); };
 /** For the download of what the map shows (viewexport.js). */
-export const forCut = () => T && { credit: "© OpenStreetMap contributors, דרך גרסאות לעם; הגובה: הערכה של מפה לעם", features: T.filter((t) => t.ok && t.L >= SHOWN).map((t) => ({ type: "Feature",
+export const forCut = () => T && { credit: "© OpenStreetMap contributors, דרך גרסאות לעם; הגובה: הערכה של מפה לעם", features: T.filter(tubed).map((t) => ({ type: "Feature",
   properties: { name: title(t), ref: t.r, kind: NAME[t.k], osm_way: t.id, length_m: t.L, height_is: "estimate" }, geometry: { type: "LineString", coordinates: t.p.map((p) => p.slice(0, 3)) } })) };
 export function init(m, h) {
   map = m; hooks = h;
@@ -282,6 +361,6 @@ export function init(m, h) {
   addLayerIds("ly-tun", [], (f) => { op = f; map.triggerRepaint(); });
   // the portals and names show from zoom 12, so an opening far out asks for nothing
   const near12 = () => { if (map.getZoom() >= 12) load(); if (T) map.off("moveend", near12); };
-  map.on("moveend", near12);
+  map.on("moveend", near12); map.on("terrain", swap);
   map.once("idle", near12);
 }
