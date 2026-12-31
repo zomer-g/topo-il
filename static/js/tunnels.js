@@ -323,7 +323,7 @@ function hit(pt) {
   }
   return best;
 }
-const go = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${text} ↗</a>`;
+export const go = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${text} ↗</a>`;
 /** Where the picture of a tunnel or a bridge comes from, with links: the line, its height, how it is reckoned. */
 export const source = (id, line, height, help) => `<p class="osm-src"><b>מקור התצוגה</b><br>${line} מ-OpenStreetMap, מפה חופשית שמתנדבים מעדכנים, דרך גרסאות לעם. ${go("https://www.openstreetmap.org/way/" + +id, "הקטע ב-OpenStreetMap")}<br>` +
   `${height} ${go("https://www.over.org.il/versions/45197489-1ecf-4698-846f-2cbe2c010889", "קווי הגובה של המרכז למיפוי ישראל")}<br>${go("/help#" + help, "איך זה מחושב")}</p><p class="fine">${CREDIT}</p>`;

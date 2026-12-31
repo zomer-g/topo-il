@@ -132,6 +132,31 @@ class Interchanges(unittest.TestCase):
         self.assertEqual([(q[2], round((q[0] - 35) / M)) for q in bridges._thin(p)], [(100, 0), (105, 100), (105.0, 200)])
 
 
+class FromPlans(unittest.TestCase):
+    """Where an approved plan gives the heights they are kept, and a road that crosses the axis is left alone."""
+    ends = road(2, -500, 0), road(3, 200, 700), road(5, 100, 100.1, "motorway", -200, 200)
+
+    @staticmethod
+    def level(x, h, **more):
+        return {"geometry": {"type": "Point", "coordinates": [35 + x * M, LAT + 5 * N]}, "properties": {"plan": "1-1", "axis": "7", "station": x + 500, "height": h, "plan_name": "x", "url": "https://mavat.iplan.gov.il/", **more}}
+
+    def test_the_bridge_stands_as_planned(self):
+        design = lambda x: 109 - abs(x - 100) * .03
+        p = q.Plans([self.level(x, design(x)) for x in range(-100, 301, 20)])
+        b, side = bridges.build([deck()], lambda x, y: 100, Roads(*self.ends), p)
+        self.assertEqual(b[0]["pl"], "1-1")
+        self.assertTrue(all(abs(z[2] - design((z[0] - 35) / M)) < .4 for z in b[0]["p"]))
+        self.assertEqual({s["c"] for s in side}, {"trunk"})
+        for s in side:                                      # past the plan it comes down to the ground
+            self.assertLess(min(z[2] - z[3] for z in s["p"]), .3)
+
+    def test_a_plan_elsewhere_or_a_bad_row_changes_nothing(self):
+        far = q.Plans([self.level(x + 9000, 150) for x in (0, 20, 40)] + [self.level(0, None), {"properties": {}}, self.level(20, 1, plan="2", url="javascript:x")])
+        self.assertEqual(far.names["2"]["u"], "")
+        got, _ = bridges.build([deck()], lambda x, y: 100, Roads(*self.ends), far)
+        self.assertEqual(got, bridges.build([deck()], lambda x, y: 100, Roads(*self.ends))[0])
+
+
 class Squares(unittest.TestCase):
     def test_a_full_square_is_asked_again_in_quarters(self):
         r, asked = bridges.Roads(), []

@@ -6,10 +6,10 @@
 // map. Like the tunnels, the layer is on by default (key "brg" only when it is off).
 import { $, UNDER_BRIDGES, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
-import { cellsOf, esc, flatAt, inSight, len, mul, source } from "./tunnels.js";
+import { cellsOf, esc, flatAt, go, inSight, len, mul, source } from "./tunnels.js";
 
 const ID3 = "x-brg-3d", RAD = Math.PI / 180, IN = 13, FULL = 13.5, S = 1e5;
-let map = null, hooks = {}, T = null, SIDES = [], on = true, op = 1;
+let map = null, hooks = {}, T = null, SIDES = [], PLANS = {}, on = true, op = 1;
 
 // ---------- the base map's bridges ----------
 // Its tiles do not say which bridge is which, so while the decks are drawn its bridge lines (bridge_land_*) fade out inside the country, and
@@ -70,9 +70,9 @@ let asked = null, askedAt = 0;
 function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
-  return (asked = fetch("/api/bridges?v=3").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return (asked = fetch("/api/bridges?v=4").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || T) return T;
-    T = d.t; SIDES = d.side || []; flats();
+    T = d.t; SIDES = d.side || []; PLANS = d.plans || {}; flats();
     return T;
   }).catch(() => null));
 }
@@ -258,11 +258,11 @@ export function onMapClick(e) {
   const low = !t;
   if (low) { const id = flatAt(map, e.point, BASE.map(flat)); t = id && T.find((x) => x.id === id); }
   if (!t) return;
-  const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5;
+  const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl];
   $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b><dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
-    (low ? "" : `<dt>מעל הקרקע, לפי הערכה</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
-    source(t.id, "תוואי הגשר", low ? "הגשר מצויר כקו על פני הקרקע, כי אין לנו הערכה לגובה שלו. הערכת גובה מתבססת על" :
+    (low ? "" : `<dt>מעל הקרקע, ${pl ? "לפי תוכנית" : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
+    source(t.id, "תוואי הגשר", pl ? `הגובה נקרא מהתוכנית המפורטת ${esc(t.pl)}, ${esc(pl.n)}: ${pl.u ? go(esc(pl.u), "התוכנית באתר מבא\"ת") : "מבא\"ת"}. זה הגובה שתוכנן ולא מדידה של מה שנבנה, והעמודים להמחשה בלבד. גובה הקרקע לפי` : low ? "הגשר מצויר כקו על פני הקרקע, כי אין לנו הערכה לגובה שלו. הערכת גובה מתבססת על" :
       "הגובה הוא הערכה שלנו ולא מדידה: לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. הוא לא נלקח מתוכנית הגשר, והעמודים להמחשה בלבד. גובה הקרקע לפי", "bridges");
   $("brg-card").hidden = false;
 }
@@ -271,8 +271,8 @@ export function onMapClick(e) {
 export const getState = () => (on ? null : { on: 0 });
 export const setState = (s) => { if (s && s.on !== undefined) show(!!s.on); };
 /** For the download of what the map shows (viewexport.js). */
-export const forCut = () => T && { credit: "© OpenStreetMap contributors, דרך גרסאות לעם; הגובה: הערכה של מפה לעם", features: T.filter((t) => t.ok).map((t) => ({ type: "Feature",
-  properties: { name: title(t), ref: t.r, kind: what(t), osm_way: t.id, length_m: t.L, height_is: "estimate" }, geometry: { type: "LineString", coordinates: t.p.map((p) => p.slice(0, 3)) } })) };
+export const forCut = () => T && { credit: "© OpenStreetMap contributors, דרך גרסאות לעם; הגובה: הערכה של מפה לעם, ובמחלפים בודדים תוכנית במבא\"ת", features: T.filter((t) => t.ok).map((t) => ({ type: "Feature",
+  properties: { name: title(t), ref: t.r, kind: what(t), osm_way: t.id, length_m: t.L, height_is: t.pl ? "plan " + t.pl : "estimate" }, geometry: { type: "LineString", coordinates: t.p.map((p) => p.slice(0, 3)) } })) };
 export function init(m, h) {
   map = m; hooks = h;
   $("ly-brg").onchange = (e) => show(e.target.checked);

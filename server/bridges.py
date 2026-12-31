@@ -14,6 +14,9 @@ A bridge over a stream or a track on flat ground stays a line.
 
 The list holds the others too, as plain lines: the page draws its own in place of the base map's, whose tiles do not say
 which bridge is which. BRIDGES_FILE points at a local file in the shape of OVER's answer.
+
+For a few interchanges the heights are those of an approved plan in mavat, not our estimate: OVER's over_road_plan_levels
+(`pl` on a bridge, `plans` in the answer). PLANS_FILE is a local copy of it.
 """
 import json
 import math
@@ -140,6 +143,19 @@ class Roads:
                 print("bridges: no railways", repr(e)[:120], flush=True)
         return self.rails.items()
 
+    def plans(self):
+        """The heights read from approved plans. Without them every bridge is an estimate."""
+        try:
+            path = os.environ.get("PLANS_FILE")
+            if path:
+                with open(path, encoding="utf8") as f:
+                    return bridgeheights.Plans(json.load(f)["features"])
+            return bridgeheights.Plans(self._ask("over_road_plan_levels", {}, False))
+        except Exception as e:
+            self.failed += 1
+            print("bridges: no plan levels", repr(e)[:120], flush=True)
+            return bridgeheights.Plans()
+
     def _get(self, table, name, where, one=False):
         """All the rows; with `one`, None when they do not fit in one answer."""
         path = os.environ.get("BRIDGE_ROADS")
@@ -187,7 +203,7 @@ class Roads:
         return out
 
 
-def _reckon(group, ways, ground, roads, known):
+def _reckon(group, ways, ground, roads, known, plans=None):
     """The group's heights together with the roads around it, or None: then the straight line stays. Not `known` to stand over
     the ground: only when it crosses above a road or a railway."""
     x0, y0, x1, y1 = (f(w["box"][k] for w in group) + m for k, (f, m) in enumerate(((min, -.0035), (min, -.003), (max, .0035), (max, .003))))
@@ -196,15 +212,16 @@ def _reckon(group, ways, ground, roads, known):
         near = [w for w in ways if x0 < w["box"][2] and w["box"][0] < x1 and y0 < w["box"][3] and w["box"][1] < y1]
         if not known and not bridgeheights.passes_over(group, near, r):
             return None
-        return bridgeheights.solve(group, near, r, ground)
+        return bridgeheights.solve(group, near, r, ground, plans and plans.within(x0, y0, x1, y1))
     except Exception as e:
         roads.failed = getattr(roads, "failed", 0) + 1
         print("bridges: no roads for", group[0]["id"], repr(e)[:120], flush=True)
         return None
 
 
-def build(features, ground, roads=None):
-    """What the page draws, (bridges, sides): [{id, c: the base map's class, ramp, n, r, w: width, L, ok, p: [[lng, lat, height, ground]] or [[lng, lat]]}]."""
+def build(features, ground, roads=None, plans=None):
+    """What the page draws, (bridges, sides): [{id, c: the base map's class, ramp, n, r, w: width, L, ok, p: [[lng, lat, height, ground]] or [[lng, lat]],
+    pl: the plan its heights are from}]."""
     ways = list({w["id"]: w for w in _ways(features)}.values())      # pages carry no order: a row may come twice
     ways.sort(key=lambda w: (int((w["pts"][0][0] + 180) / 360 * 8192), w["pts"][0][1]))      # tile after tile of the DEM
     H, blind, _ = _heights(ways, ground)
@@ -218,7 +235,7 @@ def build(features, ground, roads=None):
     def reckon(club):
         best = None
         while True:
-            new = _reckon([w for i in sorted(club) for w in groups[i][0]], ways, ground, roads, len(club) > 1 or any(ok[i] or may[i] for i in club))
+            new = _reckon([w for i in sorted(club) for w in groups[i][0]], ways, ground, roads, len(club) > 1 or any(ok[i] or may[i] for i in club), plans)
             if not new:
                 break
             best = (frozenset(club), new)
@@ -257,7 +274,7 @@ def build(features, ground, roads=None):
         new = done[k][1] if k in done else None
         up = [q[2] - q[3] for w in group for q in (new[0].get(w["id"]) or ())] if new else []
         if up and not ok[k] and max(up) < 1.2:                  # reckoned only since another passes above it: a line
-            new = (dict.fromkeys(new[0]), new[1])
+            new = (dict.fromkeys(new[0]), new[1], (), {})
         for r, p in new[1] if new else ():  # two bridges near each other may both reckon the road between them
             key = (r["id"], p[0][0], p[0][1])
             if key not in seen:
@@ -269,7 +286,8 @@ def build(features, ground, roads=None):
             L = d[1] if d else sum(_dist(a, b) for a, b in zip(w["pts"], w["pts"][1:]))
             p = new[0].get(w["id"]) if new else None
             p = p or (d[0] if ok[k] else None)
-            out.append({**{x: w[x] for x in ("id", "c", "ramp", "n", "r", "w")}, "L": round(L), "ok": bool(p), "p": p or [[round(x, 6), round(y, 6)] for x, y in w["pts"]]})
+            out.append({**{x: w[x] for x in ("id", "c", "ramp", "n", "r", "w")}, "L": round(L), "ok": bool(p), "p": p or [[round(x, 6), round(y, 6)] for x, y in w["pts"]],
+                        **({"pl": new[3][w["id"]]} if new and w["id"] in new[3] and new[0].get(w["id"]) else {})})
     _down(out, side)
     for d in out + side:
         if len(d["p"][0]) == 4:
@@ -333,12 +351,14 @@ class Weekly(Daily):
 
     def make(self, src):
         roads = Roads()
-        t, side = build(self.fetch(), Ground(src), roads)
-        d = {"t": t, "side": side}
+        plans = roads.plans()
+        t, side = build(self.fetch(), Ground(src), roads, plans)
+        used = {b["pl"] for b in t if "pl" in b}
+        d = {"t": t, "side": side, "plans": {k: v for k, v in plans.names.items() if k in used}}
         if roads.failed:                    # some of them could not be read: try again tomorrow, not in a week
             d["at"] = int(time.time()) - self.every + 24 * 3600
         return d
 
 
-DAILY = Weekly("bridges", "osm_bridges", "bridges-5", build, "BRIDGES_FILE", "bridges-4")
+DAILY = Weekly("bridges", "osm_bridges", "bridges-6", build, "BRIDGES_FILE", "bridges-5")
 start, body = DAILY.start, DAILY.body

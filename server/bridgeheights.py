@@ -5,7 +5,8 @@ road was built, so the ends came out far too low (road 16 at Motza: 22 m under t
 bridge is reckoned together with the roads that go on from it, up to REACH metres, as one line that
   - bends gently and climbs no more than a road can,
   - keeps to the ground, loosely beside the bridge and firmly farther off, and to the mouths of tunnels,
-  - passes high enough over whatever goes under it.
+  - passes high enough over whatever goes under it,
+  - and stands at the height an approved plan gives, where one was read (Plans).
 Still an ESTIMATE. The roads and railways come from OVER's osm_roads and osm_railways, whose lines share their points with osm_bridges.
 """
 import heapq
@@ -23,6 +24,7 @@ ROAD, RAMP = .065, .08
 OVER_ROAD, OVER_PATH, OVER_RAIL = 6.7, 4.2, 7.7             # from the road below to the top of the deck: the gap and the deck itself
 SMALL = {"service", "track", "pedestrian"}
 MX = 111320.0
+NEAR, ALONG = 13.0, .9                     # a road is an axis of a plan when it lies this near (metres) and runs along it (cosine)
 
 
 def dist(a, b):
@@ -44,6 +46,44 @@ def roads_of(features):
                                  "bridge": bool(p.get("bridge")) and p["bridge"] != "no", "lanes": p.get("lanes"), "ref": p.get("ref") or "",
                                  "pts": pts, "box": (min(xs), min(ys), max(xs), max(ys))}
     return out
+
+
+class Plans:
+    """Heights along road axes as approved plans give them: OVER's road_plan_levels, a point every 20 to 40 metres."""
+
+    def __init__(self, features=()):
+        axes, self.names = defaultdict(list), {}
+        for f in features:
+            p, g = f.get("properties") or {}, f.get("geometry") or {}
+            try:
+                axes[str(p["plan"]), str(p["axis"])].append((float(p["station"]), float(g["coordinates"][0]), float(g["coordinates"][1]), float(p["height"])))
+            except (KeyError, TypeError, ValueError, IndexError):
+                continue
+            self.names[str(p["plan"])] = {"n": str(p.get("plan_name") or "")[:120], "u": u if (u := str(p.get("url") or "")).startswith("https://") else ""}
+        self.segs = [(plan, a[1:], b[1:]) for (plan, _), q in axes.items() for a, b in zip(sorted(q), sorted(q)[1:])]
+
+    def within(self, x0, y0, x1, y1):
+        """The same, with only what lies in a box."""
+        out = Plans()
+        out.names = self.names
+        out.segs = [s for s in self.segs if max(s[1][0], s[2][0]) > x0 and min(s[1][0], s[2][0]) < x1 and max(s[1][1], s[2][1]) > y0 and min(s[1][1], s[2][1]) < y1]
+        return out
+
+    def at(self, a, p, b):
+        """(height, plan) at the point p of a road that runs from a to b, or None."""
+        kx, best = MX * math.cos(math.radians(p[1])), (NEAR, None)
+        ux, uy = (b[0] - a[0]) * kx, (b[1] - a[1]) * 110574
+        for plan, s, e in self.segs:
+            dx, dy = (e[0] - s[0]) * kx, (e[1] - s[1]) * 110574
+            l = math.hypot(dx, dy)
+            if l < .5 or abs(ux * dx + uy * dy) < ALONG * l * math.hypot(ux, uy):
+                continue
+            x, y = (p[0] - s[0]) * kx, (p[1] - s[1]) * 110574
+            f = (x * dx + y * dy) / l / l
+            d = abs(x * dy - y * dx) / l
+            if -.02 <= f <= 1.02 and d < best[0]:
+                best = d, (s[2] + (e[2] - s[2]) * min(1, max(0, f)), plan)
+        return best[1]
 
 
 def _cross(a, b, c, d):
@@ -83,12 +123,13 @@ def below(group, bridges):
     return {v["id"] for w in group for v in bridges if v["id"] not in ids and v["lay"] < w["lay"] and not _apart(w, v) and _meet(w["pts"], v["pts"])}
 
 
-def solve(group, bridges, roads, ground):
+def solve(group, bridges, roads, ground, plans=None):
     """The heights of one group of connected bridge ways.
 
-    group: its ways; bridges: every bridge way near it (their "layer" says which is on top); roads: {id: way} near it.
+    group: its ways; bridges: every bridge way near it (their "layer" says which is on top); roads: {id: way} near it; plans: Plans near it.
     -> ({way id: [[lng, lat, height, ground], ...]}, [(road, points)] of the raised road beside it,
-    the ids of other bridges that a raised road comes to or that these pass above: they have to be reckoned with this group), or None."""
+    the ids of other bridges that a raised road comes to or that these pass above: they have to be reckoned with this group,
+    {way id: the plan its heights are from}), or None."""
     ids = {w["id"] for w in group}
     other = {w["id"]: w for w in bridges}
     # every line that may carry on from the bridge: roads on the ground, and other bridges
@@ -169,9 +210,20 @@ def solve(group, bridges, roads, ground):
     if np.isnan(g[~deck]).any() or (~deck).sum() < 2:
         return None
 
+    told = {}                               # index -> (height, plan): where an approved plan says how high the road is
+    if plans and plans.segs:
+        for i, run in segs:
+            if lines[i]["b"] or not lines[i]["r"]["small"]:
+                for j, k in enumerate(run):
+                    v = plans.at(X[run[max(0, j - 1)]], X[k], X[run[min(len(run) - 1, j + 1)]])
+                    if v:
+                        told.setdefault(k, v)
+
     rows = []                               # (weight, [(index, factor)], value): soft wishes, least squares
     for k in range(n):
-        if not deck[k]:
+        if k in told:
+            rows.append((4.0, [(k, 1.0)], told[k][0]))
+        elif not deck[k]:
             if alone[k]:
                 rows.append((.7, [(k, 1.0)], g[k]))
             elif X[k] in mouths:
@@ -228,7 +280,7 @@ def solve(group, bridges, roads, ground):
             if max(p[0], q[0]) < lo[0] or min(p[0], q[0]) > hi[0] or max(p[1], q[1]) < lo[1] or min(p[1], q[1]) > hi[1]:
                 continue
             c = _cross(A, B, p, q)
-            if not c or any(e in (p, q) for e in (A, B)):
+            if not c or a in told and b in told or any(e in (p, q) for e in (A, B)):
                 continue
             x = (p[0] + (q[0] - p[0]) * c[1], p[1] + (q[1] - p[1]) * c[1])
             low = ("g", ground(*x))
@@ -239,10 +291,10 @@ def solve(group, bridges, roads, ground):
             if low[0] == "g" and low[1] != low[1]:
                 continue
             if low[0] == "n":               # what passes under a bridge runs on the ground there: else two loops could lift each other
-                rows += [(2.0, [(e, 1.0)], g[e]) for e in low[1:3] if not deck[e]]
+                rows += [(2.0, [(e, 1.0)], g[e]) for e in low[1:3] if not deck[e] and e not in told]
             need.append((a, b, c[0], gap, low))
         for j, c1, d1 in boxes:
-            if j != i and lines[j]["b"] and lay[j] < lay[i] and not {a, b} & {c1, d1}:
+            if j != i and lines[j]["b"] and lay[j] < lay[i] and not {a, b} & {c1, d1} and not (a in told and b in told):
                 k = _cross(A, B, X[c1], X[d1])
                 if k:
                     need.append((a, b, k[0], OVER_RAIL if lines[j]["w"]["c"] == "rail" else OVER_ROAD, ("n", c1, d1, k[1])))
@@ -292,7 +344,7 @@ def solve(group, bridges, roads, ground):
         return None
 
     h = np.fmax(h, g)                       # a road in a cutting is drawn on the ground
-    if any(abs(h[b] - h[a]) > s * 1.6 * d + .5 for a, b, d, s in steep if deck[a] or deck[b]) or (h - g)[~deck].max() > 30:
+    if any(abs(h[b] - h[a]) > s * 1.6 * d + .5 for a, b, d, s in steep if (deck[a] or deck[b]) and not (a in told or b in told)) or (h - g)[~deck].max() > 30:
         return None                         # no road looks like this: better the straight line
 
     def points(run):
@@ -317,4 +369,10 @@ def solve(group, bridges, roads, ground):
         if part:
             stretches.append(part)
         side += [(l["r"], q) for q in stretches if max(z[2] - z[3] for z in q) > 1.5 or any((z[0], z[1]) in lifted for z in q)]       # else only noise on the map
-    return decks, side, touched
+    by = {}
+    for i, run in segs:
+        if i in ids:
+            t = [told[k][1] for k in run if k in told]
+            if len(t) > len(run) / 2:
+                by[i] = max(set(t), key=t.count)
+    return decks, side, touched, by
