@@ -21,7 +21,7 @@ def valley(lon, lat):
 
 class Bridges(unittest.TestCase):
     def test_straight_between_its_ends(self):
-        b, = bridges.build([way(1, 0, 400, bridge_name_he="גשר", ref="89", lanes="2")], valley)
+        b, = bridges.build([way(1, 0, 400, bridge_name_he="גשר", ref="89", lanes="2")], valley)[0]
         self.assertTrue(b["ok"])
         self.assertEqual((b["c"], b["ramp"], b["n"], b["r"], b["w"]), ("trunk", 0, "גשר", "89", 9.0))
         mid = b["p"][len(b["p"]) // 2]
@@ -31,12 +31,12 @@ class Bridges(unittest.TestCase):
 
     def test_a_bridge_in_two_pieces_is_one(self):
         """The second piece alone is low; it goes on from the first, so both are raised, at one height where they meet."""
-        a, b = sorted(bridges.build([way(1, 0, 300, end="no"), way(2, 300, 400, start="no")], valley), key=lambda t: t["id"])
+        a, b = sorted(bridges.build([way(1, 0, 300, end="no"), way(2, 300, 400, start="no")], valley)[0], key=lambda t: t["id"])
         self.assertTrue(a["ok"] and b["ok"])
         self.assertEqual(a["p"][-1], b["p"][0])
 
     def test_stays_on_the_ground(self):
-        no = lambda f, g=valley: self.assertTrue(all(not b["ok"] and len(b["p"][0]) == 2 for b in bridges.build(f, g)))
+        no = lambda f, g=valley: self.assertTrue(all(not b["ok"] and len(b["p"][0]) == 2 for b in bridges.build(f, g)[0]))
         no([way(1, 0, 400)], lambda x, y: 50.0)                         # an overpass on flat ground: nobody knows its height
         no([way(1, 0, 400, end="no")], valley)                          # an end that comes down to nothing we know
         no([way(1, 0, 400)], lambda x, y: float("nan"))                 # outside our heights
@@ -44,11 +44,11 @@ class Bridges(unittest.TestCase):
 
     def test_only_roads_and_railways_the_base_map_draws(self):
         out = bridges.build([way(1, 0, 400, highway="footway"), way(2, 0, 400, highway="service"),
-                             way(3, 500, 900, highway=None, railway="light_rail"), way(4, 1000, 1400, highway="motorway_link")], valley)
+                             way(3, 500, 900, highway=None, railway="light_rail"), way(4, 1000, 1400, highway="motorway_link")], valley)[0]
         self.assertEqual(sorted((b["c"], b["ramp"]) for b in out), [("motorway", 1), ("transit", 0)])
 
     def test_a_row_that_comes_twice_is_one(self):
-        self.assertEqual(len(bridges.build([way(1, 0, 400), way(1, 0, 400)], valley)), 1)
+        self.assertEqual(len(bridges.build([way(1, 0, 400), way(1, 0, 400)], valley)[0]), 1)
 
 
 if __name__ == "__main__":

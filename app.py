@@ -926,21 +926,28 @@ def aircraft_status():
 
 
 # Road and rail tunnels with an estimated height (server/tunnels.py, static/js/tunnels.js).
-@app.get("/api/tunnels")
-def tunnels_all():
-    b = tunnels.body()
+def _osm_list(request, b):
+    """b: the list, packed once when it was made (packing the bridges anew took 0.3 s a visit)."""
     if b is None:      # not read yet, or OVER has no such table yet: the page asks again later
         return JSONResponse({"ready": False, "t": []}, headers={"Cache-Control": "no-store"})
-    return Response(b, media_type="application/json", headers={"Cache-Control": "public, max-age=3600"})
+    tag = f'W/"{hashlib.sha256(b).hexdigest()[:20]}"'
+    h = {"Cache-Control": "public, max-age=3600", "ETag": tag, "Vary": "Accept-Encoding"}
+    if tag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=h)
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(b, media_type="application/json", headers={**h, "Content-Encoding": "gzip"})
+    return Response(gzip.decompress(b), media_type="application/json", headers=h)
+
+
+@app.get("/api/tunnels")
+def tunnels_all(request: Request):
+    return _osm_list(request, tunnels.body())
 
 
 # Road and rail bridges, the same way (server/bridges.py, static/js/bridges.js).
 @app.get("/api/bridges")
-def bridges_all():
-    b = bridges.body()
-    if b is None:
-        return JSONResponse({"ready": False, "t": []}, headers={"Cache-Control": "no-store"})
-    return Response(b, media_type="application/json", headers={"Cache-Control": "public, max-age=3600"})
+def bridges_all(request: Request):
+    return _osm_list(request, bridges.body())
 
 
 # IMS rain radar (server/radar.py): the frame list (every 5 minutes, about 2 hours back) and

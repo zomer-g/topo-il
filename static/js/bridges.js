@@ -1,14 +1,14 @@
 // Bridges over valleys (docs/tunnels-research.md, "גשרים"): from zoom 13, with the terrain, a road or railway that crosses a
 // valley goes on a deck in the air, on pillars, in place of the line the base map draws down the slopes under it.
-// The data is /api/bridges (server/bridges.py). Its heights are OUR ESTIMATE, a straight line between the ground at the two
-// ends, and the pillars are only an illustration: the card and the layer's settings say so. Overpasses on flat ground have no
+// The data is /api/bridges (server/bridges.py). Its heights are OUR ESTIMATE, from the ground, the roads that go on from the
+// bridge and what passes under it (server/bridgeheights.py); `side` is the raised road beside a bridge. The pillars are only an illustration: the card and the layer's settings say so. Overpasses on flat ground have no
 // height this way and stay lines on the map. Like the tunnels, the layer is on by default (key "brg" only when it is off).
 import { $, UNDER_BRIDGES, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
 import { CREDIT, esc, len, mul } from "./tunnels.js";
 
 const ID3 = "x-brg-3d", RAD = Math.PI / 180, IN = 13, FULL = 13.5, S = 1e5;
-let map = null, hooks = {}, T = null, on = true, op = 1;
+let map = null, hooks = {}, T = null, SIDES = [], on = true, op = 1;
 
 // ---------- the base map's bridges ----------
 // Its tiles do not say which bridge is which, so while the decks are drawn its bridge lines (bridge_land_*) fade out inside the country, and
@@ -51,7 +51,7 @@ function flats() {
   const src = (features) => ({ type: "geojson", data: { type: "FeatureCollection", features } }), vis = { visibility: hooks.roads() ? "visible" : "none" };
   const feat = (t) => ({ type: "Feature", properties: { class: t.c, ramp: t.ramp, w: t.w, brunnel: "bridge" }, geometry: { type: "LineString", coordinates: t.p.map((q) => q.slice(0, 2)) } });
   map.addSource("x-brg-f", src(T.filter((t) => !t.ok).map(feat)));
-  map.addSource("x-brg-s", src(T.filter((t) => t.ok).map(feat)));
+  map.addSource("x-brg-s", src([...T.filter((t) => t.ok), ...SIDES].map(feat)));
   const order = map.getLayersOrder();
   for (const id of BASE) {
     const l = map.getLayer(id) && map.getStyle().layers.find((x) => x.id === id);
@@ -68,9 +68,9 @@ let asked = null, askedAt = 0;
 function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
-  return (asked = fetch("/api/bridges?v=1").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return (asked = fetch("/api/bridges?v=2").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || T) return T;
-    T = d.t; flats();
+    T = d.t; SIDES = d.side || []; flats();
     return T;
   }).catch(() => null));
 }
@@ -101,8 +101,8 @@ let O = null, M = null, gl = null, pr = null, u = {}, bufs = null, ex = 1, look 
 const F = 12, near = (p) => { const c = maplibregl.MercatorCoordinate.fromLngLat([p[0], p[1]]); return [(c.x - O.x) * S, (c.y - O.y) * S]; };
 function mesh() {
   const out = [], each = [];
-  for (const t of T) {
-    if (!t.ok) continue;
+  for (const t of [...T.filter((t) => t.ok), ...SIDES]) {
+    const wall = !t.id;         // the raised road beside a bridge: it stands on walls down to the ground, with no pillars
     const p = t.p, xy = p.map(near), kind = kindOf(t), W = t.w / 2, from = out.length / F;
     const dir = (a, b) => { const x = xy[b][0] - xy[a][0], y = xy[b][1] - xy[a][1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
     const st = p.map((q, i) => {
@@ -114,12 +114,16 @@ function mesh() {
     for (let i = 1; i < st.length; i++) {
       const s = [st[i - 1], st[i]];
       quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1, 0));
+      if (wall) {
+        for (const side of [-1, 1]) quad((i2, j) => v(s[i2], j ? s[i2].g - 3 : s[i2].h, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 1));
+        continue;
+      }
       quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 1, 0.52, 1));
       for (const side of [-1, 1]) quad((i2, j) => v(s[i2], s[i2].h, side, 0, j, side < 0 ? 0.92 : 0.74, 1));
     }
     // pillars, evenly spread and standing where the deck is high enough: nobody publishes where the real ones are
     const high = Math.max(...st.map((s) => s.h - s.g)), D = [0]; for (let i = 1; i < p.length; i++) D.push(D[i - 1] + len(p[i - 1], p[i]));
-    const n = Math.max(1, Math.round(D.at(-1) / Math.min(60, Math.max(30, high * 0.9))));
+    const n = wall ? 0 : Math.max(1, Math.round(D.at(-1) / Math.min(60, Math.max(30, high * 0.9))));
     for (let k = 1; k < n || (n === 1 && k === 1); k++) {
       const d = D.at(-1) * (n === 1 ? 0.5 : k / n); let i = 1; while (i < D.length - 1 && D[i] < d) i++;
       const f = (d - D[i - 1]) / (D[i] - D[i - 1] || 1), a = st[i - 1], b = st[i], mix = (z) => a[z] + (b[z] - a[z]) * f, s = { x: mix("x"), y: mix("y"), h: mix("h"), g: mix("g") };
@@ -238,7 +242,7 @@ export function onMapClick(e) {
   $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b><dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
     `<dt>מעל הקרקע, לפי הערכה</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd></dl>` +
-    `<p class="fine">הגובה משוער: קו ישר בין הקרקע בשני קצות הגשר, ולא תוכנית הגשר. העמודים להמחשה בלבד. הקו: ${CREDIT}, דרך גרסאות לעם.</p>`;
+    `<p class="fine">הגובה משוער, לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. הוא לא נלקח מתוכנית הגשר. העמודים להמחשה בלבד. הקו: ${CREDIT}, דרך גרסאות לעם.</p>`;
   $("brg-card").hidden = false;
 }
 

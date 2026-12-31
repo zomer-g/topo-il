@@ -11,6 +11,7 @@ grade no road or railway has.
 Read once a day in the background; the last answer is kept in storage (state/tunnels-2.json), so neither a restart nor OVER
 being down empties the map. TUNNELS_FILE points at a local file in the shape of OVER's answer.
 """
+import gzip
 import io, json, math, os, threading, time, urllib.parse, urllib.request
 from collections import defaultdict
 
@@ -155,7 +156,7 @@ class Daily:
 
     def __init__(self, what, table, kept, build, env):
         self.what, self.table, self.kept, self.build, self.env = what, table, kept, build, env
-        self.text, self.t, self.error = None, 0, None
+        self.packed, self.t, self.error = None, 0, None
 
     def fetch(self):
         path = os.environ.get(self.env)
@@ -175,25 +176,33 @@ class Daily:
                 return out
         return out
 
+    every = EVERY
+
+    def make(self, src):
+        return {"t": self.build(self.fetch(), Ground(src))}
+
+    def old(self):
+        return keep.load(self.kept)
+
     def refresh(self, src):
-        t = self.build(self.fetch(), Ground(src))
-        if not t:
+        d = self.make(src)
+        if not d["t"]:
             raise ValueError("nothing in the answer")
-        d = {"t": t, "at": int(time.time())}
+        d.setdefault("at", int(time.time()))
         self.put(d)
         keep.save(self.kept, d)
 
     def put(self, d):
-        self.text = json.dumps({"ready": True, **d}, ensure_ascii=False, separators=(",", ":"))
+        self.packed = gzip.compress(json.dumps({"ready": True, **d}, ensure_ascii=False, separators=(",", ":")).encode(), mtime=0)
         self.t, self.error = d["at"], None
 
     def start(self, src):
         def work():
-            old = keep.load(self.kept)
+            old = self.old()
             if old and old.get("t"):
                 self.put(old)
             while True:
-                left = EVERY - (time.time() - self.t)
+                left = self.every - (time.time() - self.t)
                 if left > 0:
                     time.sleep(left)
                 try:
@@ -205,7 +214,8 @@ class Daily:
         threading.Thread(target=work, daemon=True).start()
 
     def body(self):
-        return self.text
+        """The answer as gzipped JSON, or None before there is one."""
+        return self.packed
 
 
 DAILY = Daily("tunnels", TABLE, KEPT, build, "TUNNELS_FILE")

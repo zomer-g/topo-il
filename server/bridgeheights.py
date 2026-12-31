@@ -1,0 +1,287 @@
+"""How high a raised bridge stands, from everything around it (server/bridges.py).
+
+The ground at a bridge's two ends is not enough: our DEM is older than many roads and shows the valley as it was before the
+road was built, so the ends came out far too low (road 16 at Motza: 22 m under the mouth of its tunnel, 60 m away). So the
+bridge is reckoned together with the roads that go on from it, up to REACH metres, as one line that
+  - bends gently and climbs no more than a road can,
+  - keeps to the ground, loosely beside the bridge and firmly farther off, and to the mouths of tunnels,
+  - passes high enough over whatever goes under it.
+Still an ESTIMATE. The roads come from OVER's osm_roads, whose lines share their points with osm_bridges.
+"""
+import heapq
+import math
+from collections import defaultdict
+
+import numpy as np
+from scipy.sparse import csr_matrix, identity
+from scipy.sparse.linalg import spsolve
+
+REACH, STEP = 320, 20                       # metres of road beside a bridge; metres between reckoned points
+GRADE = {"rail": .045, "transit": .06}       # the steepest a line climbs; a road below, a ramp a little more
+ROAD, RAMP = .065, .08
+OVER_ROAD, OVER_PATH = 6.7, 4.2             # from the road below to the top of the deck: the gap and the deck itself
+SMALL = {"service", "track", "pedestrian"}
+MX = 111320.0
+
+
+def dist(a, b):
+    return math.hypot((b[0] - a[0]) * MX * math.cos(math.radians(a[1])), (b[1] - a[1]) * 110574)
+
+
+def roads_of(features):
+    """osm_roads rows -> {id: way}."""
+    out = {}
+    for f in features:
+        p, g = f.get("properties") or {}, f.get("geometry") or {}
+        if g.get("type") != "LineString" or len(g.get("coordinates") or []) < 2:
+            continue
+        t = p.get("tag_value") or ""
+        out[int(p["osm_id"])] = {"id": int(p["osm_id"]), "t": t, "ramp": t.endswith("_link"), "small": t in SMALL, "tunnel": bool(p.get("tunnel")) and p["tunnel"] != "no",
+                                 "bridge": bool(p.get("bridge")) and p["bridge"] != "no", "lanes": p.get("lanes"), "ref": p.get("ref") or "",
+                                 "pts": [(round(c[0], 7), round(c[1], 7)) for c in g["coordinates"]]}
+    return out
+
+
+def _cross(a, b, c, d):
+    """Where the segments ab and cd cross, as shares of each, or None."""
+    x1, y1, x2, y2 = b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]
+    k = x1 * y2 - y1 * x2
+    if abs(k) < 1e-18:
+        return None
+    s, t = ((c[0] - a[0]) * y2 - (c[1] - a[1]) * x2) / k, ((c[0] - a[0]) * y1 - (c[1] - a[1]) * x1) / k
+    return (s, t) if 0 <= s <= 1 and 0 <= t <= 1 else None
+
+
+def solve(group, bridges, roads, ground):
+    """The heights of one group of connected bridge ways.
+
+    group: its ways; bridges: every bridge way near it (their "layer" says which is on top); roads: {id: way} near it.
+    -> ({way id: [[lng, lat, height, ground], ...]}, [(road, points)] of the raised road beside it,
+    the ids of other bridges that a raised road comes to: they have to be reckoned with this group), or None."""
+    ids = {w["id"] for w in group}
+    other = {w["id"]: w for w in bridges}
+    # every line that may carry on from the bridge: roads on the ground, and other bridges
+    lines = {}
+    own = {p for w in group for p in (w["pts"][0], w["pts"][-1])}
+    for r in roads.values():
+        if r["id"] not in other and not r["tunnel"] and (not r["small"] or own & {r["pts"][0], r["pts"][-1]}):
+            lines[r["id"]] = {"pts": r["pts"], "b": False, "ramp": r["ramp"], "r": r}
+    for w in bridges:
+        lines[w["id"]] = {"pts": w["pts"], "b": True, "ramp": bool(w["ramp"]), "w": w}
+    at = defaultdict(list)
+    for i, l in lines.items():
+        for k, p in enumerate(l["pts"]):
+            at[p].append((i, k))
+    mouths = {e for r in roads.values() if r["tunnel"] for e in (r["pts"][0], r["pts"][-1])}
+
+    # how far each point is from the group, along the roads
+    far = {p: 0.0 for w in group for p in w["pts"]}
+    heap = [(0.0, p) for p in far]
+    heapq.heapify(heap)
+    while heap:
+        d, p = heapq.heappop(heap)
+        if d > far.get(p, 1e9) or d > REACH or (p in mouths and d > 0):
+            continue
+        for i, k in at[p]:
+            q = lines[i]["pts"]
+            for j in (k - 1, k + 1):
+                if 0 <= j < len(q):
+                    e = d + dist(p, q[j])
+                    if e < far.get(q[j], 1e9):
+                        far[q[j]] = e
+                        heapq.heappush(heap, (e, q[j]))
+
+    # points every STEP metres; X: (lng, lat), D: metres from the group
+    X, D, name, segs = [], [], {}, []       # segs: (line, [indexes])
+
+    def node(p, d):
+        if p not in name:
+            name[p] = len(X); X.append(p); D.append(d)
+        return name[p]
+    for i, l in lines.items():
+        run = []
+        for a, b in zip(l["pts"], l["pts"][1:]):
+            if a not in far or b not in far or min(far[a], far[b]) > REACH:
+                if len(run) > 1:
+                    segs.append((i, run))
+                run = []
+                continue
+            if not run:
+                run = [node(a, far[a])]
+            L = dist(a, b)
+            m = min(60, max(1, math.ceil(L / STEP)))
+            for k in range(1, m):
+                f = k / m
+                run.append(len(X)); X.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)); D.append(min(far[a] + L * f, far[b] + L * (1 - f)))
+            run.append(node(b, far[b]))
+        if len(run) > 1:
+            segs.append((i, run))
+    n = len(X)
+    if n > 9000:
+        return None
+    g = np.array([ground(x, y) for x, y in X])
+    deck = np.zeros(n, bool)
+    onground = np.zeros(n, bool)
+    for i, run in segs:
+        if lines[i]["b"]:
+            deck[run[1:-1]] = True
+        else:
+            onground[run] = True
+    alone = np.zeros(n, bool)               # ends that come down to the ground on something we do not read: a railway
+    for i, run in segs:                     # the ends of a bridge that nothing on the ground goes on from
+        if lines[i]["b"]:
+            w = lines[i]["w"]
+            for e, p, is_open in zip((run[0], run[-1]), (w["pts"][0], w["pts"][-1]), w["open"]):
+                if not onground[e] and X[e] == p:
+                    deck[e], alone[e] = not is_open, is_open
+    if np.isnan(g[~deck]).any() or (~deck).sum() < 2:
+        return None
+
+    rows = []                               # (weight, [(index, factor)], value): soft wishes, least squares
+    for k in range(n):
+        if not deck[k]:
+            if alone[k]:
+                rows.append((.7, [(k, 1.0)], g[k]))
+            elif X[k] in mouths:
+                rows.append((1.0, [(k, 1.0)], g[k]))
+            else:
+                rows.append((1 / float(np.interp(D[k], [0, 60, 200, 300], [6, 4, 1.5, .5])), [(k, 1.0)], g[k]))
+    xy = lambda k: (X[k][0] * math.cos(math.radians(X[k][1])), X[k][1])
+
+    def bend(a, b, c, w):
+        d1, d2 = max(2.0, dist(X[a], X[b])), max(2.0, dist(X[b], X[c]))
+        rows.append((w / (.0007 * (d1 + d2) / 2), [(a, 1 / d1), (b, -1 / d1 - 1 / d2), (c, 1 / d2)], 0.0))
+    ends = defaultdict(list)
+    for i, run in segs:
+        for a, b, c in zip(run, run[1:], run[2:]):
+            bend(a, b, c, 1.0)
+        ends[run[0]].append((run[1], i)); ends[run[-1]].append((run[-2], i))
+    for b, nb in ends.items():              # where lines meet, the straightest pairs run on into each other
+        pairs = []
+        for u in range(len(nb)):
+            for v in range(u + 1, len(nb)):
+                (x0, y0), (x1, y1), (x2, y2) = xy(nb[u][0]), xy(b), xy(nb[v][0])
+                ux, uy, vx, vy = x1 - x0, y1 - y0, x2 - x1, y2 - y1
+                c = (ux * vx + uy * vy) / (math.hypot(ux, uy) * math.hypot(vx, vy) or 1)
+                if c > .85:
+                    pairs.append((-c, u, v))
+        for c, u, v in sorted(pairs)[:3]:
+            bend(nb[u][0], b, nb[v][0], 1.0)
+
+    steep = []
+    for i, run in segs:
+        l = lines[i]
+        s = GRADE.get(l["w"]["c"], None) if l["b"] else None
+        s = s or (RAMP if l["ramp"] else ROAD)
+        steep += [(a, b, max(1.0, dist(X[a], X[b])), s) for a, b in zip(run, run[1:])]
+
+    # what goes under what
+    lay = {w["id"]: w.get("lay", 1) for w in bridges}
+    boxes = []
+    for i, run in segs:
+        boxes += [(i, a, b) for a, b in zip(run, run[1:])]
+    under = [(r["id"], p, q, r["small"]) for r in roads.values() if r["id"] not in other and not r["tunnel"] for p, q in zip(r["pts"], r["pts"][1:])]
+    bx = [f(X[k][c] for i, run in segs if lines[i]["b"] for k in run) for f, c in ((min, 0), (min, 1), (max, 0), (max, 1))]
+    under = [u for u in under if max(u[1][0], u[2][0]) >= bx[0] and min(u[1][0], u[2][0]) <= bx[2] and max(u[1][1], u[2][1]) >= bx[1] and min(u[1][1], u[2][1]) <= bx[3]]
+    seg_at = {}
+    for i, a, b in boxes:
+        seg_at.setdefault(i, []).append((a, b))
+    need = []                               # (a, b, share, metres to keep, below: ("g", height) or ("n", c, d, share))
+    for i, a, b in boxes:
+        if i not in ids:                    # another bridge is lifted only by the road that comes to it (see `touched`)
+            continue
+        A, B = X[a], X[b]
+        lo, hi = (min(A[0], B[0]), min(A[1], B[1])), (max(A[0], B[0]), max(A[1], B[1]))
+        for rid, p, q, small in under:
+            if max(p[0], q[0]) < lo[0] or min(p[0], q[0]) > hi[0] or max(p[1], q[1]) < lo[1] or min(p[1], q[1]) > hi[1]:
+                continue
+            c = _cross(A, B, p, q)
+            if not c or any(e in (p, q) for e in (A, B)):
+                continue
+            x = (p[0] + (q[0] - p[0]) * c[1], p[1] + (q[1] - p[1]) * c[1])
+            low = ("g", ground(*x))
+            for c1, d1 in seg_at.get(rid, ()):          # the road below may itself be reckoned here
+                k = _cross(A, B, X[c1], X[d1])
+                if k:
+                    low = ("n", c1, d1, k[1])
+            if low[0] == "g" and low[1] != low[1]:
+                continue
+            if low[0] == "n":               # what passes under a bridge runs on the ground there: else two loops could lift each other
+                rows += [(2.0, [(e, 1.0)], g[e]) for e in low[1:3] if not deck[e]]
+            need.append((a, b, c[0], OVER_PATH if small else OVER_ROAD, low))
+        for j, c1, d1 in boxes:
+            if j != i and lines[j]["b"] and lay[j] < lay[i] and not {a, b} & {c1, d1}:
+                k = _cross(A, B, X[c1], X[d1])
+                if k:
+                    need.append((a, b, k[0], OVER_ROAD, ("n", c1, d1, k[1])))
+
+    # every wish is a row of a sparse least squares problem
+    def normal(rows):
+        r, c, v, b = [], [], [], np.empty(len(rows))
+        for k, (w, terms, to) in enumerate(rows):
+            b[k] = w * to
+            for a, f in terms:
+                r.append(k); c.append(a); v.append(w * f)
+        A = csr_matrix((v, (r, c)), shape=(len(rows), n))
+        return (A.T @ A).tocsc(), A.T @ b
+    M, y = normal(rows)
+    M = M + 1e-9 * identity(n, format="csc")
+    over = sorted({k for i, run in segs if lines[i]["b"] for k in run if g[k] == g[k]})
+    try:
+        h = spsolve(M, y)
+        for _ in range(18):
+            more = []
+            for a, b, d, s in steep:
+                k = (h[b] - h[a]) / d
+                if abs(k) > s * .98:
+                    more.append((90 / d, [(b, 1.0), (a, -1.0)], math.copysign(s * d * .98, k)))
+            for a, b, f, gap, low in need:
+                if low[0] == "g":
+                    base = low[1]
+                else:
+                    c, e, t = low[1:]
+                    base = h[c] * (1 - t) + h[e] * t
+                    if not (deck[c] or deck[e]):
+                        base = min(base, g[c] * (1 - t) + g[e] * t + 2)
+                if h[a] * (1 - f) + h[b] * f < base + gap + .1:
+                    more.append((4.0, [(a, 1 - f), (b, f)], base + gap))
+            more += [(3.0, [(k, 1.0)], g[k]) for k in over if h[k] < g[k] - .05]      # a bridge does not run into the ground
+            if not more:
+                break
+            A, v = normal(more)
+            k = spsolve(M + A, y + v)
+            moved = np.abs(k - h).max() > .05
+            h = h + .8 * (k - h)
+            if not moved:
+                break
+    except RuntimeError:
+        return None
+    if not np.isfinite(h).all():
+        return None
+
+    h = np.fmax(h, g)                       # a road in a cutting is drawn on the ground
+    if any(abs(h[b] - h[a]) > s * 1.6 * d + .5 for a, b, d, s in steep if deck[a] or deck[b]) or (h - g)[~deck].max() > 30:
+        return None                         # no road looks like this: better the straight line
+
+    def points(run):
+        return [[round(X[k][0], 6), round(X[k][1], 6), round(float(h[k]), 1), round(float(g[k]), 1)] for k in run]
+    decks, side, touched = {}, [], set()
+    for i, run in segs:
+        l = lines[i]
+        if l["b"]:
+            if i not in ids and max(h[k] - g[k] for k in (run[0], run[-1])) > 1.5:
+                touched.add(i)
+            if i in ids:
+                decks[i] = points(run)
+            continue
+        p, part, stretches = points(run), [], []
+        for a, b in zip(p, p[1:]):          # the raised stretches of the road beside it, each with the low points it starts and ends at
+            if max(a[2] - a[3], b[2] - b[3]) > .6:
+                part = part or [a]
+                part.append(b)
+            elif part:
+                stretches.append(part); part = []
+        if part:
+            stretches.append(part)
+        side += [(l["r"], q) for q in stretches if max(z[2] - z[3] for z in q) > 1.5]       # less than that is only noise on the map
+    return decks, side, touched
