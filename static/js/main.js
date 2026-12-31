@@ -188,6 +188,7 @@ async function buildStyle() {
     if (/^label_country/.test(l.id) && l.filter)
       l.filter = ["all", l.filter, ["!=", ["get", "iso_a2"], "PS"], ["!=", ["get", "name:en"], "Palestinian Territories"]];
   }
+  bridges.style(s);
   tunnels.style(s, ["sat", "satc", "s2", "m15"].includes(new URLSearchParams(location.search).get("b")));
   // US road shields never match in Israel, but each still runs its filter on every tile
   s.layers = s.layers.filter((l) => !DROP_LAYERS.has(l.id));

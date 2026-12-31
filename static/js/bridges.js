@@ -11,21 +11,30 @@ const ID3 = "x-brg-3d", RAD = Math.PI / 180, IN = 13, FULL = 13.5, S = 1e5;
 let map = null, hooks = {}, T = null, on = true, op = 1;
 
 // ---------- the base map's bridges ----------
-// Its tiles do not say which bridge is which, so while the decks are drawn its bridge lines fade out inside the country, and
+// Its tiles do not say which bridge is which, so while the decks are drawn its bridge lines (bridge_land_*) fade out inside the country, and
 // the bridges that have no deck are drawn from our data with the same layers. The outline runs a little inside the borders:
 // between the two a bridge is drawn twice, the same, and beyond them the data has none and the base map's stay.
 const LAND = { type: "Polygon", coordinates: [[[34.25, 31.37], [34.80, 32.80], [35.03, 33.075], [35.13, 33.08], [35.44, 33.06], [35.54, 33.10], [35.57, 33.25], [35.63, 33.24], [35.77, 33.30], [35.83, 33.10], [35.84, 32.95], [35.82, 32.87],
   [35.74, 32.74], [35.62, 32.68], [35.55, 32.63], [35.53, 32.40], [35.52, 32.10], [35.52, 31.80], [35.46, 31.50], [35.43, 31.20], [35.37, 30.95], [35.16, 30.60], [35.12, 30.30], [35.08, 30.00], [34.98, 29.62], [34.95, 29.55], [34.91, 29.52], [34.285, 31.225], [34.25, 31.37]]] };
 const BASE = ["bridge_motorway_link_casing", "bridge_secondary_tertiary_casing", "bridge_trunk_primary_casing", "bridge_motorway_casing", "bridge_motorway_link", "bridge_street",
   "bridge_secondary_tertiary", "bridge_trunk_primary", "bridge_motorway", "bridge_major_rail", "bridge_major_rail_hatching", "bridge_transit_rail", "bridge_transit_rail_hatching"];
-const flat = (id) => id.replace("bridge_", "bridge_flat_"), OURS = ["bridge_shadow", "bridge_no_labels"];
+const flat = (id) => id.replace("bridge_", "bridge_flat_"), land = (id) => id.replace("bridge_", "bridge_land_"), OURS = ["bridge_shadow", "bridge_no_labels"];
+/** Before the map is made (buildStyle in main.js): the bridges inside the country get layers of their own. To fade them by a
+ *  rule on where each line lies would do too, but turning such a rule on makes the map read all its street tiles again. */
+export function style(s) {
+  s.layers = s.layers.flatMap((l) => {
+    if (!BASE.includes(l.id)) return [l];
+    const f = l.filter || ["all"], own = { ...l, id: land(l.id), layout: { ...l.layout }, paint: { ...l.paint }, filter: ["all", f, ["within", LAND]] };
+    return [{ ...l, filter: ["all", f, ["!", ["within", LAND]]] }, own];
+  });
+}
 const inAir = () => !!(on && T && map.terrain);
 function swap() {
   const v = inAir();
   if (v) place(); else if (map.getLayer(ID3)) map.removeLayer(ID3);
   const fade = (a, b) => ["interpolate", ["linear"], ["zoom"], IN, a, FULL, b];
   for (const id of BASE) {
-    if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", v ? fade(1, ["case", ["within", LAND], 0, 1]) : 1);
+    if (map.getLayer(land(id))) map.setPaintProperty(land(id), "line-opacity", v ? fade(1, 0) : 1);
     if (map.getLayer(flat(id))) map.setPaintProperty(flat(id), "line-opacity", v ? fade(0, 1) : 0);
   }
   if (map.getLayer(OURS[0])) map.setPaintProperty(OURS[0], "line-opacity", v ? fade(0, 0.22) : 0);
@@ -35,7 +44,7 @@ function swap() {
 export function tint() {
   if (!map) return;
   swap();
-  for (const id of BASE) if (map.getLayer(id) && map.getLayer(flat(id))) map.setPaintProperty(flat(id), "line-color", map.getPaintProperty(id, "line-color"));
+  for (const id of BASE) if (map.getLayer(id)) for (const x of [land(id), flat(id)]) if (map.getLayer(x)) map.setPaintProperty(x, "line-color", map.getPaintProperty(id, "line-color"));
   look = null;
 }
 function flats() {
@@ -46,7 +55,7 @@ function flats() {
   const order = map.getLayersOrder();
   for (const id of BASE) {
     const l = map.getLayer(id) && map.getStyle().layers.find((x) => x.id === id);
-    if (l) map.addLayer({ id: flat(id), type: "line", source: "x-brg-f", minzoom: IN, filter: l.filter, layout: { ...l.layout, ...vis }, paint: { ...l.paint, "line-opacity": 0 } }, order[order.indexOf(id) + 1]);
+    if (l) map.addLayer({ id: flat(id), type: "line", source: "x-brg-f", minzoom: IN, filter: l.filter, layout: { ...l.layout, ...vis }, paint: { ...l.paint, "line-opacity": 0 } }, order[order.indexOf(land(id)) + 1]);
   }
   map.addLayer({ id: OURS[0], type: "line", source: "x-brg-s", minzoom: IN, layout: vis, paint: { "line-color": "#2b2118", "line-opacity": 0, "line-blur": 3, "line-width": ["interpolate", ["exponential", 2], ["zoom"], 13, 4, 20, ["*", ["get", "w"], 8]] } }, UNDER_BRIDGES);
   // names, numbers and arrows of a road would lie on the ground below its bridge: clear pictures keep them off, as in tunnels.js
@@ -245,6 +254,7 @@ export function init(m, h) {
   $("brg-card-x").onclick = hide;
   addLayerIds("ly-brg", [], (f) => { op = f; map.triggerRepaint(); });
   const near13 = () => { if (map.getZoom() >= IN - 0.5) load(); if (T) map.off("moveend", near13); };
+  tint();
   map.on("moveend", near13); map.on("terrain", swap);
   near13();      // at once and not on the first idle: a view of a bridge would open with its road down in the valley
 }
