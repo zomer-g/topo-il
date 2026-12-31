@@ -8,7 +8,7 @@ line between them (an even spread along the way where tunnels branch). `ok` says
 false where it plainly fails: an end that is no portal (an underground station), a line that comes out above the ground, a
 grade no road or railway has.
 
-Read once a day in the background; the last answer is kept in storage (state/tunnels-2.json), so neither a restart nor OVER
+Read once a day in the background; the last answer is kept in storage (state/tunnels-3.json), so neither a restart nor OVER
 being down empties the map. TUNNELS_FILE points at a local file in the shape of OVER's answer.
 """
 import gzip
@@ -21,7 +21,7 @@ from server import keep
 
 TABLE = "osm_tunnels"
 API = os.environ.get("OVER_API", "https://www.over.org.il/api").rstrip("/")
-KEPT = "tunnels-2"      # a new name when the list changes its shape, so that a restart reads it afresh
+KEPT = "tunnels-3"      # a new name when the list changes its shape, so that a restart reads it afresh
 EVERY, AGAIN = 24 * 3600, 1800
 Z, STEP, MIN_L = 13, 40, 60          # the DEM's zoom, metres between points, shorter tunnels get no height
 ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "busway"}
@@ -121,7 +121,8 @@ def _heights(ways, ground):
 
 
 def build(features, ground):
-    """The list the page draws: [{id, k, n, r, m: a main road, o: [portal at its start, at its end], L, ok, p: [[lng, lat, height, ground]]}]."""
+    """The list the page draws: [{id, k, n, r, m: a main road, o: [portal at its start, at its end], L, ok, p: [[lng, lat, height, ground]]}].
+    One without an estimate has p: [[lng, lat]] and h: the ground at each portal, for its mouths."""
     ways = list({w["id"]: w for w in _ways(features)}.values())      # pages carry no order: a row may come twice
     H, blind, portal = _heights(ways, ground)
     out = []
@@ -148,13 +149,16 @@ def build(features, ground):
         num = lambda v: round(v, 1) if v == v else None
         out.append({"id": w["id"], "k": w["k"], "n": w["n"], "r": w["r"], "m": w["m"], "o": [pts[0] in portal, pts[-1] in portal], "L": round(L), "ok": ok,
                     "p": [[round(x, 6), round(y, 6), *((num(min(h, v)), num(v)) if ok else ())] for (x, y, h), v in zip(q, g)]})
+        if not ok:
+            out[-1]["h"] = [num(ground(*p)) if p in portal else None for p in (pts[0], pts[-1])]
     return out
 
 
 class Daily:
     """One OSM table of OVER, read once a day, built into the list the page draws and kept in storage."""
 
-    def __init__(self, what, table, kept, build, env):
+    def __init__(self, what, table, kept, build, env, before=""):
+        self.before = before                # the list of the version before: shown at once, until the first new one is made
         self.what, self.table, self.kept, self.build, self.env = what, table, kept, build, env
         self.packed, self.t, self.error = None, 0, None
 
@@ -182,7 +186,11 @@ class Daily:
         return {"t": self.build(self.fetch(), Ground(src))}
 
     def old(self):
-        return keep.load(self.kept)
+        d = keep.load(self.kept)
+        if d or not self.before:
+            return d
+        d = keep.load(self.before)
+        return {**d, "at": 0} if d and d.get("t") else None
 
     def refresh(self, src):
         d = self.make(src)
@@ -218,5 +226,5 @@ class Daily:
         return self.packed
 
 
-DAILY = Daily("tunnels", TABLE, KEPT, build, "TUNNELS_FILE")
+DAILY = Daily("tunnels", TABLE, KEPT, build, "TUNNELS_FILE", "tunnels-2")
 start, body = DAILY.start, DAILY.body

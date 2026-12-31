@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 const src = readFileSync(new URL("../static/js/tunnels.js", import.meta.url), "utf8").replace(/^import .*util\.js";$/m, "const $ = () => null, notify = () => {};").replace(/^import .*layerpanel\.js";$/m, "const addLayerIds = () => {};");
 const dir = mkdtempSync(join(tmpdir(), "tun-")), file = join(dir, "t.mjs");
 writeFileSync(file, src);
-const { alongOf, style } = await import(pathToFileURL(file));
+const { alongOf, stub, style } = await import(pathToFileURL(file));
 rmSync(dir, { recursive: true });
 
 const M = 1 / (111320 * 0.848);
@@ -26,6 +26,11 @@ assert.equal(r.names.length, 0); assert.equal(r.cross.length, 1, "two tubes, one
 assert.equal(alongOf([tunnel(500, 1500, 0)], line(0, 2000, 200, 200)), null, "a line beside it");
 r = alongOf([tunnel(500, 1500, 0, { ok: false, p: tunnel(500, 1500, 0).p.map((p) => p.slice(0, 2)) })], line(0, 2000, 0, 0));
 assert.deepEqual([r.names, r.blind], [[], ["מנהרה"]]); assert.ok(r.h.every(Number.isNaN), "no height without an estimate");
+
+const blind = { L: 1000, ok: false, o: [true, false], h: [50, null], p: [[35, 32], [35.0106, 32]] }, m = stub(blind, 0);
+assert.equal(stub(blind, 1), null, "no mouth where it is no portal");
+assert.deepEqual(m[0], [35, 32, 50, 0]);
+assert.ok(m.every((q) => q[2] === 50) && Math.abs(m.at(-1)[3] + 1) < 1e-6, "level, and gone by its end");
 
 const s = { layers: ["tunnel_motorway_casing", "tunnel_service_track", "tunnel_motorway", "tunnel_major_rail_hatching", "road_one_way_arrow", "highway-name-major", "highway-shield-non-us", "airport"].map((id) => ({ id, type: "line", paint: { "line-color": "red" } })) };
 style(s, false);

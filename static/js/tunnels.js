@@ -3,6 +3,7 @@
 //                       default; the link key "tun" is there only when it is off);
 //   everywhere else     (farther out, in 2D, the layer off, a tunnel without a height or a short one) thin dashes on the
 //                       ground above it. Either way no road names, numbers or arrows on it, and its name once;
+//                       A tunnel without a tube still gets its mouths, and a few metres of it (stub);
 //   along a line        its height in the section and in a measurement (along).
 // The first needs only the base map's tiles. The rest reads /api/tunnels (server/tunnels.py), once, when it is needed.
 // Its heights are OUR ESTIMATE, a straight line between the ground at the two portals: every place that shows one says so.
@@ -50,7 +51,7 @@ export function style(s, photo) {
 }
 // The tubes are drawn in place of the dashes: only with the terrain, and not for a viewer standing on the ground.
 const DASHES = [...HALO, ...MAIN, MINOR, ...RAIL], IN = 12, FULL = 12.5, FLAT = ["tunnel_flat_halo", "tunnel_flat_road", "tunnel_flat_rail"];
-const tubed = (t) => t.ok && t.L >= SHOWN, inTubes = () => !!(on && T && map.terrain && !hooks.ground());
+const tubed = (t) => t.ok && t.L >= SHOWN, mouthed = (t) => !tubed(t) && t.L >= 80 && (t.ok || !!t.h), inTubes = () => !!(on && T && map.terrain && !hooks.ground());
 function swap() {
   const v = inTubes();
   if (v) place(); else if (map.getLayer(ID3)) map.removeLayer(ID3);
@@ -77,7 +78,7 @@ let asked = null, askedAt = 0;
 export function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
-  return (asked = fetch("/api/tunnels?v=2").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return (asked = fetch("/api/tunnels?v=3").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || T) return T;
     T = d.t; marks();
     return T;
@@ -90,7 +91,7 @@ function marks() {
   const turn = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * RAD), b[1] - a[1]) / RAD + 360) % 360;
   for (const t of [...T].sort((a, b) => b.L - a.L)) {
     if (t.L < (t.k === "road" ? 80 : 300)) continue;
-    const p = t.p, mouth = (a, b) => pts.push({ type: "Feature", properties: { r: turn(a, b), L: t.L, tube: tubed(t) }, geometry: { type: "Point", coordinates: a.slice(0, 2) } });
+    const p = t.p, mouth = (a, b) => pts.push({ type: "Feature", properties: { r: turn(a, b), L: t.L, tube: tubed(t) || mouthed(t) }, geometry: { type: "Point", coordinates: a.slice(0, 2) } });
     if (t.o[0]) mouth(p[0], p[1]);
     if (t.o[1]) mouth(p.at(-1), p.at(-2));
     if (!t.n || t.L < 250 || !/מנהר|תעלת|מעבר/.test(t.n)) continue;   // a road's own name is not the tunnel's
@@ -143,7 +144,7 @@ void main() {
   float far = gl_Position.w / w0;
   nrm = n; see = vec3((eye.xy - p.xy) / mu, eye.z - p.z); col = k;
   float step = exp2(ceil(log2(4. * r)));
-  q = vec4(e.x / step, clamp((step / px * 5. / far - 5.) / 12., 0., 1.), (1. - smoothstep(1.7, 3.4, far)) * (1. - .42 * smoothstep(2., 45., e.z) - .16 * smoothstep(45., 250., e.z)), n.z);
+  q = vec4(e.x / step, clamp((step / px * 5. / far - 5.) / 12., 0., 1.), (1. - smoothstep(1.7, 3.4, far)) * clamp(1. + e.z, 0., 1.) * (1. - .42 * smoothstep(2., 45., e.z) - .16 * smoothstep(45., 250., e.z)), n.z);
 }`;
 const FS = `precision highp float; uniform float al; uniform int part; varying vec3 col, nrm, see; varying vec4 q;
 void main() {
@@ -192,19 +193,32 @@ export function inSight(cells, M, ex, far, edge, mesh, map) {
   for (const c of seen) if (!c.b) { if (performance.now() > end) { map.triggerRepaint(); break; } mesh(c); }
   return seen.filter((c) => c.b);
 }
+/** The first metres of a tunnel from its portal at the start or the end: level, since how it goes on is not known, and gone by
+ *  their end (a fourth number under 0: how much of it has faded). */
+export function stub(t, end) {
+  const p = end ? [...t.p].reverse() : t.p, h = t.ok ? p[0][2] : t.h[end], L = Math.min(70, t.L * 0.45), out = [[p[0][0], p[0][1], h, 0]];
+  if (!t.o[end] || h === null || h === undefined) return null;
+  for (let i = 1, d = 0; i < p.length && d < L; i++) {
+    const a = p[i - 1], b = p[i], l = len(a, b), f = Math.min(1, (L - d) / (l || 1)), n = Math.max(1, Math.ceil(l * f / 12));
+    for (let k = 1; k <= n; k++) out.push([a[0] + (b[0] - a[0]) * f * k / n, a[1] + (b[1] - a[1]) * f * k / n, h, -Math.min(1, (d + l * f * k / n) / L)]);
+    d += l;
+  }
+  return out;
+}
+const stubs = (t) => [0, 1].map((end) => ({ k: t.k, p: stub(t, end), o: [true, false], part: true })).filter((x) => x.p);
 const SIDES = 14, F = 13;
 function mesh(cell) {
   const shell = [], deck = [], collar = [];
   const v = (out, s, nx, ny, nz, k, col, lift) => out.push(s.x, s.y, s.h, nx * k, ny * k, nz * k, s.d, s.R, s.deep, lift, ...col);
   for (const t of cell.list) {
-    const p = thin(t.p), xy = p.map(near), C = COL[t.k], D = DECK[t.k];
+    const p = t.part ? t.p : thin(t.p), xy = p.map(near), C = COL[t.k], D = DECK[t.k];
     let d = 0;
     const st = p.map((q, i) => {
       if (i) d += len(p[i - 1], q);
       const dir = (a, b) => { const x = xy[b][0] - xy[a][0], y = xy[b][1] - xy[a][1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
       const a = i ? dir(i - 1, i) : dir(0, 1), b = i < p.length - 1 ? dir(i, i + 1) : a, x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1;
       const miter = Math.min(1.6, 1 / Math.max(0.3, (a[0] * x + a[1] * y) / l));
-      return { x: xy[i][0], y: xy[i][1], h: q[2], d, R: SIZE[t.k], deep: q[3] - q[2], l: [-y / l * miter, x / l * miter] };
+      return { x: xy[i][0], y: xy[i][1], h: q[2], d, R: SIZE[t.k], deep: t.part ? q[3] : Math.max(0, q[3] - q[2]), l: [-y / l * miter, x / l * miter] };
     });
     const at = (out, s, j, k, col) => { const f = j / SIDES * 2 * Math.PI, c = Math.cos(f); v(out, s, s.l[0] * c, s.l[1] * c, Math.sin(f), k, col, 1); };
     for (let i = 1; i < st.length; i++) {
@@ -243,7 +257,7 @@ const layer3d = {
     M = null;
     const z = map.getZoom();
     if (z <= IN || !inTubes() || !hooks.roads()) return;
-    if (!cells) cells = cellsOf(T.filter(tubed), near);
+    if (!cells) cells = cellsOf(T.flatMap((t) => (tubed(t) ? [t] : mouthed(t) ? stubs(t) : [])), near);
     const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, c = map.getCenter();
     const up = maplibregl.MercatorCoordinate.fromLngLat(c).meterInMercatorCoordinateUnits(), mpp = 40075016.7 * Math.cos(c.lat * RAD) / 512 / 2 ** z;
     ex = map.terrain.exaggeration;

@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from collections import OrderedDict, defaultdict
 
-from server import bridgeheights, keep
+from server import bridgeheights
 from server.tunnels import API, Daily, Ground, _dist, _heights
 
 STEP, TALL, MIN_L = 20, 3.0, 25      # metres between points; the least height over the ground, and length, of a bridge that is raised
@@ -278,13 +278,6 @@ class Weekly(Daily):
             d["at"] = int(time.time()) - self.every + 24 * 3600
         return d
 
-    def old(self):
-        d = keep.load(self.kept)
-        if d:
-            return d
-        d = keep.load("bridges-3")          # the list of the version before: shown until the first one is made, at once
-        return {**d, "at": 0} if d and d.get("t") else None
 
-
-DAILY = Weekly("bridges", "osm_bridges", "bridges-4", build, "BRIDGES_FILE")
+DAILY = Weekly("bridges", "osm_bridges", "bridges-5", build, "BRIDGES_FILE", "bridges-4")
 start, body = DAILY.start, DAILY.body

@@ -60,6 +60,8 @@ class Tunnels(unittest.TestCase):
         t, = tunnels.build([way(2, 0, 30)], hill)
         self.assertFalse(t["ok"])
         self.assertEqual({len(p) for p in t["p"]}, {2})
+        self.assertEqual(len(t["h"]), 2)                                       # the ground at its mouths
+        self.assertIsNone(tunnels.build([way(1, 0, 1000, end="no")], hill)[0]["h"][1])
         self.assertTrue(t["m"])
 
 
