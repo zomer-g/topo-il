@@ -316,9 +316,10 @@ def solve(group, bridges, roads, ground, plans=None):
         for c, u, v in sorted(pairs)[:3]:
             bend(nb[u][0], b, nb[v][0], 1.0)
 
-    for k, a, b, f in _twins(segs, lines, X):
-        if k not in told:
-            rows.append((.5, [(k, 1.0), (a, f - 1), (b, -f)], 0.0))
+    level = [t for t in _twins(segs, lines, X) if t[0] not in told]
+    rows += [(.5, [(k, 1.0), (a, f - 1), (b, -f)], 0.0) for k, a, b, f in level]
+    if level:                               # two carriageways may well enter their tunnels at two heights: those ends stay
+        rows += [(4.0, [(k, 1.0)], g[k]) for k in range(n) if k not in told and not deck[k] and (alone[k] or X[k] in mouths)]
 
     steep = []
     for i, run in segs:

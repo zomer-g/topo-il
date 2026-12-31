@@ -283,6 +283,8 @@ def build(features, ground, roads=None, plans=None):
     for k in range(len(groups)) if roads else ():
         if k not in done:
             reckon({k} | {i for i in twin.get(k, ()) if i not in done})
+            if k not in done:               # the two together come out as no road does: then each by itself
+                reckon({k})
     tried = set()
     while True:                             # and two that raise the same piece of road, each to a height of its own
         at, more = {}, None
