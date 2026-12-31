@@ -392,7 +392,9 @@ function joined([out, ...holes]) {
  *  take a photo last, from vertex nr on. S: the place whose picture each corner takes. Edges E. */
 function mesh(md, floor) {
   const T = numbers(), E = numbers(), top = numbers(), D = numbers(), paint = (md.wall || []).map(() => ({ T: numbers(), S: numbers() })), src = !md.cutAt && md.wall && wall.plan(md), pl = md.cutAt && md.cutAt.pl;
-  for (const f of md.cutAt ? md.cutAt.f : md.f) {
+  // the open floor comes first: up to vertex no the ground is taken off it (render)
+  let no = 0;
+  for (const f of md.cutAt ? [...md.cutAt.f.filter((q) => q.open), ...md.cutAt.f.filter((q) => !q.open)] : md.f) {
     const c = COL[f.k] || COL.upper, b = f.b;
     f.r.forEach((r, h) => { const way = src && !h && f.k !== "basement" && src(r); r.forEach((p, i) => {
       const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / l, ny = (p[0] - q[0]) / l;
@@ -413,6 +415,7 @@ function mesh(md, floor) {
       to.corner(p[0], p[1], z, 0, 0, 1, f.open ? SLAB : c);
       if (pl && f.k !== "balcony" && Math.abs(z - pl.z) < .3) D.corner(p[0], p[1], z + .04, 0, 0, 1, SLAB);
     }
+    if (f.open) no = T.n / 9;
   }
   plinth(md, floor, T, E);
   // the plain ones take the picture of their own place; then the walls of each photo; then the roofs
@@ -424,7 +427,7 @@ function mesh(md, floor) {
   const nd = T.n / 9, d = D.all();
   if (pl) for (let i = 0; i < d.length; i += 9) { const [a, b, c, e, f, g] = pl.uv; S.two(a * d[i] + b * d[i + 1] + c, e * d[i] + f * d[i + 1] + g); }
   T.more(d);
-  return { nr, nd, runs, T: T.all().slice(), S: S.all().slice(), E: E.all().slice() };
+  return { no, nr, nd, runs, T: T.all().slice(), S: S.all().slice(), E: E.all().slice() };
 }
 /** What is between the building and the ground of the map: no floor of the drawing, so grey, with a line where the building ends. */
 const PLINTH = [.78, .78, .76];
@@ -499,8 +502,8 @@ function makeLayer() {
       const c = map.getCenter(), far = ({ md }) => (md.mid[0] - c.lng) ** 2 * .72 + (md.mid[1] - c.lat) ** 2, end = performance.now() + Math.min(BUILD_MS[1], Math.max(BUILD_MS[0], frame / 2));
       for (const { md, floor } of todo.sort((a, b) => !!a.md.bufs - !!b.md.bufs || far(a) - far(b))) {
         if (!cutAll(md, end)) break;
-        const { T, S, E, nr, nd, runs } = mesh(md, floor);
-        md.floor = floor; md.feetN = md.feet.length; md.nr = nr; md.nd = nd; md.cutOn = md.cutAt; md.runs = runs; md.T = T; md.n = T.length / 9; md.ne = E.length / 3; md.wallOf = md.wall;
+        const { T, S, E, no, nr, nd, runs } = mesh(md, floor);
+        md.floor = floor; md.feetN = md.feet.length; md.no = no; md.nr = nr; md.nd = nd; md.cutOn = md.cutAt; md.runs = runs; md.T = T; md.n = T.length / 9; md.ne = E.length / 3; md.wallOf = md.wall;
         md.buf = md.bufs = md.bufs || [gl.createBuffer(), gl.createBuffer(), gl.createBuffer()];
         [T, E, S].forEach((d, i) => { gl.bindBuffer(gl.ARRAY_BUFFER, md.buf[i]); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); });
         if (performance.now() > end) break;
@@ -520,7 +523,8 @@ function makeLayer() {
       const seen = inView(), paint = photo && !lent && !draft, zoom = map.getZoom(), todo = [];
       let used = false;
       if (map.terrain) groundTick(k);
-      for (const md of models) {
+      // the open one first: it clears the depth where its floor is, and the others then stand before it or behind it as they do
+      for (const md of open1 ? [open1, ...models.filter((q) => q !== open1)] : models) {
         if (!seen.has(md)) { md.M = null; continue; }
         // the lowest ground under the outline, in the drawing's levels; read again when it changes (tiles arrive)
         const low = map.terrain ? groundUnder(md) : Infinity;
@@ -545,6 +549,14 @@ function makeLayer() {
         gl.uniform4f(u("u_c"), 0, 0, 0, 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, md.bufs[0]);
         [["a_pos", 0], ["a_nrm", 12], ["a_col", 24]].forEach(([n, o]) => { gl.enableVertexAttribArray(at(n)); gl.vertexAttribPointer(at(n), 3, gl.FLOAT, false, 36, o); });
+        if (md.no && md.cutOn && map.terrain) {
+          // A floor lower than the ground of the map lay under it: where the open floor is drawn, whatever stood there is
+          // put as far as it goes, so nothing of the ground covers it. Only the depth is written, no colour.
+          const range = gl.getParameter(gl.DEPTH_RANGE);
+          gl.colorMask(false, false, false, false); gl.depthFunc(gl.ALWAYS); gl.depthRange(1, 1);
+          gl.drawArrays(gl.TRIANGLES, 0, md.no);
+          gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL); gl.depthRange(range[0], range[1]);
+        }
         gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
         gl.bindBuffer(gl.ARRAY_BUFFER, md.bufs[2]); gl.enableVertexAttribArray(at("a_src")); gl.vertexAttribPointer(at("a_src"), 2, gl.FLOAT, false, 0, 0);
         const ph = paint && !md.cutOn ? roofs.roof(md, zoom, () => map.triggerRepaint()) : null;
