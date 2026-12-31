@@ -72,7 +72,7 @@ function load() {
   askedAt = Date.now();
   return (asked = fetch("/api/bridges?v=4").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || T) return T;
-    T = d.t; SIDES = d.side || []; PLANS = d.plans || {}; flats();
+    T = d.t; SIDES = (d.side || []).filter((s) => s.p.length > 1); PLANS = d.plans || {}; flats();
     return T;
   }).catch(() => null));
 }
@@ -107,18 +107,103 @@ void main() {
 }`;
 let O = null, M = null, gl = null, pr = null, u = {}, at = [], cells = null, ex = 1, look = null;
 const F = 12, near = (p) => { const c = maplibregl.MercatorCoordinate.fromLngLat([p[0], p[1]]); return [(c.x - O.x) * S, (c.y - O.y) * S]; };
+// The ground on the screen is made of coarser tiles than the heights come from, and here and there lies a metre or three beside them:
+// a road that comes down to our ground would end in a step over the road that is drawn. So raised roads that join are moved together:
+// where they touch the ground they go with the ground that is shown, and between those places the move changes evenly along the road
+// (a bend in the deck is worse than a metre of height). Read again after terrain tiles arrive, not every frame.
+const READ_MS = 300;
+let tilesIn = 1, readAt = 0, readV = 0;
+/** Every raised piece gets the group it joins (`t.net`): its points, and which are next to which. */
+function nets(list) {
+  const at = new Map(), up = [], root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (const t of list) t.n = t.p.map((q) => {
+    const k = spot(q); let i = at.get(k);
+    if (i === undefined) { at.set(k, i = up.length); up.push(i); }
+    return i;
+  });
+  for (const t of list) for (const i of t.n) up[root(i)] = root(t.n[0]);
+  const by = new Map();
+  for (const t of list) {
+    const r = root(t.n[0]); let g = by.get(r);
+    if (!g) by.set(r, g = { of: new Map(), q: [], e: [], v: -1 });
+    t.n = t.n.map((i, j) => { let k = g.of.get(i); if (k === undefined) { g.of.set(i, k = g.q.length); g.q.push(t.p[j]); } return k; });
+    for (let j = 1; j < t.n.length; j++) if (t.n[j] !== t.n[j - 1]) g.e.push([t.n[j - 1], t.n[j], 1 / Math.max(1, len(t.p[j - 1], t.p[j]))]);
+    t.net = g;
+  }
+}
+/** The even move of a group's points: `fix` holds the known ones (NaN elsewhere). Conjugate gradients. */
+function even(n, e, fix) {
+  const x = Float64Array.from(fix, (f) => f || 0), D = new Float64Array(n), free = (i) => fix[i] !== fix[i];
+  for (const [a, b, w] of e) { D[a] += w; D[b] += w; }
+  const by = (v) => { const o = new Float64Array(n); for (const [a, b, w] of e) { const d = w * (v[a] - v[b]); o[a] += d; o[b] -= d; } return o; };
+  const r = by(x).map((v, i) => (free(i) ? -v : 0)), z = r.map((v, i) => v / (D[i] || 1)), p = z.slice();
+  let rz = r.reduce((s, v, i) => s + v * z[i], 0);
+  for (let k = 0; k < 2 * n + 20 && rz > 1e-8; k++) {
+    const q = by(p).map((v, i) => (free(i) ? v : 0)), a = rz / (p.reduce((s, v, i) => s + v * q[i], 0) || 1);
+    let s = 0;
+    for (let i = 0; i < n; i++) { x[i] += a * p[i]; r[i] -= a * q[i]; z[i] = r[i] / (D[i] || 1); s += r[i] * z[i]; }
+    for (let i = 0; i < n; i++) p[i] = z[i] + s / rz * p[i];
+    rz = s;
+  }
+  return x;
+}
+function lay(g) {
+  g.v = readV;
+  const z = map.terrain.tileManager.maxzoom, k = map.terrain.exaggeration || 1, n = g.q.length;
+  const d = g.q.map((q) => { const e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(q[0], q[1]), z), v = e ? e / k - q[3] : NaN; return Math.abs(v) < 15 ? v : NaN; });   // NaN: no tile there yet
+  const fix = d.map((v, i) => (g.q[i][2] - g.q[i][3] <= 0.7 ? v : NaN));
+  if (g.d && d.every((v, i) => Object.is(v, g.d[i]))) return;
+  g.d = d; g.s = d.map((v) => v || 0); g.m = new Float64Array(n);
+  if (!fix.some((v) => v === v)) return;
+  // the ground under a deck moved too: where too little room would be left over it, that point is held up
+  for (let round = 0; round < 4; round++) {
+    g.m = even(n, g.e, fix);
+    let more = false;
+    for (let i = 0; i < n; i++) if (fix[i] !== fix[i] && d[i] === d[i]) {
+      const h = g.q[i][2] - g.q[i][3], least = d[i] - h + Math.min(5, 0.7 * h);
+      if (g.m[i] < least - 0.1) { fix[i] = least; more = true; }
+    }
+    if (!more) break;
+  }
+}
+const move = (t, i) => (t.net && t.net.m ? t.net.m[t.n[i]] : 0), under = (t, i) => (t.net && t.net.s ? t.net.s[t.n[i]] : 0);
+const now = (t) => t.p.flatMap((q, i) => [move(t, i), under(t, i)]);
+/** Squares in sight whose ground has changed on the screen are made again, a few milliseconds of them a frame. */
+function reread(seen) {
+  if (readV !== tilesIn) {
+    const wait = readAt + READ_MS - performance.now();
+    if (wait > 0) setTimeout(() => map.triggerRepaint(), wait + 5); else { readAt = performance.now(); readV = tilesIn; }
+  }
+  const end = performance.now() + 4;
+  for (const c of seen) if (c.v !== readV) {
+    if (performance.now() > end) { map.triggerRepaint(); return; }
+    c.v = readV;
+    for (const t of c.list) if (t.net.v !== readV) lay(t.net);
+    if (c.list.some((t) => now(t).some((d, i) => Math.abs(d - t.d[i]) > 0.15))) { gl.deleteBuffer(c.b); mesh(c); }
+  }
+}
+// where a bridge begins and ends: the wall of the road beside it is closed there, and goes on a little under the deck, over the
+// round end of the base map's own line on the ground
+let ends = null;
+const spot = (q) => Math.round(q[0] * 1e5) * 1e8 + Math.round(q[1] * 1e5);
+function bridgeEnd(q) {
+  if (!ends) { ends = new Map(); for (const t of T) if (t.ok) { ends.set(spot(t.p[0]), [t.p[1], t.L]); ends.set(spot(t.p.at(-1)), [t.p.at(-2), t.L]); } }
+  return ends.get(spot(q));
+}
 // the decks of one square of the country, made when it first comes into sight (all of them at once held the opening for 0.15 s)
 function mesh(cell) {
   const out = [];
   for (const t of cell.list) {
     const wall = !t.id;         // the raised road beside a bridge: it stands on walls down to the ground, with no pillars
     const p = t.p, xy = p.map(near), kind = kindOf(t);
+    if (t.net.v < 0) lay(t.net);
+    t.d = now(t);
     const dir = (a, b) => { const x = xy[b][0] - xy[a][0], y = xy[b][1] - xy[a][1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
     const st = p.map((q, i) => {
       const a = i ? dir(i - 1, i) : dir(0, 1), b = i < p.length - 1 ? dir(i, i + 1) : a, x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1, mi = Math.min(1.6, 1 / Math.max(0.3, (a[0] * x + a[1] * y) / l));
-      return { x: xy[i][0], y: xy[i][1], h: q[2], g: q[3], l: [-y / l * mi, x / l * mi] };
+      return { x: xy[i][0], y: xy[i][1], h: q[2] + move(t, i), g: q[3] + under(t, i), up: q[2] - q[3], l: [-y / l * mi, x / l * mi] };
     });
-    const v = (s, h, side, along, low, shade, stone, l = s.l) => out.push(s.x, s.y, h, ...l, side, along, low, shade, kind, stone === 2 ? -1 : s.h - s.g, stone ? 1 : 0);
+    const v = (s, h, side, along, low, shade, stone, l = s.l) => out.push(s.x, s.y, h, ...l, side, along, low, shade, kind, stone === 2 ? -1 : s.up, stone ? 1 : 0);
     const quad = (f) => { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) f(i, j); };
     // a few metres of track between a bridge and a tunnel's mouth are more of the bridge, until it is near the ground (a road's
     // wall stays: it hides the base map's own line of the road on the ground)
@@ -133,12 +218,19 @@ function mesh(cell) {
       quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 1, 0.52, 1));
       for (const side of [-1, 1]) quad((i2, j) => v(s[i2], s[i2].h, side, 0, j, side < 0 ? 0.92 : 0.74, 1));
     }
+    if (wall) for (const [a, o] of [[0, 1], [p.length - 1, p.length - 2]]) {
+      const b = st[a].up > 1 && bridgeEnd(p[a]); if (!b || short) continue;
+      const [x, y] = near(b[0]), dx = x - st[a].x, dy = y - st[a].y, l = Math.hypot(dx, dy) || 1, far = Math.min(6, b[1] * 0.15) * maplibregl.MercatorCoordinate.fromLngLat([p[a][0], p[a][1]]).meterInMercatorCoordinateUnits() * S;
+      const s = st[a], e = { ...s, x: s.x + dx / l * far, y: s.y + dy / l * far, l: [-dy / l, dx / l] }, from = { ...s, l: e.l };
+      for (const side of [-1, 1]) quad((i2, j) => v(i2 ? e : from, j ? s.g - 3 : s.h - 0.4, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
+      quad((i2, j) => v(e, j ? s.g - 3 : s.h - 0.4, 2 * i2 - 1, 0, 0, j ? 0.76 : 0.84, 2));
+    }
     // pillars, evenly spread and standing where the deck is high enough: nobody publishes where the real ones are
     const high = Math.max(...st.map((s) => s.h - s.g)), D = [0]; for (let i = 1; i < p.length; i++) D.push(D[i - 1] + len(p[i - 1], p[i]));
     const n = wall ? 0 : Math.max(1, Math.round(D.at(-1) / Math.min(60, Math.max(30, high * 0.9))));
     for (let k = 1; k < n || (n === 1 && k === 1); k++) {
       const d = D.at(-1) * (n === 1 ? 0.5 : k / n); let i = 1; while (i < D.length - 1 && D[i] < d) i++;
-      const f = (d - D[i - 1]) / (D[i] - D[i - 1] || 1), a = st[i - 1], b = st[i], mix = (z) => a[z] + (b[z] - a[z]) * f, s = { x: mix("x"), y: mix("y"), h: mix("h"), g: mix("g") };
+      const f = (d - D[i - 1]) / (D[i] - D[i - 1] || 1), a = st[i - 1], b = st[i], mix = (z) => a[z] + (b[z] - a[z]) * f, s = { x: mix("x"), y: mix("y"), h: mix("h"), g: mix("g"), up: mix("up") };
       if (s.h - s.g < 5) continue;
       const o = dir(i - 1, i), l = [-o[1], o[0]], w = 0.42;
       for (const [c1, c2, shade] of [[[-w, -1], [w, -1], 0.84], [[w, 1], [-w, 1], 0.84], [[w, -1], [w, 1], 0.68], [[-w, 1], [-w, -1], 0.90]])
@@ -191,7 +283,7 @@ const layer3d = {
     M = null;
     const z = map.getZoom();
     if (z <= IN || !inAir() || !hooks.roads()) return;
-    if (!cells) cells = cellsOf([...T.filter((t) => t.ok), ...SIDES], near);
+    if (!cells) { const all = [...T.filter((t) => t.ok), ...SIDES]; nets(all); cells = cellsOf(all, near); }
     const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, c = map.getCenter();
     const up = maplibregl.MercatorCoordinate.fromLngLat(c).meterInMercatorCoordinateUnits(), mpp = 40075016.7 * Math.cos(c.lat * RAD) / 512 / 2 ** z;
     ex = map.terrain.exaggeration;
@@ -199,6 +291,7 @@ const layer3d = {
     const [cx, cy] = near([c.lng, c.lat]), e0 = map.getCenterElevation ? map.getCenterElevation() : 0, w0 = Math.abs(M[3] * cx + M[7] * cy + M[11] * e0 + M[15]);
     const seen = inSight(cells, M, ex, 6 * w0 + 2, 1.6, mesh, map);
     if (!seen.length) return;
+    reread(seen);
     if (!pr) this.program();
     if (!look) look = colours();
     const px = FROM.flatMap(([fill, edge], i) => { if (i >= K.rail) { const w = Math.max(1.7, (i === K.rail ? 2.4 : 2) / mpp); return [w * 0.55, w]; }   // the base map's track is a hair: a bed of its real width
@@ -228,17 +321,17 @@ export async function show(v) {
 }
 
 // ---------- the card ----------
-function screen(p) {
-  const [x, y] = near(p), z = p[2] * ex, c = map.getCanvas(), w = M[3] * x + M[7] * y + M[11] * z + M[15];
+function screen(p, d) {
+  const [x, y] = near(p), z = (p[2] + (d || 0)) * ex, c = map.getCanvas(), w = M[3] * x + M[7] * y + M[11] * z + M[15];
   return w <= 0 ? null : [((M[0] * x + M[4] * y + M[8] * z + M[12]) / w + 1) / 2 * c.clientWidth, (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / w) / 2 * c.clientHeight, w];
 }
 function hit(pt, all) {
   let best = null, bd = matchMedia("(pointer: coarse)").matches ? 20 : 9;
   for (const t of all) {
     if (!t.p[0] || t.p[0].length < 3) continue;       // a bridge that is only a line on the ground
-    let a = screen(t.p[0]);
+    let a = screen(t.p[0], move(t, 0));
     for (let i = 1; i < t.p.length; i++) {
-      const b = screen(t.p[i]);
+      const b = screen(t.p[i], move(t, i));
       if (a && b) {
         const dx = b[0] - a[0], dy = b[1] - a[1], f = Math.max(0, Math.min(1, ((pt.x - a[0]) * dx + (pt.y - a[1]) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(a[0] + f * dx - pt.x, a[1] + f * dy - pt.y);
         if (d < bd) { bd = d; best = t; }
@@ -295,6 +388,7 @@ export function init(m, h) {
   addLayerIds("ly-brg", [], (f) => { op = f; map.triggerRepaint(); });
   const near13 = () => { if (map.getZoom() >= IN - 0.5) load(); if (T) map.off("moveend", near13); };
   tint();
-  map.on("moveend", near13); map.on("terrain", swap);
+  map.on("moveend", near13); map.on("terrain", swap); map.on("terrain", () => tilesIn++);
+  map.on("sourcedata", (e) => { if (e.sourceId === "terrain" && e.tile) tilesIn++; });
   near13();      // at once and not on the first idle: a view of a bridge would open with its road down in the valley
 }

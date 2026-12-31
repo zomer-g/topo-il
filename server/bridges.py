@@ -373,7 +373,7 @@ def _down(decks, side, over=80):
             continue
         for z, d in zip(q, way):            # the lists inside are the answer's own
             z[2] = round(max(z[3], z[2] - up * (1 - d / max(way[-1], 1))), 1)
-    side[:] = [s for s in side if id(s) not in drop]
+    side[:] = [s for s in side if id(s) not in drop and len(s["p"]) > 1]     # a stump cut at both ends leaves one point
 
 
 class Weekly(Daily):

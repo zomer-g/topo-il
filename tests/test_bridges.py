@@ -35,6 +35,14 @@ class Bridges(unittest.TestCase):
         self.assertTrue(a["ok"] and b["ok"])
         self.assertEqual(a["p"][-1], b["p"][0])
 
+    def test_no_road_of_a_single_point_is_left(self):
+        """Four of them stopped the whole map from drawing (2027-01-01)."""
+        one = {"c": "minor", "p": [[35.0, 32.0, 101.0, 100.0]]}
+        two = {"c": "minor", "p": [[35.1, 32.0, 100.0, 100.0], [35.101, 32.0, 100.0, 100.0]]}
+        side = [one, two]
+        bridges._down([], side)
+        self.assertEqual(side, [two])
+
     def test_a_raised_road_that_ends_in_the_air_comes_down(self):
         line = lambda x0, n, h: {"p": [[x0 + k * .0002, 32.0, h, 100] for k in range(n)]}
         lone, joined, deck = line(35.0, 16, 106), line(35.1, 8, 106), {"ok": True, **line(35.1 + 7 * .0002, 5, 106)}
