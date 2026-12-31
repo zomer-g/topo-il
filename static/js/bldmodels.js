@@ -98,6 +98,41 @@ export function standing(id) {
   return Number.isFinite(zero) ? { up: zero - md.zero, name: md.name, floors: md.f.map((f) => ({ k: f.k, b: md.zero + f.b, t: md.zero + f.t })) } : null;
 }
 export const shownNow = () => on;
+/** The same as standing().up, without the floors: asked for at every step of a walk. */
+export function raised(id) {
+  const md = byId(id);
+  if (!md || !md.f || !map.terrain) return null;
+  const zero = md.cut != null ? Math.max(md.zero * exag(), groundOver(md) - md.cut) : md.zero * exag();
+  return Number.isFinite(zero) ? zero - md.zero : null;
+}
+const byId = (id) => (models || []).find((m) => m.id === id);
+/** Everything that is drawn of a model and is no part of its volume: balconies, and basements, which come out of a slope.
+ *  [{ poly, b, top }], places and levels in metres above sea level. */
+export function extras(id) {
+  const md = byId(id);
+  return !md || !md.f ? [] : md.f.filter((f) => f.k === "balcony" || f.k === "basement").map((f) => ({ poly: f.r.map((r) => r.map((p) => toLL(md, p))), b: md.zero + f.b, top: md.zero + f.t }));
+}
+/** The points inside the base map's buildings that are hidden because a model stands there. */
+export const replaced = () => (on ? models || [] : []).filter((m) => m.f && !away(m)).flatMap(twins);
+// the models one stands in now: glass.js draws them, see-through
+let glass = new Set();
+export function seeThrough(ids) {
+  if (ids.length === glass.size && ids.every((id) => glass.has(id))) return;
+  glass = new Set(ids);
+  if (map) map.triggerRepaint();
+}
+/** A model's triangles and edges with no photos, for glass.js; null while its own mesh is not there. */
+export function glassMesh(id) {
+  const md = byId(id);
+  if (!md || !md.bufs) return null;
+  return mesh({ ...md, wall: null }, md.floor);
+}
+/** From its own metres to the screen: a model as it is drawn in this frame, or a place { at, zero }. */
+export function matrixOf(vp, { id, at, zero }) {
+  if (id) { const md = byId(id); return md ? md.M : null; }
+  const mc = maplibregl.MercatorCoordinate.fromLngLat(at, zero), s = mc.meterInMercatorCoordinateUnits();
+  return mul(vp, [s, 0, 0, 0, 0, -s, 0, 0, 0, 0, s, 0, mc.x, mc.y, mc.z, 1]);
+}
 const toLL = (md, [x, y]) => [md.at[0] + x / (111320 * Math.cos((md.at[1] * Math.PI) / 180)), md.at[1] + y / M_LAT];
 
 let loading = null;
@@ -439,6 +474,7 @@ function makeLayer() {
         const mc = maplibregl.MercatorCoordinate.fromLngLat(md.at, zero), s = mc.meterInMercatorCoordinateUnits();
         const M = mul(vp, [s, 0, 0, 0, 0, -s, 0, 0, 0, 0, s, 0, mc.x, mc.y, mc.z, 1]);
         md.M = M;
+        if (glass.has(md.id)) continue;
         gl.uniformMatrix4fv(u("u_mvp"), false, new Float32Array(M));
         gl.uniform4f(u("u_c"), 0, 0, 0, 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, md.bufs[0]);
@@ -524,9 +560,18 @@ function pick(pt) {
 // ---------- the ordinary extrusion of the same building is hidden ----------
 // The base map's tiles merge buildings with the same (default) height into one feature, so the
 // filter that hides the twin takes its neighbours too: they are put back from the tile (x-bm-rest).
+let more = new Map();         // model -> points in more buildings it covers (covers), while the view is from the ground
+/** Buildings of the base map that a model covers without saying so (a tower drawn there as several parts): seen from inside the
+ *  model they would stand in the room. id -> [[lng, lat]...]; an empty map shows them again. */
+export function covers(m) {
+  if (![...m].some(([k, v]) => (more.get(k) || []).length !== v.length) && m.size === more.size) return;
+  more = new Map(m);
+  for (const d of done.values()) d.n = -1;       // their neighbours are sorted anew
+  if (on && models) { hideTwins(false); hideTwins(true); putBack(); }
+}
 const HIDE = ["building-3d", "x-bld"], kept = {};
 const REST = "x-bm-rest";
-const twins = (md) => [md.tw, ...(md.tx || [])].filter(Boolean);     // tx: more buildings of the base map that the model covers
+const twins = (md) => [md.tw, ...(md.tx || []), ...(more.get(md.id) || [])].filter(Boolean);     // tx: more buildings of the base map that the model covers
 const inRing = ([x, y], g) => { let s = false; for (let i = 0, j = g.length - 1; i < g.length; j = i++) if ((g[i][1] > y) !== (g[j][1] > y) && x < ((g[j][0] - g[i][0]) * (y - g[i][1])) / (g[j][1] - g[i][1]) + g[i][0]) s = !s; return s; };
 const done = new Map();       // z14 tile -> { polys: its buildings, n: how many twins it was sorted by, feats: what to put back }
 async function neighbours(near) {
@@ -564,6 +609,7 @@ async function putBack() {
   else geojson(map, REST, rest, [{ id: REST, type: "fill-extrusion", minzoom: 14, paint: {
     "fill-extrusion-color": map.getPaintProperty("building-3d", "fill-extrusion-color"), "fill-extrusion-opacity": map.getPaintProperty("building-3d", "fill-extrusion-opacity") ?? 1,
     "fill-extrusion-base": ["get", "b"], "fill-extrusion-height": ["get", "h"] } }]);
+  if (map.getLayer("x-walk-in")) map.moveLayer("x-walk-in");      // glass.js: over everything solid
   restVis();
 }
 function restVis() {      // follows the 3D buildings switch

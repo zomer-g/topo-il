@@ -6,7 +6,7 @@
 
 const RAD = Math.PI / 180, EARTH = (2 * Math.PI * 6371008.8) / 360;   // metres in a degree at the equator on the sphere MapLibre measures by
 export const FLOOR_M = 3, EYE_M = 1.7;                    // a floor (as in the building heights layer) and a standing eye
-export const RADIUS = 0.6;                                // how near to a wall one may come: past the near clipping plane
+export const RADIUS = 0.6;                                // how near to a wall one may come
 const SAME_LEVEL = 1.5;                                   // levels of a drawing nearer than this are one floor
 
 /** Metres round a point, both ways. */
@@ -84,6 +84,19 @@ export function inside(rings, x, y) {
     if (r[i][1] > y !== r[j][1] > y && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
   return c;
 }
+/** A point inside an outline: the one given when it is, else the middle of its widest stretch on some line across. */
+export function pointIn(rings, p) {
+  if (inside(rings, ...p)) return p;
+  const ys = rings[0].map((q) => q[1]), lo = Math.min(...ys), hi = Math.max(...ys);
+  let best = null, wide = 0;
+  for (const k of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+    const y = lo + (hi - lo) * k + 1e-7, xs = [];
+    for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y) xs.push(((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]);
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > wide) { wide = xs[i + 1] - xs[i]; best = [(xs[i] + xs[i + 1]) / 2, y]; }
+  }
+  return best;
+}
 // the edges a segment crosses: [{ t: 0..1 along the segment, e: [dx, dy] of the edge }]
 function crossings(rings, x, y, dx, dy) {
   const out = [];
@@ -94,19 +107,6 @@ function crossings(rings, x, y, dx, dy) {
     if (t >= 0 && t <= 1 && u >= 0 && u <= 1) out.push({ t, e: [ex, ey] });
   }
   return out;
-}
-/** Standing inside and looking along a bearing: the place just out of the last wall of these parts, `gap` metres past it. */
-export function facade(parts, x, y, bearing, gap = RADIUS, far = 600) {
-  const [fx, fy] = ahead(bearing);
-  let last = 0;
-  for (const rings of parts) for (const c of crossings(rings, x, y, fx * far, fy * far)) last = Math.max(last, c.t * far);
-  // only as far as one is really inside: a courtyard or the space between two wings is outside already
-  const ts = parts.flatMap((rings) => crossings(rings, x, y, fx * far, fy * far).map((c) => c.t * far)).sort((p, q) => p - q);
-  for (const t of ts) {
-    const p = [x + fx * (t + gap), y + fy * (t + gap)];
-    if (!parts.some((rings) => inside(rings, ...p))) return p;
-  }
-  return last ? [x + fx * (last + gap), y + fy * (last + gap)] : [x, y];
 }
 const hits = (walls, x, y, dx, dy) => {
   let best = null;
@@ -121,33 +121,83 @@ export function openWay(walls, x, y, bearing, clear = 25, far = 90) {
   for (let d = 0; d < 360; d += 10) { const s = free(bearing + d) - Math.abs(wrap(d)) * 0.15; if (s > score) { score = s; best = wrap(bearing + d); } }
   return best;
 }
-/** A step among walls: as far as asked, or along the wall it meets, or nothing in a corner. One who is already inside a
- *  wall (the buildings came after the viewer) walks out freely. -> [x, y] */
-export function walk(walls, x, y, dx, dy, radius = RADIUS) {
+// the walls near a way, as segments [ax, ay, bx, by]
+function edges(walls, x, y, far) {
+  const out = [];
+  for (const rings of walls) for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [ax, ay] = r[j], [bx, by] = r[i];
+    if (Math.max(ax, bx) > x - far && Math.min(ax, bx) < x + far && Math.max(ay, by) > y - far && Math.min(ay, by) < y + far && (ax !== bx || ay !== by)) out.push([ax, ay, bx, by]);
+  }
+  return out;
+}
+// an edge inside the building one is in (two of its parts, the seam of a map tile) is no wall
+function within(own, [ax, ay, bx, by], qx, qy) {
+  if (!own.length) return false;
+  const l = Math.hypot(bx - ax, by - ay), nx = (-(by - ay) / l) * 0.02, ny = ((bx - ax) / l) * 0.02;
+  return [1, -1].every((s) => own.some((r) => inside(r, qx + s * nx, qy + s * ny)));
+}
+function touch(segs, own, x, y, radius) {
+  let best = null;
+  for (const s of segs) {
+    const [ax, ay, bx, by] = s, ex = bx - ax, ey = by - ay, t = clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey), 0, 1);
+    const qx = ax + ex * t, qy = ay + ey * t, d = Math.hypot(x - qx, y - qy);
+    if (d < (best ? best.d : radius) && !within(own, s, qx, qy)) best = { d, qx, qy, s, end: t === 0 || t === 1 };
+  }
+  return best;
+}
+/** Metres from a place to the nearest wall, `far` when there is none so near. */
+export const clearance = (walls, own, x, y, far) => { const t = touch(edges(walls, x, y, far), own, x, y, far); return t ? t.d : far; };
+const TIGHT = 0.25;                         // a passage narrower than two radii is still one, down to this near to each side
+/** A step of a body, not of a point: `radius` metres are kept from every wall in every direction, so walking on into a wall
+ *  slides along it and round its corner. Someone nearer than that already (they came by a click) is let away from it. */
+function glide(walls, own, stays, x, y, dx, dy, radius) {
   const len = Math.hypot(dx, dy);
   if (!len) return [x, y];
-  const near = walls.filter((w) => !inside(w, x, y));
-  let [mx, my] = [dx, dy];
-  for (let k = 0; k < 2; k++) {
-    const l = Math.hypot(mx, my);
-    if (l < 1e-6) return [x, y];
-    const s = (l + radius) / l, h = hits(near, x, y, mx * s, my * s);
-    if (!h) return [x + mx, y + my];
-    // the part of the step that runs along the wall, kept off it
-    const e = Math.hypot(...h.e), ux = h.e[0] / e, uy = h.e[1] / e, along = mx * ux + my * uy;
-    [mx, my] = [ux * along, uy * along];
+  const segs = edges(walls, x, y, len + 3 * radius), n = Math.ceil(len / (radius / 2)), sx = dx / n, sy = dy / n;
+  const side = ([ax, ay, bx, by], px, py) => (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+  let [cx, cy] = [x, y], free = (touch(segs, own, x, y, radius) || { d: radius }).d;
+  // where a body of radius r ends up on the way to a place, pushed off the walls; null: nowhere
+  const fit = (r) => {
+    let px = cx + sx, py = cy + sy;
+    for (let k = 0; k < 6; k++) {
+      const h = touch(segs, own, px, py, r);
+      if (!h || h.d > r - 1e-6) break;
+      let nx = px - h.qx, ny = py - h.qy;
+      const was = side(h.s, cx, cy);
+      if (h.d < 1e-6 || (!h.end && was * side(h.s, px, py) < 0)) {      // past the wall: back to the side one came from
+        const l = Math.hypot(h.s[2] - h.s[0], h.s[3] - h.s[1]), g = Math.sign(was) || 1;
+        nx = (-(h.s[3] - h.s[1]) / l) * g; ny = ((h.s[2] - h.s[0]) / l) * g;
+      }
+      const m = Math.hypot(nx, ny);
+      px = h.qx + (nx / m) * r; py = h.qy + (ny / m) * r;
+    }
+    const d = (touch(segs, own, px, py, radius) || { d: radius }).d;
+    if (d < r - 1e-3 && d <= free) return null;
+    if (stays && !own.some((q) => inside(q, px, py))) return null;
+    const through = segs.some((q) => { const c = crossings([[[q[0], q[1]], [q[2], q[3]]]], cx, cy, px - cx, py - cy)[0]; return c && !within(own, q, cx + (px - cx) * c.t, cy + (py - cy) * c.t); });
+    return through ? null : [px, py, d];
+  };
+  const opens = () => [1, 2, 3, 4, 5].every((k) => !touch(segs, own, cx + (dx / len) * 0.3 * k, cy + (dy / len) * 0.3 * k, TIGHT));
+  for (let i = 0; i < n; i++) {
+    let to = fit(radius);
+    // a passage too narrow for the whole width is taken with less of it, when the way ahead is open
+    if (radius > TIGHT && (!to || ((to[0] - cx) * sx + (to[1] - cy) * sy) * n * n < 0.3 * len * len) && opens()) to = fit(0.4) || fit(TIGHT) || to;
+    if (!to || Math.hypot(to[0] - cx, to[1] - cy) < 1e-5) break;
+    [cx, cy, free] = to;
   }
-  return [x, y];
+  return [cx, cy];
+}
+/** A step among walls: as far as asked, or along the wall it meets, or nothing in a corner. One who is already inside a
+ *  building walks out of it freely; own: more of the same building. -> [x, y] */
+export function walk(walls, x, y, dx, dy, radius = RADIUS, own = []) {
+  const mine = walls.filter((r) => inside(r, x, y)).concat(own);
+  return glide(walls.filter((r) => !mine.includes(r)), mine, false, x, y, dx, dy, radius);
 }
 /** Inside and staying inside (an upper floor, a roof): the step, or its part along the wall. */
-export function stay(parts, x, y, dx, dy, radius = RADIUS) {
-  const ok = (a, b) => { const l = Math.hypot(a, b); return l > 1e-6 && parts.some((r) => inside(r, x + a * (1 + radius / l), y + b * (1 + radius / l))); };
-  if (ok(dx, dy)) return [x + dx, y + dy];
-  const h = hits(parts, x, y, dx * (1 + (radius + 1) / (Math.hypot(dx, dy) || 1)), dy * (1 + (radius + 1) / (Math.hypot(dx, dy) || 1)));
-  if (!h) return [x, y];
-  const e = Math.hypot(...h.e), a = (dx * h.e[0] + dy * h.e[1]) / e, sx = (h.e[0] / e) * a, sy = (h.e[1] / e) * a;
-  return ok(sx, sy) ? [x + sx, y + sy] : [x, y];
-}
+export const stay = (parts, x, y, dx, dy, radius = RADIUS) => glide(parts, parts, true, x, y, dx, dy, radius);
+/** The near clipping plane, in metres, for an eye with `clear` metres free around it: a wall that is nearer than the corners of
+ *  this plane is cut open. Not nearer than needed, since far things flicker the more the nearer it is. */
+export const nearFor = (clear, fov, aspect) => { const t = Math.tan((fov / 2) * RAD); return clamp((0.9 * clear) / Math.hypot(1, t, t * aspect), 0.08, 0.4); };
 
 // ---------- the camera ----------
 /** MapLibre holds the point in the middle of the screen, not the eye: that point, `d` metres from the eye along the gaze.

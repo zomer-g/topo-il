@@ -439,16 +439,16 @@ export async function obstacles(pts, m, { cached = false } = {}) {
 }
 
 /** The buildings as the map draws them (the base map's own heights, no floors and no OVER) around the points, for walking among
- *  them (walk.js): { list: [{ poly, c, h, low, cut? }], models: volumes as in obstacles }. With models: false the layer is off. */
+ *  them (walk.js): { list: [{ poly, c, h, low, cut? }], models: volumes as in obstacles, covered: those a model stands on }. With models: false the layer is off. */
 export async function drawnAround(pts, m, models) {
   const tiles = tilesNear(pts, m), up = [...new Set(tiles.map((k) => k.split("/").map((v) => v >> 1).join("/")))];
   const got = await Promise.all(up.map((k) => osmTile(...k.split("/").map(Number))));
   const v = models ? await volumes(pts, m).catch(() => null) : null;
   const all = got.flat().filter((b) => b.osmH > b.low).map((b) => ({ poly: b.poly, c: b.c, h: b.osmH, low: b.low }));
-  if (!v) return { list: all, models: [] };
+  if (!v) return { list: all, models: [], covered: [] };
   setVols(v.list);
   const out = withModels({ list: all, unknown: [] }, tiles).list;
-  return { list: out.filter((b) => b.poly), models: out.filter((b) => b.parts) };
+  return { list: out.filter((b) => b.poly), models: out.filter((b) => b.parts), covered: all.filter((b) => (place(b) || {}).same) };
 }
 
 // ---------- build the layer ----------

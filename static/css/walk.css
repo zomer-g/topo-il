@@ -73,6 +73,9 @@ body.walking #walk-hint,body:has(#walk:not([hidden])) #walk-hint{display:none!im
 
 /* on the ground the map's scale and the note about the photo's detail mean nothing */
 body.walking .maplibregl-ctrl-scale,body.walking #s2-note,body.walking #readout{display:none}
+/* the compass is the map's north button, which turns with the view; its switch is for the ground only */
+body.walking.no-compass #btn-north{display:none}
+.wk-compass{margin-top:8px;font-size:13px}
 body.walking .maplibregl-canvas-container{touch-action:none;cursor:grab}
 body.walking .maplibregl-canvas-container:active{cursor:grabbing}
 
@@ -95,6 +98,10 @@ body.walking .maplibregl-canvas-container:active{cursor:grabbing}
   .wk-num button{width:40px;height:40px}
   body:not(.walking) #walk-note{display:none}
   body:has(#walk:not([hidden])) #tools{display:none}
+  body.walking:not(.no-compass):has(#walk:not([hidden])) #tools{display:flex;top:66px;bottom:auto}
+  body.walking #tools>:not(:has(#btn-north)):not(#btn-north),body.walking #tools>:has(#btn-north)>:not(#btn-north){display:none}
+  #walk:not(.more) .wk-compass{display:none}
+  .wk-compass{min-height:40px}
   #walk-hint{white-space:normal;width:calc(100% - 40px);text-align:center;top:120px}
 }
 @media (max-width:760px) and (max-height:500px){

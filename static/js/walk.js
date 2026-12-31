@@ -18,16 +18,18 @@ import { $, notify, toast } from "./util.js";
 import { touch } from "./state.js";
 import { drawnAround } from "./buildings.js";
 import * as bm from "./bldmodels.js";
+import * as glass from "./glass.js";
 import * as w from "./walkmath.js";
 
 const D = 350;                              // metres from the eye to the middle of the screen
-const NEAR = 0.4, FAR = 20000;              // metres: a wall is never nearer than w.RADIUS, the horizon of a tall roof
+const FAR = 20000;                          // metres: the horizon of a tall roof
+const LOW = 0.6, HIGH = 0.45;               // metres under and over the eye: what is between them stops a walker
 const AROUND = 260, AGAIN = 110;            // metres: buildings read around the viewer, and how far one goes before reading again
 const MIN_H = 0.5, MAX_H = 3000;
 const PITCH = [5, 150];                     // almost straight down to well into the sky
 const SPEED = { view: [1.4, 4, 15, 50], map: [260, 520, 1040, 2080] };   // metres a second; screen pixels a second
 const SPEED_NAME = { view: ["הליכה, 1.4 מ' בשנייה", "ריצה, 4 מ' בשנייה", "15 מ' בשנייה", "50 מ' בשנייה"], map: ["איטי", "רגיל", "מהיר", "מהיר מאוד"] };
-const OFF_KEY = "topo-keys-off";
+const OFF_KEY = "topo-keys-off", NORTH_KEY = "topo-walk-compass";
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const small = matchMedia("(max-width: 760px)");
 const rnd = (v, n) => Math.round(v * n) / n;
@@ -49,7 +51,7 @@ function groundAt(p) {
   return Number.isFinite(e) && e !== 0 ? e : null;
 }
 let mine = false;                           // the "move" being fired is ours
-function putCamera({ ll, alt, b, p, fov, roll = 0 }) {
+function putCamera({ ll, alt, b, p, fov, roll = 0, near = 0.4 }) {
   const RAD = Math.PI / 180;
   p = w.level(p);
   const f = w.frame(...ll), m = w.middle(b, p, D), s = maplibregl.MercatorCoordinate.fromLngLat(LL(ll), alt).meterInMercatorCoordinateUnits();
@@ -63,7 +65,7 @@ function putCamera({ ll, alt, b, p, fov, roll = 0 }) {
   tr.setPitch(p);
   tr.setRoll(roll);
   const px = tr.cameraToCenterDistance / D;
-  tr.overrideNearFarZ(NEAR * px, FAR * px);
+  tr.overrideNearFarZ(near * px, FAR * px);
   map._applyUpdatedTransform(tr);
   map._requestedCameraState = null;
   map._update();
@@ -163,24 +165,76 @@ async function readAround() {
   try {
     const got = await drawnAround([s.a], AROUND, bm.shownNow());
     if (S !== s) return;
-    const ring = (poly) => poly.map((r) => r.map(f.xy));
-    s.blds = got.list.map((b) => ({ rings: ring(b.poly), c: b.c, h: b.h, low: b.low, cut: b.cut && b.cut.map((r) => [r.map(f.xy)]) }))
-      .concat(got.models.map((m) => ({ id: m.id, parts: m.parts.map((p) => ({ rings: ring(p.poly), b: p.b, top: p.top })) })));
+    const ring = (poly) => poly.map((r) => r.map(f.xy)), part = (p) => ({ rings: ring(p.poly), b: p.b, top: p.top });
+    const gone = bm.replaced().map(f.xy);    // the map hides these, whatever share of them the model covers
+    s.blds = got.list.map((b) => ({ key: b.c.map((v) => v.toFixed(6)).join(), rings: ring(b.poly), c: b.c, m: middleOf(b.poly), h: b.h, low: b.low, cut: b.cut && b.cut.map((r) => [r.map(f.xy)]) }))
+      .filter((b) => !b.cut || !gone.some((p) => w.inside(b.rings, ...p)))
+      .concat(got.models.map((m) => { const parts = m.parts.map(part); return { key: m.id, id: m.id, parts, all: parts.concat(bm.extras(m.id).map(part)) }; }));
     for (const b of s.blds) b.box = box(b);
+    hideCovered(s, got, gone, f);
     s.blds = s.blds.filter(({ box: q }) => q[0] < AROUND && q[2] > -AROUND && q[1] < AROUND && q[3] > -AROUND);
     s.read = f;
     s.noBld = false;
   } catch { s.noBld = true; } finally { s.reading = false; }
   if (S === s) { place(); status(); }
 }
-// the walls of one building between two heights, and the building one is in
-function walls(b, lo, hi = lo) {
-  if (b.parts) {
-    const st = bm.standing(b.id), up = st ? st.up : 0;
-    return b.parts.filter((p) => p.top + up > lo && (p.b === undefined || p.b + up < hi)).map((p) => p.rings);
+// parts of the base map that stand inside a model and are not hidden with its twin
+function hideCovered(s, got, gone, f) {
+  const all = s.covers || (s.covers = new Map());
+  for (const b of got.covered) {
+    const rings = b.poly.map((r) => r.map(f.xy)), p = w.pointIn(rings, f.xy(b.c));
+    if (!p || gone.some((q) => w.inside(rings, ...q))) continue;
+    const m = got.models.reduce((a, q) => { const [x, y] = f.xy(q.c), d = Math.hypot(x - p[0], y - p[1]); return !a || d < a.d ? { d, id: q.id } : a; }, null);
+    if (m) { all.set(m.id, [...(all.get(m.id) || []), f.ll(p)]); gone.push(p); }
   }
-  const g = groundAt(b.c);
-  return g != null && g + b.h > lo && g + b.low < hi ? [b.rings] : [];
+  bm.covers(all);
+}
+// the point whose ground the map stands a building on: the middle of its corners
+function middleOf(poly) {
+  const q = poly.flatMap((r) => r.slice(1));
+  return [0, 1].map((k) => q.reduce((a, p) => a + p[k], 0) / q.length);
+}
+/** A building as it is drawn: [{ rings, b, t }], heights in the scene. One of the base map goes on 10 m into the ground
+ *  under its middle, so on a slope its lower walls are walls too. */
+function solids(b) {
+  if (b.parts) {
+    const up = bm.raised(b.id);
+    return up == null ? [] : b.all.map((p) => ({ rings: p.rings, b: p.b === undefined ? -Infinity : p.b + up, t: p.top + up }));
+  }
+  const g = groundAt(b.m);
+  return g == null ? [] : [{ rings: b.rings, b: g + (b.low || -10), t: g + b.h }];
+}
+/** The walls of one building between two heights. */
+const walls = (b, lo, hi = lo) => solids(b).filter((p) => p.t > lo && p.b < hi).map((p) => p.rings);
+const beside = (b, x, y, m) => x > b.box[0] - m && x < b.box[2] + m && y > b.box[1] - m && y < b.box[3] + m;
+/** The buildings the eye is in, and how much room it has around it (to 1 m). One just left stays until it is a step away. */
+function around() {
+  if (!S.read) return { in: [], clear: 1 };
+  const [x, y] = S.read.xy(S.a), was = S.in || [], out = [];
+  let clear = 1;
+  for (const b of S.blds) {
+    if (!beside(b, x, y, 1)) continue;
+    let mine = false;
+    for (const p of solids(b)) {
+      const up = Math.max(0, p.b - S.alt, S.alt - p.t);
+      if (up >= 1) continue;
+      const held = w.inside(p.rings, x, y), side = w.clearance([p.rings], [], x, y, 1);
+      if (held && up < 0.3) mine = true;
+      else if (up === 0 && side < w.RADIUS * 0.9 && was.some((q) => q.key === b.key)) mine = true;
+      clear = Math.min(clear, up ? Math.hypot(up, held ? 0 : side) : side);
+    }
+    if (mine) out.push(b);
+  }
+  return { in: out, clear };
+}
+/** The same buildings for glass.js. */
+function seen(b) {
+  if (b.id) return { key: b.key, id: b.id };
+  const f = S.read, at = f.xy(b.m), own = b.rings.map((r) => r.map((p) => [p[0] - at[0], p[1] - at[1]]));
+  // a building cut by the edge of a map tile is there twice, each piece with a wall across the other
+  const twin = S.blds.filter((q) => q !== b && !q.parts && q.h === b.h && q.box[0] < b.box[2] && q.box[2] > b.box[0] && q.box[1] < b.box[3] && q.box[3] > b.box[1]);
+  const skip = (p, q) => { const x = (p[0] + q[0]) / 2 + at[0], y = (p[1] + q[1]) / 2 + at[1]; return twin.some((o) => w.inside(o.rings, x, y) && w.clearance([o.rings], [], x, y, 0.3) >= 0.3); };
+  return { key: b.key, at: { lng: b.m[0], lat: b.m[1] }, zero: groundAt(b.m) || 0, rings: own, b: b.low || -10, t: b.h, skip };
 }
 const holds = (b, x, y) => x >= b.box[0] && x <= b.box[2] && y >= b.box[1] && y <= b.box[3] && (b.parts ? b.parts.some((p) => w.inside(p.rings, x, y)) : w.inside(b.rings, x, y) && !(b.cut || []).some((r) => w.inside(r, x, y)));
 function buildingAt(p) {
@@ -205,14 +259,13 @@ function place() {
   const bld = buildingAt(S.a), e = w.eyeAt(want, S.ground, bld);
   S.bld = bld; S.on = e.on; S.known = e.known; S.floor = e.floor;
   S.eye = S.a;
-  if (bld && e.on === "floor") {            // inside: the view starts at the wall one looks at, outward
-    const [x, y] = S.read.xy(S.a);
-    S.eye = S.read.ll(w.facade(walls(bld.b, e.alt), x, y, S.b));
-  }
-  const under = groundAt(S.eye);
-  S.alt = under == null ? e.alt : Math.max(e.alt, under + MIN_H);
+  S.alt = Math.max(e.alt, S.ground + MIN_H);
+  const near = around();
+  S.in = near.in;
+  glass.inside(map, near.in.map(seen), calm.matches);
   bm.eyeAt({ lng: S.eye[0], lat: S.eye[1] });
-  putCamera({ ll: S.eye, alt: S.alt, b: S.b, p: S.p, roll: S.roll, fov: fov() });
+  const c = map.getCanvas(), v = fov();
+  putCamera({ ll: S.eye, alt: S.alt, b: S.b, p: S.p, roll: S.roll, fov: v, near: w.nearFor(Math.min(near.clear, S.alt - S.ground), v, (c.clientWidth || 1) / (c.clientHeight || 1)) });
   return true;
 }
 const fov = () => { const c = map.getCanvas(); return w.fovFor(c.clientWidth || 1, c.clientHeight || 1); };
@@ -309,6 +362,7 @@ export function release() {
   want = { k: "m", v: w.EYE_M };            // the next time starts from a person's height again, not from the last roof
   document.body.classList.remove("walking");
   bm.eyeAt(null);
+  try { glass.clear(); bm.covers(new Map()); } catch (e) { console.warn("walk", e); }
   while (todo.length) { try { todo.pop()(); } catch (e) { console.warn("walk", e); } }
   hooks.applyBase();
   status();
@@ -422,10 +476,10 @@ function step(dx, dy) {
     // up in a building one stays in it: no walking out into the air
     p = w.stay(S.on === "roof" ? (S.bld.b.parts ? S.bld.b.parts.map((q) => q.rings) : [S.bld.b.rings]) : walls(S.bld.b, S.alt), x, y, dx, dy);
   } else {
-    const reach = Math.hypot(dx, dy) + 60;
-    const about = S.blds.filter((b) => x > b.box[0] - reach && x < b.box[2] + reach && y > b.box[1] - reach && y < b.box[3] + reach);
+    const about = S.blds.filter((b) => beside(b, x, y, Math.hypot(dx, dy) + 2)), here = (S.in || []).filter((b) => solids(b).some((q) => q.t > S.alt && q.b < S.alt && w.inside(q.rings, x, y)));
     // the one a viewer is in, on its ground floor, does not hold them
-    p = w.walk(about.filter((b) => !S.bld || b !== S.bld.b).flatMap((b) => walls(b, S.alt)), x, y, dx, dy);
+    const at = (l) => l.flatMap((b) => walls(b, S.alt - LOW, S.alt + HIGH));
+    p = w.walk(at(about.filter((b) => !here.includes(b))), x, y, dx, dy, w.RADIUS, at(here));
   }
   S.a = f.ll(p);
 }
@@ -550,7 +604,16 @@ const once = {
   hdown() { want.k === "f" ? floorBy(-1) : setHeight("m", want.v <= 3 ? want.v - 0.1 : want.v <= 20 ? want.v - 1 : want.v / 1.1); },
   person() { setHeight("m", w.EYE_M); },
   keys() { keysShow(); },
+  compass() { setCompass(!compassOn()); toast(compassOn() ? "המצפן מוצג" : "המצפן מוסתר. להצגה: C, או הכפתור \"מצפן\" בחלונית", 2500); },
 };
+// the arrow to the north beside the view: shown on a computer and not on a phone, as long as the viewer has not chosen
+let compassSet = null;
+const compassOn = () => compassSet ?? !small.matches;
+function setCompass(v) {
+  compassSet = v;
+  try { localStorage.setItem(NORTH_KEY, v ? "1" : "0"); } catch {}
+  draw();
+}
 function setLevel(n) { level = n; draw(); }
 /** Turns the head, in a third of a second. */
 function glance(b, p) {
@@ -568,7 +631,7 @@ function glance(b, p) {
 const zoomBy = (d) => (S ? null : map.easeTo({ zoom: map.getZoom() + d, duration: calm.matches ? 0 : 250 }));
 
 // ---------- keys ----------
-const ONCE = { KeyG: "enter", KeyN: "north", Digit0: "top", Numpad0: "top", Slash: "keys" };
+const ONCE = { KeyG: "enter", KeyN: "north", KeyC: "compass", Digit0: "top", Numpad0: "top", Slash: "keys" };
 const focusMap = () => map.getCanvas().focus({ preventScroll: true });
 function free(e) {                          // whether the keys are the map's now
   if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
@@ -634,6 +697,7 @@ function build() {
       <div class="seg" role="group" aria-label="יחידת הגובה"><button type="button" data-kind="m">מטרים</button><button type="button" data-kind="f">קומה</button></div>
       <button type="button" class="btn ghost" id="walk-person" data-once="person" title="1.7 מ' מעל הקרקע">גובה אדם</button>
     </div>
+    <label class="chk wk-compass"><input type="checkbox" id="walk-compass"> הצגת המצפן ${cap("C")}</label>
     <p class="fine" id="walk-st"></p>
     <p class="fine" id="walk-how">האותיות על הכפתורים הן המקשים במקלדת, גם כשהיא בעברית: מחזיקים מקש כדי לנוע. ${cap("Q")} יורד עד הקרקע, ${cap("E")} עולה, ${cap("Shift")} יחד עם מקש מאיץ, והספרות קובעות מהירות.</p>
     <p class="fine" id="walk-note">אלה השטח, הצילום והבניינים של המפה, לא צילומי רחוב. <span>עצים, גדרות ומכוניות אינם מוצגים.</span></p>
@@ -658,6 +722,7 @@ function build() {
     else if (b.id === "walk-help") lite(!pad.classList.contains("lite"));
     else if (b.id === "walk-x") { S ? leave() : 0; show(false); focusMap(); }
   });
+  $("walk-compass").onchange = (e) => setCompass(e.target.checked);
   const h = $("walk-h");
   h.onchange = () => setHeight(want.k, parseFloat(h.value));
   h.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); h.onchange(); focusMap(); } else if (e.key === "Escape") { draw(); focusMap(); e.stopPropagation(); } };
@@ -677,6 +742,9 @@ function draw() {
   if (!pad || pad.hidden) return;
   const few = pad.classList.contains("lite") && !small.matches, help = $("walk-help"), helpT = few ? "הצגת הכפתורים והמקשים" : "הסתרת הכפתורים והמקשים";
   pad.classList.toggle("sense", !!sense);
+  document.body.classList.toggle("no-compass", !compassOn());
+  $("walk-compass").checked = compassOn();
+  pad.querySelector(".wk-compass").hidden = !S;
   pad.querySelector(".wk-sense").hidden = !S || !canSense();
   $("walk-sense").textContent = sense ? "עצירת הסיבוב" : "הסתכלות סביב עם הטלפון";
   $("walk-sense").title = sense ? "המבט נשאר במקומו, ומסתובבים שוב באצבע" : "המבט מסתובב עם הטלפון, לכל הכיוונים, למעלה ולמטה";
@@ -702,7 +770,7 @@ function words() {
   if (S.on === "roof") return `על הגג${S.bld.name ? " של " + S.bld.name : ""}. ${eye}.`;
   if (S.on === "floor" && S.bld) {
     const n = S.floor ? "קומה " + S.floor : "קומת קרקע", src = want.k !== "f" ? "" : S.known ? " לפי תוכנית הבנייה." : ` לפי ${w.FLOOR_M} מ' לקומה.`;
-    return `${n}${S.bld.name ? ", " + S.bld.name : ", בתוך בניין"}: המבט החוצה, מהקיר שמולכם. ${eye}.${src}`;
+    if (S.in && S.in.length) return `${n}${S.bld.name ? ", " + S.bld.name : ", בתוך בניין"}: הבניין שקוף למחצה, ורואים דרכו החוצה. ${eye}.${src}`;
   }
   if (S.on === "air" && want.k === "f") return `גובה קומה ${want.v}, לפי ${w.FLOOR_M} מ' לקומה. ${eye}.${no}`;
   return eye + "." + no;
@@ -730,6 +798,7 @@ export const KEYS = [
   ["מהירות קבועה", ["1", "2", "3", "4"], ""],
   ["כניסה למבט מהקרקע ויציאה ממנו", ["G"], "במרכז המפה. גם Esc יוצא"],
   ["צפון למעלה", ["N"], "במבט מהקרקע: פונים לצפון"],
+  ["הצגה והסתרה של המצפן", ["C"], "במבט מהקרקע"],
   ["מבט מלמעלה", ["0"], "במבט מהקרקע: מבט ישר קדימה"],
   ["סיבוב והטיה סביב מרכז המפה", ["Shift", "חיצים"], "במפה הרגילה"],
   ["התקרבות והתרחקות", ["+", "−"], "במפה הרגילה"],
@@ -801,7 +870,7 @@ export function setState(o) {
 /** h: { busy(): another tool holds the camera, terrain(): puts the 3D switch and the exaggeration back, applyBase(), entering(): closes the download frame, which holds its own closest zoom, fold(): folds the phone's panel } */
 export function init(m, h) {
   map = m; hooks = h;
-  try { keysOff = localStorage.getItem(OFF_KEY) === "1"; } catch {}
+  try { keysOff = localStorage.getItem(OFF_KEY) === "1"; const c = localStorage.getItem(NORTH_KEY); compassSet = c == null ? null : c === "1"; } catch {}
   build();
   hands();
   map.getCanvas().setAttribute("aria-label", "מפה. מקשי החיצים או WASD מזיזים אותה, סימן שאלה פותח את רשימת המקשים");

@@ -71,28 +71,42 @@ assert.equal(w.floorCount({ ...m, top: 760.8 }), 3); assert.equal(w.floorCount({
 const box = (x0, y0, x1, y1) => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]];
 const A = box(0, 0, 20, 10);
 assert.ok(w.inside(A, 5, 5)); assert.ok(!w.inside(A, 5, 11));
-// from a floor the view starts outside the wall one looks at
-at(w.facade([A], 5, 5, 0), [5, 10.6]); at(w.facade([A], 5, 5, 90), [20.6, 5]);
-// two parts of one building that touch: past both; a courtyard: into it
-at(w.facade([A, box(20, 0, 30, 10)], 5, 5, 90), [30.6, 5]);
-at(w.facade([[...A, box(8, 3, 14, 7)[0]]], 5, 5, 90), [8.6, 5]);
 // arriving with one's face to a wall: turn to the open side; with room ahead: as asked
 near(Math.abs(w.turnTo(w.openWay([A], -2, 5, 90), 90)), 70, 10.1); assert.equal(w.openWay([A], -40, 5, 90), 90); assert.equal(w.openWay([A], -2, 5, 0), 0);
-// walking: free, stopped straight ahead, along the wall at an angle, never through it
+const U = [[[0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [10, 10], [10, 30], [0, 30], [0, 0]]];
+assert.ok(w.inside(U, ...w.pointIn(U, [15, 20]))); at(w.pointIn(A, [3, 3]), [3, 3]);
+// walking: free, stopped a body away straight ahead, along the wall at an angle, never through it
 at(w.walk([A], -10, 5, 3, 0), [-7, 5]);
-at(w.walk([A], -0.8, 5, 1, 0), [-0.8, 5]);
-at(w.walk([A], -0.8, 5, 1, 1), [-0.8, 6]);
+at(w.walk([A], -0.8, 5, 1, 0), [-0.6, 5], 1e-3);
+at(w.walk([A], -0.6, 5, 1, 1), [-0.6, 6], 0.02);
 let p = [-3, 2]; for (let i = 0; i < 400; i++) { p = w.walk([A], ...p, 0.3, 0.05); assert.ok(!w.inside(A, ...p)); }
 assert.ok(p[0] > 20, "round the corner and on");
+// however flat the way into a wall, and past its corner, a body's width is kept (it was 5 cm, and the picture cut the wall open)
+for (const a of [2, 10, 30, 60, 89]) {
+  p = [-1, -3];
+  for (let i = 0; i < 200; i++) { p = w.walk([A], ...p, 0.1 * Math.sin((a * Math.PI) / 180), 0.1 * Math.cos((a * Math.PI) / 180)); assert.ok(w.clearance([A], [], ...p, 1) > w.RADIUS - 1e-3, a + " " + p); }
+}
 // fast: a step longer than the building does not jump over it
 assert.ok(w.walk([A], -5, 5, 60, 0)[0] < 0);
 // a corner between two buildings holds
 p = [-5, -5]; for (let i = 0; i < 200; i++) p = w.walk([box(0, -20, 10, 20), box(-20, 0, 0, 10)], ...p, 0.2, 0.2);
 assert.ok(p[0] < 0 && p[1] < 0);
-// inside already: out it goes
+// a narrow passage (0.8 m) lets one through, a crack (0.3 m) does not
+const gap = (g) => { let q = [0, -5]; for (let i = 0; i < 200; i++) q = w.walk([box(-10, 0, -g / 2, 10), box(g / 2, 0, 10, 10)], ...q, 0.002, 0.1); return q[1]; };
+assert.ok(gap(0.8) > 10); assert.ok(gap(0.3) < 0);
+// standing right at a wall (by a click): away from it, not through it
+p = [-0.05, 5]; for (let i = 0; i < 20; i++) { p = w.walk([A], ...p, 0.05, 0.1); assert.ok(p[0] < 0); }
+near(p[0], -0.6, 1e-3);
+// inside already: out it goes; the next building's wall holds, a seam between two pieces of the same one does not
 at(w.walk([A], 1, 5, -3, 0), [-2, 5]);
+assert.ok(w.walk([A, box(20, 0, 30, 10)], 5, 5, 40, 0)[0] < 20);
+assert.ok(w.walk([A, box(15, 0, 30, 10)], 5, 5, 20, 0)[0] > 24.9);
 // an upper floor holds one in, and lets one go along the wall
-at(w.stay([A], 5, 5, 1, 0), [6, 5]); at(w.stay([A], 5, 9.2, 0, 1), [5, 9.2]); at(w.stay([A], 5, 9.2, 1, 1), [6, 9.2]);
+at(w.stay([A], 5, 5, 1, 0), [6, 5]); at(w.stay([A], 5, 9.2, 0, 1), [5, 9.4], 1e-3); at(w.stay([A], 5, 9.4, 1, 1), [6, 9.4], 0.02);
+assert.ok(w.stay([A, box(20, 0, 30, 10)], 15, 5, 10, 0)[0] > 24.9, "two parts of one floor");
+// the near clipping plane stays inside the free room round the eye, its corners too
+for (const c of [0.1, 0.25, 0.6, 1]) { const n = w.nearFor(c, 55, 2.4), t = Math.tan((27.5 * Math.PI) / 180); assert.ok(n * Math.hypot(1, t, t * 2.4) < c + 0.05 && n <= 0.4); }
+near(w.nearFor(1, 55, 1.6), 0.4);
 
 // the middle of the screen from the eye: level it is as high as the eye, looking up it is above
 const mid = w.middle(90, 90, 350); near(mid.x, 350); near(mid.up, 0, 1e-9);
