@@ -38,9 +38,11 @@ def roads_of(features):
             continue
         t = p.get("tag_value") or ""
         t = RAILS.get(t, t)
+        pts = [(round(c[0], 7), round(c[1], 7)) for c in g["coordinates"]]
+        xs, ys = [q[0] for q in pts], [q[1] for q in pts]
         out[int(p["osm_id"])] = {"id": int(p["osm_id"]), "t": t, "ramp": t.endswith("_link"), "small": t in SMALL, "tunnel": bool(p.get("tunnel")) and p["tunnel"] != "no",
                                  "bridge": bool(p.get("bridge")) and p["bridge"] != "no", "lanes": p.get("lanes"), "ref": p.get("ref") or "",
-                                 "pts": [(round(c[0], 7), round(c[1], 7)) for c in g["coordinates"]]}
+                                 "pts": pts, "box": (min(xs), min(ys), max(xs), max(ys))}
     return out
 
 
@@ -54,19 +56,47 @@ def _cross(a, b, c, d):
     return (s, t) if 0 <= s <= 1 and 0 <= t <= 1 else None
 
 
+def _meet(p, q):
+    """Whether two lines cross without sharing a point there."""
+    for a, b in zip(p, p[1:]):
+        x0, x1, y0, y1 = min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])
+        for c, d in zip(q, q[1:]):
+            if max(c[0], d[0]) >= x0 and min(c[0], d[0]) <= x1 and max(c[1], d[1]) >= y0 and min(c[1], d[1]) <= y1 and not {a, b} & {c, d} and _cross(a, b, c, d):
+                return True
+    return False
+
+
+def _apart(a, b):
+    return a["box"][2] < b["box"][0] or a["box"][0] > b["box"][2] or a["box"][3] < b["box"][1] or a["box"][1] > b["box"][3]
+
+
+def passes_over(group, bridges, roads):
+    """Whether a way of the group crosses above a road (not a mere track) or a railway."""
+    ids = {w["id"] for w in bridges}
+    return any(not _apart(w, r) and not r["small"] and not r["tunnel"] and r["id"] not in ids and _meet(w["pts"], r["pts"]) for w in group for r in roads.values()) or \
+        bool(below(group, bridges))
+
+
+def below(group, bridges):
+    """The ids of the bridges, not of the group, that its ways cross above: they have to be reckoned with it."""
+    ids = {w["id"] for w in group}
+    return {v["id"] for w in group for v in bridges if v["id"] not in ids and v["lay"] < w["lay"] and not _apart(w, v) and _meet(w["pts"], v["pts"])}
+
+
 def solve(group, bridges, roads, ground):
     """The heights of one group of connected bridge ways.
 
     group: its ways; bridges: every bridge way near it (their "layer" says which is on top); roads: {id: way} near it.
     -> ({way id: [[lng, lat, height, ground], ...]}, [(road, points)] of the raised road beside it,
-    the ids of other bridges that a raised road comes to: they have to be reckoned with this group), or None."""
+    the ids of other bridges that a raised road comes to or that these pass above: they have to be reckoned with this group), or None."""
     ids = {w["id"] for w in group}
     other = {w["id"]: w for w in bridges}
     # every line that may carry on from the bridge: roads on the ground, and other bridges
     lines = {}
     own = {p for w in group for p in (w["pts"][0], w["pts"][-1])}
+    country = all(w["c"] == "minor" for w in group)         # a field road goes on as a track
     for r in roads.values():
-        if r["id"] not in other and not r["tunnel"] and (not r["small"] or own & {r["pts"][0], r["pts"][-1]}):
+        if r["id"] not in other and not r["tunnel"] and (not r["small"] or country or own & {r["pts"][0], r["pts"][-1]}):
             lines[r["id"]] = {"pts": r["pts"], "b": False, "ramp": r["ramp"], "r": r}
     for w in bridges:
         lines[w["id"]] = {"pts": w["pts"], "b": True, "ramp": bool(w["ramp"]), "w": w}
@@ -267,7 +297,8 @@ def solve(group, bridges, roads, ground):
 
     def points(run):
         return [[round(X[k][0], 6), round(X[k][1], 6), round(float(h[k]), 1), round(float(g[k]), 1)] for k in run]
-    decks, side, touched = {}, [], set()
+    decks, side, touched = {}, [], below(group, bridges)
+    lifted = {(round(X[k][0], 6), round(X[k][1], 6)) for i, run in segs if i in ids for k in run if h[k] - g[k] > .6}
     for i, run in segs:
         l = lines[i]
         if l["b"]:
@@ -285,5 +316,5 @@ def solve(group, bridges, roads, ground):
                 stretches.append(part); part = []
         if part:
             stretches.append(part)
-        side += [(l["r"], q) for q in stretches if max(z[2] - z[3] for z in q) > 1.5]       # less than that is only noise on the map
+        side += [(l["r"], q) for q in stretches if max(z[2] - z[3] for z in q) > 1.5 or any((z[0], z[1]) in lifted for z in q)]       # else only noise on the map
     return decks, side, touched

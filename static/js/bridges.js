@@ -1,8 +1,9 @@
-// Bridges over valleys (docs/tunnels-research.md, "גשרים"): from zoom 13, with the terrain, a road or railway that crosses a
-// valley goes on a deck in the air, on pillars, in place of the line the base map draws down the slopes under it.
+// Bridges (docs/tunnels-research.md, "גשרים"): from zoom 13, with the terrain, a road or railway that crosses a valley, or passes
+// above another road or railway (interchanges), goes on a deck in the air, on pillars, in place of the base map's line on the ground.
 // The data is /api/bridges (server/bridges.py). Its heights are OUR ESTIMATE, from the ground, the roads that go on from the
-// bridge and what passes under it (server/bridgeheights.py); `side` is the raised road beside a bridge. The pillars are only an illustration: the card and the layer's settings say so. Overpasses on flat ground have no
-// height this way and stay lines on the map. Like the tunnels, the layer is on by default (key "brg" only when it is off).
+// bridge and what passes under it (server/bridgeheights.py); `side` is the raised road beside a bridge. The pillars are only an
+// illustration: the card and the layer's settings say so. A bridge over a stream or a track on flat ground stays a line on the
+// map. Like the tunnels, the layer is on by default (key "brg" only when it is off).
 import { $, UNDER_BRIDGES, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
 import { cellsOf, esc, flatAt, inSight, len, mul, source } from "./tunnels.js";
@@ -69,7 +70,7 @@ let asked = null, askedAt = 0;
 function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
-  return (asked = fetch("/api/bridges?v=2").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return (asked = fetch("/api/bridges?v=3").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || T) return T;
     T = d.t; SIDES = d.side || []; flats();
     return T;

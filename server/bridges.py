@@ -3,13 +3,14 @@
 Source: OVER's table osm_bridges (OpenStreetMap, ODbL, reloaded there every week): one row per way on a bridge, and
 open_start / open_end = "yes" where a road or track that is not on a bridge goes on from that end.
 
-No source publishes how high a bridge stands. Which bridges are raised is found from the ground of our DEM where a bridge
-comes down to it and a straight line between (the reckoning of server/tunnels.py). That finds a bridge over a valley. An
-overpass on flat ground has no height this way, so it stays a line on the map: `ok` only when some bridge of a connected
-group stands at least TALL metres over the ground, and nothing in the group fails.
-How high those stand is then reckoned with the roads around them (server/bridgeheights.py), read from OVER's osm_roads a
-square at a time and slowly; `side` in the answer is the raised road beside them. A group whose roads could not be read
-keeps the straight line.
+No source publishes how high a bridge stands. Raised (`ok`) are
+  - bridges over a valley: some bridge of a connected group stands at least TALL metres over the ground of our DEM, by the
+    ground where it comes down and a straight line between (the reckoning of server/tunnels.py);
+  - bridges that cross above a road, a railway or a lower bridge (interchanges, overpasses): the DEM does not see those.
+How high they stand is reckoned with the roads around them (server/bridgeheights.py), read from OVER's osm_roads slowly;
+`side` in the answer is the raised road beside them. A road in a cutting under a street comes out wrong: our ground is flat
+there, so the street is raised. A valley's group whose roads could not be read keeps the straight line.
+A bridge over a stream or a track on flat ground stays a line.
 
 The list holds the others too, as plain lines: the page draws its own in place of the base map's, whose tiles do not say
 which bridge is which. BRIDGES_FILE points at a local file in the shape of OVER's answer.
@@ -57,7 +58,7 @@ def _ways(features):
         w = _num(p.get("width"), 3, 60) or (lanes * 3.5 + 2 if lanes else 6.5 if ramp else WIDTH[cls])
         name = next((p[k] for k in ("bridge_name_he", "bridge_name", "name_he", "name") if p.get(k)), "")
         out.append({"id": int(p["osm_id"]), "c": cls, "ramp": int(ramp), "n": str(name)[:80], "r": str(p.get("ref") or "")[:20], "w": round(w, 1), "lay": int(_num(p.get("layer"), -5, 9) or 1),
-                    "pts": pts, "open": (p.get("open_start") == "yes", p.get("open_end") == "yes")})
+                    "pts": pts, "box": (min(c[0] for c in pts), min(c[1] for c in pts), max(c[0] for c in pts), max(c[1] for c in pts)), "open": (p.get("open_start") == "yes", p.get("open_end") == "yes")})
     return out
 
 
@@ -103,16 +104,31 @@ def _deck(w, H, blind, ground, strict=True):
 
 
 class Roads:
-    """OVER's osm_roads around a place, by squares of SIDE degrees: few are held at a time, and OVER is asked slowly.
-    BRIDGE_ROADS points at a folder of such squares (<i>_<j>.json) for a local run."""
-    SIDE, HELD, PACE = .02, 9, 2.0
+    """OVER's osm_roads around a place: few squares are held at a time, and OVER is asked slowly. A square with more ways than
+    one answer holds is asked again in quarters: some 700 answers for all the bridges, where small squares alone took 2,000.
+    BRIDGE_ROADS names a folder that keeps the answers for local runs."""
+    SIDES, HELD, PACE = (.08, .04, .02), 24, 2.0
 
     def __init__(self):
-        self.held, self.last, self.failed, self.rails = OrderedDict(), 0.0, 0, None
+        self.held, self.last, self.failed, self.rails, self.big = OrderedDict(), 0.0, 0, None, set()
 
-    def _square(self, i, j):
-        s = self.SIDE
-        return self._get("osm_roads", f"{i}_{j}", {"bbox": f"{i * s:.4f},{j * s:.4f},{(i + 1) * s:.4f},{(j + 1) * s:.4f}"})
+    def _square(self, lon, lat):
+        """The largest square around the point that one answer holds (the smallest may take a few)."""
+        for s in self.SIDES:
+            i, j = math.floor(lon / s + 1e-9), math.floor(lat / s + 1e-9)
+            k = (s, i, j)
+            if k in self.big:
+                continue
+            if k not in self.held:
+                d = self._get("osm_roads", f"{s}_{i}_{j}", {"bbox": f"{i * s:.4f},{j * s:.4f},{(i + 1) * s:.4f},{(j + 1) * s:.4f}"}, s != self.SIDES[-1])
+                if d is None:
+                    self.big.add(k)
+                    continue
+                self.held[k] = bridgeheights.roads_of(d)
+                while len(self.held) > self.HELD:
+                    self.held.popitem(last=False)
+            self.held.move_to_end(k)
+            return self.held[k]
 
     def _rails(self):
         """The railways of the whole country, once: some 2,800 ways. OVER may not have them yet: then the bridges do without."""
@@ -124,11 +140,20 @@ class Roads:
                 print("bridges: no railways", repr(e)[:120], flush=True)
         return self.rails.items()
 
-    def _get(self, table, name, where):
+    def _get(self, table, name, where, one=False):
+        """All the rows; with `one`, None when they do not fit in one answer."""
         path = os.environ.get("BRIDGE_ROADS")
-        if path:
-            with open(f"{path}/{name}.json", encoding="utf8") as f:
+        path = path and f"{path}/{name}.json"
+        if path and os.path.exists(path):
+            with open(path, encoding="utf8") as f:
                 return json.load(f)
+        out = self._ask(table, where, one)
+        if path:
+            with open(path, "w", encoding="utf8") as f:
+                json.dump(out, f, ensure_ascii=False)
+        return out
+
+    def _ask(self, table, where, one):
         out, tries = [], 0
         head = {"User-Agent": "omap.org.il bridges"}
         if os.environ.get("OVER_API_KEY"):
@@ -145,33 +170,33 @@ class Roads:
                 if tries > 4 or isinstance(e, urllib.error.HTTPError) and e.code == 404:
                     raise
                 wait = e.headers.get("Retry-After") if isinstance(e, urllib.error.HTTPError) else None
-                time.sleep(min(600, int(wait)) if str(wait or "").isdigit() else 20 * tries)
+                time.sleep(min(3700, int(wait) + 5) if str(wait or "").isdigit() else 20 * tries)
                 continue
             out += d.get("features") or []
             if not d.get("features") or not d.get("exceededTransferLimit"):
                 return out
+            if one:
+                return None
 
     def near(self, x0, y0, x1, y1):
-        out, s = {}, self.SIDE
+        out, s = {}, self.SIDES[-1]
         for i in range(math.floor(x0 / s), math.floor(x1 / s) + 1):
             for j in range(math.floor(y0 / s), math.floor(y1 / s) + 1):
-                if (i, j) not in self.held:
-                    self.held[i, j] = bridgeheights.roads_of(self._square(i, j))
-                    while len(self.held) > self.HELD:
-                        self.held.popitem(last=False)
-                self.held.move_to_end((i, j))
-                out.update(self.held[i, j])
-        out.update((k, r) for k, r in self._rails() if any(x0 < p[0] < x1 and y0 < p[1] < y1 for p in r["pts"]))
+                out.update((k, r) for k, r in self._square((i + .5) * s, (j + .5) * s).items() if x0 < r["box"][2] and r["box"][0] < x1 and y0 < r["box"][3] and r["box"][1] < y1)
+        out.update((k, r) for k, r in self._rails() if x0 < r["box"][2] and r["box"][0] < x1 and y0 < r["box"][3] and r["box"][1] < y1)
         return out
 
 
-def _reckon(group, ways, ground, roads):
-    """The group's heights together with the roads around it, or None: then the straight line stays."""
-    xs, ys = [p[0] for w in group for p in w["pts"]], [p[1] for w in group for p in w["pts"]]
-    x0, y0, x1, y1 = min(xs) - .0035, min(ys) - .003, max(xs) + .0035, max(ys) + .003
+def _reckon(group, ways, ground, roads, known):
+    """The group's heights together with the roads around it, or None: then the straight line stays. Not `known` to stand over
+    the ground: only when it crosses above a road or a railway."""
+    x0, y0, x1, y1 = (f(w["box"][k] for w in group) + m for k, (f, m) in enumerate(((min, -.0035), (min, -.003), (max, .0035), (max, .003))))
     try:
         r = roads.near(x0, y0, x1, y1)
-        return bridgeheights.solve(group, [w for w in ways if any(x0 < p[0] < x1 and y0 < p[1] < y1 for p in w["pts"])], r, ground)
+        near = [w for w in ways if x0 < w["box"][2] and w["box"][0] < x1 and y0 < w["box"][3] and w["box"][1] < y1]
+        if not known and not bridgeheights.passes_over(group, near, r):
+            return None
+        return bridgeheights.solve(group, near, r, ground)
     except Exception as e:
         roads.failed = getattr(roads, "failed", 0) + 1
         print("bridges: no roads for", group[0]["id"], repr(e)[:120], flush=True)
@@ -193,7 +218,7 @@ def build(features, ground, roads=None):
     def reckon(club):
         best = None
         while True:
-            new = _reckon([w for i in sorted(club) for w in groups[i][0]], ways, ground, roads)
+            new = _reckon([w for i in sorted(club) for w in groups[i][0]], ways, ground, roads, len(club) > 1 or any(ok[i] or may[i] for i in club))
             if not new:
                 break
             best = (frozenset(club), new)
@@ -210,7 +235,7 @@ def build(features, ground, roads=None):
         for i in best[0] if best else ():
             done[i] = best
     for k in range(len(groups)) if roads else ():
-        if (ok[k] or may[k]) and k not in done:
+        if k not in done:
             reckon({k})
     tried = set()
     while True:                             # and two that raise the same piece of road, each to a height of its own
@@ -230,6 +255,9 @@ def build(features, ground, roads=None):
     out, side, seen = [], [], set()
     for k, (group, decks) in enumerate(groups):
         new = done[k][1] if k in done else None
+        up = [q[2] - q[3] for w in group for q in (new[0].get(w["id"]) or ())] if new else []
+        if up and not ok[k] and max(up) < 1.2:                  # reckoned only since another passes above it: a line
+            new = (dict.fromkeys(new[0]), new[1])
         for r, p in new[1] if new else ():  # two bridges near each other may both reckon the road between them
             key = (r["id"], p[0][0], p[0][1])
             if key not in seen:
@@ -243,7 +271,29 @@ def build(features, ground, roads=None):
             p = p or (d[0] if ok[k] else None)
             out.append({**{x: w[x] for x in ("id", "c", "ramp", "n", "r", "w")}, "L": round(L), "ok": bool(p), "p": p or [[round(x, 6), round(y, 6)] for x, y in w["pts"]]})
     _down(out, side)
+    for d in out + side:
+        if len(d["p"][0]) == 4:
+            d["p"] = _thin(d["p"])
     return out, side
+
+
+def _thin(p):
+    """The points that matter: the rest lie on the line between their neighbours (0.3 m sideways, 0.15 m in height, 0.7 m of ground)."""
+    out, i = [p[0]], 0
+    kx = 111320 * math.cos(math.radians(p[0][1]))
+
+    def on(a, b, q):
+        dx, dy = (b[0] - a[0]) * kx, (b[1] - a[1]) * 110574
+        x, y, l2 = (q[0] - a[0]) * kx, (q[1] - a[1]) * 110574, dx * dx + dy * dy
+        f = (x * dx + y * dy) / l2 if l2 else 0
+        return math.hypot(x - f * dx, y - f * dy) < .3 and abs(a[2] + (b[2] - a[2]) * f - q[2]) < .15 and abs(a[3] + (b[3] - a[3]) * f - q[3]) < .7
+    while i < len(p) - 1:
+        j = i + 1
+        while j + 1 < len(p) and j - i < 8 and all(on(p[i], p[j + 1], q) for q in p[i + 1:j + 1]):
+            j += 1
+        out.append(p[j])
+        i = j
+    return out
 
 
 def _down(decks, side, over=80):
@@ -255,15 +305,26 @@ def _down(decks, side, over=80):
     first = sum(d["ok"] for d in decks)
     near = lambda q: [x for i in (-1, 0, 1) for j in (-1, 0, 1) for x in at.get((round(q[0] + i * 1e-5, 5), round(q[1] + j * 1e-5, 5)), ())]
     lone = [(s, q) for n, s in enumerate(side, first) for q in (s["p"], s["p"][::-1])
-            if q[0][2] - q[0][3] > 1 and not any(m != n and abs(h - q[0][2]) < 1.5 for m, h in near(q[0]))]
+            if q[0][2] - q[0][3] > .2 and q[0][:2] != q[-1][:2] and not any(m != n and abs(h - q[0][2]) < 1.5 for m, h in near(q[0]))]
+    drop, all_ = [], [*(d for d in decks if d["ok"]), *side]
+    goes_on = lambda q, s: sum(1 if any(abs(e[0] - q[0]) + abs(e[1] - q[1]) < 3e-5 for e in (t["p"][0], t["p"][-1])) else 2 for t in (all_[m] for m in {m for m, h in near(q)}) if t is not s) > 1
     for s, q in lone:
         up, way = q[0][2] - q[0][3], [0.0]
         for a, z in zip(q, q[1:]):
             way.append(way[-1] + _dist(a, z))
             if way[-1] >= over or len(near(z)) > 1:      # another road leaves it here: this point stays as it was
                 break
+        if way[-1] < 15 and len(way) < len(q):               # a stump past the junction
+            k = len(way) - 1
+            s["p"] = s["p"][k:] if q[0] is s["p"][0] else s["p"][:-k]
+            continue
+        # a short way off a raised road that goes on, steeper than any road: better the base map's line at the wall's foot
+        if len(way) == len(q) and up > .14 * way[-1] and len({m for m, h in near(q[-1])}) > 1 and goes_on(q[-1], s):
+            drop.append(id(s))
+            continue
         for z, d in zip(q, way):            # the lists inside are the answer's own
             z[2] = round(max(z[3], z[2] - up * (1 - d / max(way[-1], 1))), 1)
+    side[:] = [s for s in side if id(s) not in drop]
 
 
 class Weekly(Daily):

@@ -101,5 +101,52 @@ class Heights(unittest.TestCase):
         self.assertEqual(bridges.build(f, g, Broken())[0], bridges.build(f, g)[0])
 
 
+class Interchanges(unittest.TestCase):
+    """On flat ground the DEM sees no bridge: what it passes over tells that it stands."""
+    flat = staticmethod(lambda x: 100)
+    ends = road(2, -500, 0), road(3, 200, 700)
+
+    def test_over_a_road(self):
+        b, side = run(self.flat, *self.ends, road(5, 100, 100.1, "motorway", -200, 200))
+        self.assertTrue(b["ok"])
+        self.assertTrue(6 < max(p[2] - p[3] for p in b["p"]) < 9)
+        self.assertLess(steepest(b["p"]), .09)
+        self.assertEqual(len(side), 2)                      # and the road climbs to it on both sides, from the ground
+        for s in side:
+            self.assertLess(min(p[2] - p[3] for p in s["p"]), .3)
+
+    def test_over_a_stream_or_a_track_it_stays_a_line(self):
+        self.assertFalse(run(self.flat, *self.ends)[0]["ok"])
+        self.assertFalse(run(self.flat, *self.ends, road(5, 100, 100.1, "track", -200, 200))[0]["ok"])
+
+    def test_one_bridge_over_another(self):
+        top = road(9, 90, 90.1, y0=-100, y1=100)
+        top["properties"] = {"osm_id": 9, "highway": "trunk", "layer": "2", "open_start": "yes", "open_end": "yes"}
+        r = Roads(*self.ends, road(5, 60, 60.1, "motorway", -300, 300), road(6, 90, 90.1, y0=-600, y1=-100), road(7, 90, 90.1, y0=100, y1=600))
+        t = {x["id"]: x for x in bridges.build([deck(layer="1"), top], lambda x, y: 100, r)[0]}
+        top_of = lambda i: max(p[2] for p in t[i]["p"])
+        self.assertGreater(top_of(9) - top_of(1), 5)
+
+    def test_the_points_left_out_lie_on_the_line(self):
+        p = [[35 + k * 20 * M, LAT, 100 + k, 100.0] for k in range(6)] + [[35 + (100 + k * 20) * M, LAT, 105.0, 100.0] for k in range(1, 6)]
+        self.assertEqual([(q[2], round((q[0] - 35) / M)) for q in bridges._thin(p)], [(100, 0), (105, 100), (105.0, 200)])
+
+
+class Squares(unittest.TestCase):
+    def test_a_full_square_is_asked_again_in_quarters(self):
+        r, asked = bridges.Roads(), []
+        r.rails = {}
+
+        def ask(table, where, one):
+            asked.append(where["bbox"])
+            x0, _, x1, _ = map(float, where["bbox"].split(","))
+            return None if x1 - x0 > .05 else [road(1, 0, 50)]
+        r._ask = ask
+        self.assertEqual(set(r.near(35, LAT - .001, 35.001, LAT + .001)), {1})
+        n = len(asked)
+        self.assertEqual(set(r.near(35, LAT - .001, 35.001, LAT + .001)), {1})
+        self.assertEqual(len(asked), n)                     # held, and the full one is not asked again
+
+
 if __name__ == "__main__":
     unittest.main()
