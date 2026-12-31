@@ -51,7 +51,7 @@ export function style(s, photo) {
 }
 // The tubes are drawn in place of the dashes: only with the terrain, and not for a viewer standing on the ground.
 const DASHES = [...HALO, ...MAIN, MINOR, ...RAIL], IN = 12, FULL = 12.5, FLAT = ["tunnel_flat_halo", "tunnel_flat_road", "tunnel_flat_rail"];
-const tubed = (t) => t.ok && t.L >= SHOWN, mouthed = (t) => !tubed(t) && t.L >= 80 && (t.ok || !!t.h), inTubes = () => !!(on && T && map.terrain && !hooks.ground());
+const tubed = (t) => t.ok && t.L >= SHOWN, mouthed = (t) => !tubed(t) && t.L >= 80 && (t.ok || !!t.h), inTubes = () => !!(on && !broken && T && map.terrain && !hooks.ground());
 function swap() {
   const v = inTubes();
   if (v) place(); else if (map.getLayer(ID3)) map.removeLayer(ID3);
@@ -238,6 +238,7 @@ function eyeOf(m) {
   const d = det(0, 1, 2);
   return [det(3, 1, 2) / d, det(0, 3, 2) / d, det(0, 1, 3) / d];
 }
+let broken = false;
 const layer3d = {
   id: ID3, type: "custom", renderingMode: "3d",
   onAdd(m, g) {
@@ -253,7 +254,12 @@ const layer3d = {
     at = [["c", 3, 0], ["n", 3, 12], ["e", 4, 24], ["k", 3, 40]].map(([k, n, o]) => [gl.getAttribLocation(pr, k), n, o]);
   },
   onRemove() { if (gl) { if (cells) for (const c of cells) if (c.b) c.b.forEach(([b]) => gl.deleteBuffer(b)); if (pr) gl.deleteProgram(pr); } pr = cells = M = null; },
+  // an error here would stop the whole map from drawing: this layer goes off instead
   render(g, args) {
+    if (broken) return;
+    try { this.draw(g, args); } catch (e) { broken = true; console.error("tunnels:", e); setTimeout(() => { swap(); const m = map.terrain && map.terrain.tileManager; if (m && m.freeRtt) m.freeRtt(); map.triggerRepaint(); }); }
+  },
+  draw(g, args) {
     M = null;
     const z = map.getZoom();
     if (z <= IN || !inTubes() || !hooks.roads()) return;

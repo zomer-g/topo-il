@@ -29,7 +29,7 @@ export function style(s) {
     return [{ ...l, filter: ["all", f, ["!", ["within", LAND]]] }, own];
   });
 }
-const inAir = () => !!(on && T && map.terrain);
+const inAir = () => !!(on && !broken && T && map.terrain);
 function swap() {
   const v = inAir();
   if (v) place(); else if (map.getLayer(ID3)) map.removeLayer(ID3);
@@ -116,18 +116,18 @@ let tilesIn = 1, readAt = 0, readV = 0;
 /** Every raised piece gets the group it joins (`t.net`): its points, and which are next to which. */
 function nets(list) {
   const at = new Map(), up = [], root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
-  for (const t of list) t.n = t.p.map((q) => {
+  for (const t of list) t.at = t.p.map((q) => {
     const k = spot(q); let i = at.get(k);
     if (i === undefined) { at.set(k, i = up.length); up.push(i); }
     return i;
   });
-  for (const t of list) for (const i of t.n) up[root(i)] = root(t.n[0]);
+  for (const t of list) for (const i of t.at) up[root(i)] = root(t.at[0]);
   const by = new Map();
   for (const t of list) {
-    const r = root(t.n[0]); let g = by.get(r);
+    const r = root(t.at[0]); let g = by.get(r);
     if (!g) by.set(r, g = { of: new Map(), q: [], e: [], v: -1 });
-    t.n = t.n.map((i, j) => { let k = g.of.get(i); if (k === undefined) { g.of.set(i, k = g.q.length); g.q.push(t.p[j]); } return k; });
-    for (let j = 1; j < t.n.length; j++) if (t.n[j] !== t.n[j - 1]) g.e.push([t.n[j - 1], t.n[j], 1 / Math.max(1, len(t.p[j - 1], t.p[j]))]);
+    t.at = t.at.map((i, j) => { let k = g.of.get(i); if (k === undefined) { g.of.set(i, k = g.q.length); g.q.push(t.p[j]); } return k; });
+    for (let j = 1; j < t.at.length; j++) if (t.at[j] !== t.at[j - 1]) g.e.push([t.at[j - 1], t.at[j], 1 / Math.max(1, len(t.p[j - 1], t.p[j]))]);
     t.net = g;
   }
 }
@@ -166,7 +166,7 @@ function lay(g) {
     if (!more) break;
   }
 }
-const move = (t, i) => (t.net && t.net.m ? t.net.m[t.n[i]] : 0), under = (t, i) => (t.net && t.net.s ? t.net.s[t.n[i]] : 0);
+const move = (t, i) => (t.net && t.net.m ? t.net.m[t.at[i]] : 0), under = (t, i) => (t.net && t.net.s ? t.net.s[t.at[i]] : 0);
 const now = (t) => t.p.flatMap((q, i) => [move(t, i), under(t, i)]);
 /** Squares in sight whose ground has changed on the screen are made again, a few milliseconds of them a frame. */
 function reread(seen) {
@@ -264,6 +264,7 @@ function colours() {
   FROM.forEach(([fill, edge], i) => { const rail = i >= K.rail; a.push(...(rail ? [0.90, 0.89, 0.87] : rgb(fill, "#fff"))); b.push(...(rail ? [0.52, 0.52, 0.54] : rgb(edge, "#bdbab5"))); });
   return { a: new Float32Array(a), b: new Float32Array(b) };
 }
+let broken = false;
 const layer3d = {
   id: ID3, type: "custom", renderingMode: "3d",
   onAdd(m, g) {
@@ -279,7 +280,12 @@ const layer3d = {
     at = [["c", 3, 0], ["l", 2, 12], ["e", 4, 20], ["k", 3, 36]].map(([k, n, o]) => [gl.getAttribLocation(pr, k), n, o]);
   },
   onRemove() { if (gl) { if (cells) for (const c of cells) if (c.b) gl.deleteBuffer(c.b); if (pr) gl.deleteProgram(pr); } pr = cells = M = null; },
+  // an error here would stop the whole map from drawing, names and all (it did, 2027-01-01): this layer goes off instead
   render(g, args) {
+    if (broken) return;
+    try { this.draw(g, args); } catch (e) { broken = true; console.error("bridges:", e); setTimeout(() => { swap(); const m = map.terrain && map.terrain.tileManager; if (m && m.freeRtt) m.freeRtt(); map.triggerRepaint(); }); }
+  },
+  draw(g, args) {
     M = null;
     const z = map.getZoom();
     if (z <= IN || !inAir() || !hooks.roads()) return;

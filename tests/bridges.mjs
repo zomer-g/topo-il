@@ -27,4 +27,6 @@ assert(Math.abs(f.move(l[0], 0) + 2) < 0.01 && Math.abs(f.move(l[0], 2) - f.move
 
 l = make(); f = run(l, () => 0);                         // no terrain tile yet: nothing moves
 for (const t of l) t.p.forEach((q, i) => assert.equal(f.move(t, i), 0));
+l = make(); l[1].n = "גשר מוצא"; run(l, () => 98);        // the name of a bridge, which its card opens with, is left alone (it was not, 2027-01-01)
+assert.equal(l[1].n, "גשר מוצא");
 console.log("ok");

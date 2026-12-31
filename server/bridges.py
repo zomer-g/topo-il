@@ -391,5 +391,5 @@ class Weekly(Daily):
         return d
 
 
-DAILY = Weekly("bridges", "osm_bridges", "bridges-6", build, "BRIDGES_FILE", "bridges-5")
+DAILY = Weekly("bridges", "osm_bridges", "bridges-7", build, "BRIDGES_FILE", "bridges-6")
 start, body = DAILY.start, DAILY.body
