@@ -1,0 +1,8 @@
+[out:json][timeout:60];
+(way["tunnel"]["tunnel"!~"^(no|culvert|building_passage|flooded|covered)$"]["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|busway)(_link)?$"](29.4,34.2,33.4,35.75);
+way["tunnel"]["tunnel"!~"^(no|culvert|building_passage)$"]["railway"~"^(rail|light_rail|funicular)$"](29.4,34.2,33.4,35.75);)->.t;
+.t out body geom;
+.t out count;
+node(w.t)->.n;
+(way(bn.n)["highway"]["tunnel"!~"."];way(bn.n)["railway"~"^(rail|light_rail|funicular)$"]["tunnel"!~"."];);
+out body;

@@ -10,6 +10,7 @@
 // DEM resolution, and split back into legs for the surface length, climb and descent.
 import { $, fmt, toast, toastOk, toastErr, call, latestOnly, geojson, emptyFC } from "./util.js";
 import { touch, list } from "./state.js";
+import * as tunnels from "./tunnels.js";
 import * as snap from "./snapline.js";
 import * as section from "./section.js";
 
@@ -401,6 +402,11 @@ const heights = latestOnly(async (my) => {
   }
   result = { all, per };
   render();
+  // through a tunnel the line does not climb the mountain: the same sums with the tunnel's estimated height
+  const tun = await tunnels.along(r);
+  if (my !== gen || !tun || !(tun.names.length || tun.blind.length)) return;
+  result.tun = tun;
+  render();
 });
 
 function summary() {
@@ -475,7 +481,10 @@ function panel(s) {
     dl.push(["עלייה", a ? fmt.m(a.up) : wait], ["ירידה", a ? fmt.m(a.down) : wait]);
     dl.push(["נמוך / גבוה", a ? fmt.m(a.min) + " / " + fmt.m(a.max) : wait]);
   }
+  const tun = a && a.valid && result.tun;
   rows.push("<dl>" + dl.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("") + "</dl>");
+  if (tun && tun.names.length) rows.push(`<p class="ms-tun"><b>דרך המנהרה, לפי גובה משוער:</b> עלייה ${fmt.m(tun.up)}, ירידה ${fmt.m(tun.down)}</p>`);
+  if (tun) rows.push(`<p class="fine">${tunnels.esc([...tun.names, ...tun.blind].join(", "))}: העלייה והירידה שלמעלה הן של הקרקע שמעל. ${tun.names.length ? "גובה המנהרה הוא הערכה, קו ישר בין הפתחים." : "אין לנו הערכה לגובה המנהרה."}</p>`);
   box.innerHTML = rows.join("");
   // one row per leg
   if (legs.length >= 2) {
@@ -550,6 +559,7 @@ function copy() {
   } else {
     lines.push("מרחק: " + fmt.km(s.len) + (a && a.valid ? " (על פני השטח " + fmt.km(a.surf) + ")" : ""));
     if (a && a.valid) lines.push("עלייה " + fmt.m(a.up) + ", ירידה " + fmt.m(a.down) + ", גובה " + fmt.m(a.min) + " עד " + fmt.m(a.max));
+    if (a && a.valid && result.tun && result.tun.names.length) lines.push("דרך המנהרה (" + result.tun.names.join(", ") + "), לפי גובה משוער: עלייה " + fmt.m(result.tun.up) + ", ירידה " + fmt.m(result.tun.down));
   }
   if (legs.length > 1) legs.forEach((l, i) => lines.push(`קטע ${i + 1}: ${legLabel(l)} (${KIND_NAME[l.k]})`));
   lines.push(location.href);

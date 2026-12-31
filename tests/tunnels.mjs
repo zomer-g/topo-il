@@ -1,0 +1,37 @@
+// node tests/tunnels.mjs : where a line runs in a tunnel (alongOf in static/js/tunnels.js) and the base style's changes
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+// the module without its page: what it imports is not needed for the sums
+const src = readFileSync(new URL("../static/js/tunnels.js", import.meta.url), "utf8").replace(/^import .*util\.js";$/m, "const $ = () => null, notify = () => {};").replace(/^import .*layerpanel\.js";$/m, "const addLayerIds = () => {};");
+const dir = mkdtempSync(join(tmpdir(), "tun-")), file = join(dir, "t.mjs");
+writeFileSync(file, src);
+const { alongOf, style } = await import(pathToFileURL(file));
+rmSync(dir, { recursive: true });
+
+const M = 1 / (111320 * 0.848);
+const tunnel = (x0, x1, y, more) => ({ k: "road", n: "מנהרה", r: "", L: x1 - x0, ok: true, o: [true, true], p: Array.from({ length: 11 }, (_, i) => [35 + (x0 + (x1 - x0) * i / 10) * M, 32 + y / 110574, 100, 180]), ...more });
+const line = (x0, x1, y0, y1, n = 201) => { const pts = [], dist = [], ele = [], L = Math.hypot(x1 - x0, y1 - y0);
+  for (let i = 0; i < n; i++) { const f = i / (n - 1), x = x0 + (x1 - x0) * f; pts.push([35 + x * M, 32 + (y0 + (y1 - y0) * f) / 110574]); dist.push(L * f); ele.push(x > 500 && x < 1500 ? 180 : 100); }
+  return { pts, dist, ele }; };
+
+let r = alongOf([tunnel(500, 1500, 0)], line(0, 2000, 3, 3));
+assert.deepEqual(r.names, ["מנהרה"]);
+assert.ok(r.up < 1 && r.down < 1, "no climb through the tunnel");
+assert.ok(Number.isNaN(r.h[0]) && Math.abs(r.h[100] - 100) < 0.1 && Number.isNaN(r.h[200]));
+r = alongOf([tunnel(500, 1500, 0), tunnel(500, 1500, 20)], line(1000, 1000, -500, 500));
+assert.equal(r.names.length, 0); assert.equal(r.cross.length, 1, "two tubes, one mark");
+assert.equal(alongOf([tunnel(500, 1500, 0)], line(0, 2000, 200, 200)), null, "a line beside it");
+r = alongOf([tunnel(500, 1500, 0, { ok: false, p: tunnel(500, 1500, 0).p.map((p) => p.slice(0, 2)) })], line(0, 2000, 0, 0));
+assert.deepEqual([r.names, r.blind], [[], ["מנהרה"]]); assert.ok(r.h.every(Number.isNaN), "no height without an estimate");
+
+const s = { layers: ["tunnel_motorway_casing", "tunnel_service_track", "tunnel_motorway", "tunnel_major_rail_hatching", "road_one_way_arrow", "highway-name-major", "highway-shield-non-us", "airport"].map((id) => ({ id, type: "line", paint: { "line-color": "red" } })) };
+style(s, false);
+const ids = s.layers.map((l) => l.id);
+assert.equal(ids[ids.indexOf("highway-shield-non-us") + 1], "tunnel_no_labels");
+assert.ok(!ids.includes("tunnel_major_rail_hatching"));
+assert.equal(s.layers.find((l) => l.id === "tunnel_service_track").paint["line-color"], "red");
+assert.ok(s.layers.find((l) => l.id === "tunnel_motorway").paint["line-dasharray"]);
+console.log("tunnels: ok");

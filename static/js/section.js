@@ -2,6 +2,7 @@
 // freehand drag, with draggable points) or along a bike route from ride mode.
 // The line is sampled at the DEM resolution in the analysis worker.
 import { $, fmt, toast, call, latestOnly, geojson, emptyFC } from "./util.js";
+import * as tunnels from "./tunnels.js";
 import { drawSection, drawLegend } from "./section-chart.js";
 
 const MAX_SAMPLES = 6000;
@@ -270,6 +271,10 @@ const compute = latestOnly(async () => {
   if (my !== busy) return;
   data = r;
   refresh();
+  // tunnels along the line, in place of the ground above them: an estimate, and shown as one
+  if (!r) return;
+  const tun = await tunnels.along(r);
+  if (my === busy && data === r && tun) { r.tun = tun; refresh(); }
 });
 
 // one sample per DEM cell (about 8 m at z13), fewer on very long lines
@@ -342,7 +347,8 @@ function statsHtml() {
   return [
     ["אורך", fmt.km(s.length)], ["נמוך", fmt.m(s.min)], ["גבוה", fmt.m(s.max)],
     ["עלייה", fmt.m(s.up)], ["ירידה", fmt.m(s.down)], ["שיפוע מרבי", pct(s.gUp) + " / " + pct(s.gDown)],
-  ].map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join("") + `<span class="ve">${veTxt}</span>`;
+  ].concat(data.tun && data.tun.names.length ? [["דרך המנהרה, לפי גובה משוער: עלייה", fmt.m(data.tun.up)], ["ירידה", fmt.m(data.tun.down)]] : [])
+    .map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join("") + (data.tun && data.tun.blind.length ? `<span>${data.tun.blind.map(tunnels.esc).join(", ")}: אין לנו הערכת גובה, והחתך מראה את הקרקע שמעל</span>` : "") + `<span class="ve">${veTxt}</span>`;
 }
 const fmtVe = (v) => (v >= 10 ? Math.round(v) : v.toFixed(1)).toLocaleString("he-IL");
 
@@ -404,9 +410,10 @@ function exportPng() {
 function exportCsv() {
   if (!data) return;
   const { pts, dist, ele, grade } = data;
-  const rows = ["distance_m,lon,lat,elevation_m,grade_pct"];
+  const tun = data.tun && data.tun.names.length ? data.tun.h : null;
+  const rows = ["distance_m,lon,lat,elevation_m,grade_pct" + (tun ? ",tunnel_estimated_m" : "")];
   for (let i = 0; i < dist.length; i++)
-    rows.push([dist[i].toFixed(1), pts[i][0].toFixed(6), pts[i][1].toFixed(6), Number.isNaN(ele[i]) ? "" : ele[i].toFixed(2), grade[i].toFixed(2)].join(","));
+    rows.push([dist[i].toFixed(1), pts[i][0].toFixed(6), pts[i][1].toFixed(6), Number.isNaN(ele[i]) ? "" : ele[i].toFixed(2), grade[i].toFixed(2), ...(tun ? [Number.isNaN(tun[i]) ? "" : tun[i].toFixed(1)] : [])].join(","));
   download(new Blob(["﻿" + rows.join("\r\n")], { type: "text/csv" }), "mapa-laam-section.csv");
   toast("קובץ ה-CSV הורד", { type: "success" });
 }

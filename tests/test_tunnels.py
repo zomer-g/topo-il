@@ -1,0 +1,60 @@
+"""Tunnels: which get an estimated height, and which must not (server/tunnels.py)."""
+import unittest
+
+from server import tunnels
+
+LAT = 32.0
+M = 1 / (111320 * 0.848)          # one metre east, in degrees, at 32 north
+
+
+def way(i, x0, x1, start="yes", end="yes", **tags):
+    n = 6
+    pts = [[35 + (x0 + (x1 - x0) * k / n) * M, LAT] for k in range(n + 1)]
+    return {"geometry": {"type": "LineString", "coordinates": pts},
+            "properties": {"osm_id": i, "highway": "trunk", "open_start": start, "open_end": end, **tags}}
+
+
+def hill(lon, lat):
+    """100 m at the west portal, 110 at 1,000 m, a mountain between."""
+    x = (lon - 35) / M
+    return 100 + x / 100 + (80 if 60 < x < 940 else 0)
+
+
+class Tunnels(unittest.TestCase):
+    def test_straight_between_the_portals(self):
+        t = tunnels.build([way(1, 0, 1000, name="מנהרה", ref="23")], hill)[0]
+        self.assertTrue(t["ok"])
+        self.assertEqual((t["n"], t["r"], t["o"]), ("מנהרה", "23", [True, True]))
+        self.assertAlmostEqual(t["p"][0][2], 100, delta=.2)
+        self.assertAlmostEqual(t["p"][-1][2], 110, delta=.2)
+        mid = t["p"][len(t["p"]) // 2]
+        self.assertAlmostEqual(mid[2], 105, delta=1)
+        self.assertGreater(mid[3] - mid[2], 70)
+        self.assertTrue(all(p[2] <= p[3] for p in t["p"]))
+
+    def test_two_ways_make_one_line(self):
+        a, b = tunnels.build([way(1, 0, 400, end="no"), way(2, 400, 1000, start="no")], hill)
+        self.assertTrue(a["ok"] and b["ok"])
+        self.assertAlmostEqual(a["p"][-1][2], 104, delta=.5)
+        self.assertEqual(a["o"], [True, False])
+
+    def test_no_height_where_the_estimate_fails(self):
+        no = lambda f, g=hill: self.assertFalse(tunnels.build(f, g)[0]["ok"])
+        no([way(1, 0, 1000, end="no")])                                        # an end under the ground
+        no([way(1, 0, 1000)], lambda lon, lat: 100 - (30 if 300 < (lon - 35) / M < 700 else 0))   # above a valley
+        no([way(1, 0, 500)], lambda lon, lat: 100 + (lon - 35) / M * .2)      # a grade of 20%
+        no([way(1, 0, 1000)], lambda lon, lat: float("nan"))
+        self.assertEqual(len(tunnels.build([way(1, 0, 1000, end="no")], hill)[0]["p"][0]), 2)   # and none is sent
+
+    def test_a_railway_needs_both_portals(self):
+        rail = {"highway": None, "railway": "rail"}
+        a, b = tunnels.build([way(1, 0, 400, end="no", **rail), way(2, 400, 1000, start="no", **rail)], hill)
+        self.assertFalse(a["ok"] or b["ok"])
+        self.assertTrue(tunnels.build([way(1, 0, 1000, **rail)], hill)[0]["ok"])
+
+    def test_left_out(self):
+        self.assertEqual(tunnels.build([way(1, 0, 1000, highway="footway"), way(2, 0, 30)], hill), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

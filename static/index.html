@@ -290,6 +290,13 @@
     <summary><span class="lg-t">שטח ותבליט</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
     <label class="chk"><input type="checkbox" id="l-contours" checked> קווי גובה</label>
     <label class="chk"><input type="checkbox" id="l-hillshade" checked> הצללת תבליט</label>
+    <label class="chk" title="מנהרות של כבישים ורכבות בגובה משוער מתחת לקרקע, נראות מבעד להר"><input type="checkbox" id="ly-tun" data-name="מנהרות מתחת לקרקע"> מנהרות מתחת לקרקע</label>
+    <div id="ly-tun-opts" class="sat-opts" hidden>
+      <div class="sat-classes"><span><i class="mt-sw" style="--c:#db5c14"></i>כביש</span><span><i class="mt-sw" style="--c:#334d85"></i>רכבת</span><span><i class="mt-sw" style="--c:#8c2973"></i>רכבת קלה</span></div>
+      <p class="fine" id="tun-st" hidden></p>
+      <p class="fine" id="tun-est">הגובה משוער: קו ישר בין הקרקע בשני הפתחים. הוא לא נמדד. כדאי להטות את המפה.</p>
+      <p class="fine">אין מקור שמפרסם באיזה גובה עוברת מנהרה, ולכן הקו האמיתי יכול להיות גבוה או נמוך יותר. מנהרות שההערכה בהן יוצאת לא סבירה, ומנהרות רכבת שמובילות לתחנה תת-קרקעית, מצוירות רק כקו מקווקו על פני הקרקע. מנהרות קצרות מ-150 מטר לא מצוירות כאן. הקווים: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>, דרך גרסאות לעם.</p>
+    </div>
   </details>
   <details class="ly-grp" id="lg-hike" data-g="hike">
     <summary><span class="lg-t">טיולים ורכיבה</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
@@ -628,6 +635,7 @@
     <div id="air-card" class="air-card feat-card" hidden></div>
     <div id="ov-card" class="ov-pop feat-card" hidden><button class="x" id="ov-card-x" aria-label="סגירה"></button><div id="ov-card-body"></div></div>
     <div id="mt-card" class="ov-pop feat-card" hidden><button class="x" id="mt-card-x" aria-label="סגירה"></button><div id="mt-card-body"></div></div>
+    <div id="tun-card" class="ov-pop feat-card" hidden><button class="x" id="tun-card-x" aria-label="סגירה"></button><div id="tun-card-body" dir="rtl"></div></div>
     <div id="pl-card" class="ov-pop feat-card" hidden><button class="x" id="pl-card-x" aria-label="סגירה"></button><div id="pl-card-body"></div></div>
     <div id="fl-card" class="ov-pop feat-card" hidden><button class="x" id="fl-card-x" aria-label="סגירה"></button><div id="fl-card-body"></div></div>
     <div id="moag-card" class="ov-pop feat-card" hidden><button class="x" id="moag-card-x" aria-label="סגירה"></button><div id="moag-card-body"></div></div>

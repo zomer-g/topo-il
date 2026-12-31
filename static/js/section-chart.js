@@ -17,7 +17,8 @@ export function layout(w, h, d, ve, compact) {
   const L = compact ? 44 : 54, R = 10, T = 10, B = compact ? 32 : 36;
   const pw = Math.max(10, w - L - R), ph = Math.max(10, h - T - B);
   const D = d.dist[d.dist.length - 1] || 1;
-  const { min, max } = d.stats;
+  let { min, max } = d.stats;
+  if (d.tun) for (const v of [...d.tun.h, ...d.tun.cross.map((c) => c.ele)]) if (v < min) min = v;
   const relief = Math.max(max - min, 2);
   let lo, hi, sx, sy;
   if (ve === "auto") {
@@ -130,6 +131,7 @@ export function drawSection(g, w, h, d, { ve = "auto", compact = false, hover = 
   }
   g.stroke();
   g.restore();
+  if (d.tun) drawTunnel(g, d, X, Y, bottom, x0, x1, T);
   // plot frame
   g.strokeStyle = "#c9d1cc"; g.lineWidth = 1;
   g.strokeRect(x1 + 0.5, T + 0.5, x0 - x1 - 1, bottom - T - 1);
@@ -214,5 +216,25 @@ export function drawLegend(g, xRight, y, fs = 12) {
     g.fillText(txt, x - 16, y);
     x -= 16 + tw + 14;
   });
+  g.restore();
+}
+
+// (tunnels.js) the tunnel under the ground line, dashed since its height is an estimate
+function drawTunnel(g, d, X, Y, bottom, x0, x1, T) {
+  const { h, cross, names } = d.tun, { dist } = d;
+  g.save(); g.beginPath(); g.rect(x1, T, x0 - x1, bottom - T); g.clip();
+  for (const [w, col, dash] of [[6, "rgba(255,255,255,.85)", []], [3, "#a8551f", [9, 5]]]) {
+    g.lineWidth = w; g.strokeStyle = col; g.setLineDash(dash); g.beginPath();
+    for (let i = 0, on = false; i < h.length; i++) { if (Number.isNaN(h[i])) { on = false; continue; } g[on ? "lineTo" : "moveTo"](X(dist[i]), Y(h[i])); on = true; }
+    g.stroke();
+  }
+  g.setLineDash([]); g.font = "600 11.5px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "top"; g.fillStyle = "#7a3c14"; g.direction = "rtl";
+  const on = [...h.keys()].filter((i) => !Number.isNaN(h[i])), m = on[on.length >> 1];
+  if (m != null) halo(g, (names[0] || "מנהרה") + " (גובה משוער)", X(dist[m]), Y(h[m]) + 7);
+  for (const c of cross) {
+    const x = X(dist[c.i]), y = Y(c.ele);
+    g.fillStyle = "#fff"; g.strokeStyle = "#a8551f"; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = "#7a3c14"; const s = c.n + " (משוער)", w = g.measureText(s).width / 2 + 4; halo(g, s, Math.min(x0 - w, Math.max(x1 + w, x)), y + 8);
+  }
   g.restore();
 }
