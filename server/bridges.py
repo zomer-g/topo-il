@@ -203,6 +203,34 @@ class Roads:
         return out
 
 
+def _twins(ways, of):
+    """{group: the groups that hold the other carriageway beside a bridge of it}: one road, so they are reckoned together."""
+    grid, out = {}, {}
+    main = [w for w in ways if w["c"] in bridgeheights.TWIN and not w["ramp"]]
+    for w in main:
+        for a, b in zip(w["pts"], w["pts"][1:]):
+            for k in {(round(p[0] * 300), round(p[1] * 300)) for p in (a, b, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))}:
+                grid.setdefault(k, []).append((w, a, b))
+    for w in main:
+        n = len(w["pts"]) // 2
+        p, q = w["pts"][n - 1], w["pts"][n]
+        x, y = (p[0] + q[0]) / 2, (p[1] + q[1]) / 2
+        kx = 111320 * math.cos(math.radians(y))
+        u = (q[0] - p[0]) * kx, (q[1] - p[1]) * 110574
+        for i, j in ((i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)):
+            for o, a, b in grid.get((round(x * 300) + i, round(y * 300) + j), ()):
+                if o["c"] != w["c"] or of[o["id"]] == of[w["id"]]:
+                    continue
+                v = (b[0] - a[0]) * kx, (b[1] - a[1]) * 110574
+                L = math.hypot(*v) or 1
+                e = (x - a[0]) * kx, (y - a[1]) * 110574
+                if (u[0] * v[0] + u[1] * v[1]) < -.95 * L * math.hypot(*u) and 0 <= (e[0] * v[0] + e[1] * v[1]) <= L * L \
+                        and 4 < abs(e[0] * v[1] - e[1] * v[0]) / L < 28:
+                    out.setdefault(of[w["id"]], set()).add(of[o["id"]])
+                    out.setdefault(of[o["id"]], set()).add(of[w["id"]])
+    return out
+
+
 def _reckon(group, ways, ground, roads, known, plans=None):
     """The group's heights together with the roads around it, or None: then the straight line stays. Not `known` to stand over
     the ground: only when it crosses above a road or a railway."""
@@ -231,11 +259,12 @@ def build(features, ground, roads=None, plans=None):
     of = {w["id"]: k for k, (g, _) in enumerate(groups) for w in g}
     # A raised road may come to another bridge, which then has to be raised with it, or the road would end in the air:
     # such groups are joined and reckoned again as one.
+    twin = _twins(ways, of)
     done = {}                               # group -> (the groups reckoned with it, the answer)
-    def reckon(club):
+    def reckon(club, known=False):
         best = None
         while True:
-            new = _reckon([w for i in sorted(club) for w in groups[i][0]], ways, ground, roads, len(club) > 1 or any(ok[i] or may[i] for i in club), plans)
+            new = _reckon([w for i in sorted(club) for w in groups[i][0]], ways, ground, roads, known or any(ok[i] or may[i] for i in club), plans)
             if not new:
                 break
             best = (frozenset(club), new)
@@ -245,7 +274,7 @@ def build(features, ground, roads=None, plans=None):
                     more |= done[i][0]
             if not more or sum(len(groups[i][0]) for i in club | more) > CLUB:
                 break
-            club |= more
+            club, known = club | more, True
         for i in best[0] if best else ():
             for x in done.get(i, ((), 0))[0]:
                 done.pop(x, None)
@@ -253,7 +282,7 @@ def build(features, ground, roads=None, plans=None):
             done[i] = best
     for k in range(len(groups)) if roads else ():
         if k not in done:
-            reckon({k})
+            reckon({k} | {i for i in twin.get(k, ()) if i not in done})
     tried = set()
     while True:                             # and two that raise the same piece of road, each to a height of its own
         at, more = {}, None
@@ -268,7 +297,7 @@ def build(features, ground, roads=None, plans=None):
         if not more:
             break
         tried.add(more)
-        reckon(set(more))
+        reckon(set(more), True)
     out, side, seen = [], [], set()
     for k, (group, decks) in enumerate(groups):
         new = done[k][1] if k in done else None

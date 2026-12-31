@@ -132,6 +132,31 @@ class Interchanges(unittest.TestCase):
         self.assertEqual([(q[2], round((q[0] - 35) / M)) for q in bridges._thin(p)], [(100, 0), (105, 100), (105.0, 200)])
 
 
+class Joins(unittest.TestCase):
+    """Guy, 31.12.2026: beside a bridge one carriageway stood on a wall and the other lay on the ground."""
+
+    def test_a_road_that_came_down_does_not_rise_again(self):
+        """Our ground is a metre or three off along a road, so a smooth line leaves it again and again."""
+        over = [5, 5, 4, 2.6, 1, .3, 1.8, 2.8, 2.4, .2, 1.5]         # every 20 m from the bridge's end
+        X = [(35 + 20 * k * M, LAT) for k in range(len(over))]
+        g = q.np.full(len(over), 50.0)
+        segs = [("b", [0, 1]), ("r", list(range(1, len(over))))]
+        h = q._landed(g + over, g, segs, {"b": {"b": True}, "r": {"b": False}}, {"b"}, {}, X) - g
+        self.assertLess(max(abs(h[:4] - over[:4])), .01)
+        self.assertTrue(all(x < .01 for x in h[8:]), h)
+        self.assertLess(max(h[5:]), 1.5)
+
+    def test_two_carriageways_stand_level(self):
+        """The ground under the second is 4 m lower: noise too, both carry one road."""
+        one, two = deck(), deck()
+        two["geometry"] = {"type": "LineString", "coordinates": [[x, y + 12 * N] for x, y in reversed(one["geometry"]["coordinates"])]}
+        two["properties"] = {**one["properties"], "osm_id": 9}
+        g = lambda x, y: VALLEY((x - 35) / M) - (4 if y > LAT + 6 * N else 0)
+        b, _ = bridges.build([one, two], g, Roads(road(2, -400, 0), road(3, 200, 600), road(4, 0, -400, y0=12, y1=12), road(5, 600, 200, y0=12, y1=12)))
+        mid = [min(t["p"], key=lambda p: abs((p[0] - 35) / M - 100))[2] for t in b]
+        self.assertLess(abs(mid[0] - mid[1]), 2.5)
+
+
 class FromPlans(unittest.TestCase):
     """Where an approved plan gives the heights they are kept, and a road that crosses the axis is left alone."""
     ends = road(2, -500, 0), road(3, 200, 700), road(5, 100, 100.1, "motorway", -200, 200)
