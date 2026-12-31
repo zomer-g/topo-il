@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import access, acdb, aircraft, analysis, ask, ask_bench, bodycap, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, router, tagit, terms, tunnels, weather, xauth, keep
+from server import access, acdb, aircraft, analysis, ask, ask_bench, bodycap, bridges, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, router, tagit, terms, tunnels, weather, xauth, keep
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)      # no public list of every route
@@ -149,6 +149,7 @@ def startup():
     analysis.warm_towns()   # town outlines for results grouped by town (analysis.present)
     weather.start()
     tunnels.start(DEM)   # OSM tunnels from OVER once a day, with an estimated height (server/tunnels.py)
+    bridges.start(DEM)   # and OSM bridges, the same way (server/bridges.py)
     aircraft.start()   # records a snapshot every few minutes for the history, watched or not
     try:
         DEM.header()
@@ -929,6 +930,15 @@ def aircraft_status():
 def tunnels_all():
     b = tunnels.body()
     if b is None:      # not read yet, or OVER has no such table yet: the page asks again later
+        return JSONResponse({"ready": False, "t": []}, headers={"Cache-Control": "no-store"})
+    return Response(b, media_type="application/json", headers={"Cache-Control": "public, max-age=3600"})
+
+
+# Road and rail bridges, the same way (server/bridges.py, static/js/bridges.js).
+@app.get("/api/bridges")
+def bridges_all():
+    b = bridges.body()
+    if b is None:
         return JSONResponse({"ready": False, "t": []}, headers={"Cache-Control": "no-store"})
     return Response(b, media_type="application/json", headers={"Cache-Control": "public, max-age=3600"})
 

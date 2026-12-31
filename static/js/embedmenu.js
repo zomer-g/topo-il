@@ -21,7 +21,7 @@ const TOOLS = [
   ["flight", "טיסה", "טיסה תלת-ממדית לאורך מסלול"],
 ];
 const BASES = ["terrain", "streets", "osm", "m15"];
-const LAYERS = ["l-contours", "l-hillshade", "ly-mt", "ly-tun", "l-weather", "l-bike", "l-buildings"];
+const LAYERS = ["l-contours", "l-hillshade", "ly-mt", "ly-tun", "ly-brg", "l-weather", "l-bike", "l-buildings"];
 const ALL = new Set([...TOOLS.map((t) => t[0]), "base", "layers"]);
 
 let raw = null;   // the "ui" value as the link gave it (kept in the link by state.js)

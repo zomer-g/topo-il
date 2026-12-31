@@ -1,0 +1,55 @@
+"""Bridges: which are raised over the ground, and which must stay a line on it (server/bridges.py)."""
+import unittest
+
+from server import bridges
+
+LAT = 32.0
+M = 1 / (111320 * 0.848)          # one metre east, in degrees, at 32 north
+
+
+def way(i, x0, x1, start="yes", end="yes", **tags):
+    pts = [[35 + (x0 + (x1 - x0) * k / 4) * M, LAT] for k in range(5)]
+    tags = {"highway": "trunk", **tags}
+    return {"geometry": {"type": "LineString", "coordinates": pts}, "properties": {"osm_id": i, "open_start": start, "open_end": end, **tags}}
+
+
+def valley(lon, lat):
+    """100 m at the west end, 104 at 400 m, a valley 40 m deep between."""
+    x = (lon - 35) / M
+    return 100 + x / 100 - (40 if 60 < x < 340 else 0)
+
+
+class Bridges(unittest.TestCase):
+    def test_straight_between_its_ends(self):
+        b, = bridges.build([way(1, 0, 400, bridge_name_he="גשר", ref="89", lanes="2")], valley)
+        self.assertTrue(b["ok"])
+        self.assertEqual((b["c"], b["ramp"], b["n"], b["r"], b["w"]), ("trunk", 0, "גשר", "89", 9.0))
+        mid = b["p"][len(b["p"]) // 2]
+        self.assertAlmostEqual(mid[2], 102, delta=.3)
+        self.assertAlmostEqual(mid[2] - mid[3], 40, delta=.3)
+        self.assertTrue(all(p[2] >= p[3] for p in b["p"]))
+
+    def test_a_bridge_in_two_pieces_is_one(self):
+        """The second piece alone is low; it goes on from the first, so both are raised, at one height where they meet."""
+        a, b = sorted(bridges.build([way(1, 0, 300, end="no"), way(2, 300, 400, start="no")], valley), key=lambda t: t["id"])
+        self.assertTrue(a["ok"] and b["ok"])
+        self.assertEqual(a["p"][-1], b["p"][0])
+
+    def test_stays_on_the_ground(self):
+        no = lambda f, g=valley: self.assertTrue(all(not b["ok"] and len(b["p"][0]) == 2 for b in bridges.build(f, g)))
+        no([way(1, 0, 400)], lambda x, y: 50.0)                         # an overpass on flat ground: nobody knows its height
+        no([way(1, 0, 400, end="no")], valley)                          # an end that comes down to nothing we know
+        no([way(1, 0, 400)], lambda x, y: float("nan"))                 # outside our heights
+        no([way(1, 0, 400, end="no"), way(2, 400, 420, start="no")], lambda x, y: valley(x, y) + (90 if x > 35 + 410 * M else 0))   # a cliff, no road
+
+    def test_only_roads_and_railways_the_base_map_draws(self):
+        out = bridges.build([way(1, 0, 400, highway="footway"), way(2, 0, 400, highway="service"),
+                             way(3, 500, 900, highway=None, railway="light_rail"), way(4, 1000, 1400, highway="motorway_link")], valley)
+        self.assertEqual(sorted((b["c"], b["ramp"]) for b in out), [("motorway", 1), ("transit", 0)])
+
+    def test_a_row_that_comes_twice_is_one(self):
+        self.assertEqual(len(bridges.build([way(1, 0, 400), way(1, 0, 400)], valley)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

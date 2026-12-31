@@ -39,6 +39,7 @@ import * as kkl from "./kkl.js";
 import * as aviation from "./aviation.js";
 import * as trails from "./trails.js";
 import * as tunnels from "./tunnels.js";
+import * as bridges from "./bridges.js";
 import * as profiles from "./profiles.js";
 import * as embedcode from "./embedcode.js";
 import * as plugins from "./plugins.js";
@@ -433,6 +434,7 @@ function applyBase() {
       for (const [p, v] of Object.entries(OSM_LOOK[id])) map.setPaintProperty(id, p, osmLooked ? v : LIBERTY_PAINT[id + "|" + p]);
   }
   tunnels.tint(PHOTO(base));
+  bridges.tint();
   $("s2-box").hidden = base !== "s2";
   s2Note();
   timelapse.onBase();
@@ -718,7 +720,7 @@ $("pt-clear").onclick = () => {
   if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
   $("pt-name").hidden = true;
   placefacts.clear();
-  for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "brg-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   air.select(null);
   parcelsearch.clear();
   sheetClose(); state.touch();
@@ -986,6 +988,7 @@ map.on("click", (e) => {
     overlayers.onMapClick(e);
     trails.onMapClick(e);
     tunnels.onMapClick(e);
+    bridges.onMapClick(e);
     plugins.onMapClick(e);
     filelayers.onMapClick(e);
     moag.onMapClick(e);
@@ -1413,6 +1416,7 @@ if (EMBED) $("lg-air").remove();
 else aviation.init(map, { at(ll) { if (mode !== "explore") setMode("explore"); explorePoint(ll, { fly: true }); } });
 trails.init(map, meta.trails);
 tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), ground: () => walk.on(), solid: () => $("l-buildings").checked });
+bridges.init(map, { roads: () => $("l-roads").checked });
 plugins.init(map);
 layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
@@ -1425,7 +1429,7 @@ air.init(map, {
     if (mode !== "explore") setMode("explore");
     ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
     placefacts.clear();
-    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "brg-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     showPane("mode");
     requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
   },
@@ -1521,6 +1525,7 @@ if (!EMBED) state.register("kkl", kkl, { mode: false });
 if (!EMBED) state.register("avn", aviation, { mode: false });
 state.register("mt", trails, { mode: false });
 state.register("tun", tunnels, { mode: false });
+state.register("brg", bridges, { mode: false });
 if (!EMBED) state.register("rr", radar, { mode: false });
 if (!EMBED) state.register("aq", airq, { mode: false });
 if (!EMBED) state.register("o7l", oct7.layer, { mode: false });
@@ -1594,7 +1599,7 @@ search.init(map, {
   parcel(p) {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
-    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "brg-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     explorePoint({ lng: p.lng, lat: p.lat }, { fly: true });
     parcelcard.openParcel(p.id);
   },

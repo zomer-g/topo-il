@@ -1,0 +1,250 @@
+// Bridges over valleys (docs/tunnels-research.md, "גשרים"): from zoom 13, with the terrain, a road or railway that crosses a
+// valley goes on a deck in the air, on pillars, in place of the line the base map draws down the slopes under it.
+// The data is /api/bridges (server/bridges.py). Its heights are OUR ESTIMATE, a straight line between the ground at the two
+// ends, and the pillars are only an illustration: the card and the layer's settings say so. Overpasses on flat ground have no
+// height this way and stay lines on the map. Like the tunnels, the layer is on by default (key "brg" only when it is off).
+import { $, UNDER_BRIDGES, UNDER_LABELS } from "./util.js";
+import { addLayerIds } from "./layerpanel.js";
+import { CREDIT, esc, len, mul } from "./tunnels.js";
+
+const ID3 = "x-brg-3d", RAD = Math.PI / 180, IN = 13, FULL = 13.5, S = 1e5;
+let map = null, hooks = {}, T = null, on = true, op = 1;
+
+// ---------- the base map's bridges ----------
+// Its tiles do not say which bridge is which, so while the decks are drawn its bridge lines fade out inside the country, and
+// the bridges that have no deck are drawn from our data with the same layers. The outline runs a little inside the borders:
+// between the two a bridge is drawn twice, the same, and beyond them the data has none and the base map's stay.
+const LAND = { type: "Polygon", coordinates: [[[34.25, 31.37], [34.80, 32.80], [35.03, 33.075], [35.13, 33.08], [35.44, 33.06], [35.54, 33.10], [35.57, 33.25], [35.63, 33.24], [35.77, 33.30], [35.83, 33.10], [35.84, 32.95], [35.82, 32.87],
+  [35.74, 32.74], [35.62, 32.68], [35.55, 32.63], [35.53, 32.40], [35.52, 32.10], [35.52, 31.80], [35.46, 31.50], [35.43, 31.20], [35.37, 30.95], [35.16, 30.60], [35.12, 30.30], [35.08, 30.00], [34.98, 29.62], [34.95, 29.55], [34.91, 29.52], [34.285, 31.225], [34.25, 31.37]]] };
+const BASE = ["bridge_motorway_link_casing", "bridge_secondary_tertiary_casing", "bridge_trunk_primary_casing", "bridge_motorway_casing", "bridge_motorway_link", "bridge_street",
+  "bridge_secondary_tertiary", "bridge_trunk_primary", "bridge_motorway", "bridge_major_rail", "bridge_major_rail_hatching", "bridge_transit_rail", "bridge_transit_rail_hatching"];
+const flat = (id) => id.replace("bridge_", "bridge_flat_"), OURS = ["bridge_shadow", "bridge_no_labels"];
+const inAir = () => !!(on && T && map.terrain);
+function swap() {
+  const v = inAir();
+  if (v) place(); else if (map.getLayer(ID3)) map.removeLayer(ID3);
+  const fade = (a, b) => ["interpolate", ["linear"], ["zoom"], IN, a, FULL, b];
+  for (const id of BASE) {
+    if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", v ? fade(1, ["case", ["within", LAND], 0, 1]) : 1);
+    if (map.getLayer(flat(id))) map.setPaintProperty(flat(id), "line-opacity", v ? fade(0, 1) : 0);
+  }
+  if (map.getLayer(OURS[0])) map.setPaintProperty(OURS[0], "line-opacity", v ? fade(0, 0.22) : 0);
+  if (map.getLayer(OURS[1])) map.setLayoutProperty(OURS[1], "visibility", v && hooks.roads() ? "visible" : "none");
+}
+/** After the base map or its colours changed (applyBase in main.js). */
+export function tint() {
+  if (!map) return;
+  swap();
+  for (const id of BASE) if (map.getLayer(id) && map.getLayer(flat(id))) map.setPaintProperty(flat(id), "line-color", map.getPaintProperty(id, "line-color"));
+  look = null;
+}
+function flats() {
+  const src = (features) => ({ type: "geojson", data: { type: "FeatureCollection", features } }), vis = { visibility: hooks.roads() ? "visible" : "none" };
+  const feat = (t) => ({ type: "Feature", properties: { class: t.c, ramp: t.ramp, w: t.w, brunnel: "bridge" }, geometry: { type: "LineString", coordinates: t.p.map((q) => q.slice(0, 2)) } });
+  map.addSource("x-brg-f", src(T.filter((t) => !t.ok).map(feat)));
+  map.addSource("x-brg-s", src(T.filter((t) => t.ok).map(feat)));
+  const order = map.getLayersOrder();
+  for (const id of BASE) {
+    const l = map.getLayer(id) && map.getStyle().layers.find((x) => x.id === id);
+    if (l) map.addLayer({ id: flat(id), type: "line", source: "x-brg-f", minzoom: IN, filter: l.filter, layout: { ...l.layout, ...vis }, paint: { ...l.paint, "line-opacity": 0 } }, order[order.indexOf(id) + 1]);
+  }
+  map.addLayer({ id: OURS[0], type: "line", source: "x-brg-s", minzoom: IN, layout: vis, paint: { "line-color": "#2b2118", "line-opacity": 0, "line-blur": 3, "line-width": ["interpolate", ["exponential", 2], ["zoom"], 13, 4, 20, ["*", ["get", "w"], 8]] } }, UNDER_BRIDGES);
+  // names, numbers and arrows of a road would lie on the ground below its bridge: clear pictures keep them off, as in tunnels.js
+  if (map.getLayer("tunnel_no_labels")) map.addLayer({ id: OURS[1], type: "symbol", source: "x-brg-s", minzoom: FULL, layout: { visibility: "none", "symbol-placement": "line", "symbol-spacing": 12, "icon-image": "tun-clear", "icon-allow-overlap": true, "icon-rotation-alignment": "viewport", "icon-padding": 1 } }, "tunnel_no_labels");
+  tint();
+}
+
+// ---------- the data ----------
+let asked = null, askedAt = 0;
+function load() {
+  if (T || (asked && Date.now() - askedAt < 60000)) return asked;
+  askedAt = Date.now();
+  return (asked = fetch("/api/bridges?v=1").then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!d || !d.ready || T) return T;
+    T = d.t; flats();
+    return T;
+  }).catch(() => null));
+}
+
+// ---------- the decks ----------
+// A deck is as wide as the bridge, and never narrower than the road it carries on is drawn at this zoom.
+const KIND = ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "ramp", "rail", "transit"], K = Object.fromEntries(KIND.map((k, i) => [k, i]));
+const FROM = [["bridge_motorway", "bridge_motorway_casing"], ["bridge_trunk_primary", "bridge_trunk_primary_casing"], ["bridge_trunk_primary", "bridge_trunk_primary_casing"], ["bridge_secondary_tertiary", "bridge_secondary_tertiary_casing"],
+  ["bridge_secondary_tertiary", "bridge_secondary_tertiary_casing"], ["bridge_street", null], ["bridge_motorway_link", "bridge_motorway_link_casing"], ["bridge_major_rail", null], ["bridge_transit_rail", null]];
+const kindOf = (t) => (t.c === "rail" || t.c === "transit" ? K[t.c] : t.ramp && t.c === "motorway" ? K.ramp : K[t.c]);
+// c: a point of the middle line; l: sideways (longer in a bend); e: how far sideways (-1..1), metres along, 1 for the under side,
+// shade; k: kind, half the real width, 0 the road / 1 concrete
+const VS = `attribute vec3 c; attribute vec2 l; attribute vec4 e; attribute vec3 k; uniform mat4 m; uniform float mu, ex, mpp; uniform vec2 px[9]; uniform vec3 inC[9], edC[9];
+varying vec3 a, b; varying vec4 q;
+void main() {
+  int i = int(k.x + .5); float half_ = max(k.y, px[i].y * mpp), thick = max(1.8, 1.4 * mpp);
+  vec2 along = vec2(l.y, -l.x);
+  vec3 p = vec3(c.xy + (l * e.x * half_ + along * e.y * max(1.3, .7 * mpp)) * mu, c.z * ex + .4 + .5 * mpp - e.z * thick);
+  gl_Position = m * vec4(p, 1.);
+  a = inC[i]; b = edC[i]; q = vec4(e.x * half_, max(half_ * px[i].x / px[i].y, half_ - 1.5), k.z > .5 ? e.w : -1., half_);
+}`;
+const FS = `precision highp float; varying vec3 a, b; varying vec4 q; uniform float al, mpp;
+void main() {
+  vec3 c = q.z >= 0. ? vec3(.80, .78, .74) * q.z : mix(a, b, smoothstep(q.y - .5 * mpp, q.y + .5 * mpp, abs(q.x)));
+  gl_FragColor = vec4(c, 1.) * al;
+}`;
+let O = null, M = null, gl = null, pr = null, u = {}, bufs = null, ex = 1, look = null;
+const F = 12, near = (p) => { const c = maplibregl.MercatorCoordinate.fromLngLat([p[0], p[1]]); return [(c.x - O.x) * S, (c.y - O.y) * S]; };
+function mesh() {
+  const out = [], each = [];
+  for (const t of T) {
+    if (!t.ok) continue;
+    const p = t.p, xy = p.map(near), kind = kindOf(t), W = t.w / 2, from = out.length / F;
+    const dir = (a, b) => { const x = xy[b][0] - xy[a][0], y = xy[b][1] - xy[a][1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+    const st = p.map((q, i) => {
+      const a = i ? dir(i - 1, i) : dir(0, 1), b = i < p.length - 1 ? dir(i, i + 1) : a, x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1, mi = Math.min(1.6, 1 / Math.max(0.3, (a[0] * x + a[1] * y) / l));
+      return { x: xy[i][0], y: xy[i][1], h: q[2], g: q[3], l: [-y / l * mi, x / l * mi] };
+    });
+    const v = (s, h, side, along, low, shade, stone, l = s.l) => out.push(s.x, s.y, h, ...l, side, along, low, shade, kind, W, stone);
+    const quad = (f) => { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) f(i, j); };
+    for (let i = 1; i < st.length; i++) {
+      const s = [st[i - 1], st[i]];
+      quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1, 0));
+      quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 1, 0.52, 1));
+      for (const side of [-1, 1]) quad((i2, j) => v(s[i2], s[i2].h, side, 0, j, side < 0 ? 0.92 : 0.74, 1));
+    }
+    // pillars, evenly spread and standing where the deck is high enough: nobody publishes where the real ones are
+    const high = Math.max(...st.map((s) => s.h - s.g)), D = [0]; for (let i = 1; i < p.length; i++) D.push(D[i - 1] + len(p[i - 1], p[i]));
+    const n = Math.max(1, Math.round(D.at(-1) / Math.min(60, Math.max(30, high * 0.9))));
+    for (let k = 1; k < n || (n === 1 && k === 1); k++) {
+      const d = D.at(-1) * (n === 1 ? 0.5 : k / n); let i = 1; while (i < D.length - 1 && D[i] < d) i++;
+      const f = (d - D[i - 1]) / (D[i] - D[i - 1] || 1), a = st[i - 1], b = st[i], mix = (z) => a[z] + (b[z] - a[z]) * f, s = { x: mix("x"), y: mix("y"), h: mix("h"), g: mix("g") };
+      if (s.h - s.g < 5) continue;
+      const o = dir(i - 1, i), l = [-o[1], o[0]], w = 0.42;
+      for (const [c1, c2, shade] of [[[-w, -1], [w, -1], 0.84], [[w, 1], [-w, 1], 0.84], [[w, -1], [w, 1], 0.68], [[-w, 1], [-w, -1], 0.90]])
+        quad((i2, j) => { const c = i2 ? c2 : c1; v(s, j ? s.g - 6 : s.h, c[0], c[1], 1, shade * (j ? 0.88 : 1), 1, l); });
+    }
+    each.push({ pts: st.filter((_, i) => i % 5 === 0 || i === st.length - 1).map((s) => [s.x, s.y, s.h]), from, n: out.length / F - from });
+  }
+  const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
+  bufs = { b, each };
+}
+// the base map's own widths and colours, so that a road goes on over its bridge as it was
+function widthAt(id, z) {
+  const e = map.getPaintProperty(id, "line-width");
+  if (typeof e === "number") return e;
+  if (!Array.isArray(e) || e[0] !== "interpolate") return 2;
+  const base = e[1][0] === "exponential" ? e[1][1] : 1, s = e.slice(3);
+  if (z <= s[0]) return s[1];
+  for (let i = 2; i < s.length; i += 2) if (z <= s[i]) {
+    const d = s[i] - s[i - 2], x = z - s[i - 2], f = base === 1 ? x / d : (base ** x - 1) / (base ** d - 1);
+    return s[i - 1] + (s[i + 1] - s[i - 1]) * f;
+  }
+  return s.at(-1);
+}
+function rgb(id, or) {
+  const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  c.fillStyle = or; const v = id && map.getLayer(id) && map.getPaintProperty(id, "line-color"); if (typeof v === "string") c.fillStyle = v;
+  c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((x) => x / 255);
+}
+function colours() {
+  const a = [], b = [];
+  FROM.forEach(([fill, edge], i) => { const rail = i >= K.rail; a.push(...(rail ? [0.90, 0.89, 0.87] : rgb(fill, "#fff"))); b.push(...(rail ? [0.52, 0.52, 0.54] : rgb(edge, "#bdbab5"))); });
+  return { a: new Float32Array(a), b: new Float32Array(b) };
+}
+const layer3d = {
+  id: ID3, type: "custom", renderingMode: "3d",
+  onAdd(m, g) {
+    gl = g; pr = gl.createProgram(); bufs = null;
+    for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error("bridges:", gl.getShaderInfoLog(x)); gl.attachShader(pr, x); }
+    gl.linkProgram(pr);
+    u = Object.fromEntries(["m", "mu", "ex", "mpp", "px", "inC", "edC", "al"].map((k) => [k, gl.getUniformLocation(pr, k)]));
+    O = maplibregl.MercatorCoordinate.fromLngLat([35, 31.8]);
+  },
+  onRemove() { if (gl) { if (bufs) gl.deleteBuffer(bufs.b); gl.deleteProgram(pr); } bufs = M = null; },
+  render(g, args) {
+    M = null;
+    const z = map.getZoom();
+    if (z <= IN || !inAir() || !hooks.roads()) return;
+    if (!bufs) mesh();
+    if (!look) look = colours();
+    const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, c = map.getCenter();
+    const up = maplibregl.MercatorCoordinate.fromLngLat(c).meterInMercatorCoordinateUnits(), mpp = 40075016.7 * Math.cos(c.lat * RAD) / 512 / 2 ** z;
+    ex = map.terrain.exaggeration;
+    M = mul(vp, [1 / S, 0, 0, 0, 0, 1 / S, 0, 0, 0, 0, up, 0, O.x, O.y, 0, 1]);
+    const [cx, cy] = near([c.lng, c.lat]), e0 = map.getCenterElevation ? map.getCenterElevation() : 0, w0 = Math.abs(M[3] * cx + M[7] * cy + M[11] * e0 + M[15]);
+    const seen = bufs.each.filter(({ pts }) => pts.some(([x, y, h]) => {
+      const w = M[3] * x + M[7] * y + M[11] * h * ex + M[15];
+      return w > 0 && w < 6 * w0 + 2 && Math.abs(M[0] * x + M[4] * y + M[8] * h * ex + M[12]) < 1.6 * w && Math.abs(M[1] * x + M[5] * y + M[9] * h * ex + M[13]) < 1.6 * w;
+    }));
+    if (!seen.length) return;
+    const px = FROM.flatMap(([fill, edge], i) => { if (i >= K.rail) return [0.8, 1.7]; const a = widthAt(fill, z) / 2, b = edge ? widthAt(edge, z) / 2 : a + 0.6; return [a, Math.max(a + 0.3, b, 0.8)]; });
+    gl.useProgram(pr); gl.uniformMatrix4fv(u.m, false, new Float32Array(M));
+    gl.uniform1f(u.mu, up * S); gl.uniform1f(u.ex, ex); gl.uniform1f(u.mpp, mpp); gl.uniform1f(u.al, op * Math.min(1, (z - IN) / (FULL - IN)));
+    gl.uniform2fv(u.px, new Float32Array(px)); gl.uniform3fv(u.inC, look.a); gl.uniform3fv(u.edC, look.b);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufs.b);
+    for (const [k, n, o] of [["c", 3, 0], ["l", 2, 12], ["e", 4, 20], ["k", 3, 36]]) { const l = gl.getAttribLocation(pr, k); if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, F * 4, o); } }
+    for (const t of seen) gl.drawArrays(gl.TRIANGLES, t.from, t.n);
+  },
+};
+// right above the ground's own layers and the tunnels, under the names
+function place() {
+  if (map.getLayer(ID3)) return;
+  const L = map.getLayersOrder(); map.addLayer(layer3d, L.slice(L.indexOf(UNDER_LABELS) + 1).find((id) => id !== "x-tun-3d"));
+}
+export async function show(v) {
+  on = !!v; $("ly-brg").checked = on; $("ly-brg-opts").hidden = !on;
+  if (!on) hide();
+  if (T) swap();
+  if (!on || (await load()) || !on) { $("brg-st").hidden = true; return; }
+  $("brg-st").textContent = "הנתונים על הגשרים לא נטענו. כדאי לנסות שוב בעוד כמה דקות."; $("brg-st").hidden = false;
+}
+
+// ---------- the card ----------
+function screen(p) {
+  const [x, y] = near(p), z = p[2] * ex, c = map.getCanvas(), w = M[3] * x + M[7] * y + M[11] * z + M[15];
+  return w <= 0 ? null : [((M[0] * x + M[4] * y + M[8] * z + M[12]) / w + 1) / 2 * c.clientWidth, (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / w) / 2 * c.clientHeight, w];
+}
+function hit(pt) {
+  let best = null, bd = matchMedia("(pointer: coarse)").matches ? 20 : 9;
+  for (const t of T) {
+    if (!t.ok) continue;
+    let a = screen(t.p[0]);
+    for (let i = 1; i < t.p.length; i++) {
+      const b = screen(t.p[i]);
+      if (a && b) {
+        const dx = b[0] - a[0], dy = b[1] - a[1], f = Math.max(0, Math.min(1, ((pt.x - a[0]) * dx + (pt.y - a[1]) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(a[0] + f * dx - pt.x, a[1] + f * dy - pt.y);
+        if (d < bd) { bd = d; best = t; }
+      }
+      a = b;
+    }
+  }
+  return best;
+}
+const what = (t) => (t.c === "rail" ? "גשר רכבת" : t.c === "transit" ? "גשר רכבת קלה" : "גשר כביש"), title = (t) => t.n || what(t) + (t.r ? " (" + t.r + ")" : "");
+const highest = (t) => Math.max(...t.p.map((p) => p[2] - p[3]));
+export function hide() { const c = $("brg-card"); if (c) c.hidden = true; }
+export function onMapClick(e) {
+  hide();
+  if (!M || !inAir()) return;
+  const t = hit(e.point);
+  if (!t) return;
+  const h = highest(t), round = h < 20 ? 1 : 5;
+  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b><dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
+    `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
+    `<dt>מעל הקרקע, לפי הערכה</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd></dl>` +
+    `<p class="fine">הגובה משוער: קו ישר בין הקרקע בשני קצות הגשר, ולא תוכנית הגשר. העמודים להמחשה בלבד. הקו: ${CREDIT}, דרך גרסאות לעם.</p>`;
+  $("brg-card").hidden = false;
+}
+
+// ---------- wiring ----------
+export const getState = () => (on ? null : { on: 0 });
+export const setState = (s) => { if (s && s.on !== undefined) show(!!s.on); };
+/** For the download of what the map shows (viewexport.js). */
+export const forCut = () => T && { credit: "© OpenStreetMap contributors, דרך גרסאות לעם; הגובה: הערכה של מפה לעם", features: T.filter((t) => t.ok).map((t) => ({ type: "Feature",
+  properties: { name: title(t), ref: t.r, kind: what(t), osm_way: t.id, length_m: t.L, height_is: "estimate" }, geometry: { type: "LineString", coordinates: t.p.map((p) => p.slice(0, 3)) } })) };
+export function init(m, h) {
+  map = m; hooks = h;
+  $("ly-brg").onchange = (e) => show(e.target.checked);
+  $("brg-card-x").onclick = hide;
+  addLayerIds("ly-brg", [], (f) => { op = f; map.triggerRepaint(); });
+  const near13 = () => { if (map.getZoom() >= IN - 0.5) load(); if (T) map.off("moveend", near13); };
+  map.on("moveend", near13); map.on("terrain", swap);
+  near13();      // at once and not on the first idle: a view of a bridge would open with its road down in the valley
+}

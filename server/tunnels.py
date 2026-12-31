@@ -27,7 +27,6 @@ ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified"
 MAIN = {"motorway", "trunk", "primary", "secondary", "tertiary"}
 RAILS = {"rail": "rail", "light_rail": "light", "tram": "light", "funicular": "light"}
 MAX_GRADE = {"road": 8.0, "rail": 4.0, "light": 8.0}   # percent, over a whole tunnel
-_state = {"body": None, "t": 0, "error": None}
 
 
 def _dist(a, b):
@@ -47,10 +46,9 @@ class Ground:
         if k not in self.tiles:
             from PIL import Image
             b = self.src.get(Z, *k)
-            a = np.asarray(Image.open(io.BytesIO(b)).convert("RGB"), np.float32) if b else None
             if len(self.tiles) > 24:
                 self.tiles.clear()
-            self.tiles[k] = None if a is None else np.where(a[..., 2] == 1, np.nan, a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768)
+            self.tiles[k] = np.asarray(Image.open(io.BytesIO(b)).convert("RGB")) if b else None
         h = self.tiles[k]
         if h is None:
             return math.nan
@@ -58,7 +56,8 @@ class Ground:
         px, py = min(max((x - k[0]) * s - .5, 0), s - 1.001), min(max((y - k[1]) * s - .5, 0), s - 1.001)
         i, j = int(px), int(py)
         u, v = px - i, py - j
-        return float(h[j, i] * (1 - u) * (1 - v) + h[j, i + 1] * u * (1 - v) + h[j + 1, i] * (1 - u) * v + h[j + 1, i + 1] * u * v)
+        at = lambda j, i: (lambda r, g, b: math.nan if b == 1 else r * 256 + g + b / 256 - 32768)(*h[j, i].tolist())
+        return at(j, i) * (1 - u) * (1 - v) + at(j, i + 1) * u * (1 - v) + at(j + 1, i) * (1 - u) * v + at(j + 1, i + 1) * u * v
 
 
 def _ways(features):
@@ -151,55 +150,63 @@ def build(features, ground):
     return out
 
 
-def _fetch():
-    path = os.environ.get("TUNNELS_FILE")
-    if path:
-        with open(path, encoding="utf8") as f:
-            return json.load(f)["features"]
-    out, page = [], 2000
-    head = {"User-Agent": "omap.org.il tunnels"}
-    if os.environ.get("OVER_API_KEY"):
-        head["X-API-Key"] = os.environ["OVER_API_KEY"]
-    while len(out) < 20000:
-        u = f"{API}/tables/{TABLE}/features?" + urllib.parse.urlencode({"limit": page, "offset": len(out)})
-        with urllib.request.urlopen(urllib.request.Request(u, headers=head), timeout=120) as r:
-            d = json.load(r)
-        out += d.get("features") or []
-        if not d.get("features") or not d.get("exceededTransferLimit"):
-            return out
-    return out
+class Daily:
+    """One OSM table of OVER, read once a day, built into the list the page draws and kept in storage."""
+
+    def __init__(self, what, table, kept, build, env):
+        self.what, self.table, self.kept, self.build, self.env = what, table, kept, build, env
+        self.text, self.t, self.error = None, 0, None
+
+    def fetch(self):
+        path = os.environ.get(self.env)
+        if path:
+            with open(path, encoding="utf8") as f:
+                return json.load(f)["features"]
+        out, page = [], 2000
+        head = {"User-Agent": "omap.org.il " + self.what}
+        if os.environ.get("OVER_API_KEY"):
+            head["X-API-Key"] = os.environ["OVER_API_KEY"]
+        while len(out) < 20000:
+            u = f"{API}/tables/{self.table}/features?" + urllib.parse.urlencode({"limit": page, "offset": len(out)})
+            with urllib.request.urlopen(urllib.request.Request(u, headers=head), timeout=120) as r:
+                d = json.load(r)
+            out += d.get("features") or []
+            if not d.get("features") or not d.get("exceededTransferLimit"):
+                return out
+        return out
+
+    def refresh(self, src):
+        t = self.build(self.fetch(), Ground(src))
+        if not t:
+            raise ValueError("nothing in the answer")
+        d = {"t": t, "at": int(time.time())}
+        self.put(d)
+        keep.save(self.kept, d)
+
+    def put(self, d):
+        self.text = json.dumps({"ready": True, **d}, ensure_ascii=False, separators=(",", ":"))
+        self.t, self.error = d["at"], None
+
+    def start(self, src):
+        def work():
+            old = keep.load(self.kept)
+            if old and old.get("t"):
+                self.put(old)
+            while True:
+                left = EVERY - (time.time() - self.t)
+                if left > 0:
+                    time.sleep(left)
+                try:
+                    self.refresh(src)
+                except Exception as e:
+                    self.error = type(e).__name__
+                    print(f"{self.what}: could not refresh", repr(e)[:200], flush=True)
+                    time.sleep(AGAIN)
+        threading.Thread(target=work, daemon=True).start()
+
+    def body(self):
+        return self.text
 
 
-def refresh(src):
-    t = build(_fetch(), Ground(src))
-    if not t:
-        raise ValueError("no tunnels in the answer")
-    d = {"t": t, "at": int(time.time())}
-    _put(d)
-    keep.save(KEPT, d)
-
-
-def _put(d):
-    _state.update(body=json.dumps({"ready": True, **d}, ensure_ascii=False, separators=(",", ":")), t=d["at"], error=None)
-
-
-def start(src):
-    def work():
-        old = keep.load(KEPT)
-        if old and old.get("t"):
-            _put(old)
-        while True:
-            left = EVERY - (time.time() - _state["t"])
-            if left > 0:
-                time.sleep(left)
-            try:
-                refresh(src)
-            except Exception as e:
-                _state["error"] = type(e).__name__
-                print("tunnels: could not refresh", repr(e)[:200], flush=True)
-                time.sleep(AGAIN)
-    threading.Thread(target=work, daemon=True).start()
-
-
-def body():
-    return _state["body"]
+DAILY = Daily("tunnels", TABLE, KEPT, build, "TUNNELS_FILE")
+start, body = DAILY.start, DAILY.body
