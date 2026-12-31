@@ -175,6 +175,17 @@ class FromPlans(unittest.TestCase):
         for s in side:                                      # past the plan it comes down to the ground
             self.assertLess(min(z[2] - z[3] for z in s["p"]), .3)
 
+    def test_a_plan_that_tells_one_place_sets_it_there(self):
+        """A height read where a bridge passes a railway: kept, though lower than the room we would leave over the track."""
+        roads = Roads(*self.ends, road(6, 100, 100.1, "rail", -200, 200))
+        without, _ = bridges.build([deck()], lambda x, y: 100, roads)
+        p = q.Plans([self.level(x, 105.5) for x in (80, 120)])
+        b, _ = bridges.build([deck()], lambda x, y: 100, roads, p)
+        top = lambda d: min(d["p"], key=lambda z: abs((z[0] - 35) / M - 100))[2]
+        self.assertGreater(top(without[0]), 106.5)
+        self.assertLess(abs(top(b[0]) - 105.5), .5)
+        self.assertEqual((b[0]["pl"], b[0].get("part")), ("1-1", 1))
+
     def test_a_plan_elsewhere_or_a_bad_row_changes_nothing(self):
         far = q.Plans([self.level(x + 9000, 150) for x in (0, 20, 40)] + [self.level(0, None), {"properties": {}}, self.level(20, 1, plan="2", url="javascript:x")])
         self.assertEqual(far.names["2"]["u"], "")

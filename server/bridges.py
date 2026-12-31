@@ -16,7 +16,7 @@ The list holds the others too, as plain lines: the page draws its own in place o
 which bridge is which. BRIDGES_FILE points at a local file in the shape of OVER's answer.
 
 For a few interchanges the heights are those of an approved plan in mavat, not our estimate: OVER's over_road_plan_levels
-(`pl` on a bridge, `plans` in the answer). PLANS_FILE is a local copy of it.
+(`pl` on a bridge, with `part` when the plan tells only a part of it, `plans` in the answer). PLANS_FILE is a local copy of it.
 """
 import json
 import math
@@ -318,7 +318,7 @@ def build(features, ground, roads=None, plans=None):
             p = new[0].get(w["id"]) if new else None
             p = p or (d[0] if ok[k] else None)
             out.append({**{x: w[x] for x in ("id", "c", "ramp", "n", "r", "w")}, "L": round(L), "ok": bool(p), "p": p or [[round(x, 6), round(y, 6)] for x, y in w["pts"]],
-                        **({"pl": new[3][w["id"]]} if new and w["id"] in new[3] and new[0].get(w["id"]) else {})})
+                        **({"pl": new[3][w["id"]][0], **({} if new[3][w["id"]][1] else {"part": 1})} if new and w["id"] in new[3] and new[0].get(w["id"]) else {})})
     _down(out, side)
     for d in out + side:
         if len(d["p"][0]) == 4:

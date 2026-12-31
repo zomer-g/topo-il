@@ -261,8 +261,8 @@ export function onMapClick(e) {
   const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl];
   $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b><dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
-    (low ? "" : `<dt>מעל הקרקע, ${pl ? "לפי תוכנית" : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
-    source(t.id, "תוואי הגשר", pl ? `הגובה נקרא מהתוכנית המפורטת ${esc(t.pl)}, ${esc(pl.n)}: ${pl.u ? go(esc(pl.u), "התוכנית באתר מבא\"ת") : "מבא\"ת"}. זה הגובה שתוכנן ולא מדידה של מה שנבנה, והעמודים להמחשה בלבד. גובה הקרקע לפי` : low ? "הגשר מצויר כקו על פני הקרקע, כי אין לנו הערכה לגובה שלו. הערכת גובה מתבססת על" :
+    (low ? "" : `<dt>מעל הקרקע, ${pl ? (t.part ? "לפי תוכנית והערכה" : "לפי תוכנית") : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
+    source(t.id, "תוואי הגשר", pl ? `${t.part ? "הגובה של חלק מהגשר" : "הגובה"} נקרא מהתוכנית המפורטת ${esc(t.pl)}, ${esc(pl.n)}: ${pl.u ? go(esc(pl.u), "התוכנית באתר מבא\"ת") : "מבא\"ת"}. זה הגובה שרשום בתוכנית ולא מדידה שלנו${t.part ? ". שאר הגשר הוא הערכה, לפי הקרקע והכבישים שממשיכים ממנו" : ""}, והעמודים להמחשה בלבד. גובה הקרקע לפי` : low ? "הגשר מצויר כקו על פני הקרקע, כי אין לנו הערכה לגובה שלו. הערכת גובה מתבססת על" :
       "הגובה הוא הערכה שלנו ולא מדידה: לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. הוא לא נלקח מתוכנית הגשר, והעמודים להמחשה בלבד. גובה הקרקע לפי", "bridges");
   $("brg-card").hidden = false;
 }
@@ -271,8 +271,8 @@ export function onMapClick(e) {
 export const getState = () => (on ? null : { on: 0 });
 export const setState = (s) => { if (s && s.on !== undefined) show(!!s.on); };
 /** For the download of what the map shows (viewexport.js). */
-export const forCut = () => T && { credit: "© OpenStreetMap contributors, דרך גרסאות לעם; הגובה: הערכה של מפה לעם, ובמחלפים בודדים תוכנית במבא\"ת", features: T.filter((t) => t.ok).map((t) => ({ type: "Feature",
-  properties: { name: title(t), ref: t.r, kind: what(t), osm_way: t.id, length_m: t.L, height_is: t.pl ? "plan " + t.pl : "estimate" }, geometry: { type: "LineString", coordinates: t.p.map((p) => p.slice(0, 3)) } })) };
+export const forCut = () => T && { credit: "© OpenStreetMap contributors, דרך גרסאות לעם; הגובה: הערכה של מפה לעם, ובחלק מהמחלפים תוכנית במבא\"ת", features: T.filter((t) => t.ok).map((t) => ({ type: "Feature",
+  properties: { name: title(t), ref: t.r, kind: what(t), osm_way: t.id, length_m: t.L, height_is: t.pl ? "plan " + t.pl + (t.part ? ", partly estimate" : "") : "estimate" }, geometry: { type: "LineString", coordinates: t.p.map((p) => p.slice(0, 3)) } })) };
 export function init(m, h) {
   map = m; hooks = h;
   $("ly-brg").onchange = (e) => show(e.target.checked);

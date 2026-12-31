@@ -193,7 +193,7 @@ def solve(group, bridges, roads, ground, plans=None):
     group: its ways; bridges: every bridge way near it (their "layer" says which is on top); roads: {id: way} near it; plans: Plans near it.
     -> ({way id: [[lng, lat, height, ground], ...]}, [(road, points)] of the raised road beside it,
     the ids of other bridges that a raised road comes to or that these pass above: they have to be reckoned with this group,
-    {way id: the plan its heights are from}), or None."""
+    {way id: (the plan it takes heights from, whether for most of it)}), or None."""
     ids = {w["id"] for w in group}
     other = {w["id"]: w for w in bridges}
     # every line that may carry on from the bridge: roads on the ground, and other bridges
@@ -349,7 +349,7 @@ def solve(group, bridges, roads, ground, plans=None):
             if max(p[0], q[0]) < lo[0] or min(p[0], q[0]) > hi[0] or max(p[1], q[1]) < lo[1] or min(p[1], q[1]) > hi[1]:
                 continue
             c = _cross(A, B, p, q)
-            if not c or a in told and b in told or any(e in (p, q) for e in (A, B)):
+            if not c or a in told or b in told or any(e in (p, q) for e in (A, B)):
                 continue
             x = (p[0] + (q[0] - p[0]) * c[1], p[1] + (q[1] - p[1]) * c[1])
             low = ("g", ground(*x))
@@ -363,7 +363,7 @@ def solve(group, bridges, roads, ground, plans=None):
                 rows += [(2.0, [(e, 1.0)], g[e]) for e in low[1:3] if not deck[e] and e not in told]
             need.append((a, b, c[0], gap, low))
         for j, c1, d1 in boxes:
-            if j != i and lines[j]["b"] and lay[j] < lay[i] and not {a, b} & {c1, d1} and not (a in told and b in told):
+            if j != i and lines[j]["b"] and lay[j] < lay[i] and not {a, b} & {c1, d1} and not (a in told or b in told):
                 k = _cross(A, B, X[c1], X[d1])
                 if k:
                     need.append((a, b, k[0], OVER_RAIL if lines[j]["w"]["c"] == "rail" else OVER_ROAD, ("n", c1, d1, k[1])))
@@ -442,6 +442,6 @@ def solve(group, bridges, roads, ground, plans=None):
     for i, run in segs:
         if i in ids:
             t = [told[k][1] for k in run if k in told]
-            if len(t) > len(run) / 2:
-                by[i] = max(set(t), key=t.count)
+            if t:
+                by[i] = max(set(t), key=t.count), len(t) > len(run) / 2
     return decks, side, touched, by
