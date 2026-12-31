@@ -6,6 +6,7 @@ bridge is reckoned together with the roads that go on from it, up to REACH metre
   - bends gently and climbs no more than a road can,
   - keeps to the ground, loosely beside the bridge and firmly farther off, and to the mouths of tunnels,
   - passes high enough over whatever goes under it,
+  - goes level with the other carriageway beside it,
   - and stands at the height an approved plan gives, where one was read (Plans).
 Still an ESTIMATE. The roads and railways come from OVER's osm_roads and osm_railways, whose lines share their points with osm_bridges.
 """
@@ -24,6 +25,8 @@ ROAD, RAMP = .065, .08
 OVER_ROAD, OVER_PATH, OVER_RAIL = 6.7, 4.2, 7.7             # from the road below to the top of the deck: the gap and the deck itself
 SMALL = {"service", "track", "pedestrian"}
 MX = 111320.0
+LAND, FALL = 1.5, 45.0                      # a road that has come this near the ground (metres) is on it after so many more, and stays
+TWIN = ("motorway", "trunk", "primary", "secondary", "tertiary")
 NEAR, ALONG = 13.0, .9                     # a road is an axis of a plan when it lies this near (metres) and runs along it (cosine)
 
 
@@ -121,6 +124,67 @@ def below(group, bridges):
     """The ids of the bridges, not of the group, that its ways cross above: they have to be reckoned with it."""
     ids = {w["id"] for w in group}
     return {v["id"] for w in group for v in bridges if v["id"] not in ids and v["lay"] < w["lay"] and not _apart(w, v) and _meet(w["pts"], v["pts"])}
+
+
+def _twins(segs, lines, X):
+    """[(node, a, b, share)]: the points of a carriageway, each with the place across on the other one, which runs the other way beside it."""
+    kind = {}
+    for i, l in lines.items():
+        t = l["w"]["c"] if l["b"] else l["r"]["t"]
+        if t in TWIN and not l["ramp"]:
+            kind[i] = t
+    if len(kind) < 2:
+        return []
+    kx = MX * math.cos(math.radians(X[0][1]))
+    P = np.array([((x - X[0][0]) * kx, (y - X[0][1]) * 110574) for x, y in X])
+    S = [(TWIN.index(kind[i]), a, b) for i, run in segs if i in kind for a, b in zip(run, run[1:])]
+    if not S:
+        return []
+    K, A, B = (np.array(c) for c in zip(*S))
+    D = P[B] - P[A]
+    L = np.hypot(*D.T).clip(.01)
+    U, out = D / L[:, None], {}
+    for k, a, b, u in zip(K, A, B, U):
+        v = P[a] - P[A]
+        f = (v * U).sum(1) / L
+        off = np.abs(v[:, 0] * U[:, 1] - v[:, 1] * U[:, 0])
+        off[(K != k) | (U @ u > -.95) | (f < 0) | (f > 1) | (off < 4) | (off > 28)] = 99
+        j = int(off.argmin())
+        if off[j] < 99:
+            out[a] = (a, A[j], B[j], float(f[j]))
+    return list(out.values())
+
+
+def _landed(h, g, segs, lines, ids, told, X):
+    """Heights where a road that has come down to the ground after its bridge stays there. The ground of our DEM is a metre or
+    three off, and a road reckoned as a smooth line seems to rise from it again and again: those are not embankments."""
+    e, nb, start = h - g, defaultdict(list), set(told)
+    for i, run in segs:
+        up = lines[i]["b"] and (i in ids or max(e[k] for k in run) > LAND)
+        for a, b in zip(run, run[1:]):
+            d = dist(X[a], X[b])
+            nb[a].append((b, d)); nb[b].append((a, d))
+        if up:
+            start.update(run)
+    past = dict.fromkeys(start, 0.0)        # metres since the road came near the ground, by the way that keeps it highest
+    heap = [(0.0, k) for k in start]
+    heapq.heapify(heap)
+    while heap:
+        t, k = heapq.heappop(heap)
+        if t > past[k] or t > FALL:
+            continue
+        for j, d in nb[k]:
+            s = 0.0 if t == 0 and e[j] > LAND else t + d
+            if s < past.get(j, 1e9):
+                past[j] = s
+                heapq.heappush(heap, (s, j))
+    out = h.copy()
+    for k in range(len(h)):
+        if k not in start and e[k] == e[k]:
+            t = min(1.0, past.get(k, 1e9) / FALL)
+            if t > 0:
+                out[k] = g[k] + min(e[k], LAND) * (1 - t * t * (3 - 2 * t))
+    return out
 
 
 def solve(group, bridges, roads, ground, plans=None):
@@ -252,6 +316,10 @@ def solve(group, bridges, roads, ground, plans=None):
         for c, u, v in sorted(pairs)[:3]:
             bend(nb[u][0], b, nb[v][0], 1.0)
 
+    for k, a, b, f in _twins(segs, lines, X):
+        if k not in told:
+            rows.append((.5, [(k, 1.0), (a, f - 1), (b, -f)], 0.0))
+
     steep = []
     for i, run in segs:
         l = lines[i]
@@ -346,11 +414,11 @@ def solve(group, bridges, roads, ground, plans=None):
     h = np.fmax(h, g)                       # a road in a cutting is drawn on the ground
     if any(abs(h[b] - h[a]) > s * 1.6 * d + .5 for a, b, d, s in steep if (deck[a] or deck[b]) and not (a in told or b in told)) or (h - g)[~deck].max() > 30:
         return None                         # no road looks like this: better the straight line
+    h = _landed(h, g, segs, lines, ids, told, X)
 
     def points(run):
         return [[round(X[k][0], 6), round(X[k][1], 6), round(float(h[k]), 1), round(float(g[k]), 1)] for k in run]
     decks, side, touched = {}, [], below(group, bridges)
-    lifted = {(round(X[k][0], 6), round(X[k][1], 6)) for i, run in segs if i in ids for k in run if h[k] - g[k] > .6}
     for i, run in segs:
         l = lines[i]
         if l["b"]:
@@ -368,7 +436,7 @@ def solve(group, bridges, roads, ground, plans=None):
                 stretches.append(part); part = []
         if part:
             stretches.append(part)
-        side += [(l["r"], q) for q in stretches if max(z[2] - z[3] for z in q) > 1.5 or any((z[0], z[1]) in lifted for z in q)]       # else only noise on the map
+        side += [(l["r"], q) for q in stretches]
     by = {}
     for i, run in segs:
         if i in ids:
