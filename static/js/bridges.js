@@ -232,10 +232,10 @@ function screen(p) {
   const [x, y] = near(p), z = p[2] * ex, c = map.getCanvas(), w = M[3] * x + M[7] * y + M[11] * z + M[15];
   return w <= 0 ? null : [((M[0] * x + M[4] * y + M[8] * z + M[12]) / w + 1) / 2 * c.clientWidth, (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / w) / 2 * c.clientHeight, w];
 }
-function hit(pt) {
+function hit(pt, all) {
   let best = null, bd = matchMedia("(pointer: coarse)").matches ? 20 : 9;
-  for (const t of T) {
-    if (!t.ok) continue;
+  for (const t of all) {
+    if (!t.p[0] || t.p[0].length < 3) continue;       // a bridge that is only a line on the ground
     let a = screen(t.p[0]);
     for (let i = 1; i < t.p.length; i++) {
       const b = screen(t.p[i]);
@@ -249,21 +249,36 @@ function hit(pt) {
   return best;
 }
 const what = (t) => (t.c === "rail" ? "גשר רכבת" : t.c === "transit" ? "גשר רכבת קלה" : "גשר כביש"), title = (t) => t.n || what(t) + (t.r ? " (" + t.r + ")" : "");
+/** The raised bridge that a raised road beside it leads to: the nearest one, up to 400 m. */
+function bridgeOf(s) {
+  let best = null, bd = 400;
+  for (const t of T) if (t.ok) for (const a of [t.p[0], t.p[t.p.length - 1]]) for (const b of s.p) { const d = len(a, b); if (d < bd) { bd = d; best = t; } }
+  return best;
+}
+/** The first thing the card says: what the height is based on, an approved plan (with its link) or our general model. */
+function basis(t, low) {
+  const pl = !low && t.pl && PLANS[t.pl], link = pl && (pl.u ? go(esc(pl.u), "התוכנית באתר מבא\"ת") : "מבא\"ת");
+  if (pl) return `<div class="brg-basis plan"><b>${t.part ? "מבוסס על תוכנית, בחלקו" : "מבוסס על תוכנית"}</b><p>${t.part ? "הגובה של חלק מהגשר" : "הגובה"} נקרא מהתוכנית המפורטת ${esc(t.pl)}, ${esc(pl.n)}. ${link}</p>` +
+    `<p>${t.part ? "שאר הגשר הוא מידול כללי, לפי הקרקע והכבישים שממשיכים ממנו. " : ""}הקריאה מגיליונות התוכנית נעשתה בעזרת מודל שפה (AI). זה הגובה שרשום בתוכנית, ולא מדידה שלנו.</p></div>`;
+  return `<div class="brg-basis"><b>מידול כללי, לא לפי תוכנית</b><p>${low ? "הגשר מצויר כקו על פני הקרקע, כי אין לנו הערכה לגובה שלו." :
+    "הקו מ-OpenStreetMap, והגובה הוא הערכה: חישוב שפיתחנו בעזרת AI, לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. ייתכנו טעויות של כמה מטרים."}</p></div>`;
+}
 const highest = (t) => Math.max(...t.p.map((p) => p[2] - p[3]));
 export function hide() { const c = $("brg-card"); if (c) c.hidden = true; }
 export function onMapClick(e) {
   hide();
   if (!inAir() || map.getZoom() < FULL) return;
-  let t = M && hit(e.point);
+  let t = M && hit(e.point, T);
+  const s = !t && M && hit(e.point, SIDES);
+  if (s) t = bridgeOf(s);
   const low = !t;
   if (low) { const id = flatAt(map, e.point, BASE.map(flat)); t = id && T.find((x) => x.id === id); }
   if (!t) return;
   const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl];
-  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b><dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
+  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${basis(t, low)}${s ? '<p class="fine">לחצתם על הכביש שעולה אל הגשר. הפרטים כאן הם של הגשר הסמוך.</p>' : ""}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
     (low ? "" : `<dt>מעל הקרקע, ${pl ? (t.part ? "לפי תוכנית והערכה" : "לפי תוכנית") : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
-    source(t.id, "תוואי הגשר", pl ? `${t.part ? "הגובה של חלק מהגשר" : "הגובה"} נקרא מהתוכנית המפורטת ${esc(t.pl)}, ${esc(pl.n)}: ${pl.u ? go(esc(pl.u), "התוכנית באתר מבא\"ת") : "מבא\"ת"}. זה הגובה שרשום בתוכנית ולא מדידה שלנו${t.part ? ". שאר הגשר הוא הערכה, לפי הקרקע והכבישים שממשיכים ממנו" : ""}, והעמודים להמחשה בלבד. גובה הקרקע לפי` : low ? "הגשר מצויר כקו על פני הקרקע, כי אין לנו הערכה לגובה שלו. הערכת גובה מתבססת על" :
-      "הגובה הוא הערכה שלנו ולא מדידה: לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. הוא לא נלקח מתוכנית הגשר, והעמודים להמחשה בלבד. גובה הקרקע לפי", "bridges");
+    source(t.id, "תוואי הגשר", (low ? "" : "העמודים להמחשה בלבד. ") + "גובה הקרקע לפי", "bridges");
   $("brg-card").hidden = false;
 }
 

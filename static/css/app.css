@@ -1408,6 +1408,11 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 .bm-noplan p{margin:4px 0}
 .bm-noplan ul{margin:0;padding-inline-start:18px}
 .bm-noplan a{color:#5c2c00;text-decoration:underline}
+.brg-basis{margin:8px 0;padding:8px 12px;border-radius:8px;border:2px solid #b45309;background:#fff7e6;color:#5c2c00}
+.brg-basis.plan{border-color:#065b76;background:#e8f5f9;color:#063d50}
+.brg-basis>b{display:block;font-size:15px}
+.brg-basis p{margin:4px 0}
+.brg-basis a{color:inherit;text-decoration:underline}
 .bm-go{margin:4px 0}
 .bm-go select{width:100%;min-width:0;min-height:36px}
 .bm-card table{width:100%;border-spacing:0 3px}
