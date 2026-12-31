@@ -5,7 +5,7 @@
 // height this way and stay lines on the map. Like the tunnels, the layer is on by default (key "brg" only when it is off).
 import { $, UNDER_BRIDGES, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
-import { CREDIT, esc, len, mul } from "./tunnels.js";
+import { esc, flatAt, len, mul, source } from "./tunnels.js";
 
 const ID3 = "x-brg-3d", RAD = Math.PI / 180, IN = 13, FULL = 13.5, S = 1e5;
 let map = null, hooks = {}, T = null, SIDES = [], on = true, op = 1;
@@ -49,13 +49,14 @@ export function tint() {
 }
 function flats() {
   const src = (features) => ({ type: "geojson", data: { type: "FeatureCollection", features } }), vis = { visibility: hooks.roads() ? "visible" : "none" };
-  const feat = (t) => ({ type: "Feature", properties: { class: t.c, ramp: t.ramp, w: t.w, brunnel: "bridge" }, geometry: { type: "LineString", coordinates: t.p.map((q) => q.slice(0, 2)) } });
+  const feat = (t) => ({ type: "Feature", properties: { id: t.id, class: t.c, ramp: t.ramp, w: t.w, brunnel: "bridge" }, geometry: { type: "LineString", coordinates: t.p.map((q) => q.slice(0, 2)) } });
   map.addSource("x-brg-f", src(T.filter((t) => !t.ok).map(feat)));
   map.addSource("x-brg-s", src([...T.filter((t) => t.ok), ...SIDES].map(feat)));
   const order = map.getLayersOrder();
   for (const id of BASE) {
     const l = map.getLayer(id) && map.getStyle().layers.find((x) => x.id === id);
-    if (l) map.addLayer({ id: flat(id), type: "line", source: "x-brg-f", minzoom: IN, filter: l.filter, layout: { ...l.layout, ...vis }, paint: { ...l.paint, "line-opacity": 0 } }, order[order.indexOf(land(id)) + 1]);
+    // filter[1]: the base map's own filter, without the "outside the country" that style() put around it
+    if (l) map.addLayer({ id: flat(id), type: "line", source: "x-brg-f", minzoom: IN, filter: l.filter[1], layout: { ...l.layout, ...vis }, paint: { ...l.paint, "line-opacity": 0 } }, order[order.indexOf(land(id)) + 1]);
   }
   map.addLayer({ id: OURS[0], type: "line", source: "x-brg-s", minzoom: IN, layout: vis, paint: { "line-color": "#2b2118", "line-opacity": 0, "line-blur": 3, "line-width": ["interpolate", ["exponential", 2], ["zoom"], 13, 4, 20, ["*", ["get", "w"], 8]] } }, UNDER_BRIDGES);
   // names, numbers and arrows of a road would lie on the ground below its bridge: clear pictures keep them off, as in tunnels.js
@@ -76,21 +77,21 @@ function load() {
 }
 
 // ---------- the decks ----------
-// A deck is as wide as the bridge, and never narrower than the road it carries on is drawn at this zoom.
+// A deck is as wide as its road is drawn at this zoom: the road goes on in the air. Its real width made a slab of it.
 const KIND = ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "ramp", "rail", "transit"], K = Object.fromEntries(KIND.map((k, i) => [k, i]));
 const FROM = [["bridge_motorway", "bridge_motorway_casing"], ["bridge_trunk_primary", "bridge_trunk_primary_casing"], ["bridge_trunk_primary", "bridge_trunk_primary_casing"], ["bridge_secondary_tertiary", "bridge_secondary_tertiary_casing"],
   ["bridge_secondary_tertiary", "bridge_secondary_tertiary_casing"], ["bridge_street", null], ["bridge_motorway_link", "bridge_motorway_link_casing"], ["bridge_major_rail", null], ["bridge_transit_rail", null]];
 const kindOf = (t) => (t.c === "rail" || t.c === "transit" ? K[t.c] : t.ramp && t.c === "motorway" ? K.ramp : K[t.c]);
 // c: a point of the middle line; l: sideways (longer in a bend); e: how far sideways (-1..1), metres along, 1 for the under side,
-// shade; k: kind, half the real width, 0 the road / 1 concrete
+// shade; k: kind, half the real width (not used), 0 the road / 1 concrete
 const VS = `attribute vec3 c; attribute vec2 l; attribute vec4 e; attribute vec3 k; uniform mat4 m; uniform float mu, ex, mpp; uniform vec2 px[9]; uniform vec3 inC[9], edC[9];
 varying vec3 a, b; varying vec4 q;
 void main() {
-  int i = int(k.x + .5); float half_ = max(k.y, px[i].y * mpp), thick = max(1.8, 1.4 * mpp);
+  int i = int(k.x + .5); float half_ = px[i].y * mpp, thick = max(1.8, 1.4 * mpp);
   vec2 along = vec2(l.y, -l.x);
   vec3 p = vec3(c.xy + (l * e.x * half_ + along * e.y * max(1.3, .7 * mpp)) * mu, c.z * ex + .4 + .5 * mpp - e.z * thick);
   gl_Position = m * vec4(p, 1.);
-  a = inC[i]; b = edC[i]; q = vec4(e.x * half_, max(half_ * px[i].x / px[i].y, half_ - 1.5), k.z > .5 ? e.w : -1., half_);
+  a = inC[i]; b = edC[i]; q = vec4(e.x * half_, half_ * px[i].x / px[i].y, k.z > .5 ? e.w : -1., half_);
 }`;
 const FS = `precision highp float; varying vec3 a, b; varying vec4 q; uniform float al, mpp;
 void main() {
@@ -235,14 +236,17 @@ const highest = (t) => Math.max(...t.p.map((p) => p[2] - p[3]));
 export function hide() { const c = $("brg-card"); if (c) c.hidden = true; }
 export function onMapClick(e) {
   hide();
-  if (!M || !inAir()) return;
-  const t = hit(e.point);
+  if (!inAir() || map.getZoom() < FULL) return;
+  let t = M && hit(e.point);
+  const low = !t;
+  if (low) { const id = flatAt(map, e.point, BASE.map(flat)); t = id && T.find((x) => x.id === id); }
   if (!t) return;
-  const h = highest(t), round = h < 20 ? 1 : 5;
+  const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5;
   $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b><dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
-    `<dt>מעל הקרקע, לפי הערכה</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd></dl>` +
-    `<p class="fine">הגובה משוער, לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. הוא לא נלקח מתוכנית הגשר. העמודים להמחשה בלבד. הקו: ${CREDIT}, דרך גרסאות לעם.</p>`;
+    (low ? "" : `<dt>מעל הקרקע, לפי הערכה</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
+    source(t.id, "תוואי הגשר", low ? "הגשר מצויר כקו על פני הקרקע, כי אין לנו הערכה לגובה שלו. הערכת גובה מתבססת על" :
+      "הגובה הוא הערכה שלנו ולא מדידה: לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. הוא לא נלקח מתוכנית הגשר, והעמודים להמחשה בלבד. גובה הקרקע לפי", "bridges");
   $("brg-card").hidden = false;
 }
 

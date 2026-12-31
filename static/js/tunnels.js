@@ -110,7 +110,7 @@ function marks() {
     layout: { ...vis, "symbol-placement": "line-center", "text-field": ["get", "n"], "text-font": ["Noto Sans Regular"], "text-size": 11.5, "text-offset": [0, 1.1] },
     paint: { "text-halo-width": 1.5 } }, at);
   // the tunnels that get no tube, as dashes of our own: the base map's do not say which is which
-  map.addSource("x-tun-f", src(T.filter((t) => !tubed(t)).map((t) => ({ type: "Feature", properties: { rail: t.k !== "road", main: !!t.m }, geometry: { type: "LineString", coordinates: t.p.map((q) => q.slice(0, 2)) } }))));
+  map.addSource("x-tun-f", src(T.filter((t) => !tubed(t)).map((t) => ({ type: "Feature", properties: { id: t.id, rail: t.k !== "road", main: !!t.m }, geometry: { type: "LineString", coordinates: t.p.map((q) => q.slice(0, 2)) } }))));
   const up = over[Math.max(...DASHES.map((id) => over.indexOf(id))) + 1], z = (a, b) => ["interpolate", ["linear"], ["zoom"], 12, a, 17, b], road = ["!", ["get", "rail"]];
   const line = (id, filter, width, dash) => map.addLayer({ id, type: "line", source: "x-tun-f", minzoom: IN, filter, layout: vis, paint: { "line-opacity": 0, "line-width": width, ...(dash ? { "line-dasharray": dash } : {}) } }, up);
   line(FLAT[0], road, z(["case", ["get", "main"], 4, 2.5], ["case", ["get", "main"], 10, 7]));
@@ -284,17 +284,30 @@ function hit(pt) {
   }
   return best;
 }
+const go = (url, text) => `<a href="${url}" target="_blank" rel="noopener">${text} ↗</a>`;
+/** Where the picture of a tunnel or a bridge comes from, with links: the line, its height, how it is reckoned. */
+export const source = (id, line, height, help) => `<p class="osm-src"><b>מקור התצוגה</b><br>${line} מ-OpenStreetMap, מפה חופשית שמתנדבים מעדכנים, דרך גרסאות לעם. ${go("https://www.openstreetmap.org/way/" + +id, "הקטע ב-OpenStreetMap")}<br>` +
+  `${height} ${go("https://www.over.org.il/versions/45197489-1ecf-4698-846f-2cbe2c010889", "קווי הגובה של המרכז למיפוי ישראל")}<br>${go("/help#" + help, "איך זה מחושב")}</p><p class="fine">${CREDIT}</p>`;
+/** The one drawn as a line on the ground under a click, from our own layers `ids`. */
+export function flatAt(m, pt, ids) {
+  const l = ids.filter((id) => m.getLayer(id)), d = matchMedia("(pointer: coarse)").matches ? 14 : 6;
+  const f = l.length && m.queryRenderedFeatures([[pt.x - d, pt.y - d], [pt.x + d, pt.y + d]], { layers: l })[0];
+  return f ? f.properties.id : null;
+}
 export function hide() { const c = $("tun-card"); if (c) c.hidden = true; }
 export function onMapClick(e) {
   hide();
-  if (!M || !inTubes()) return;
-  const t = hit(e.point);
+  if (!inTubes() || map.getZoom() < FULL) return;
+  let t = M && hit(e.point);
+  const flat = !t;
+  if (flat) { const id = flatAt(map, e.point, FLAT); t = id && T.find((x) => x.id === id); }
   if (!t) return;
-  const deep = Math.max(...t.p.map((p) => p[3] - p[2])), round = deep < 20 ? 5 : 10;
+  const deep = flat ? 0 : Math.max(...t.p.map((p) => p[3] - p[2])), round = deep < 20 ? 5 : 10;
   $("tun-card-body").innerHTML = `<b>${esc(title(t))}</b><dl><dt>סוג</dt><dd>${NAME[t.k]}</dd>` + (t.r ? `<dt>${t.k === "road" ? "כביש" : "קו"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
-    `<dt>מתחת לקרקע, לפי הערכה</dt><dd>עד כ-${Math.max(round, Math.round(deep / round) * round)} מ'</dd></dl>` +
-    `<p class="fine">הגובה משוער: קו ישר בין הקרקע בשני הפתחים, ולא תוכנית המנהרה. אין מקור שמפרסם את הגובה האמיתי. הקו: ${CREDIT}, דרך גרסאות לעם.</p>`;
+    (flat ? "" : `<dt>מתחת לקרקע, לפי הערכה</dt><dd>עד כ-${Math.max(round, Math.round(deep / round) * round)} מ'</dd>`) + "</dl>" +
+    source(t.id, "תוואי המנהרה", flat ? "המנהרה מצוירת כקו מקווקו על פני הקרקע, כי היא קצרה או שאין לנו הערכה סבירה לעומק שלה. הערכת עומק מתבססת על" :
+      "העומק הוא הערכה שלנו ולא מדידה: קו ישר בין הקרקע בשני הפתחים. לא מצאנו מקור שמפרסם את העומק האמיתי. גובה הקרקע לפי", "tunnels");
   $("tun-card").hidden = false;
 }
 
