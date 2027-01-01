@@ -27,7 +27,7 @@ import urllib.parse
 import urllib.request
 from collections import OrderedDict, defaultdict
 
-from server import bridgeheights
+from server import bridgefull, bridgeheights
 from server.tunnels import API, Daily, Ground, _dist, _heights
 
 STEP, TALL, MIN_L = 20, 3.0, 25      # metres between points; the least height over the ground, and length, of a bridge that is raised
@@ -150,7 +150,7 @@ class Roads:
             if path:
                 with open(path, encoding="utf8") as f:
                     return bridgeheights.Plans(json.load(f)["features"])
-            return bridgeheights.Plans(self._ask("over_road_plan_levels", {}, False))
+            return bridgeheights.Plans(self._ask("over_road_plan_levels", {}, False) + bridgefull.levels())
         except Exception as e:
             self.failed += 1
             print("bridges: no plan levels", repr(e)[:120], flush=True)

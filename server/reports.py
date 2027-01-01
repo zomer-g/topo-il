@@ -13,7 +13,7 @@ Deleted KEEP_DAYS after it was handled, or at once when the person cancels.
 """
 import gzip, json, os, re, secrets, tempfile, threading, time
 
-from server import bridges, country
+from server import bridgefull, bridges, country
 from server.modelreq import ALSO_MAX, DAY, Refused, Unavailable, _rate, dist
 
 PREFIX = "map-reports/"
@@ -160,8 +160,8 @@ def _bridge(way):
     b = next((b for b in json.loads(gzip.decompress(raw))["t"] if b["id"] == way), None) if isinstance(way, int) else None
     if not b:
         raise Refused("הגשר לא נמצא במפה.", 404)
-    if b.get("pl") and not b.get("part"):
-        raise Refused("הגשר הזה כבר ממודל לפי תוכנית.", 409)
+    if bridgefull.has(way):
+        raise Refused("הגשר הזה כבר ממודל במלואו לפי תוכנית.", 409)
     p = b["p"][len(b["p"]) // 2]
     return {"way": way, "name": str(b.get("n") or ""), "ref": str(b.get("r") or ""), "at": [round(p[0], 6), round(p[1], 6)]}
 

@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import access, acdb, aircraft, analysis, ask, ask_bench, bodycap, bridges, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, reports, router, tagit, terms, tunnels, weather, xauth, keep
+from server import access, acdb, aircraft, analysis, ask, ask_bench, bodycap, bridgefull, bridges, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, reports, router, tagit, terms, tunnels, weather, xauth, keep
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)      # no public list of every route
@@ -152,6 +152,7 @@ def startup():
     weather.start()
     tunnels.start(DEM)   # OSM tunnels from OVER once a day, with an estimated height (server/tunnels.py)
     bridges.start(DEM)   # and OSM bridges, the same way (server/bridges.py)
+    bridgefull.start(DEM)   # bridges with all their elements, from plans (server/bridgefull.py)
     aircraft.start()   # records a snapshot every few minutes for the history, watched or not
     try:
         DEM.header()
@@ -1052,6 +1053,11 @@ def tunnels_all(request: Request):
 @app.get("/api/bridges")
 def bridges_all(request: Request):
     return _osm_list(request, bridges.body())
+
+
+@app.get("/api/bridges/elements")
+def bridges_elements(request: Request):
+    return _osm_list(request, bridgefull.body())
 
 
 # IMS rain radar (server/radar.py): the frame list (every 5 minutes, about 2 hours back) and

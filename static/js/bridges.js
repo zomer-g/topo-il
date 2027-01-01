@@ -6,10 +6,11 @@
 // map. Like the tunnels, the layer is on by default (key "brg" only when it is off).
 import { $, UNDER_BRIDGES, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
+import * as walk from "./bridgewalk.js";
 import { cellsOf, esc, flatAt, go, inSight, len, mul, source } from "./tunnels.js";
 
 const ID3 = "x-brg-3d", RAD = Math.PI / 180, IN = 13, FULL = 13.5, S = 1e5;
-let map = null, hooks = {}, T = null, SIDES = [], PLANS = {}, on = true, op = 1;
+let map = null, hooks = {}, T = null, SIDES = [], PLANS = {}, WHOLE = new Map(), on = true, op = 1;
 
 // ---------- the base map's bridges ----------
 // Its tiles do not say which bridge is which, so while the decks are drawn its bridge lines (bridge_land_*) fade out inside the country, and
@@ -70,8 +71,11 @@ let asked = null, askedAt = 0;
 function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
-  return (asked = fetch("/api/bridges?v=4").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  // the few whose plan gave all their elements (server/bridgefull.py), by their ways. Not in an embed (no hooks.order there)
+  const whole = hooks.order ? fetch("/api/bridges/elements").then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+  return (asked = Promise.all([fetch("/api/bridges?v=4").then((r) => (r.ok ? r.json() : null)), whole]).then(([d, w]) => {
     if (!d || !d.ready || T) return T;
+    for (const b of (w && w.t) || []) for (const id of b.ways) WHOLE.set(id, b);
     T = d.t; SIDES = (d.side || []).filter((s) => s.p.length > 1); PLANS = d.plans || {}; flats();
     return T;
   }).catch(() => null));
@@ -190,6 +194,20 @@ function bridgeEnd(q) {
   if (!ends) { ends = new Map(); for (const t of T) if (t.ok) { ends.set(spot(t.p[0]), [t.p[1], t.L]); ends.set(spot(t.p.at(-1)), [t.p.at(-2), t.L]); } }
   return ends.get(spot(q));
 }
+/** Where the piers of the plan stand along one way, in its metres: those within 15 m of it, and not past its ends. */
+function piersOn(b, p, D) {
+  return b.piers.map((m) => near1(p, b.line[Math.min(b.line.length - 1, Math.round(m / b.step))])).filter((x) => x.d < 15 && x.i + x.f > 0.01 && x.i + x.f < p.length - 1.01).map((x) => D[x.i] + (D[x.i + 1] - D[x.i]) * x.f);
+}
+/** The nearest place on a line to a point: d metres away, at the share f of its piece i. */
+function near1(p, q) {
+  let best = { d: 1e9 };
+  const kx = Math.cos(q[1] * RAD) * 111320, ky = 110574;
+  for (let i = 0; i < p.length - 1; i++) {
+    const dx = (p[i + 1][0] - p[i][0]) * kx, dy = (p[i + 1][1] - p[i][1]) * ky, x = (q[0] - p[i][0]) * kx, y = (q[1] - p[i][1]) * ky, f = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(x - f * dx, y - f * dy);
+    if (d < best.d) best = { d, i, f };
+  }
+  return best;
+}
 // the decks of one square of the country, made when it first comes into sight (all of them at once held the opening for 0.15 s)
 function mesh(cell) {
   const out = [];
@@ -225,13 +243,14 @@ function mesh(cell) {
       for (const side of [-1, 1]) quad((i2, j) => v(i2 ? e : from, j ? s.g - 3 : s.h - 0.4, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
       quad((i2, j) => v(e, j ? s.g - 3 : s.h - 0.4, 2 * i2 - 1, 0, 0, j ? 0.76 : 0.84, 2));
     }
-    // pillars, evenly spread and standing where the deck is high enough: nobody publishes where the real ones are
+    // pillars, evenly spread and standing where the deck is high enough, unless the bridge's plan says where they are
     const high = Math.max(...st.map((s) => s.h - s.g)), D = [0]; for (let i = 1; i < p.length; i++) D.push(D[i - 1] + len(p[i - 1], p[i]));
     const n = wall ? 0 : Math.max(1, Math.round(D.at(-1) / Math.min(60, Math.max(30, high * 0.9))));
-    for (let k = 1; k < n || (n === 1 && k === 1); k++) {
-      const d = D.at(-1) * (n === 1 ? 0.5 : k / n); let i = 1; while (i < D.length - 1 && D[i] < d) i++;
+    const own = WHOLE.get(t.id), even_ = Array.from({ length: Math.max(1, n - 1) }, (_, k) => D.at(-1) * (n === 1 ? 0.5 : (k + 1) / n));
+    for (const d of wall ? [] : own && own.piers.length ? piersOn(own, p, D) : even_) {
+      let i = 1; while (i < D.length - 1 && D[i] < d) i++;
       const f = (d - D[i - 1]) / (D[i] - D[i - 1] || 1), a = st[i - 1], b = st[i], mix = (z) => a[z] + (b[z] - a[z]) * f, s = { x: mix("x"), y: mix("y"), h: mix("h"), g: mix("g"), up: mix("up") };
-      if (s.h - s.g < 5) continue;
+      if (s.h - s.g < (own && own.piers.length ? 1 : 5)) continue;
       const o = dir(i - 1, i), l = [-o[1], o[0]], w = 0.42;
       for (const [c1, c2, shade] of [[[-w, -1], [w, -1], 0.84], [[w, 1], [-w, 1], 0.84], [[w, -1], [w, 1], 0.68], [[-w, 1], [-w, -1], 0.90]])
         quad((i2, j) => { const c = i2 ? c2 : c1; v(s, j ? s.g - 6 : s.h, c[0], c[1], 1, shade * (j ? 0.88 : 1), 2, l); });
@@ -347,6 +366,28 @@ function hit(pt, all) {
   }
   return best;
 }
+// the place along the bridge that the card's walk shows: a dot on the deck, and a line down to what passes below
+let sign = null, spotAt = null;
+function signDraw() {
+  if (!sign) return;
+  const a = spotAt && M && !$("brg-card").hidden && screen(spotAt[0]), b = a && spotAt[1] && screen(spotAt[1]);
+  sign.hidden = !a;
+  if (!a) return;
+  sign.style.transform = `translate(${a[0]}px,${a[1]}px)`;
+  const l = sign.firstChild, d = b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0;
+  l.style.height = d + "px"; l.style.transform = `rotate(${b ? Math.atan2(-(b[0] - a[0]), b[1] - a[1]) : 0}rad)`;
+}
+function mark(b, q, low) {       // low: [lng, lat, metres below the road on the bridge]
+  let best = { d: 30 };
+  for (const t of T) if (b.ways.includes(t.id)) { const x = near1(t.p, q); if (x.d < best.d) best = { ...x, t }; }
+  if (!best.t) { spotAt = null; return signDraw(); }
+  // on the deck as it is drawn: its height here may have been moved a little to meet the ground that is shown
+  const { t, i, f } = best, mix = (k) => t.p[i][k] + (t.p[i + 1][k] - t.p[i][k]) * f, shift = move(t, i) + (move(t, i + 1) - move(t, i)) * f, h = mix(2) + shift;
+  if (!sign) { sign = document.createElement("div"); sign.id = "bw-sign"; sign.append(document.createElement("i"), document.createElement("b")); map.getCanvasContainer().append(sign); map.on("render", signDraw); new MutationObserver(signDraw).observe($("brg-card"), { attributeFilter: ["hidden"] }); }
+  spotAt = [[mix(0), mix(1), h], low && [low[0], low[1], h - low[2]]];
+  signDraw();
+}
+const unmark = () => { spotAt = null; signDraw(); };
 const what = (t) => (t.c === "rail" ? "גשר רכבת" : t.c === "transit" ? "גשר רכבת קלה" : "גשר כביש"), title = (t) => t.n || what(t) + (t.r ? " (" + t.r + ")" : "");
 /** The raised bridge that a raised road beside it leads to: the nearest one, up to 400 m. */
 function bridgeOf(s) {
@@ -355,7 +396,8 @@ function bridgeOf(s) {
   return best;
 }
 /** The first thing the card says: what the height is based on, an approved plan (with its link) or our general model. */
-function basis(t, low) {
+function basis(t, low, whole) {
+  if (whole) return `<div class="brg-basis plan"><b>מידול מלא, לפי תוכנית</b><p>הכביש, תחתית הגשר ומה שעובר מתחתיו נקראו מתוכנית ${esc(whole.plan)}, ${esc(whole.pn)}. ${whole.u ? go(esc(whole.u), "התוכנית") : ""}</p><p>אלה הנתונים שרשומים בתוכנית, ולא מדידה שלנו.</p></div>`;
   const pl = !low && t.pl && PLANS[t.pl], link = pl && (pl.u ? go(esc(pl.u), "התוכנית באתר מבא\"ת") : "מבא\"ת");
   if (pl) return `<div class="brg-basis plan"><b>${t.part ? "מבוסס על תוכנית, בחלקו" : "מבוסס על תוכנית"}</b><p>${t.part ? "הגובה של חלק מהגשר" : "הגובה"} נקרא מהתוכנית המפורטת ${esc(t.pl)}, ${esc(pl.n)}. ${link}</p>` +
     `<p>${t.part ? "שאר הגשר הוא מידול כללי, לפי הקרקע והכבישים שממשיכים ממנו. " : ""}הקריאה מגיליונות התוכנית נעשתה בעזרת מודל שפה (AI). זה הגובה שרשום בתוכנית, ולא מדידה שלנו.</p></div>`;
@@ -363,7 +405,7 @@ function basis(t, low) {
     "הקו מ-OpenStreetMap, והגובה הוא הערכה: חישוב שפיתחנו בעזרת AI, לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. ייתכנו טעויות של כמה מטרים."}</p></div>`;
 }
 const highest = (t) => Math.max(...t.p.map((p) => p[2] - p[3]));
-export function hide() { const c = $("brg-card"); if (c) c.hidden = true; }
+export function hide() { const c = $("brg-card"); if (c) c.hidden = true; unmark(); }
 export function onMapClick(e) {
   hide();
   if (!inAir() || map.getZoom() < FULL) return;
@@ -373,13 +415,14 @@ export function onMapClick(e) {
   const low = !t;
   if (low) { const id = flatAt(map, e.point, BASE.map(flat)); t = id && T.find((x) => x.id === id); }
   if (!t) return;
-  const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl];
-  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${basis(t, low)}${hooks.order && !(pl && !t.part) ? hooks.order.html(pl && t.part) : ""}${s ? '<p class="fine">לחצתם על הכביש שעולה אל הגשר. הפרטים כאן הם של הגשר הסמוך.</p>' : ""}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
+  const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl], whole = WHOLE.get(t.id);
+  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${basis(t, low, whole)}${whole ? walk.html(whole) : (hooks.order ? walk.none() + hooks.order.html() : "")}${s ? '<p class="fine">לחצתם על הכביש שעולה אל הגשר. הפרטים כאן הם של הגשר הסמוך.</p>' : ""}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
     (low ? "" : `<dt>מעל הקרקע, ${pl ? (t.part ? "לפי תוכנית והערכה" : "לפי תוכנית") : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
-    source(t.id, "תוואי הגשר", (low ? "" : "העמודים להמחשה בלבד. ") + "גובה הקרקע לפי", "bridges");
+    source(t.id, "תוואי הגשר", (low ? "" : whole && whole.piers.length ? "העמודים במקומם לפי התוכנית, והצורה שלהם להמחשה. " : "העמודים להמחשה בלבד. ") + "גובה הקרקע לפי", "bridges");
   if ($("br-open")) hooks.order.wire(t.id);
   $("brg-card").hidden = false;
+  if (whole) walk.wire(whole, (q, low_) => mark(whole, q, low_));
 }
 
 // ---------- wiring ----------

@@ -72,7 +72,7 @@ function report() {
 }
 
 /** In a bridge's card (bridges.js): the button and the form under what its height is based on. */
-export const orderHtml = (part) => `<button type="button" id="br-open" class="pf-row"><b>הזמנת מידול</b><small>${part ? "גם של שאר הגשר, לפי תוכנית" : "של הגשר או המחלף, לפי תוכנית"}</small><i aria-hidden="true">‹</i></button><div id="br-form" class="mr-box" hidden></div>`;
+export const orderHtml = () => `<button type="button" id="br-open" class="pf-row"><b>הזמנת מידול</b><small>של הגשר או המחלף, לפי תוכנית</small><i aria-hidden="true">‹</i></button><div id="br-form" class="mr-box" hidden></div>`;
 export function orderWire(way) {
   const open = $("br-open"), box = $("br-form");
   open.onclick = () => {

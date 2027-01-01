@@ -2,12 +2,12 @@
 import gzip, json as js, os, shutil, tempfile, time, unittest
 from unittest import mock
 
-from server import bridges, modelreq, reports as rp
+from server import bridgefull, bridges, modelreq, reports as rp
 from tests.test_modelreq import Client
 
 A, B = modelreq.anon("a" * 32), modelreq.anon("b" * 32)
 LINE = [[35.15, 31.78, 610, 600], [35.151, 31.781, 612, 590], [35.152, 31.782, 613, 600]]
-DATA = gzip.compress(js.dumps({"ready": True, "t": [{"id": 7, "n": "גשר", "r": "1", "p": LINE, "ok": 1}, {"id": 8, "p": LINE, "pl": "x"}, {"id": 9, "p": LINE, "pl": "x", "part": 1}]}).encode())
+DATA = gzip.compress(js.dumps({"ready": True, "t": [{"id": 7, "n": "גשר", "r": "1", "p": LINE, "ok": 1}, {"id": 8, "p": LINE}, {"id": 9, "p": LINE, "pl": "x", "part": 1}]}).encode())
 
 
 def bad(**kw):
@@ -21,7 +21,7 @@ def order(way=7, **kw):
 class Base(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.ps = [mock.patch.dict(os.environ, {"REPORTS_DIR": self.dir, "ASK_ADMINS": "boss@example.com"}), mock.patch.object(bridges, "body", lambda: DATA)]
+        self.ps = [mock.patch.dict(os.environ, {"REPORTS_DIR": self.dir, "ASK_ADMINS": "boss@example.com"}), mock.patch.object(bridges, "body", lambda: DATA), mock.patch.object(bridgefull, "has", lambda way: way == 8)]
         for p in self.ps:
             p.start()
         os.environ.pop("S3_BUCKET", None)
@@ -66,7 +66,7 @@ class Rules(Base):
         self.assertEqual((r2["id"], r2["n"], r2["note"]), (r["id"], 2, "שלי"))
         for way, code in ((8, 409), (5, 404), ("7", 404), (None, 404), (True, 404)):
             self.refused(code, A, "1", order(way), free=True)
-        rp.create(A, "1", order(9))                  # told by a plan only in part
+        rp.create(A, "1", order(9))                  # its heights are told by a plan, its elements are not
         rp.cancel(A, r["id"])
         o = rp._items[r["id"]]
         self.assertEqual((o["email"], o["scope"], o["note"], o["also"]), (B, "all", "שלי", []))
