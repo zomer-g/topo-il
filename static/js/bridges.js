@@ -520,12 +520,12 @@ function bridgeOf(s) {
 }
 /** The first thing the card says: what the height is based on, an approved plan (with its link) or our general model. */
 function basis(t, low, whole) {
-  if (whole) return `<div class="brg-basis plan"><b>מידול מלא, לפי תוכנית</b><p>${whole.rail ? "המסילה" : "הכביש"}, תחתית הגשר ומה שעובר מתחתיו נקראו מתוכנית ${esc(whole.plan)}, ${esc(whole.pn)}. ${whole.u ? go(esc(whole.u), "התוכנית") : ""}</p><p>אלה הנתונים שרשומים בתוכנית, ולא מדידה שלנו.${t.lone ? " במפת OpenStreetMap הגשר מסומן כגשר בבנייה, ולכן גם הקו שלו במפה הוא מהתוכנית. ייתכן שנבנה אחרת." : ""}</p></div>`;
+  if (whole) return `<div class="brg-basis plan"><b>מידול מלא, לפי תוכנית</b><p>${whole.rail ? "המסילה" : "הכביש"}, תחתית הגשר ומה שעובר מתחתיו נקראו מתוכנית ${esc(whole.plan)}, ${esc(whole.pn)}. ${whole.u ? go(esc(whole.u), "התוכנית") : ""}</p><p>אלה הנתונים שרשומים בתוכנית, ולא מדידה.${t.lone ? " במפת OpenStreetMap הגשר מסומן כגשר בבנייה, ולכן גם הקו שלו במפה הוא מהתוכנית. ייתכן שנבנה אחרת." : ""}</p></div>`;
   const pl = !low && t.pl && PLANS[t.pl], link = pl && (pl.u ? go(esc(pl.u), "התוכנית באתר מבא\"ת") : "מבא\"ת");
   if (pl) return `<div class="brg-basis plan"><b>${t.part ? "מבוסס על תוכנית, בחלקו" : "מבוסס על תוכנית"}</b><p>${t.part ? "הגובה של חלק מהגשר" : "הגובה"} נקרא מהתוכנית המפורטת ${esc(t.pl)}, ${esc(pl.n)}. ${link}</p>` +
-    `<p>${t.part ? "שאר הגשר הוא מידול כללי, לפי הקרקע והכבישים שממשיכים ממנו. " : ""}הקריאה מגיליונות התוכנית נעשתה בעזרת מודל שפה (AI). זה הגובה שרשום בתוכנית, ולא מדידה שלנו.</p></div>`;
-  return `<div class="brg-basis"><b>מידול כללי, לא לפי תוכנית</b><p>${low ? "הגשר מצויר כקו על פני הקרקע, כי אין לנו הערכה לגובה שלו." :
-    "הקו מ-OpenStreetMap, והגובה הוא הערכה: חישוב שפיתחנו בעזרת AI, לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. ייתכנו טעויות של כמה מטרים."}</p></div>`;
+    `<p>${t.part ? "שאר הגשר הוא מידול כללי, לפי הקרקע והכבישים שממשיכים ממנו. " : ""}הקריאה מגיליונות התוכנית נעשתה בעזרת מודל שפה (AI). זה הגובה שרשום בתוכנית, ולא מדידה.</p></div>`;
+  return `<div class="brg-basis"><b>מידול כללי, לא לפי תוכנית</b><p>${low ? "הגשר מצויר כקו על פני הקרקע, כי אין הערכה לגובה שלו." :
+    "הקו מ-OpenStreetMap, והגובה הוא הערכה: חישוב שפיתחתי בעזרת AI, לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. ייתכנו טעויות של כמה מטרים."}</p></div>`;
 }
 const highest = (t) => Math.max(...t.p.map((p) => p[2] - p[3]));
 export function hide() { const c = $("brg-card"); if (c) c.hidden = true; unmark(); pick(null); }
@@ -543,7 +543,7 @@ export function onMapClick(e) {
   if (!t && air) t = beside(e.lngLat);
   if (!t) return;
   const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl], whole = WHOLE.get(t.id);
-  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${s ? '<p>לחצתם על ' + (s.build ? "המסילה שעולה אל הגשר. השיפוע שלה הוא הערכה שלנו, והיא בבנייה." : "הכביש שעולה אל הגשר.") + ' הפרטים כאן הם של הגשר הסמוך.</p>' : ""}${basis(t, low, whole)}${whole ? walk.html(whole) : (hooks.order ? walk.none() + hooks.order.html() : "")}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
+  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${s ? '<p>לחצתם על ' + (s.build ? "המסילה שעולה אל הגשר. השיפוע שלה הוא הערכה של האתר, והיא בבנייה." : "הכביש שעולה אל הגשר.") + ' הפרטים כאן הם של הגשר הסמוך.</p>' : ""}${basis(t, low, whole)}${whole ? walk.html(whole) : (hooks.order ? walk.none() + hooks.order.html() : "")}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
     (low ? "" : `<dt>מעל הקרקע, ${whole ? "לפי תוכנית" : pl ? (t.part ? "לפי תוכנית והערכה" : "לפי תוכנית") : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
     (t.way ? `<p class="osm-src"><b>מקור התצוגה</b><br>הקו, הגבהים והעמודים מהתוכנית, דרך גרסאות לעם. צורת העמודים להמחשה. ${go("https://www.openstreetmap.org/way/" + +t.way, "הגשר ב-OpenStreetMap")}<br>גובה הקרקע שמתחת לפי קווי הגובה של המרכז למיפוי ישראל. ${go("/help#bridges", "איך זה מחושב")}</p>` :

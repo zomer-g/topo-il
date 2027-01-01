@@ -110,7 +110,7 @@ async function pick(id, keepT) {
   let fc;
   try { fc = await plugins.data(id); } catch (e) {
     if (my !== loading) return;
-    $("rt-st").textContent = `לא הצלחנו לטעון את השכבה: ${e.message || e}. ייתכן שהיא עוד נבנית; נסו שוב בעוד כמה דקות.`;
+    $("rt-st").textContent = `לא היה אפשר לטעון את השכבה: ${e.message || e}. ייתכן שהיא עוד נבנית; נסו שוב בעוד כמה דקות.`;
     return;
   }
   if (my !== loading || !active) return;

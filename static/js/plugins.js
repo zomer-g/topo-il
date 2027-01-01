@@ -147,7 +147,7 @@ async function set(p, yes, quiet) {
     on.delete(p.id);
     if (inp) inp.checked = false;
     if (opts) opts.hidden = true;
-    if (!quiet || p.dev) notify(`לא הצלחנו לטעון את "${p.name}": ${e.message || e}`, { type: "error", ms: p.dev ? 15000 : undefined });
+    if (!quiet || p.dev) notify(`לא היה אפשר לטעון את "${p.name}": ${e.message || e}`, { type: "error", ms: p.dev ? 15000 : undefined });
   }
 }
 
@@ -198,7 +198,7 @@ function panelInit() {
       <button class="btn">המשך</button>
     </form>
     <div id="pl-ext-ask" class="pl-ask" hidden></div>`)
-    + (list.some((p) => p.personal) ? `<p class="fine pl-mine-note">תוספים שמסומנים "פרטי" הם התוספים שלכם: שמורים רק בדפדפן הזה, ולא נשלחים אלינו. <a href="/plugins#mine">ניהול התוספים שלי</a></p>` : "")
+    + (list.some((p) => p.personal) ? `<p class="fine pl-mine-note">תוספים שמסומנים "פרטי" הם התוספים שלכם: שמורים רק בדפדפן הזה, ולא נשלחים לאתר. <a href="/plugins#mine">ניהול התוספים שלי</a></p>` : "")
     + (list.some((p) => p.dev) ? `<p class="fine pl-dev-note">התוסף שמסומן "בבדיקה" הגיע ממעבדת התוספים ומוצג רק בדפדפן הזה. <a href="/plugins#lab">עריכה</a> · <button type="button" class="link" id="pl-dev-x">הסרה</button></p>` : "")
     ;   // what a plugin is: in the panel's "מקורות ותנאי שימוש" (#ly-src) and on /plugins
   $("lg-mine").appendChild(foot);
@@ -245,7 +245,7 @@ function ask(k) {
   const box = $("pl-ext-ask");
   box.hidden = false;
   box.innerHTML = `<p><b>${esc(KIND_HE[k.kind])} מהאתר <bdi dir="ltr">${esc(k.host)}</bdi></b></p>
-    <p class="fine">לא בדקנו את השכבה הזאת. הדפדפן שלכם יפנה ישירות לשרת הזה, והוא יראה את כתובת ה-IP שלכם (בלי עוגיות). התוכן באחריות מי שמפרסם אותו. השכבה לא תוצג במפה מוטמעת.</p>
+    <p class="fine">לא בדקתי את השכבה הזאת. הדפדפן שלכם יפנה ישירות לשרת הזה, והוא יראה את כתובת ה-IP שלכם (בלי עוגיות). התוכן באחריות מי שמפרסם אותו. השכבה לא תוצג במפה מוטמעת.</p>
     <div class="row"><button type="button" class="btn" id="pl-ext-yes">טעינה</button><button type="button" class="btn ghost" id="pl-ext-no">ביטול</button></div>`;
   $("pl-ext-yes").onclick = () => { box.hidden = true; $("pl-ext-form").hidden = true; showExt(k); };
   $("pl-ext-no").onclick = () => { box.hidden = true; };
@@ -271,7 +271,7 @@ async function showExt(k) {
   ext = k;
   const p = extPlugin(k);
   try { await draw(p); }
-  catch (e) { notify(`לא הצלחנו לטעון את השכבה מ-${k.host}: ${e.message || e}`, { type: "error" }); ext = null; touch(); return; }
+  catch (e) { notify(`לא היה אפשר לטעון את השכבה מ-${k.host}: ${e.message || e}`, { type: "error" }); ext = null; touch(); return; }
   extShown = true;
   byId.set("ext", p);
   addLayerIds("pl-ext", layerIds(p));
@@ -411,7 +411,7 @@ function cardHtml(p, fs, n, zoom, phrase) {
       if (items.length === MAX) break;
     }
     const credit = p.outside
-      ? `שכבה מכתובת: <span dir="ltr">${esc(p.credit)}</span>. לא נבדקה על ידינו.`
+      ? `שכבה מכתובת: <span dir="ltr">${esc(p.credit)}</span>. לא בדקתי אותה.`
       : !p.source ? `${esc(p.name)}.`
       : `${esc(p.name)}. מקור: <a href="${esc(p.source.url)}" target="_blank" rel="noopener">${esc(p.source.name)}</a>${p.license ? `, רישיון ${esc(p.license_he)}` : ""}.`;
     // several items here (often on one town's point): say how many, the first three open, the rest folded
@@ -450,7 +450,7 @@ export const extState = {
     const k = kindOf(String(s.u));
     if (k.err) return;
     ext = k;   // kept in the link while the notice waits
-    notify(`בקישור יש שכבה מאתר אחר שלא בדקנו (${KIND_HE[k.kind]} מ-${k.host}). לטעון אותה? הדפדפן שלכם יפנה ישירות לשרת שלה.`, {
+    notify(`בקישור יש שכבה מאתר אחר שלא בדקתי (${KIND_HE[k.kind]} מ-${k.host}). לטעון אותה? הדפדפן שלכם יפנה ישירות לשרת שלה.`, {
       ms: 20000,
       action: { label: "טעינת השכבה", id: "pl-ext-link", fn: () => showExt(k) },
     });

@@ -484,7 +484,7 @@ function panel(s) {
   const tun = a && a.valid && result.tun;
   rows.push("<dl>" + dl.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("") + "</dl>");
   if (tun && tun.names.length) rows.push(`<p class="ms-tun"><b>דרך המנהרה, לפי גובה משוער:</b> עלייה ${fmt.m(tun.up)}, ירידה ${fmt.m(tun.down)}</p>`);
-  if (tun) rows.push(`<p class="fine">${tunnels.esc([...tun.names, ...tun.blind].join(", "))}: העלייה והירידה שלמעלה הן של הקרקע שמעל. ${tun.names.length ? "גובה המנהרה הוא הערכה, קו ישר בין הפתחים." : "אין לנו הערכה לגובה המנהרה."}</p>`);
+  if (tun) rows.push(`<p class="fine">${tunnels.esc([...tun.names, ...tun.blind].join(", "))}: העלייה והירידה שלמעלה הן של הקרקע שמעל. ${tun.names.length ? "גובה המנהרה הוא הערכה, קו ישר בין הפתחים." : "אין הערכה לגובה המנהרה."}</p>`);
   box.innerHTML = rows.join("");
   // one row per leg
   if (legs.length >= 2) {

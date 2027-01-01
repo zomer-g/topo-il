@@ -16,7 +16,7 @@ const RED = "#B3261E", BLUE = "#2456A6", PINK = "#C2185B";
 const OLD_RED = "#A35B54", OLD_BLUE = "#6F82A6";
 const HALO_RED = "#F2B25C", HALO_BLUE = "#93B6EC", CORE = "#FFFDF6", EDGE_RED = "#6B3A1F", EDGE_BLUE = "#1F3F7A";
 const SPEEDS = { 1: 1, 2: 7, 3: 30 };   // days a second
-export const NOTE = "מקור לא רשמי: oct7database.com, מאגר מתנדבים אזרחי, מוצג באישור המאגר. המידע לא אומת על ידינו ועלול להכיל טעויות. תיקונים: info@oct7database.com.";
+export const NOTE = "מקור לא רשמי: oct7database.com, מאגר מתנדבים אזרחי, מוצג באישור המאגר. לא אימתתי את המידע, והוא עלול להכיל טעויות. תיקונים: info@oct7database.com.";
 const SITE = "https://www.oct7database.com";
 // role groups, as on their map
 const RGROUP = { civ: ["אזרח", "צוות רפואי", "כבאי"], pol: ["שוטר"], frc: ["חייל", "כיתת כוננות", 'שב"כ'] };
@@ -162,7 +162,7 @@ function toggle(set, v, all) {
 export async function activate({ restoring, camera } = {}) {
   active = true;
   $("o7-status").textContent = "טוען...";
-  try { await load(); } catch (e) { $("o7-status").textContent = "לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר."; return; }
+  try { await load(); } catch (e) { $("o7-status").textContent = "לא היה אפשר לטעון את הנתונים. נסו שוב מאוחר יותר."; return; }
   if (!active) return;
   $("o7-status").textContent = "";
   $("o7-upd").textContent = `הנתונים נקראו מהמאגר ב-${dateTxt(dayOf(data.u))}.`;
@@ -969,7 +969,7 @@ async function layerSet(v) {
   $("ly-o7-opts").hidden = !lOn;
   if (!lOn) { layerRemove(); layerHide(); return; }
   layerInfo();
-  try { await load(); } catch { $("o7l-info").textContent = "לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר."; return; }
+  try { await load(); } catch { $("o7l-info").textContent = "לא היה אפשר לטעון את הנתונים. נסו שוב מאוחר יותר."; return; }
   if (!lOn) return;
   layerInfo();
   layerDraw();

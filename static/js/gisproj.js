@@ -107,7 +107,7 @@ export function toWgs84(fc, declared, force = false) {
   let use = declared && declared !== "unknown" ? declared : guess;
   if (!force && (guess === "wgs84" || guess === "swap")) use = guess;
   if (use === "ics") throw new CrsError("הקובץ ברשת ישראל הישנה (קסיני, לפני 1993). שמרו אותו ברשת ישראל החדשה (ITM, EPSG:2039) או ב-WGS84 ופתחו שוב");
-  if (!(use in INV)) throw new CrsError("לא זיהינו את מערכת הקואורדינטות של הקובץ. שמרו אותו ב-WGS84 (EPSG:4326) או ברשת ישראל (ITM, EPSG:2039) ופתחו שוב");
+  if (!(use in INV)) throw new CrsError("לא זוהתה מערכת הקואורדינטות של הקובץ. שמרו אותו ב-WGS84 (EPSG:4326) או ברשת ישראל (ITM, EPSG:2039) ופתחו שוב");
   const f = INV[use];
   if (f) mapCoords(fc, (c) => {
     const [lng, lat] = f(+c[0], +c[1]);

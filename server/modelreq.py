@@ -317,7 +317,7 @@ def _at(v):
         raise Refused("חסר מיקום של בניין.")
     w, city = country.at([lng, lat]), in_city([lng, lat])          # nan is in neither
     if not w and not city:
-        raise Refused("המקום הזה מחוץ לשטח הרשויות המקומיות בישראל, ואין לנו ארכיון של תוכניות היתר בשבילו.")
+        raise Refused("המקום הזה מחוץ לשטח הרשויות המקומיות בישראל, ואין לאתר ארכיון של תוכניות היתר בשבילו.")
     w = w or {"auth": city["name"], "town": "", "plan": ""}
     return [lng, lat], city or OTHER, {k: w[k] for k in ("auth", "town", "plan")}
 

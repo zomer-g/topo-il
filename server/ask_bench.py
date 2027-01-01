@@ -256,7 +256,7 @@ def check(case, recipe, rows, res=None, answer=None):
     if r and rows is not None:
         lo, hi = r
         if rows < lo or (hi is not None and rows > hi):
-            bad.append(f"{rows} שורות, ציפינו ל-{lo}{'-' + str(hi) if hi is not None else ' ומעלה'}")
+            bad.append(f"{rows} שורות, ציפיתי ל-{lo}{'-' + str(hi) if hi is not None else ' ומעלה'}")
     return bad
 
 
@@ -274,7 +274,7 @@ def check_map(case, res):
     if m.get("value") and not sh.get("value"):
         bad.append("במפה: אין ערך לצביעה")
     if m.get("scale") and sh.get("scale") != m["scale"]:
-        bad.append(f"במפה: סקאלה {sh.get('scale')}, ציפינו ל-{m['scale']}")
+        bad.append(f"במפה: סקאלה {sh.get('scale')}, ציפיתי ל-{m['scale']}")
     if m.get("size_differs") and not (sh.get("size") and sh.get("size") != sh.get("value")):
         bad.append("במפה: גודל העיגול זהה לצבע או חסר")
     return bad

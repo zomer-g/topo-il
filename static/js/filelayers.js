@@ -157,8 +157,8 @@ export async function take(list, { force = false, from = "files" } = {}) {
         const crs = await askCrs(e.message);
         if (!crs) continue;
         try { read = [placeDxf(e.read, crs)]; }
-        catch (e2) { notify(e2.message || "לא הצלחנו למקם את השרטוט", { type: "error", ms: 10000 }); continue; }
-      } else { notify(e.message || "לא הצלחנו לקרוא את הקובץ", { type: "error", ms: 10000 }); continue; }
+        catch (e2) { notify(e2.message || "לא היה אפשר למקם את השרטוט", { type: "error", ms: 10000 }); continue; }
+      } else { notify(e.message || "לא היה אפשר לקרוא את הקובץ", { type: "error", ms: 10000 }); continue; }
     }
     done();
     if (k === "maybe" && !force && !read.some((l) => looksLikeLayer(l.fc))) { rest.push(g.file); continue; }

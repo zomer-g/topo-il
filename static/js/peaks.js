@@ -63,7 +63,7 @@ function locate() {
   const done = toast("מאתר מיקום...", { type: "loading" });
   navigator.geolocation.getCurrentPosition(
     (p) => done() || setObserver({ lng: p.coords.longitude, lat: p.coords.latitude }, true),
-    () => toast("לא הצלחנו לאתר את המיקום", { type: "error" }), { enableHighAccuracy: true, timeout: 15000 });
+    () => toast("לא היה אפשר לאתר את המיקום", { type: "error" }), { enableHighAccuracy: true, timeout: 15000 });
 }
 
 // ---------- names: peaks and places from the OpenMapTiles vector tiles, plus MAPI summits ----------

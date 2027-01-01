@@ -348,7 +348,7 @@ function statsHtml() {
     ["אורך", fmt.km(s.length)], ["נמוך", fmt.m(s.min)], ["גבוה", fmt.m(s.max)],
     ["עלייה", fmt.m(s.up)], ["ירידה", fmt.m(s.down)], ["שיפוע מרבי", pct(s.gUp) + " / " + pct(s.gDown)],
   ].concat(data.tun && data.tun.names.length ? [["דרך המנהרה, לפי גובה משוער: עלייה", fmt.m(data.tun.up)], ["ירידה", fmt.m(data.tun.down)]] : [])
-    .map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join("") + (data.tun && data.tun.blind.length ? `<span>${data.tun.blind.map(tunnels.esc).join(", ")}: אין לנו הערכת גובה, והחתך מראה את הקרקע שמעל</span>` : "") + `<span class="ve">${veTxt}</span>`;
+    .map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join("") + (data.tun && data.tun.blind.length ? `<span>${data.tun.blind.map(tunnels.esc).join(", ")}: אין הערכת גובה, והחתך מראה את הקרקע שמעל</span>` : "") + `<span class="ve">${veTxt}</span>`;
 }
 const fmtVe = (v) => (v >= 10 ? Math.round(v) : v.toFixed(1)).toLocaleString("he-IL");
 

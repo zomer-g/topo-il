@@ -9,7 +9,7 @@ const lvl = (v) => v.toLocaleString("he-IL", { minimumFractionDigits: 1, maximum
 /** A clear height is rounded down, never up. */
 export const clear = (v) => Math.floor(v * 10 + 1e-6) / 10;
 const NAME = { surface: "גובה פני הכביש", underside: "תחתית הגשר", depth: "עובי הגשר", fall_left: "שיפוע לרוחב, שמאל", fall_right: "שיפוע לרוחב, ימין", edge_left: "קצה שמאל", edge_right: "קצה ימין", pier: "עמודים", abutment: "נציבי קצה", clearance: "מרווח שרשום בתוכנית" };
-const HOW = { read: "נקרא מהתוכנית", calculated: "חושב על ידינו", missing: "חסר" };
+const HOW = { read: "נקרא מהתוכנית", calculated: "חושב באתר", missing: "חסר" };
 const GONE = { deck_surface: "הגובה שעל הגשר", underside: "תחתית הגשר", low_surface: "גובה מה שעובר מתחת", deck_fall: "השיפוע לרוחב של הגשר", deck_edges: "קצות הגשר", low_fall: "השיפוע לרוחב למטה", low_edges: "הקצוות למטה" };
 const sure = (c) => !c.miss.length, smallest = (c) => c.at.find((a) => a[0] === c.min);
 
@@ -22,7 +22,7 @@ export function least(b) {
   return m;
 }
 
-export const none = () => '<p class="bw-none">אין לנו נתונים על המרווח מתחת לגשר הזה.</p>';
+export const none = () => '<p class="bw-none">אין נתונים על המרווח מתחת לגשר הזה.</p>';
 
 /** The long section, from the first abutment (left) to the last, its heights stretched to fit. */
 export function picture(b) {
@@ -54,13 +54,13 @@ export function html(b) {
   const plan = b.u ? go(esc(b.u), `תוכנית ${esc(b.plan)}`) : `תוכנית ${esc(b.plan)}`;
   return `<section class="bw" aria-label="מרווח מתוכנן לאורך הגשר"><b>מרווח מתוכנן לאורך הגשר</b>
     <p class="bw-warn">לפי התוכנית, לא מדידה. לא לתכנון מעבר של רכב גבוה.</p>
-    ${m ? `<p>המרווח הקטן ביותר${sure(m.c) ? "" : " שחושב, על הציר"}: <b>${num(clear(m.a[1]))}</b>, מעל ${esc(m.c.road)}.${wrote && wrote[0] < m.a[1] ? ` בתוכנית עצמה רשום מרווח קטן יותר: <b>${num(wrote[0])}</b>, מעל ${esc(wrote[1].road)}.` : ""}${blank ? " יש מעבר נוסף שאין לנו די נתונים עליו." : ""}</p>` : ""}
+    ${m ? `<p>המרווח הקטן ביותר${sure(m.c) ? "" : " שחושב, על הציר"}: <b>${num(clear(m.a[1]))}</b>, מעל ${esc(m.c.road)}.${wrote && wrote[0] < m.a[1] ? ` בתוכנית עצמה רשום מרווח קטן יותר: <b>${num(wrote[0])}</b>, מעל ${esc(wrote[1].road)}.` : ""}${blank ? " יש מעבר נוסף שאין עליו די נתונים." : ""}</p>` : ""}
     ${picture(b).svg}
     <div class="bw-go" dir="ltr"><button type="button" class="btn ghost" id="bw-prev" aria-label="5 מטרים אחורה">‹</button><input type="range" id="bw-at" dir="ltr" min="0" max="${n}" step="1" value="${m ? m.a[0] : 0}" aria-label="מקום לאורך הגשר"><button type="button" class="btn ghost" id="bw-next" aria-label="5 מטרים קדימה">›</button></div>
     <p class="bw-len"><span id="bw-m"></span> מתוך ${len} מ'</p>
     <div id="bw-out" aria-live="polite"></div>
     ${roads.length ? `<p class="bw-h">מה עובר מתחת, והמרווח הקטן ביותר בכל מקום</p>${same}<ul class="bw-list">${roads.map(row).join("")}</ul>${roads.length < b.cross.length ? '<p class="fine">בשאר המקומות רואים את הגובה מעל הקרקע, לפי קו הקרקע שבתוכנית.</p>' : ""}` : "<p>התוכנית לא מראה כביש או מסילה שעוברים מתחת לגשר.</p>"}
-    <details><summary>מקור כל נתון</summary><table><thead><tr><th>נתון</th><th>מאיפה</th></tr></thead><tbody>${b.of.map((o) => `<tr><td>${o.e === "surface" ? (o.low ? "גובה" : up) : NAME[o.e]}${o.low ? ", " + esc(o.low) : ", הגשר"}</td><td>${HOW[o.how]}${o.sheet ? `. ${esc(o.sheet)}` : ""}${o.note ? `. ${esc(o.note)}` : ""}</td></tr>`).join("")}</tbody></table><p>${plan}, ${esc(b.pn)}. הקריאה נעשתה בעזרת מודל שפה (AI), והמרווחים חושבו על ידינו מהנתונים האלה.</p></details></section>`;
+    <details><summary>מקור כל נתון</summary><table><thead><tr><th>נתון</th><th>מאיפה</th></tr></thead><tbody>${b.of.map((o) => `<tr><td>${o.e === "surface" ? (o.low ? "גובה" : up) : NAME[o.e]}${o.low ? ", " + esc(o.low) : ", הגשר"}</td><td>${HOW[o.how]}${o.sheet ? `. ${esc(o.sheet)}` : ""}${o.note ? `. ${esc(o.note)}` : ""}</td></tr>`).join("")}</tbody></table><p>${plan}, ${esc(b.pn)}. הקריאה נעשתה בעזרת מודל שפה (AI), והמרווחים חושבו באתר מהנתונים האלה.</p></details></section>`;
 }
 
 /** Wires the walk in a card that holds html(b). `mark` moves the sign on the map: the place on the deck and the lowest place under it. */
@@ -72,7 +72,7 @@ export function wire(b, mark) {
     svg.querySelector(".bw-gap").setAttribute("d", gap);
     $("bw-m").textContent = Math.round(i * b.step) + " מ'";
     const v = (x) => (x === null ? "אין נתון" : num(x));
-    $("bw-out").innerHTML = `<dl><dt>${b.rail ? "פני המסילה על הגשר" : "פני הכביש על הגשר"}</dt><dd>${v(b.up[i])}</dd><dt>תחתית הגשר</dt><dd>${v(b.un[i])}</dd>${low.map(([c, a]) => `<dt>${esc(c.road)}</dt><dd>${num(a[2])}</dd><dt class="bw-c">${c.ground ? "הגובה מעל הקרקע" : "המרווח המתוכנן"}${sure(c) ? "" : ", על הציר"}</dt><dd class="bw-c">${num(clear(a[1]))}</dd>`).join("")}</dl>${low.length ? "" : '<p class="fine">כאן לא עובר מתחת כביש או מסילה שיש לנו נתונים עליהם.</p>'}`;
+    $("bw-out").innerHTML = `<dl><dt>${b.rail ? "פני המסילה על הגשר" : "פני הכביש על הגשר"}</dt><dd>${v(b.up[i])}</dd><dt>תחתית הגשר</dt><dd>${v(b.un[i])}</dd>${low.map(([c, a]) => `<dt>${esc(c.road)}</dt><dd>${num(a[2])}</dd><dt class="bw-c">${c.ground ? "הגובה מעל הקרקע" : "המרווח המתוכנן"}${sure(c) ? "" : ", על הציר"}</dt><dd class="bw-c">${num(clear(a[1]))}</dd>`).join("")}</dl>${low.length ? "" : '<p class="fine">כאן לא עובר מתחת כביש או מסילה שיש עליהם נתונים.</p>'}`;
     at.setAttribute("aria-valuetext", $("bw-m").textContent);
     const a = low.length && low.reduce((p, q) => (q[1][1] < p[1][1] ? q : p))[1];
     // how far down, not how high: until the map's own weekly reckoning has taken the plan's heights, the deck is drawn at another level

@@ -57,7 +57,7 @@ export function init(m, o = {}) {
 async function open(id) {
   const n = ++want;
   $("idf-status").textContent = "טוען...";
-  try { await load(id); } catch { if (n === want) $("idf-status").textContent = "לא הצלחנו לטעון את התחקיר. נסו שוב מאוחר יותר."; return false; }
+  try { await load(id); } catch { if (n === want) $("idf-status").textContent = "לא היה אפשר לטעון את התחקיר. נסו שוב מאוחר יותר."; return false; }
   if (n !== want || !active) return false;
   $("idf-status").textContent = "";
   $("idf-body").hidden = false;

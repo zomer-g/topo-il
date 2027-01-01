@@ -127,7 +127,7 @@ export async function activate() {
       $("p53-st").innerHTML = 'הכלי פתוח רק למורשים, אחרי כניסה. <a href="/p53">כניסה</a>';
       return;
     }
-    status("לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר."); return;
+    status("לא היה אפשר לטעון את הנתונים. נסו שוב מאוחר יותר."); return;
   }
   if (!active) return;
   status("");

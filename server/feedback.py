@@ -134,8 +134,8 @@ def card(it):
     if it.get("product") in PRODUCT:
         meta.append(f'נוגע ל{e(PRODUCT[it["product"]])}')
     rows = [("מה הועלה", it.get("summary")),
-            ("מה מצאנו", VERDICT.get(verdict)),
-            ("מה עשינו", it.get("response"))]
+            ("מה מצאתי", VERDICT.get(verdict)),
+            ("מה עשיתי", it.get("response"))]
     dl = "".join(f"<dt>{k}</dt><dd>{e(v)}</dd>" for k, v in rows if v)
     link = it.get("link", "")
     if link.startswith("https://"):
@@ -153,13 +153,13 @@ def card(it):
 
 def body(recs, err):
     if recs is None:
-        return ('<section class="state" role="status"><h2>לא הצלחנו לטעון את הפידבק</h2>'
+        return ('<section class="state" role="status"><h2>לא היה אפשר לטעון את הפידבק</h2>'
                 '<p>השרת שמחזיק את הרשומות לא ענה כרגע. נסו לרענן את הדף בעוד כמה דקות, '
                 'או לקרוא את הדף המלא ב<a href="https://www.over.org.il/feedback">גרסאות לעם</a>.</p></section>')
     if not recs:
         return ('<section class="state" role="status"><h2>עדיין אין כאן פידבק</h2>'
-                '<p>כשנקבל ונטפל בהערות על מפה לעם, הן יופיעו כאן.</p>'
-                '<p>מצאתם טעות בשכבה, או שחסר לכם משהו? כתבו לנו (הפרטים ב<a href="/about#contact">יצירת קשר</a>). '
+                '<p>כשאקבל הערות ואטפל בהן על מפה לעם, הן יופיעו כאן.</p>'
+                '<p>מצאתם טעות בשכבה, או שחסר לכם משהו? כתבו לי (הפרטים ב<a href="/about#contact">יצירת קשר</a>). '
                 'בינתיים אפשר לראות את ההערות שהתקבלו על <a href="https://www.over.org.il/feedback">גרסאות לעם</a>.</p></section>')
     n = len(recs)
     count = "רשומה אחת" if n == 1 else f"{n:,} רשומות"

@@ -207,7 +207,7 @@ export function mount(el, props) {
       st.range = +b.dataset.d;
       if (!st.range && !data.full) {
         stEl.textContent = "טוען את כל המדידות מאז 2023..."; stEl.hidden = false;
-        try { data = await load(id, name, true); stEl.hidden = true; } catch { stEl.textContent = "לא הצלחנו לטעון את כל המדידות. מוצגות המדידות שנטענו."; }
+        try { data = await load(id, name, true); stEl.hidden = true; } catch { stEl.textContent = "לא היה אפשר לטעון את כל המדידות. מוצגות המדידות שנטענו."; }
       }
       draw();
     }
@@ -221,7 +221,7 @@ export function mount(el, props) {
     draw();
   }).catch((err) => {
     cache.delete(id);
-    stEl.innerHTML = (err && err.message === "busy" ? "גרסאות לעם לא ענו בזמן (כנראה עומס רגעי). " : "לא הצלחנו לטעון את המדידות של התחנה. ") +
+    stEl.innerHTML = (err && err.message === "busy" ? "גרסאות לעם לא ענו בזמן (כנראה עומס רגעי). " : "לא היה אפשר לטעון את המדידות של התחנה. ") +
       '<button type="button" class="agm-retry">ניסיון חוזר</button>';
     stEl.querySelector(".agm-retry").onclick = (e) => { e.stopPropagation(); stEl.textContent = "טוען את המדידות מגרסאות לעם... (כמה שניות)"; start(); };
   });

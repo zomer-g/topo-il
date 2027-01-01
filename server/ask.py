@@ -603,9 +603,9 @@ def _chat(messages):
         print("ask: model answered", e.code, flush=True)
         if e.code in (429, 503):
             raise AskError("השירות עמוס כרגע. נסו שוב בעוד דקה.")
-        raise AskError("לא הצלחנו לתרגם את השאלה כרגע. נסו שוב מאוחר יותר.")
+        raise AskError("לא היה אפשר לתרגם את השאלה כרגע. נסו שוב מאוחר יותר.")
     except (urllib.error.URLError, TimeoutError, ValueError):
-        raise AskError("לא הצלחנו לתרגם את השאלה כרגע. נסו שוב מאוחר יותר.")
+        raise AskError("לא היה אפשר לתרגם את השאלה כרגע. נסו שוב מאוחר יותר.")
 
 
 class AskError(Exception):
@@ -681,7 +681,7 @@ def start(email, question, prev=None):
             out = {"error": str(e)}
         except Exception as e:  # noqa: BLE001
             print("ask: failed", repr(e)[:200], flush=True)
-            out = {"error": "לא הצלחנו לתרגם את השאלה כרגע. נסו שוב מאוחר יותר."}
+            out = {"error": "לא היה אפשר לתרגם את השאלה כרגע. נסו שוב מאוחר יותר."}
         with _lock:
             if jid in _jobs:
                 _jobs[jid].update(out, done=True)
@@ -928,7 +928,7 @@ def _ask(email, q, prev=None, on_stage=None):
                     err2, n2 = _try(ans2["steps"], tests)
                     if err2:
                         ans = {"title": ans2.get("title") or "", "steps": [],
-                               "explain": "לא הצלחנו לבנות מתכון שרץ על השאלה הזו: " + err2[:300]}
+                               "explain": "לא היה אפשר לבנות מתכון שרץ על השאלה הזו: " + err2[:300]}
                     else:
                         ans = ans2
                         if n2 == 0:
@@ -936,12 +936,12 @@ def _ask(email, q, prev=None, on_stage=None):
                 elif ans2:
                     ans = ans2
                 elif err:
-                    ans = {"title": ans.get("title") or "", "steps": [], "explain": "לא הצלחנו לבנות מתכון שרץ על השאלה הזו: " + err[:300]}
+                    ans = {"title": ans.get("title") or "", "steps": [], "explain": "לא היה אפשר לבנות מתכון שרץ על השאלה הזו: " + err[:300]}
         if ans and ans.get("steps"):
             ans = _review(ans, tests, msgs, call, msg.get("content"), stage)
         break
     if not ans:
-        raise AskError("לא הצלחנו לתרגם את השאלה למתכון. נסו לנסח אותה אחרת, או לבנות אותה בבונה.")
+        raise AskError("לא היה אפשר לתרגם את השאלה למתכון. נסו לנסח אותה אחרת, או לבנות אותה בבונה.")
     rec = _recipe(ans)
     alts = []
     for a in (ans.get("alternatives") if isinstance(ans.get("alternatives"), list) else [])[:2]:
@@ -964,5 +964,5 @@ def _ask(email, q, prev=None, on_stage=None):
     if cl:
         out["clarify"] = cl
     if not rec and not out["explain"]:
-        out["explain"] = "לא מצאנו בנתונים דרך לענות על השאלה הזו."
+        out["explain"] = "לא נמצאה בנתונים דרך לענות על השאלה הזו."
     return out

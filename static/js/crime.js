@@ -267,7 +267,7 @@ async function refresh() {
     clearTimeout(wait);
     if (my !== busy) return;
     if (good) { Object.assign(S, good); controls(); }     // stay with what is on the map
-    $("cr-status").textContent = "לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר.";
+    $("cr-status").textContent = "לא היה אפשר לטעון את הנתונים. נסו שוב מאוחר יותר.";
     return;
   }
   clearTimeout(wait);
@@ -559,7 +559,7 @@ export function getState() {
   return o;
 }
 export async function setState(o) {
-  try { await need("t"); } catch { notify("לא הצלחנו לטעון את נתוני הפשיעה", { type: "error" }); return; }
+  try { await need("t"); } catch { notify("לא היה אפשר לטעון את נתוני הפשיעה", { type: "error" }); return; }
   S.l = ["t", "a", "s"].includes(o.l) ? o.l : "a";
   if (Number.isInteger(o.g) && o.g >= 0 && o.g <= P.g.length) S.g = o.g;
   S.ty = typeof o.o === "string" ? (IDX.g[S.g] || []).findIndex((x) => x[0] === o.o) : -1;
@@ -591,7 +591,7 @@ async function layerDraw() {
   if (!lOn) return;
   const my = ++lBusy;
   $("crl-info").textContent = "טוען את תיקי המשטרה...";
-  try { await need(LS.l); } catch { if (my === lBusy) $("crl-info").textContent = "לא הצלחנו לטעון את הנתונים. נסו שוב מאוחר יותר."; return; }
+  try { await need(LS.l); } catch { if (my === lBusy) $("crl-info").textContent = "לא היה אפשר לטעון את הנתונים. נסו שוב מאוחר יותר."; return; }
   if (my !== lBusy || !lOn) return;
   const s = lst(), ys = yearsOf(s);
   if (!ys.includes(lYear)) lYear = fullYear();

@@ -169,7 +169,7 @@ async function set(yes) {
   if (!yes) { remove(); hide(); return; }
   $("wf-status").textContent = "טוען את המסגרות...";
   try { await load(); }
-  catch { if (on) $("wf-status").textContent = "לא הצלחנו לטעון את המסגרות. נסו שוב מאוחר יותר."; return; }
+  catch { if (on) $("wf-status").textContent = "לא היה אפשר לטעון את המסגרות. נסו שוב מאוחר יותר."; return; }
   if (!on) return;
   apply();
 }

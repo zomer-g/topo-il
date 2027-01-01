@@ -80,7 +80,7 @@ export async function readLayers(g) {
     if (e instanceof CrsError || e instanceof DxfError) throw new GisError(e.message);
     if (e instanceof GisError || e.name === "Error" && /[א-ת]/.test(e.message)) throw new GisError(e.message);
     console.warn("gis file", g.name, e);
-    throw new GisError(`לא הצלחנו לקרוא את ${g.name}: ${e.message || "שגיאה"}`);
+    throw new GisError(`לא היה אפשר לקרוא את ${g.name}: ${e.message || "שגיאה"}`);
   }
   fail(`לא ידוע איך לפתוח את ${g.name}`);
 }
@@ -154,7 +154,7 @@ export function placeDxf(read, crs = null) {
       if (g === "ics") fail("הקובץ נראה ברשת ישראל הישנה (קסיני, לפני 1993). שמרו אותו ברשת ישראל החדשה (ITM, EPSG:2039) ופתחו שוב");
       if (g === "itm" || g === "utm36" || (g === "wgs84" || g === "swap") && s === 1 && NEAR_IL(r)) { use = g; scale = s; break; }
     }
-    if (!use) throw new CrsAsk(`לא זיהינו איפה נמצא השרטוט ${name}.dxf: לקבצי CAD אין קובץ מערכת קואורדינטות, והמספרים בו לא נראים כמו רשת ישראל (ITM), UTM או מעלות. בחרו את המערכת שלו`, read);
+    if (!use) throw new CrsAsk(`לא ברור איפה נמצא השרטוט ${name}.dxf: לקבצי CAD אין קובץ מערכת קואורדינטות, והמספרים בו לא נראים כמו רשת ישראל (ITM), UTM או מעלות. בחרו את המערכת שלו`, read);
   } else if (!DXF_CRS.includes(use)) fail("מערכת קואורדינטות לא מוכרת");
   // features far from the rest (outside the system's range) are left out and counted
   let dropped = 0;
@@ -484,7 +484,7 @@ function parseCsv(text) {
   const num = (s) => { const v = Number(String(s ?? "").trim().replace(/[\s,](?=\d{3}\b)/g, "")); return String(s ?? "").trim() === "" ? NaN : v; };
   let pairLatFirst = true;
   if (wkt < 0 && pi < 0 && (xi < 0 || yi < 0))
-    fail("לא מצאנו בקובץ עמודות של מיקום. צריך עמודות lat ו-lon (או קו רוחב וקו אורך), x ו-y (למשל ברשת ישראל), או עמודת WKT");
+    fail("לא נמצאו בקובץ עמודות של מיקום. צריך עמודות lat ו-lon (או קו רוחב וקו אורך), x ו-y (למשל ברשת ישראל), או עמודת WKT");
   if (pi >= 0) {
     // "31.77, 35.21": latitude first, as people write it; Israel's longitude is the larger number
     const s = sample(pi).map((v) => v.split(/[,;\s]+/).map(Number)).filter((a) => a.length >= 2);

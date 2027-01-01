@@ -120,7 +120,7 @@
     <div id="menu" hidden>
       <a href="/help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.3a2.8 2.8 0 1 1 3.8 2.6c-.7.3-1.1.9-1.1 1.6v.6"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></svg>מדריך לכל הכלים</a>
       <a href="/about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="currentColor"/></svg>אודות, פרטיות ונגישות</a>
-      <a href="/feedback" id="menu-feedback"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>פידבק משתמשים: מה כתבו ומה עשינו</a>
+      <a href="/feedback" id="menu-feedback"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>פידבק משתמשים: מה כתבו ומה עשיתי</a>
       <a href="/about#embed" id="menu-embed"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>הטמעת המפה באתר שלכם</a>
       <a href="/analysis" id="menu-analysis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/></svg>ניתוח נתונים (בכניסה)</a>
       <a href="/admin" id="menu-models" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/></svg>ניהול האתר</a>
@@ -350,7 +350,7 @@
       <details class="about"><summary>על הנתונים</summary>
         <p class="fine">הצבע לפי הגובה. לחיצה על מטוס במצב חקירה מציגה את פרטיו ואת המסלול שעשה ב-20 הדקות האחרונות, וממנו אפשר לעבור למעקב אחריו. בתלת-ממד, כשהמפה מוטה, המטוסים מרחפים בגובה שלהם.</p>
         <p class="fine">המיקומים מ-<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, רשת קהילתית של מקלטי ADS-B, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. מטוס שיש בו משדר ADS-B מודיע בעצמו על מיקומו, גובהו, מהירותו וזהותו, ומקלטים של מתנדבים קולטים את השידור. מטוסים בלי משדר כזה, ורוב המטוסים הצבאיים, לא מופיעים, ובאזורים שאין בהם מקלט קרוב המיקום חסר או מאחר.</p>
-        <p class="fine">השרת שלנו מבקש את הנתונים בשביל כל הצופים יחד, רק כשמישהו מסתכל, ולכן העדכון יכול להגיע כל כמה דקות. בין עדכון לעדכון המטוס נע על המפה לפי המהירות, הכיוון וקצב הטיפוס שדיווח, עד דקה (מטוס אזרחי בגובה שיוט: עד 4 דקות). אחר כך הוא נעצר ומוצג חיוור, כי ייתכן שפנה, וכשמגיע עדכון הוא מחליק למקום המדווח. הגובה הוא גובה ברומטרי ברגל, כמו שמקובל בתעופה (בערך מעל פני הים), ובקירוב לגובה האמיתי.</p>
+        <p class="fine">השרת של האתר מבקש את הנתונים בשביל כל הצופים יחד, רק כשמישהו מסתכל, ולכן העדכון יכול להגיע כל כמה דקות. בין עדכון לעדכון המטוס נע על המפה לפי המהירות, הכיוון וקצב הטיפוס שדיווח, עד דקה (מטוס אזרחי בגובה שיוט: עד 4 דקות). אחר כך הוא נעצר ומוצג חיוור, כי ייתכן שפנה, וכשמגיע עדכון הוא מחליק למקום המדווח. הגובה הוא גובה ברומטרי ברגל, כמו שמקובל בתעופה (בערך מעל פני הים), ובקירוב לגובה האמיתי.</p>
         <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
       </details>
     </div>
@@ -633,7 +633,7 @@
         <button class="btn quiet end" id="pt-clear">ניקוי</button>
       </div>
       <!-- a mistake on the map, to the site's owner (reports.js) -->
-      <button type="button" id="rp-open" class="pf-row" hidden><b>דיווח על טעות</b><small>משהו לא נכון בנקודה הזאת? כתבו לנו</small><i aria-hidden="true">‹</i></button>
+      <button type="button" id="rp-open" class="pf-row" hidden><b>דיווח על טעות</b><small>משהו לא נכון בנקודה הזאת? כתבו לי</small><i aria-hidden="true">‹</i></button>
       <div id="rp-form" class="mr-box" hidden></div>
     </div>
     <!-- one card for a click: the point above, then what lies under it (docs/ux-research.md) -->
@@ -1258,7 +1258,7 @@
     </details>
     <details class="about"><summary>על ההקלטות</summary>
       <p class="fine">החיפוש עובר על ההקלטות של 7 הימים האחרונים (ב"זמן אחר": 7 הימים עד סוף היום המוצג), לפי אות קריאה, מספר זנב או כתובת ICAO. בוחרים שורה (או Enter) ונפתח הכרטיס של המטוס עם כל ההופעות שלו באותו יום. מטוס שלא באוויר עכשיו מוצג בהופעה האחרונה שלו.</p>
-      <p class="fine">"זמן אחר" מציג את ההקלטות שהשרת שלנו שומר: תמונת מצב של כל כלי הטיס כל כמה דקות, מהיום שהכלי עלה לאתר. בין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שנקלטו, ולכן בפניות ובנחיתות הוא מקוצר. שעות ההתחלה והסוף מדויקות עד כמה דקות.</p>
+      <p class="fine">"זמן אחר" מציג את ההקלטות שהשרת של האתר שומר: תמונת מצב של כל כלי הטיס כל כמה דקות, מהיום שהכלי עלה לאתר. בין הקלטה להקלטה כל מטוס מוצג על הקו הישר בין שני המקומות שנקלטו, ולכן בפניות ובנחיתות הוא מקוצר. שעות ההתחלה והסוף מדויקות עד כמה דקות.</p>
       <p class="fine">המיקומים מ-<a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a>, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. התצוגה (שמות, כלי טיס על הקרקע, השובל) לפי ההגדרות של השכבה "מטוסים עכשיו".</p>
       <p class="fine">המידע להתעניינות בלבד ואינו מיועד לניווט או לבטיחות טיסה.</p>
     </details>
