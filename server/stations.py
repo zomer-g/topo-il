@@ -14,7 +14,7 @@ KINDS = {"vault", "box", "shaft", "block", "floor", "platform", "escalator", "tr
 
 
 def build(features):
-    """[{n, street, platform: heights above the sea, rail, L: the platforms' length, parts: [{k, n, t: kind, how, note, sheet, pl, p: [[lng, lat]], f, c: floor and top at both ends}]}]."""
+    """[{n, planned: not built yet, street, platform: heights above the sea, rail, L: the platforms' length, parts: [{k, n, t: kind, how, note, sheet, pl, p: [[lng, lat]], f, c: floor and top at both ends}]}]."""
     by, plans = {}, {}
     for f in features:
         p, g = f.get("properties") or {}, f.get("geometry") or {}
@@ -26,23 +26,23 @@ def build(features):
             continue
         if ring[0] == ring[-1]:
             ring.pop()
-        if g.get("type") != "Polygon" or part["t"] not in KINDS or part["how"] not in ("read", "calculated", "assumed") or len(ring) < 4 \
+        if g.get("type") != "Polygon" or part["t"] not in KINDS or part["how"] not in ("read", "calculated", "assumed") or len(ring) < (3 if part["t"] == "floor" else 4) \
                 or not all(math.isfinite(v) for v in [*fl, *top, *(c for q in ring for c in q)]):
             continue
         url = str(p.get("url") or "")
         plans[part["pl"]] = {"n": str(p.get("plan_name") or "")[:120], "u": url if url.startswith("https://") else "", "at": str(p.get("approved") or "")}
-        by.setdefault(name, []).append({**part, "seq": int(p.get("seq") or 0), "p": ring, "f": fl, "c": top})
+        by.setdefault(name, []).append({**part, "planned": p.get("status") == "planned", "seq": int(p.get("seq") or 0), "p": ring, "f": fl, "c": top})
     out = []
     for name, parts in by.items():
         parts.sort(key=lambda x: (x["k"], x["seq"]))
         plat = [x for x in parts if x["t"] == "platform"]
-        street = [x["c"][0] for x in parts if x["t"] == "block"]
+        street = [x["c"][0] for x in parts if x["t"] == "block"] or [x["c"][0] for x in parts if x["k"] == "entrance-site"][:1]      # where only the entrances' places are known: the ground at the main one
         if not plat or not street:
             continue
         a, b = plat[0]["p"][0], plat[0]["p"][3]         # along the platform: the first corner of each end
-        out.append({"n": name, "street": max(street), "platform": round(sum(sum(x["c"]) for x in plat) / 2 / len(plat), 1), "rail": round(sum(sum(x["f"]) for x in plat) / 2 / len(plat), 1),
+        out.append({"n": name, "planned": all(x["planned"] for x in parts), "street": max(street), "platform": round(sum(sum(x["c"]) for x in plat) / 2 / len(plat), 1), "rail": round(sum(sum(x["f"]) for x in plat) / 2 / len(plat), 1),
                     "L": round(math.hypot((b[0] - a[0]) * 111320 * math.cos(math.radians(a[1])), (b[1] - a[1]) * 110574)),
-                    "parts": [{k: v for k, v in x.items() if k != "seq"} for x in parts]})
+                    "parts": [{k: v for k, v in x.items() if k not in ("seq", "planned")} for x in parts]})
     return out, plans
 
 
@@ -56,5 +56,5 @@ class Stations(bridgefull.Elements):
         keep.save(self.kept, d)
 
 
-DAILY = Stations("stations", "over_station_elements", "stations-1", None, "STATIONS_FILE")
+DAILY = Stations("stations", "over_station_elements", "stations-2", None, "STATIONS_FILE")
 start, body = DAILY.start, DAILY.body

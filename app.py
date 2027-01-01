@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import access, acdb, aircraft, analysis, ask, ask_bench, bodycap, bridgefull, bridges, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, rails, reports, router, stations, tagit, terms, tunnels, weather, xauth, keep
+from server import access, acdb, aircraft, analysis, ask, ask_bench, bodycap, bridgefull, bridges, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, railplan, rails, reports, router, stations, tagit, terms, tunnels, weather, xauth, keep
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)      # no public list of every route
@@ -155,6 +155,7 @@ def startup():
     rails.start(DEM)     # and railways under construction (server/rails.py)
     bridgefull.start(DEM)   # bridges with all their elements, from plans (server/bridgefull.py)
     stations.start(DEM)  # underground stations, from plans (server/stations.py)
+    railplan.start(DEM)  # railway tunnels planned and not built yet (server/railplan.py)
     aircraft.start()   # records a snapshot every few minutes for the history, watched or not
     try:
         DEM.header()
@@ -1072,6 +1073,12 @@ def bridges_elements(request: Request):
 @app.get("/api/stations")
 def stations_all(request: Request):
     return _osm_list(request, stations.body())
+
+
+# Railway tunnels that a plan lays and that are not built yet (server/railplan.py), drawn by static/js/tunnels.js.
+@app.get("/api/rail-plan")
+def rail_plan(request: Request):
+    return _osm_list(request, railplan.body())
 
 
 # IMS rain radar (server/radar.py): the frame list (every 5 minutes, about 2 hours back) and

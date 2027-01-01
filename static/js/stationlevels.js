@@ -15,7 +15,7 @@ export function groups(s) {
 export const levels = (s) => [["הרחוב", s.street, ""], ...groups(s).filter((g) => g.z !== null).map((g) => [g.name, g.z, g.id])];
 /** A level in a sentence. */
 export function saying(s, g) {
-  if (g.z !== null) return `${g.name}: ${m0(g.z)} מ' מעל פני הים, ${m0(s.street - g.z)} מ' מתחת לרחוב.`;
+  if (g.z !== null) return `${g.name}: ${s.planned ? "מתוכננים ב-" : ""}${m0(g.z)} מ' מעל פני הים, ${m0(s.street - g.z)} מ' מתחת לרחוב.`;
   const z = g.main.flatMap((x) => x.c);
   return `${g.name}: יורדות מגובה ${m0(Math.max(...z))} לגובה ${m0(Math.min(...z))} מ' מעל פני הים.`;
 }

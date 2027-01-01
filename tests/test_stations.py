@@ -23,6 +23,15 @@ class Stations(unittest.TestCase):
         self.assertEqual([len(x["p"]) for x in s["parts"]], [4, 4, 4])      # the closing corner is dropped
         self.assertEqual(plans["1"]["u"], "https://mavat.iplan.gov.il/x")
 
+    def test_a_planned_station(self):
+        ring = [[35.0, 31.0], [35.001, 31.0], [35.0, 31.001], [35.0, 31.0]]
+        door = row("floor", "entrance-site", (770, 770), (770, 770), status="planned")
+        door["geometry"]["coordinates"] = [ring]
+        (s,), _ = stations.build([row("platform", "platform-north", (700, 701), (701, 702), status="planned"), door])
+        self.assertTrue(s["planned"])
+        self.assertEqual((s["street"], len(s["parts"]), len(s["parts"][0]["p"])), (770, 2, 3))
+        self.assertFalse(stations.build(ROWS)[0][0]["planned"])
+
     def test_bad_rows_are_left_out(self):
         bad = [row("room", "x", (1, 1), (2, 2)), row("vault", "x", (1, None), (2, 2)), row("vault", "x", (1, 1), (float("nan"), 2)), row("vault", "x", (1, 1), (2, 2), how="guess"),
                {"properties": {}, "geometry": None}]

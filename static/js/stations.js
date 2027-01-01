@@ -9,7 +9,7 @@ export { groups, levels, saying };
 const { esc, go, mul } = tunnels;
 
 const ID = "x-sta-3d", IN = 13.5, FULL = 14.2, STEP = 16;      // STEP: metres between the ribs of a hall
-let map = null, hooks = {}, T = null, PLANS = {}, asked = null, gl = null, pr = null, u = {}, at = [], M = null, ex = 1, sel = -1, broken = false, under = false, lv = "", tell = () => {}, tags = null;
+let map = null, hooks = {}, T = null, PLANS = {}, asked = null, gl = null, pr = null, u = {}, at = [], M = null, ex = 1, sel = -1, selOf = null, broken = false, under = false, lv = "", tell = () => {}, tags = null;
 // colour and how solid, by the piece, else by its kind
 const LOOK = { platform: [0.98, 0.72, 0.22, 0.96], escalator: [0.16, 0.62, 0.60, 0.9], floor: [0.95, 0.93, 0.88, 0.5], track: [0.25, 0.28, 0.34, 0.85], vault: [0.30, 0.48, 0.78, 0.2], box: [0.42, 0.62, 0.84, 0.24],
   shaft: [0.55, 0.45, 0.72, 0.26], block: [0.80, 0.66, 0.46, 0.18], "escalator-tunnel": [0.30, 0.66, 0.66, 0.16], hall: [0.36, 0.60, 0.86, 0.22] };
@@ -68,8 +68,8 @@ export function shape(kind, q, f, c) {
   for (const w of kind === "escalator" ? Array.from({ length: Math.max(1, Math.round(Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]) / 1.8)) + 1 }, (_, i, m = Math.max(1, Math.round(Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]) / 1.8))) => i / m) : flat ? [0.2, 0.8] : [0, 1]) along(w, SHELL.has(kind) ? 0 : 1);
   return { tri, line };
 }
-/** Whether a place lies in one of the platforms' halls: there the plan's tracks are drawn and not the tunnels of the base map's line. */
-const inHall = (lng, lat) => !!T && T.some((s) => s.parts.some((x) => x.k.startsWith("cavern") && x.p.reduce((r, a, i) => { const b = x.p[(i + 1) % x.p.length]; return (a[1] > lat) !== (b[1] > lat) && lng < (b[0] - a[0]) * (lat - a[1]) / (b[1] - a[1]) + a[0] ? !r : r; }, false)));
+/** Whether a place at a height lies in one of the platforms' halls: there the plan's tracks are drawn and not the tunnels of the base map's line. */
+const inHall = (lng, lat, h) => !!T && T.some((s) => s.parts.some((x) => x.k.startsWith("cavern") && h > Math.min(...x.f) - 4 && h < Math.max(...x.c) && x.p.reduce((r, a, i) => { const b = x.p[(i + 1) % x.p.length]; return (a[1] > lat) !== (b[1] > lat) && lng < (b[0] - a[0]) * (lat - a[1]) / (b[1] - a[1]) + a[0] ? !r : r; }, false)));
 
 // ---------- the layer ----------
 const VS = `attribute vec3 c, n; attribute vec4 k; attribute float i; uniform mat4 m; uniform float ex, sel; varying vec3 nrm, pos; varying vec4 col;
@@ -123,7 +123,7 @@ const layer3d = {
     if (!T || z <= IN || !(hooks.roads() || under) || !map.terrain) { tagsDraw(); return; }
     const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, b = map.getBounds();
     ex = map.terrain.exaggeration;
-    for (const [n, s] of T.entries()) {
+    for (const s of T) {
       const p = s.parts[0].p[0];
       if (p[0] < b.getWest() - 0.01 || p[0] > b.getEast() + 0.01 || p[1] < b.getSouth() - 0.01 || p[1] > b.getNorth() + 0.01) continue;
       if (!pr) this.program();
@@ -134,7 +134,7 @@ const layer3d = {
       s.order.sort((i, j) => far[j] - far[i]);
       s.order.forEach((t, i) => { s.index[i * 3] = t * 3; s.index[i * 3 + 1] = t * 3 + 1; s.index[i * 3 + 2] = t * 3 + 2; });
       gl.useProgram(pr);
-      gl.uniformMatrix4fv(u.m, false, new Float32Array(m)); gl.uniform3f(u.eye, ...eye); gl.uniform1f(u.ex, ex); gl.uniform1f(u.sel, n === 0 ? sel : -1);
+      gl.uniformMatrix4fv(u.m, false, new Float32Array(m)); gl.uniform3f(u.eye, ...eye); gl.uniform1f(u.ex, ex); gl.uniform1f(u.sel, s === selOf ? sel : -1);
       gl.uniform1f(u.al, tunnels.opacity() * Math.min(1, (z - IN) / (FULL - IN)));
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
       for (const line of [0, 1]) {
@@ -175,19 +175,19 @@ export function onMapClick(e) {
   const h = map.getLayer(ID) && map.getZoom() >= FULL && hit(e.point);
   if (!h) return false;
   const { s } = h, x = s.parts[h.i], span = (v) => (Math.abs(v[0] - v[1]) < 0.3 ? m1(v[0]) : m1(Math.max(...v)) + " עד " + m1(Math.min(...v)));
-  sel = h.i; map.triggerRepaint();
-  $("sta-card-body").innerHTML = `<b>${esc(s.n)}</b><dl><dt>עומק הרציפים מתחת לרחוב</dt><dd>כ-${Math.round(s.street - s.platform)} מ'</dd><dt>אורך הרציפים</dt><dd>${s.L} מ'</dd></dl>` +
+  sel = h.i; selOf = s; map.triggerRepaint();
+  $("sta-card-body").innerHTML = `<b>${esc(s.n)}</b>${s.planned ? '<p class="tun-plan">מתוכננת, עוד לא נבנתה</p>' : ""}<dl><dt>עומק הרציפים מתחת לרחוב</dt><dd>כ-${Math.round(s.street - s.platform)} מ'</dd><dt>אורך הרציפים</dt><dd>${s.L} מ'</dd></dl>` +
     `<div id="sta-sec">${section(s, lv)}</div><p class="fine">חתך מהצד, הגובה מוגדל פי 2.5. לחיצה על מפלס מבליטה אותו במפה.</p>` +
     `<table class="sta-lv"><thead><tr><th>מפלס</th><th>מעל פני הים</th><th>מתחת לרחוב</th></tr></thead><tbody>${levels(s).map(([n, v, id]) => `<tr><td>${id ? `<button type="button" class="link" data-lv="${id}">${n}</button>` : n}</td><td>${m1(v)}</td><td>${v === s.street ? "" : m1(s.street - v)}</td></tr>`).join("")}</tbody></table>` +
     `<p class="sta-part"><b>${esc(x.n)}</b><br>${SHELL.has(x.t) ? `רצפה ${span(x.f)}, תקרה ${span(x.c)} מ' מעל פני הים` : `בגובה ${span(x.c)} מ' מעל פני הים`}. ${HOW[x.how]}: ${esc(x.sheet)}.${x.note ? " " + esc(x.note) + "." : ""}</p>` +
-    `<div class="row"><button type="button" class="btn" id="sta-below"></button><button type="button" class="btn" id="sta-side">מבט מהצד</button>${hooks.building ? '<button type="button" class="btn" id="sta-up">הצגת המבנה שלמעלה</button>' : ""}</div>` +
+    `<div class="row"><button type="button" class="btn" id="sta-below"></button><button type="button" class="btn" id="sta-side">מבט מהצד</button>${hooks.building && !s.planned ? '<button type="button" class="btn" id="sta-up">הצגת המבנה שלמעלה</button>' : ""}</div>` +
     `<p class="osm-src"><b>מקור התצוגה</b><br>${Object.entries(PLANS).filter(([k]) => s.parts.some((p) => p.pl === k)).map(([k, p]) => (p.u ? go(p.u, esc(p.n + " (" + k + ")")) : esc(p.n))).join("<br>")}<br>` +
-    `נקרא מהתוכניות בעזרת מודל שפה (AI), דרך גרסאות לעם. זה מה שתוכנן, ולא מדידה של מה שנבנה. ${go("/help#station", "מה נקרא ומה הונח")}</p>`;
+    `נקרא מהתוכניות בעזרת מודל שפה (AI), דרך גרסאות לעם. ${s.planned ? "" : "זה מה שתוכנן, ולא מדידה של מה שנבנה. "}${go(s.planned ? "/help#rail-plan" : "/help#station", "מה נקרא ומה הונח")}</p>`;
   $("sta-side").onclick = () => look(s);
   $("sta-below").onclick = () => hooks.below(under);
   $("sta-card-body").onclick = (e) => { const g = e.target.closest("[data-lv]"); if (g) pick(g.dataset.lv === lv && g.closest("svg") ? "" : g.dataset.lv); };
   card = s; cardSync();
-  if (hooks.building) $("sta-up").onclick = (b) => { b.target.disabled = true; hooks.building(); };      // the building models come on, the view stays
+  if (hooks.building && !s.planned) $("sta-up").onclick = (b) => { b.target.disabled = true; hooks.building(); };      // the building models come on, the view stays
   $("sta-card").hidden = false;
   return true;
 }
@@ -211,11 +211,15 @@ export function pick(id) {
 }
 /** below.js: what is above the ground is gone, or back. */
 export function below(v) { under = v; again(); }
-/** The station on the screen, when one is near enough to tell its levels apart. */
-export const near = () => (T && map.getZoom() >= 14.5 && T.find((s) => { const b = map.getBounds(); return s.parts.some((x) => x.p.some((p) => p[0] > b.getWest() && p[0] < b.getEast() && p[1] > b.getSouth() && p[1] < b.getNorth())); })) || null;
+/** The station on the screen, when one is near enough to tell its levels apart; of two, the one nearer the middle. */
+export const near = () => {
+  if (!T || map.getZoom() < 14.5) return null;
+  const b = map.getBounds(), c = map.getCenter(), far = (s) => Math.min(...s.parts.flatMap((x) => x.p.map((p) => Math.hypot((p[0] - c.lng) * 0.85, p[1] - c.lat))));
+  return T.filter((s) => s.parts.some((x) => x.p.some((p) => p[0] > b.getWest() && p[0] < b.getEast() && p[1] > b.getSouth() && p[1] < b.getNorth()))).sort((x, y) => far(x) - far(y))[0] || null;
+};
 // each level's name and height beside it, in a column on the left of the station, with a line to it; a press picks the level
 function tagsDraw() {
-  const s = under && map.getZoom() >= 15 && (T || []).find((x) => x.m), c = map.getCanvas(), W = c.clientWidth, H = c.clientHeight;
+  const s0 = under && map.getZoom() >= 15 && near(), s = s0 && s0.m ? s0 : null, c = map.getCanvas(), W = c.clientWidth, H = c.clientHeight;
   if (!s) { if (tags) tags.hidden = true; return; }
   if (!tags) {
     tags = document.createElement("div"); tags.id = "sta-tags"; tags.innerHTML = '<svg aria-hidden="true"></svg>';
@@ -223,7 +227,8 @@ function tagsDraw() {
     map.getContainer().append(tags);
   }
   const G = groups(s), svg = tags.firstChild, m = s.m;
-  if (tags.children.length !== G.length + 1) {
+  if (tags.dataset.of !== s.n) {
+    tags.dataset.of = s.n; svg.replaceChildren();
     while (tags.children.length > 1) tags.lastChild.remove();
     for (const g of G) { const b = document.createElement("button"); b.type = "button"; b.dataset.lv = g.id; b.textContent = g.tag; tags.append(b); svg.append(document.createElementNS(svg.namespaceURI, "path")); }
   }
@@ -259,14 +264,16 @@ function look(s) {
   const ll = [s.parts[0].p, s.parts.find((x) => x.t === "platform").p].flat().reduce((a, q, _, all) => [a[0] + q[0] / all.length, a[1] + q[1] / all.length], [0, 0]);
   map.flyTo({ center: ll, zoom: matchMedia("(max-width: 720px)").matches ? 15.8 : 16.6, pitch: 74, bearing: turn - 90, maxDuration: 4000, offset: [hooks.offset()[0], hooks.offset()[1] - 50] });      // the bar lies at the bottom
 }
-export const fly = async () => { await load(); if (T && T[0]) { hooks.below(false); look(T[0]); } };
+export const fly = async (name) => { await load(); const s = T && T.find((x) => (typeof name === "string" ? x.n === name : !x.planned)); if (s) { hooks.below(false); look(s); } };
 
 // ---------- wiring ----------
 export function load() {
-  return T || asked || (asked = fetch("/api/stations?v=1").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return T || asked || (asked = fetch("/api/stations?v=2").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || !d.t.length) return null;
     T = d.t; PLANS = d.plans || {};
-    if ($("sta-go")) $("sta-go").hidden = false;
+    if ($("sta-go")) $("sta-go").hidden = !T.some((s) => !s.planned);
+    const on = T.filter((s) => s.planned).sort((a, b) => b.street - a.street);      // down the line
+    if ($("sta-more")) { $("sta-more").hidden = !on.length; for (const s of on) { const x = document.createElement("button"); x.type = "button"; x.className = "btn"; x.textContent = s.n + " ‹"; x.onclick = () => fly(s.n); $("sta-more").append(x); } }
     tunnels.join({ id: ID, layer: layer3d, hole: inHall, off: hide });
     return T;
   }).catch(() => null));

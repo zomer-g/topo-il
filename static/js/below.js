@@ -66,6 +66,7 @@ export function sync() {
     if (!v) stations.pick("");
     stations.below(v); map.triggerRepaint();
   }
+  if (now && stations.picked()) { const s = stations.near(); if (s && !stations.groups(s).some((g) => g.id === stations.picked())) stations.pick(""); }      // a station without that level
   tall();
   if (now) { tunnels.restack(); if (later) { const l = later; later = ""; stations.pick(l); } }
   bar();
@@ -78,7 +79,7 @@ function bar() {
   if (!now) return;
   const s = stations.near(), L = s ? stations.groups(s) : [], cur = stations.picked(), key = s ? s.n : "";
   $("bel-lv").hidden = !s;
-  $("bel-name").textContent = s ? s.n : "מתחת לקרקע";
+  $("bel-name").textContent = s ? s.n + (s.planned ? " (מתוכננת)" : "") : "מתחת לקרקע";
   if ($("bel-lv").dataset.of !== key) {
     $("bel-lv").dataset.of = key;
     $("bel-lv").replaceChildren(...(s ? [["", "הכול"], ...L.map((g) => [g.id, g.name])] : []).map(([id, name]) => { const x = document.createElement("button"); x.type = "button"; x.className = "chip"; x.dataset.lv = id; x.textContent = name; return x; }));
