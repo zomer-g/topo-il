@@ -66,6 +66,11 @@ class Plans:
             self.names[str(p["plan"])] = {"n": str(p.get("plan_name") or "")[:120], "u": u if (u := str(p.get("url") or "")).startswith("https://") else ""}
         self.segs = [(plan, a[1:], b[1:]) for (plan, _), q in axes.items() for a, b in zip(sorted(q), sorted(q)[1:])]
 
+    def axis(self, plan):
+        """The line of a plan that has one axis, [(lng, lat, height)], or None."""
+        s = [(a, b) for p, a, b in self.segs if p == plan]
+        return [s[0][0], *(b for _, b in s)] if s and all(a[1] == b[0] for a, b in zip(s, s[1:])) else None
+
     def within(self, x0, y0, x1, y1):
         """The same, with only what lies in a box."""
         out = Plans()

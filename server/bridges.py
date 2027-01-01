@@ -388,6 +388,130 @@ def _down(decks, side, over=80):
     side[:] = [s for s in side if id(s) not in drop and len(s["p"]) > 1]     # a stump cut at both ends leaves one point
 
 
+def on_models(pieces, models, plans):
+    """The raised pieces, with those that lie on a building model told where: `md` its id, `mr` [first point, last point] on it and `mo`
+    how far its surface is over the height of the plan. The map then draws only the track or road there, on the model itself.
+    Only a model of the permit that gave the heights: one plan for both, or they would not meet (the Chords Bridge, Guy, 2027-01-01).
+    OpenStreetMap's line may lie some metres beside the axis of the plan: on the model it goes along that axis, and over the last
+    metres before the axis ends it comes back to the line of the base map."""
+    used = {b["pl"] for b in pieces if "pl" in b}
+    for m in models:
+        axis = m.get("tik") and m["tik"].split(".")[0] in used and plans.axis(m["tik"].split(".")[0])
+        if axis:
+            pieces = _on_model(pieces, m, axis)
+    return pieces
+
+
+BACK = 30.0                             # metres over which a line comes back from the plan's axis to its own place
+
+
+def _on_model(pieces, m, axis):
+    kx, (x0, y0) = 111320 * math.cos(math.radians(m["at"][1])), m["at"]
+    A = [((x - x0) * kx, (y - y0) * 110574) for x, y, _ in axis]
+    far = [0.0]
+    for a, b in zip(A, A[1:]):
+        far.append(far[-1] + math.dist(a, b))
+
+    def where(q):
+        """(metres along the axis, metres beside it: to its left is plus, the axis' direction there, its height)"""
+        x, y, best = (q[0] - x0) * kx, (q[1] - y0) * 110574, (99, None)
+        for (ax, ay), (bx, by), s, (_, _, h0), (_, _, h1) in zip(A, A[1:], far, axis, axis[1:]):
+            L = math.hypot(bx - ax, by - ay) or 1
+            u = (bx - ax) / L, (by - ay) / L
+            f = (x - ax) * u[0] + (y - ay) * u[1]
+            d = math.hypot(x - ax - u[0] * min(L, max(0, f)), y - ay - u[1] * min(L, max(0, f)))
+            if -.5 <= f <= L + .5 and d < best[0]:
+                best = d, (s + f, u[0] * (y - ay) - u[1] * (x - ax), u, h0 + (h1 - h0) * min(1, max(0, f / L)))
+        return best[1] if best[0] < 13 else None
+
+    def close(p):
+        """A point every 8 metres or less, so that the line can follow the axis."""
+        out = [p[0]]
+        for a, b in zip(p, p[1:]):
+            n = max(1, math.ceil(_dist(a, b) / 8))
+            out += [[round(a[k] + (b[k] - a[k]) * i / n, 6 if k < 2 else 2) for k in range(4)] for i in range(1, n)] + [b]
+        return out
+
+    on, beside = {}, {}                     # piece -> its places along the axis; a way of the bridge -> how far beside the axis it runs
+    for n, b in enumerate(pieces):
+        if len(b["p"][0]) == 4 and (b.get("pl") or "id" not in b):
+            at = [where(q) for q in b["p"]]
+            if sum(a is not None for a in at) > 1:
+                p = close(b["p"])
+                on[n] = p, [where(q) for q in p]
+                if "pl" in b:
+                    v = sorted(a[1] for a in on[n][1] if a)
+                    beside[n] = v[len(v) // 2]
+    if not beside:
+        return pieces
+    # two tracks or carriageways keep the distance between them, the same to each side of the axis
+    side = {n: 0.0 for n in beside}
+    if len(beside) == 2:
+        lo, hi = sorted(beside, key=beside.get)
+        side = {lo: (beside[lo] - beside[hi]) / 2, hi: (beside[hi] - beside[lo]) / 2}
+    key = lambda q: (round(q[0], 5), round(q[1], 5))
+    ends = {key(q): v for n, v in side.items() for q in (pieces[n]["p"][0], pieces[n]["p"][-1])}
+    # where the raised pieces end and the base map's own line goes on: there every line must be back in its place
+    first, last, tips = 0.0, far[-1], [(key(p[j]), at[j]) for p, at in on.values() for j in (0, -1)]
+    for k, a in tips:
+        if a and sum(k == o for o, _ in tips) == 1:
+            first, last = (max(first, a[0]), last) if a[0] < far[-1] / 2 else (first, min(last, a[0]))
+    out = list(pieces)
+    for n, (p, at) in on.items():
+        v = side.get(n, next((ends[key(q)] for q in (p[0], p[-1]) if key(q) in ends), None))
+        if v is None:                       # a road that only passes below
+            continue
+        new, over = [], []
+        for q, a in zip(p, at):
+            if not a:
+                new.append(q)
+                over.append(None)
+                continue
+            f = min(1, max(0, min(a[0] - first, last - a[0]) / BACK))
+            f = f * f * (3 - 2 * f)
+            d = (v - a[1]) * f
+            q = [round(q[0] - a[2][1] * d / kx, 6), round(q[1] + a[2][0] * d / 110574, 6), round(q[2] + (a[3] - q[2]) * f, 2), q[3]]
+            x, y = (q[0] - x0) * kx, (q[1] - y0) * 110574
+            tops = [(m["zero"] + f["t"] - q[2], f["r"][0]) for f in m["f"] if f["k"] != "balcony" and -.6 < m["zero"] + f["t"] - q[2] < .9]
+            near = [t for t, r in tops if _in(x, y, r, .2)] or [t for t, r in tops if _in(x, y, r, 4)]
+            new.append(q)
+            over.append(max(near) if near else None)
+        best, run = [], []
+        for i, t in enumerate([*over, None]):
+            if t is None:
+                best, run = max(best, run, key=len), []
+            else:
+                run.append(i)
+        if len(best) > 1:
+            d = sorted(over[i] for i in best)
+            # a line that ends on the model a few metres before the model does goes on to its edge: under it the base map's line is hidden
+            for j, i in ((0, 1), (-1, -2)):
+                if sum(key(p[j]) == o for o, _ in tips) == 1 and best[j] % len(new) == j % len(new):
+                    a, b = new[j], new[i]
+                    L = _dist(a, b) or 1
+                    for s in range(8, 0, -1):
+                        e = [round(a[k] + (a[k] - b[k]) * s / L, 6) for k in (0, 1)]
+                        if any(_in((e[0] - x0) * kx, (e[1] - y0) * 110574, f["r"][0], 0) for f in m["f"] if abs(m["zero"] + f["t"] - a[2] - d[len(d) // 2]) < .6):
+                            new.insert(0 if j == 0 else len(new), [*e, *a[2:]])
+                            best = [best[0] if j else 0, best[-1] + 1]
+                            break
+            out[n] = {**pieces[n], "p": new, "md": m["id"], "mr": [best[0], best[-1]], "mo": round(d[len(d) // 2], 2)}
+    return out
+
+
+def _in(x, y, ring, most):
+    """Whether a place is in a ring, or up to `most` metres beside it."""
+    hit = False
+    for (ax, ay), (bx, by) in zip(ring, [*ring[1:], ring[0]]):
+        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+            hit = not hit
+        dx, dy = bx - ax, by - ay
+        f = max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy or 1)))
+        if math.hypot(x - ax - f * dx, y - ay - f * dy) <= most:
+            return True
+    return hit
+
+
 class Weekly(Daily):
     """OVER reloads OSM once a week, and reading the roads takes some ten minutes."""
     every = 7 * 24 * 3600
@@ -402,11 +526,18 @@ class Weekly(Daily):
         ground = Ground(src)
         t, side = build(self.fetch(), ground, roads, plans, raillines.fit(dict(roads.rails_()), ground, plans))
         used = {b["pl"] for b in t if "pl" in b}
+        try:
+            from server import modelreq     # it reads this module's neighbours
+            n = len(t)
+            all_ = on_models([*t, *side], modelreq.models(), plans)
+            t, side = all_[:n], all_[n:]
+        except Exception as e:              # the bridges matter more than where they meet a model
+            print("bridges: models not read", repr(e)[:120], flush=True)
         d = {"t": t, "side": side, "plans": {k: v for k, v in plans.names.items() if k in used}}
         if roads.failed:                    # some of them could not be read: try again tomorrow, not in a week
             d["at"] = int(time.time()) - self.every + 24 * 3600
         return d
 
 
-DAILY = Weekly("bridges", "osm_bridges", "bridges-8", build, "BRIDGES_FILE", "bridges-7")
+DAILY = Weekly("bridges", "osm_bridges", "bridges-9", build, "BRIDGES_FILE", "bridges-8")
 start, body = DAILY.start, DAILY.body

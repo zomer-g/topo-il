@@ -77,7 +77,7 @@ function load() {
   // the few whose plan gave all their elements (server/bridgefull.py), by their ways. Not in an embed (no hooks.order there)
   const whole = hooks.order ? fetch("/api/bridges/elements").then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   const building = hooks.order && hooks.building ? hooks.building.load() : null;
-  return (asked = Promise.all([fetch("/api/bridges?v=4").then((r) => (r.ok ? r.json() : null)), whole, building]).then(([d, w, r]) => {
+  return (asked = Promise.all([fetch("/api/bridges?v=5").then((r) => (r.ok ? r.json() : null)), whole, building]).then(([d, w, r]) => {
     if (!d || !d.ready || T) return T;
     T = d.t;
     for (const b of (w && w.t) || []) drawn(b); SIDES = (d.side || []).filter((s) => s.p.length > 1);
@@ -161,6 +161,7 @@ function nets(list) {
   for (const t of list) {
     const r = root(t.at[0]); let g = by.get(r);
     if (!g) by.set(r, g = { of: new Map(), q: [], e: [], v: -1 });
+    if (t.md) g.md = [...(g.md || []), t];
     t.at = t.at.map((i, j) => { let k = g.of.get(i); if (k === undefined) { g.of.set(i, k = g.q.length); g.q.push(t.p[j]); } return k; });
     for (let j = 1; j < t.at.length; j++) if (t.at[j] !== t.at[j - 1]) g.e.push([t.at[j - 1], t.at[j], 1 / Math.max(1, len(t.p[j - 1], t.p[j]))]);
     t.net = g;
@@ -187,7 +188,10 @@ function lay(g) {
   const z = map.terrain.tileManager.maxzoom, k = map.terrain.exaggeration || 1, n = g.q.length;
   const d = g.q.map((q) => { const e = map.terrain.getElevationForLngLatZoom(new maplibregl.LngLat(q[0], q[1]), z), v = e ? e / k - q[3] : NaN; return Math.abs(v) < 15 ? v : NaN; });   // NaN: no tile there yet
   const fix = d.map((v, i) => (g.q[i][2] - g.q[i][3] <= 0.7 ? v : NaN));
-  if (g.d && d.every((v, i) => Object.is(v, g.d[i]))) return;
+  for (const t of g.md || []) t.p.forEach((q, j) => { const r = onModel(t, j); if (r !== null) fix[t.at[j]] = (q[2] + t.mo + r) / k - q[2]; });
+  const as = (g.md || []).map((t) => MODELS.get(t.md)).join() + k;
+  if (g.d && g.as === as && d.every((v, i) => Object.is(v, g.d[i]))) return;
+  g.as = as;
   g.d = d; g.s = d.map((v) => v || 0); g.m = new Float64Array(n);
   if (!fix.some((v) => v === v)) return;
   // the ground under a deck moved too: where too little room would be left over it, that point is held up
@@ -201,8 +205,21 @@ function lay(g) {
     if (!more) break;
   }
 }
+// A bridge that has a model from its own permit (`md`, server/bridges.py on_models) is that model while it is drawn: here only its
+// tracks or road are laid on it, and the raised road on both sides goes up or down to it. The model is not exaggerated (bldmodels.js),
+// so how far it stands from its own levels is asked for, and given to `lay` as a place whose height is known.
+const MODELS = new Map();          // model -> metres it stands above its own levels now, null while it is not drawn
+function models() {
+  let changed = false;
+  for (const [id, was] of MODELS) {
+    const r = hooks.model ? hooks.model(id) : null, v = r === null ? null : Math.round(r * 20) / 20;
+    if (v !== was) { MODELS.set(id, v); changed = true; }
+  }
+  if (changed) { tilesIn++; readAt = 0; }
+}
+const onModel = (t, i) => (t.md && i >= t.mr[0] && i <= t.mr[1] ? MODELS.get(t.md) ?? null : null);
 const move = (t, i) => (t.net && t.net.m ? t.net.m[t.at[i]] : 0), under = (t, i) => (t.net && t.net.s ? t.net.s[t.at[i]] : 0);
-const now = (t) => t.p.flatMap((q, i) => [move(t, i), under(t, i)]);
+const now = (t) => t.p.flatMap((q, i) => [move(t, i), under(t, i)]).concat(t.md && MODELS.get(t.md) !== null ? 99 : 0);
 /** Squares in sight whose ground has changed on the screen are made again, a few milliseconds of them a frame. */
 function reread(seen) {
   if (readV !== tilesIn) {
@@ -277,8 +294,9 @@ function mesh(cell) {
     const bank = (s, side, ahead) => { if (!earth || s.h - s.g < 1) return s; const o = Math.hypot(...s.l) || 1, d = Math.min(0.8, 9 / (s.h - s.g)) * (s.h - s.g + 3) * unit, [ax, ay] = ahead || [0, 0]; return { ...s, x: s.x + (s.l[0] / o * side + ax) * d, y: s.y + (s.l[1] / o * side + ay) * d }; };
     // a bank is lit from the north-west, whichever way its track was drawn (2 and on: the colour of earth, in the shader)
     const dim = (side, j, l) => (!earth ? (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1) : 2 + (1 - 0.05 * side * (l[0] + l[1]) / (Math.hypot(...l) || 1)) * (j ? 0.96 : 1));
+    const laid = (i) => onModel(t, i) !== null;
     for (let i = 1; i < st.length; i++) {
-      const s = [st[i - 1], st[i]];
+      const s = [st[i - 1], st[i]], top = laid(i - 1) && laid(i);      // on its model: the track alone
       if (sh && kind >= K.rail && s[0].r > 1) {      // the real deck: concrete, and on it one track or two
         quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1.06, 1));
         // two tracks go on 3.55 m from the edges, so that they part where the deck grows wider before it parts
@@ -286,6 +304,7 @@ function mesh(cell) {
         for (const c of two ? [-1, 1] : [0]) for (const [a, b, shade, up] of [[-1.3, 1.3, 0.72, 0.12], [-0.85, -0.6, 0.38, 0.22], [0.6, 0.85, 0.38, 0.22]])
           quad((i2, j) => v(s[i2], s[i2].h + up, (c * (s[i2].r * BED - 3.55) + (j ? b : a)) / BED / s[i2].r, 0, 0, shade, 1));
       } else quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1, 0));
+      if (top) continue;
       if (wall) {
         for (const side of [-1, 1]) quad((i2, j) => v(j ? bank(s[i2], side) : s[i2], j ? s[i2].g - 3 : s[i2].h, j ? side * foot : side, 0, 0, dim(side, j, s[i2].l), 2));
         continue;
@@ -294,7 +313,7 @@ function mesh(cell) {
       for (const side of [-1, 1]) quad((i2, j) => v(s[i2], s[i2].h, side, 0, j, side < 0 ? 0.92 : 0.74, 1));
     }
     if (wall) for (const [a, o] of [[0, 1], [p.length - 1, p.length - 2]]) {
-      const b = st[a].up > 1 && bridgeEnd(p[a]); if (!b) continue;
+      const b = st[a].up > 1 && !laid(a) && bridgeEnd(p[a]); if (!b) continue;
       const [x, y] = near(b[0]), dx = x - st[a].x, dy = y - st[a].y, l = Math.hypot(dx, dy) || 1, far = Math.min(6, b[1] * 0.15) * maplibregl.MercatorCoordinate.fromLngLat([p[a][0], p[a][1]]).meterInMercatorCoordinateUnits() * S;
       const s = st[a], e = { ...s, x: s.x + dx / l * far, y: s.y + dy / l * far, l: [-dy / l, dx / l] }, from = { ...s, l: e.l };
       const on = [dx / l, dy / l];
@@ -313,7 +332,7 @@ function mesh(cell) {
     for (const d of wall ? [] : own && own.piers.length ? piersOn(own, p, D) : even_) {
       let i = 1; while (i < D.length - 1 && D[i] < d) i++;
       const f = (d - D[i - 1]) / (D[i] - D[i - 1] || 1), a = st[i - 1], b = st[i], mix = (z) => a[z] + (b[z] - a[z]) * f, s = { x: mix("x"), y: mix("y"), h: mix("h"), g: mix("g"), up: mix("up"), deep: mix("deep") };
-      if (s.h - s.g < (own && own.piers.length ? 1 : 5)) continue;
+      if (s.h - s.g < (own && own.piers.length ? 1 : 5) || laid(i - 1) && laid(i)) continue;
       const o = dir(i - 1, i), r = (a.r + b.r) / 2, l = [-o[1] * r, o[0] * r], w = 0.42;
       for (const [c1, c2, shade] of [[[-w, -1], [w, -1], 0.84], [[w, 1], [-w, 1], 0.84], [[w, -1], [w, 1], 0.68], [[-w, 1], [-w, -1], 0.90]])
         quad((i2, j) => { const c = i2 ? c2 : c1; v(s, j ? s.g - 6 : s.h - s.deep, c[0], c[1], s.deep ? 0 : 1, shade * (j ? 0.88 : 1), 2, l); });
@@ -372,7 +391,8 @@ const layer3d = {
     M = null;
     const z = map.getZoom();
     if (z <= IN || !inAir() || !hooks.roads()) return;
-    if (!cells) { const all = [...T.filter((t) => t.ok), ...SIDES]; nets(all); cells = cellsOf(all, near); }
+    if (!cells) { const all = [...T.filter((t) => t.ok), ...SIDES]; nets(all); for (const t of all) if (t.md) MODELS.set(t.md, null); cells = cellsOf(all, near); }
+    models();
     const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, c = map.getCenter();
     const up = maplibregl.MercatorCoordinate.fromLngLat(c).meterInMercatorCoordinateUnits(), mpp = 40075016.7 * Math.cos(c.lat * RAD) / 512 / 2 ** z;
     ex = map.terrain.exaggeration;
@@ -521,8 +541,8 @@ function bridgeOf(s) {
 /** The first thing the card says: what the height is based on, an approved plan (with its link) or our general model. */
 function basis(t, low, whole) {
   if (whole) return `<div class="brg-basis plan"><b>מידול מלא, לפי תוכנית</b><p>${whole.rail ? "המסילה" : "הכביש"}, תחתית הגשר ומה שעובר מתחתיו נקראו מתוכנית ${esc(whole.plan)}, ${esc(whole.pn)}. ${whole.u ? go(esc(whole.u), "התוכנית") : ""}</p><p>אלה הנתונים שרשומים בתוכנית, ולא מדידה.${t.lone ? " במפת OpenStreetMap הגשר מסומן כגשר בבנייה, ולכן גם הקו שלו במפה הוא מהתוכנית. ייתכן שנבנה אחרת." : ""}</p></div>`;
-  const pl = !low && t.pl && PLANS[t.pl], link = pl && (pl.u ? go(esc(pl.u), "התוכנית באתר מבא\"ת") : "מבא\"ת");
-  if (pl) return `<div class="brg-basis plan"><b>${t.part ? "מבוסס על תוכנית, בחלקו" : "מבוסס על תוכנית"}</b><p>${t.part ? "הגובה של חלק מהגשר" : "הגובה"} נקרא מהתוכנית המפורטת ${esc(t.pl)}, ${esc(pl.n)}. ${link}</p>` +
+  const pl = !low && t.pl && PLANS[t.pl], permit = pl && pl.u && !pl.u.startsWith("https://mavat."), link = pl && (pl.u ? go(esc(pl.u), permit ? "התיק בארכיון העירייה" : "התוכנית באתר מבא\"ת") : "מבא\"ת");
+  if (pl) return `<div class="brg-basis plan"><b>${t.part ? "מבוסס על תוכנית, בחלקו" : "מבוסס על תוכנית"}</b><p>${t.part ? "הגובה של חלק מהגשר" : "הגובה"} נקרא מ${permit ? "היתר הבנייה" : "התוכנית המפורטת"} ${esc(t.pl)}, ${esc(pl.n)}. ${link}</p>` +
     `<p>${t.part ? "שאר הגשר הוא מידול כללי, לפי הקרקע והכבישים שממשיכים ממנו. " : ""}הקריאה מגיליונות התוכנית נעשתה בעזרת מודל שפה (AI). זה הגובה שרשום בתוכנית, ולא מדידה.</p></div>`;
   return `<div class="brg-basis"><b>מידול כללי, לא לפי תוכנית</b><p>${low ? "הגשר מצויר כקו על פני הקרקע, כי אין הערכה לגובה שלו." :
     "הקו מ-OpenStreetMap, והגובה הוא הערכה: חישוב שפיתחתי בעזרת AI, לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. ייתכנו טעויות של כמה מטרים."}</p></div>`;
@@ -543,7 +563,7 @@ export function onMapClick(e) {
   if (!t && air) t = beside(e.lngLat);
   if (!t) return;
   const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl], whole = WHOLE.get(t.id);
-  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${s ? '<p>לחצתם על ' + (s.build ? "המסילה שעולה אל הגשר. השיפוע שלה הוא הערכה של האתר, והיא בבנייה." : "הכביש שעולה אל הגשר.") + ' הפרטים כאן הם של הגשר הסמוך.</p>' : ""}${basis(t, low, whole)}${whole ? walk.html(whole) : (hooks.order ? walk.none() + hooks.order.html() : "")}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
+  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${s ? '<p>לחצתם על ' + (s.build ? "המסילה שעולה אל הגשר. השיפוע שלה הוא הערכה של האתר, והיא בבנייה." : "הכביש שעולה אל הגשר.") + ' הפרטים כאן הם של הגשר הסמוך.</p>' : ""}${basis(t, low, whole)}${whole ? walk.html(whole) : t.md ? "<p>הגשר כולו, עם הצורה והעמודים, ממודל לפי אותו היתר בשכבת מודלי הבניינים. כשהיא מוצגת, המסילה מונחת על המודל.</p>" : (hooks.order ? walk.none() + hooks.order.html() : "")}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
     (low ? "" : `<dt>מעל הקרקע, ${whole ? "לפי תוכנית" : pl ? (t.part ? "לפי תוכנית והערכה" : "לפי תוכנית") : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
     (t.way ? `<p class="osm-src"><b>מקור התצוגה</b><br>הקו, הגבהים והעמודים מהתוכנית, דרך גרסאות לעם. צורת העמודים להמחשה. ${go("https://www.openstreetmap.org/way/" + +t.way, "הגשר ב-OpenStreetMap")}<br>גובה הקרקע שמתחת לפי קווי הגובה של המרכז למיפוי ישראל. ${go("/help#bridges", "איך זה מחושב")}</p>` :

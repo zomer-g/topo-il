@@ -1449,7 +1449,7 @@ stations.init(map, { roads: () => $("l-roads").checked, offset: () => { const s 
 tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), ground: () => walk.on(), solid: () => $("l-buildings").checked, changed: below.sync });
 below.init(map, { explore: () => mode === "explore", ground: () => walk.on(), entering: () => { if (!EMBED) bldmodels.closeRoof(); } });
 rails.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base) });
-bridges.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), building: rails, order: EMBED ? null : { html: reports.orderHtml, wire: reports.orderWire } });
+bridges.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), model: EMBED ? null : (id) => (bldmodels.shownNow() ? bldmodels.raised(id) : null), building: rails, order: EMBED ? null : { html: reports.orderHtml, wire: reports.orderWire } });
 plugins.init(map);
 layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });

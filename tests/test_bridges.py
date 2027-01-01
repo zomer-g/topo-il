@@ -83,5 +83,42 @@ class Bridges(unittest.TestCase):
         self.assertEqual(len(bridges.build([way(1, 0, 400), way(1, 0, 400)], valley)[0]), 1)
 
 
+class OnModels(unittest.TestCase):
+    """A bridge that has a model of its own permit is laid on that model (the Chords Bridge, Guy, 2027-01-01)."""
+    AXIS = [(35 + x * M, LAT, 110.0) for x in range(0, 201, 20)]                       # 200 m to the east, level
+    MODEL = {"id": "m-1", "tik": "77/1.00", "at": [35 + 100 * M, LAT], "zero": 100,
+             "f": [{"k": "upper", "b": 8, "t": 10.3, "r": [[[-100, -6], [100, -6], [100, 6], [-100, 6]]]}]}
+
+    class Plans:
+        def axis(self, plan):
+            return OnModels.AXIS if plan == "77/1" else None
+
+    @staticmethod
+    def track(y, **more):
+        return {"c": "transit", "w": 5, "p": [[35 + x * M, LAT + y / 110574, 109.8, 100.0] for x in range(0, 201, 25)], **more}
+
+    def test_two_tracks_lie_on_the_model(self):
+        got = bridges.on_models([self.track(1, id=1, pl="77/1"), self.track(-5, id=2, pl="77/1")], [self.MODEL], self.Plans())
+        for b, side, end in zip(got, (3, -3), (1, -5)):
+            self.assertEqual(b["md"], "m-1")
+            y = [(q[1] - LAT) * 110574 for q in b["p"]]
+            mid = min(range(len(y)), key=lambda i: abs(b["p"][i][0] - 35 - 100 * M))
+            self.assertAlmostEqual(y[mid], side, delta=.2)                              # 6 m apart, the same to each side of the axis
+            self.assertAlmostEqual(y[0], end, delta=.2)                                 # and back on the line of the base map at the ends
+            self.assertAlmostEqual(b["p"][mid][2], 110, delta=.05)
+            self.assertAlmostEqual(b["p"][mid][2] + b["mo"], 110.3, delta=.1)           # the surface of the model
+
+    def test_only_the_model_of_the_same_permit(self):
+        b = [self.track(1, id=1, pl="88/2")]
+        self.assertEqual(bridges.on_models(b, [self.MODEL], self.Plans()), b)
+        b = [self.track(1, id=1)]
+        self.assertEqual(bridges.on_models(b, [self.MODEL], self.Plans()), b)
+
+    def test_what_is_far_over_the_model_is_not_on_it(self):
+        b = self.track(1, id=1, pl="77/1")
+        high = {**self.MODEL, "f": [{**self.MODEL["f"][0], "t": 4}]}
+        self.assertNotIn("md", bridges.on_models([b], [high], self.Plans())[0])
+
+
 if __name__ == "__main__":
     unittest.main()
