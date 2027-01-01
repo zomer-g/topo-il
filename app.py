@@ -42,7 +42,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.concurrency import run_in_threadpool
 
 from server.tiles import PMTilesSource, s3, bucket
-from server import access, acdb, aircraft, analysis, ask, ask_bench, bodycap, bridges, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, router, tagit, terms, tunnels, weather, xauth, keep
+from server import access, acdb, aircraft, analysis, ask, ask_bench, bodycap, bridges, feedback, landing, mcp, modelgen, modeljobs, modelreq, overtab, places, plugins, radar, reports, router, tagit, terms, tunnels, weather, xauth, keep
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)      # no public list of every route
@@ -146,6 +146,7 @@ def startup():
     places.load_async()
     acdb.load_async()      # aircraft registry for the aircraft card (server/acdb.py)
     modelreq.warm()  # old model requests are deleted on time (server/modelreq.py)
+    reports.warm()   # and old reports of mistakes (server/reports.py)
     tagit.warm()   # TAG-IT map layers built in the background (server/tagit.py)
     analysis.warm_towns()   # town outlines for results grouped by town (analysis.present)
     weather.start()
@@ -699,6 +700,63 @@ async def models_cancel(rid: str, request: Request):
     who, _ = _mr_who(request)
     await _mr_body(request)
     return await _mr_call(lambda: {"ok": modelreq.cancel(who, rid) is None})
+
+
+# ---- mistakes that visitors report, and orders to model a bridge by its plan (server/reports.py) ----
+RP_WHO = "omap_rp"           # who sent, as MR_WHO
+
+
+@app.get("/api/reports")
+async def reports_mine(request: Request):
+    who = modelreq.anon(request.cookies.get(RP_WHO))
+    return await _mr_call(lambda: {"items": reports.mine(who) if who else []})
+
+
+@app.post("/api/reports")
+async def reports_create(request: Request):
+    _same_origin(request)
+    who, token = modelreq.anon(request.cookies.get(RP_WHO)), None
+    if not who:
+        token = secrets.token_urlsafe(24)
+        who = modelreq.anon(token)
+    body = await _mr_body(request, 12000)
+    u = xauth.user(request)
+    r = await _mr_call(lambda: dict(zip(("item", "joined"), reports.create(who, client_ip(request), body, bool(u and ask.is_admin(u["email"]))))))
+    if token and r.status_code == 200:
+        r.set_cookie(RP_WHO, token, max_age=365 * 86400, httponly=True, samesite="lax", path="/api/reports",
+                     secure=request.url.scheme == "https" or bool(os.environ.get("XHOSTD_HOSTNAME")))
+    return r
+
+
+@app.post("/api/reports/{rid}/cancel")
+async def reports_cancel(rid: str, request: Request):
+    _same_origin(request)
+    who = modelreq.anon(request.cookies.get(RP_WHO))
+    if not who:
+        raise HTTPException(404)
+    await _mr_body(request)
+    return await _mr_call(lambda: {"ok": reports.cancel(who, rid) is None})
+
+
+@app.get("/api/admin/reports")
+async def reports_admin(request: Request):
+    _mr_user(request, admin=True)
+    return await _mr_call(reports.everything)
+
+
+@app.post("/api/admin/reports/{rid}")
+async def reports_decide(rid: str, request: Request):
+    _same_origin(request)
+    _mr_user(request, admin=True)
+    return await _mr_call(reports.decide, rid, await _mr_body(request))
+
+
+@app.post("/api/admin/reports/{rid}/delete")
+async def reports_delete(rid: str, request: Request):
+    _same_origin(request)
+    _mr_user(request, admin=True)
+    await _mr_body(request)
+    return await _mr_call(lambda: {"ok": reports.remove(rid) is None})
 
 
 @app.get("/admin/models")

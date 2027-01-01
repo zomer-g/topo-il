@@ -1412,6 +1412,7 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 .brg-basis.plan{border-color:#065b76;background:#e8f5f9;color:#063d50}
 .brg-basis>b{display:block;font-size:15px}
 .brg-basis p{margin:4px 0}
+#br-open{margin-bottom:8px}#br-form{margin-bottom:8px}
 .brg-basis a{color:inherit;text-decoration:underline}
 .bm-go{margin:4px 0}
 .bm-go select{width:100%;min-width:0;min-height:36px}
@@ -1426,8 +1427,9 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 .bm-dl .fine{margin:5px 0 0}
 @media (max-width:760px){.bm-dl .btn{min-height:44px}}
 /* asking for a building model (modelreq.js) */
-#mr-open[hidden],#pf-more[hidden]{display:none}
-.mr-box{margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13.5px}
+.pf-row[hidden],#pf-more[hidden],#brg-card:not([hidden])~#mr-open{display:none}
+.rp-chk{display:flex;align-items:center;gap:8px;min-height:32px;font-size:13px}.rp-chk input{flex:none}
+.mr-box{scroll-margin-top:34px;margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13.5px}
 .mr-box p{margin:6px 0}
 .mr-box fieldset{border:0;padding:0;margin:8px 0;display:flex;flex-wrap:wrap;gap:4px 14px}
 .mr-box legend{padding:0;margin-bottom:4px;color:var(--muted)}
@@ -1442,7 +1444,7 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 .mr-list small{color:var(--muted)}
 .mr-st{display:inline-block;border-radius:999px;padding:0 9px;font-size:12px;font-weight:600;background:#FFF4DB;color:#7A4E00}
 .mr-approved{background:var(--accent-2);color:var(--accent)}.mr-done{background:#E6F4EA;color:#1E6B34}.mr-rejected{background:#F1F2F4;color:#464F5E}
-@media (max-width:760px){.mr-box fieldset label{min-height:44px}.mr-f input,.mr-f textarea{font-size:16px}}
+@media (max-width:760px){.mr-box fieldset label,.rp-chk{min-height:44px}.mr-f input,.mr-f textarea{font-size:16px}}
 /* Jerusalem licensing files in the card of their layer (jlmfiles.js) */
 .jf{list-style:none;margin:0;padding:0;font-size:12.5px}
 .jf li{display:flex;flex-direction:column;gap:2px;padding:7px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}

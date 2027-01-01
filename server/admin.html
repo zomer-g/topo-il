@@ -13,7 +13,7 @@
 body{margin:0;color:var(--fg);background:#F6F6F6;line-height:1.5;font-size:15px}
 header{background:#044E66;color:#fff;padding:12px 20px 0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 24px}
 h1{font-size:19px;margin:0 0 10px}header>a{margin:0 0 10px;margin-inline-start:auto;color:#fff}
-nav{display:flex;gap:4px;order:3}nav a{color:#fff;text-decoration:none;padding:8px 16px;min-height:44px;display:flex;align-items:center;gap:8px;border-radius:10px 10px 0 0}
+nav{display:flex;flex-wrap:wrap;gap:4px;order:3;width:100%}nav a{color:#fff;text-decoration:none;padding:8px 16px;min-height:44px;display:flex;align-items:center;gap:8px;border-radius:10px 10px 0 0}
 nav a:hover{background:rgba(255,255,255,.14)}nav a[aria-current]{background:#F6F6F6;color:var(--accent);font-weight:600}
 nav b{background:#FFF4DB;color:#7A4E00;border-radius:999px;padding:0 8px;font-size:13px}
 :focus-visible{outline:3px solid #F2A900;outline-offset:2px}
@@ -21,9 +21,9 @@ nav b{background:#FFF4DB;color:#7A4E00;border-radius:999px;padding:0 8px;font-si
 #people h2{margin-bottom:8px}#people textarea{direction:ltr;text-align:left}#who{list-style:none;margin:0;padding:0}
 #who li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 0;border-top:1px solid var(--line)}#who li:first-child{border:0}#who bdi{overflow-wrap:anywhere;font-weight:500}#who .acts{margin:0;margin-inline-start:auto}
 .ok{color:#1E6B34;font-weight:600}
-#wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,42%);gap:16px;padding:16px 20px;max-width:1500px;margin:0 auto}
-#map{position:sticky;top:16px;height:calc(100vh - 90px);border-radius:12px;overflow:hidden;background:#E5E7EB;display:grid;place-items:center;color:var(--muted)}
-#map iframe{width:100%;height:100%;border:0}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,42%);gap:16px;padding:16px 20px;max-width:1500px;margin:0 auto}
+.map{position:sticky;top:16px;height:calc(100vh - 90px);border-radius:12px;overflow:hidden;background:#E5E7EB;display:grid;place-items:center;color:var(--muted)}
+.map iframe{width:100%;height:100%;border:0}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 button,.b{font:inherit;font-size:14px;min-height:36px;padding:5px 14px;border-radius:10px;border:1px solid var(--accent);background:#fff;color:var(--accent);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
 button.p,button.on{background:var(--accent);color:#fff}button.q{border-color:transparent;color:var(--muted);background:none}button:disabled{opacity:.5}
@@ -42,12 +42,12 @@ textarea,select{font:inherit;font-size:14px;width:100%;padding:7px 9px;border:1p
 .nums{display:grid;grid-template-columns:auto repeat(2,44px) minmax(60px,auto);gap:6px 8px;align-items:center;justify-content:start}.nums button{padding:0;justify-content:center;min-height:40px}
 dialog{border:0;border-radius:12px;max-width:96vw;padding:10px}dialog img{max-width:92vw;max-height:84vh}
 .err{color:#A31515;font-weight:600}
-@media (max-width:860px){header{padding:10px 12px 0}nav{width:100%}nav a{padding:8px 12px}#people{padding:12px}#wrap{display:block;padding:12px}#map{position:static;height:280px;margin-bottom:12px}button,.b{min-height:44px}}
+@media (max-width:860px){header{padding:10px 12px 0}nav{width:100%}nav a{padding:8px 12px}#people{padding:12px}.wrap{display:block;padding:12px}.map{position:static;height:280px;margin-bottom:12px}button,.b{min-height:44px}}
 </style>
 </head>
 <body>
 <header><h1>ניהול האתר</h1>
-  <nav aria-label="חלקי הניהול"><a href="#models" data-tab="models">בקשות למידול <b id="n-new" hidden></b></a><a href="#p53" data-tab="people">הרשאות: פלוגה א'</a></nav>
+  <nav aria-label="חלקי הניהול"><a href="#models" data-tab="models">בקשות למידול <b id="n-new" hidden></b></a><a href="#reports" data-tab="reports">דיווחים על טעויות <b id="n-report" hidden></b></a><a href="#bridges" data-tab="bridges">מידול גשרים <b id="n-bridge" hidden></b></a><a href="#p53" data-tab="people">הרשאות: פלוגה א'</a></nav>
   <a href="/">למפה</a></header>
 <div id="people" hidden>
   <section><h2>הוספת אנשים</h2>
@@ -58,7 +58,7 @@ dialog{border:0;border-radius:12px;max-width:96vw;padding:10px}dialog img{max-wi
   <section><h2>קישור הכניסה</h2><p class="m">האתר לא שולח הזמנות. שולחים בעצמכם את הקישור למי שהוספתם:</p>
     <div class="bar"><bdi id="p-link"></bdi><button type="button" id="p-copy">העתקה</button><a class="b" href="/p53">פתיחת הכלי</a></div></section>
 </div>
-<div id="wrap">
+<div id="wrap" class="wrap">
   <main>
     <p class="note">אחרי אישור לוחצים "בניית המודל" ושולחים את תיק הבניין ל-worker, שמוצא את התוכנית. מסמנים מה מותר לשלוח, והוא בונה את המודל. המודל מופיע במפה רק אחרי "הצגה באתר", ואז גם הוא וגם קובץ התוכנית נשמרים בגרסאות לעם, עם קישור להורדה. לא נשלח דוא"ל למבקשים.</p>
     <div class="bar" id="tabs" role="group" aria-label="סינון לפי מצב"></div>
@@ -67,7 +67,16 @@ dialog{border:0;border-radius:12px;max-width:96vw;padding:10px}dialog img{max-wi
     <details id="own" class="more" hidden></details>
     <div id="list" aria-live="polite">טוען...</div>
   </main>
-  <div id="map">בחרו בקשה כדי לראות את הבניין</div>
+  <div id="map" class="map">בחרו בקשה כדי לראות את הבניין</div>
+</div>
+<div id="rep" class="wrap" hidden>
+  <main>
+    <p class="note" id="r-note"></p>
+    <div class="bar" id="r-tabs" role="group" aria-label="סינון לפי מצב"></div>
+    <p id="r-msg" class="err" role="alert" hidden></p>
+    <div id="r-list" aria-live="polite">טוען...</div>
+  </main>
+  <div id="r-map" class="map">בחרו שורה כדי לראות את המקום</div>
 </div>
 <script>
 const $ = (i) => document.getElementById(i), el = (t, p = {}, ...c) => { const e = Object.assign(document.createElement(t), p); e.append(...c); return e; };
@@ -167,6 +176,65 @@ function draw() {
   }); p.append(b); return p; }));
   $("list").replaceChildren(...(l.length ? l.map(card) : [el("p", { className: "m", textContent: "אין כאן בקשות." })]));
 }
+// ---- mistakes that were reported, and orders to model a bridge by its plan (server/reports.py) ----
+let R = null, rk = "report", rt = "new", rsel = null;
+const RNOTE = { report: "טעויות שאנשים סימנו על נקודות במפה. התשובה שכותבים כאן מופיעה אצל מי ששלח, תחת \"מה ששלחתי\". לא נשלח דוא\"ל.",
+  bridge: "הזמנות למדל גשר או מחלף לפי תוכנית. הגבהים מהתוכנית נכנסים לטבלה over_road_plan_levels בגרסאות לעם, בסשן עבודה. אחר כך מסמנים כאן שהמודל מוכן." };
+async function reps(url, body) {
+  $("r-msg").hidden = true;
+  try {
+    const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+    if (r.status === 401) { location.reload(); return null; }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "הפעולה נכשלה.");
+    return j;
+  } catch (e) { $("r-msg").textContent = e instanceof TypeError ? "אין חיבור לשרת, ולא נשמר דבר." : e.message; $("r-msg").hidden = false; return null; }
+}
+async function loadReps() { const d = await reps("/api/admin/reports"); if (d) { R = d; drawReps(); } else if (!R) $("r-list").textContent = ""; }
+async function setRep(r, st, msg) { const ok = await reps("/api/admin/reports/" + r.id, { st, msg }); if (ok) await loadReps(); }
+const from = (e) => (e.startsWith("anon:") ? e.slice(5, 11) : e);
+function repCard(r) {
+  const [x, y] = r.at, more = el("div", { className: "more", hidden: true }), br = r.k === "bridge", S = R.status[r.k];
+  const ask = (c, b) => { more.hidden = false; more.replaceChildren(c, b, btn("ביטול", "q", () => (more.hidden = true))); const f = more.querySelector("textarea"); if (f) f.focus(); };
+  const reply = (st) => { const t = el("textarea", { rows: 2, maxLength: 300, placeholder: "תשובה קצרה לשולח, לא חובה", ariaLabel: "תשובה לשולח" }); ask(t, btn("שמירה", "p", () => setRep(r, st, t.value))); };
+  const text = (o, n) => [br ? el("p", { className: "m" }, `${n ? n + ". " : ""}${R.scope[o.scope]}${o.plan ? " · תוכנית " : ""}`, el("bdi", { textContent: o.plan || "" })) : "", o.note ? el("div", { className: "t", textContent: o.note }) : ""];
+  const a = el("article", {}, el("h2", {}, br ? r.name || "גשר" + (r.ref ? ` (${r.ref})` : "") : R.what[r.what], " ", el("span", { className: "st " + r.st, textContent: S[r.st] })),
+    el("p", { className: "m" }, [[r.town, r.auth].filter((v, i, l) => v && l.indexOf(v) === i).join(", ") || "מחוץ לרשויות", day(r.t), r.also.length ? `${1 + r.also.length} אנשים` : "שולח " + from(r.email)].join(" · ")),
+    ...[r, ...r.also].flatMap((o, i, l) => text(o, l.length > 1 ? i + 1 : 0)));
+  a.dataset.id = r.id;
+  if (r.msg) a.append(el("p", { className: "m", textContent: "התשובה לשולח: " + r.msg }));
+  const acts = el("div", { className: "acts" });
+  if (r.st === "new") acts.append(btn("העברה לטיפול", "p", () => setRep(r, "approved", "")));
+  if (r.st !== "done") acts.append(btn(br ? "המודל מוכן" : "סימון כטופל", r.st === "approved" ? "p" : "", () => reply("done")));
+  if (r.st !== "rejected") acts.append(btn(br ? "סימון כלא אפשרי" : "סגירה בלי שינוי", "", () => reply("rejected")));
+  if (r.st !== "new") acts.append(btn("החזרה לממתינים", "q", () => setRep(r, "new", "")));
+  const here = `/?explore=p:${y},${x}#map=17/${y}/${x}/0/${br ? 60 : 0}`;
+  acts.append(btn("הצגה כאן", "", () => showRep(r)), link("במפה", here));
+  if (r.view && /^\/[?#]/.test(r.view)) acts.append(link("מה שהשולח ראה", r.view));
+  if (br) acts.append(link("OpenStreetMap", "https://www.openstreetmap.org/way/" + r.way));
+  acts.append(btn("מחיקה", "q", () => ask(el("p", { className: "m", textContent: "זה יימחק לתמיד, גם אצל השולח." }), btn("מחיקה לתמיד", "p", async () => { if (await reps(`/api/admin/reports/${r.id}/delete`, {})) loadReps(); }))));
+  a.append(acts, more);
+  a.classList.toggle("on", r.id === rsel);
+  return a;
+}
+function showRep(r) {
+  rsel = r.id;
+  const [x, y] = r.at;
+  $("r-map").replaceChildren(el("iframe", { title: "המקום במפה", src: `/embed?b=streets&explore=p:${y},${x}&ui=v:0#map=16.8/${y}/${x}/0/${r.k === "bridge" ? 60 : 0}` }));
+  for (const a of document.querySelectorAll("#r-list article")) a.classList.toggle("on", a.dataset.id === rsel);
+}
+function drawReps() {
+  for (const k of ["report", "bridge"]) { const n = R.items.filter((r) => r.k === k && r.st === "new").length, b = $("n-" + k); b.textContent = n; b.title = "ממתינים"; b.hidden = !n; }
+  const of = R.items.filter((r) => r.k === rk), l = of.filter((r) => r.st === rt);
+  $("r-note").textContent = RNOTE[rk];
+  $("r-tabs").replaceChildren(...TABS.map((k) => { const b = btn(`${R.status[rk][k]} (${of.filter((r) => r.st === k).length})`, k === rt ? "on" : "", () => { rt = k; drawReps(); }); b.ariaPressed = k === rt; return b; }));
+  if (l.length) $("r-tabs").append(btn("הורדת הרשימה (JSON)", "q", () => {      // for a working session: what was written and where, nobody's identity
+    const out = l.map(({ email, also, ...r }) => ({ ...r, also: also.map(({ email: _, ...o }) => o) })), u = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: "application/json" }));
+    el("a", { href: u, download: rk === "bridge" ? "bridge-orders.json" : "map-reports.json" }).click();
+    setTimeout(() => URL.revokeObjectURL(u), 1000);
+  }));
+  $("r-list").replaceChildren(...(l.length ? l.map(repCard) : [el("p", { className: "m", textContent: rk === "bridge" ? "אין כאן הזמנות." : "אין כאן דיווחים." })]));
+}
 // ---- who may see the closed tool (server/access.py) ----
 let P = null;
 const say = (t, bad) => { $("p-msg").textContent = t; $("p-msg").className = bad ? "err" : "ok"; };
@@ -205,16 +273,18 @@ $("p-form").onsubmit = async (e) => {
 $("p-add").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("p-form").requestSubmit(); } };
 $("p-copy").onclick = async () => { try { await navigator.clipboard.writeText($("p-link").textContent); $("p-copy").textContent = "הועתק"; setTimeout(() => ($("p-copy").textContent = "העתקה"), 2000); } catch { getSelection().selectAllChildren($("p-link")); } };
 function go() {
-  const at = location.hash === "#p53" ? "people" : "models";
-  $("people").hidden = at !== "people"; $("wrap").hidden = at !== "models";
+  const at = { "#p53": "people", "#reports": "reports", "#bridges": "bridges" }[location.hash] || "models", rep = at === "reports" || at === "bridges";
+  $("people").hidden = at !== "people"; $("wrap").hidden = at !== "models"; $("rep").hidden = !rep;
   for (const a of document.querySelectorAll("nav a")) if (a.dataset.tab === at) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   if (at === "people") { say(""); people(); }
+  if (rep) { rk = at === "bridges" ? "bridge" : "report"; rt = "new"; $("r-map").textContent = "בחרו שורה כדי לראות את המקום"; if (R) drawReps(); }
 }
 $("spot").onchange = (e) => { spot = e.target.value; draw(); };
 $("order").onchange = (e) => { order = e.target.value; draw(); };
 addEventListener("hashchange", go);
 go();
 load();
+loadReps();
 </script>
 </body>
 </html>

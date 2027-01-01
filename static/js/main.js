@@ -17,6 +17,7 @@ import * as sun from "./sun.js";
 import * as buildings from "./buildings.js";
 import * as bldmodels from "./bldmodels.js";
 import * as modelreq from "./modelreq.js";
+import * as reports from "./reports.js";
 import * as numedit from "./numedit.js";
 import * as mousemode from "./mousemode.js";
 import * as imagery from "./imagery.js";
@@ -749,7 +750,7 @@ $("pt-clear").onclick = () => {
   sheetClose(); state.touch();
 };
 // the full parcel card (deals, building, area) under the point's card, on demand
-placefacts.init({ place: EMBED ? null : modelreq.place, more(id) { parcelcard.openParcel(id); $("pc-card").scrollIntoView({ behavior: "smooth", block: "start" }); } });
+placefacts.init({ place: EMBED ? null : (p) => { modelreq.place(p); reports.place(p); }, more(id) { parcelcard.openParcel(id); $("pc-card").scrollIntoView({ behavior: "smooth", block: "start" }); } });
 $("pt-view").onclick = () => { setMode("sight"); sight.placeObserver(ptLL); };
 $("pt-from").onclick = () => { setMode("ride"); ride.setPoint("a", ptLL); };
 $("pt-to").onclick = () => { setMode("ride"); ride.setPoint("b", ptLL); };
@@ -1439,7 +1440,7 @@ if (EMBED) $("lg-air").remove();
 else aviation.init(map, { at(ll) { if (mode !== "explore") setMode("explore"); explorePoint(ll, { fly: true }); } });
 trails.init(map, meta.trails);
 tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), ground: () => walk.on(), solid: () => $("l-buildings").checked });
-bridges.init(map, { roads: () => $("l-roads").checked });
+bridges.init(map, { roads: () => $("l-roads").checked, order: EMBED ? null : { html: reports.orderHtml, wire: reports.orderWire } });
 plugins.init(map);
 layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
@@ -1521,7 +1522,7 @@ for (const [k, [mod]] of Object.entries(LAYER_MODS)) state.register(k, {
 state.register("sec", section, { mode: false });
 // prototype: models from permit drawings, never in an embed (docs/building-models-in-map.md)
 if (EMBED) { $("ly-bm").closest("label").remove(); document.querySelector('.tl-item[data-act="bm"]').remove(); }
-else { bldmodels.init(map, { pad: freePadding, fold: () => { if (phone.matches) sheetMin(true); } }); modelreq.init(map, { raise(ll) { if (phone.matches) { sheetSet("half"); keepVisible(ll); } } }); state.register("bm", bldmodels, { mode: false }); $("ly-bm").onchange = (e) => bldmodels.show(e.target.checked); }
+else { bldmodels.init(map, { pad: freePadding, fold: () => { if (phone.matches) sheetMin(true); } }); const raise = (ll) => { if (phone.matches) { sheetSet("half"); keepVisible(ll); } }; modelreq.init(map, { raise }); reports.init(map, { raise }); state.register("bm", bldmodels, { mode: false }); $("ly-bm").onchange = (e) => bldmodels.show(e.target.checked); }
 $("btn-share").onclick = state.share;
 if (EMBED) { $("ly-cut").remove(); document.querySelector('.tl-item[data-act="cut"]').remove(); } else $("ly-cut").onclick = ACTS.cut;
 if (!EMBED) embedcode.init();
