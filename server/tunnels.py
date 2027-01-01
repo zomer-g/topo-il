@@ -226,5 +226,48 @@ class Daily:
         return self.packed
 
 
-DAILY = Daily("tunnels", TABLE, KEPT, build, "TUNNELS_FILE", "tunnels-2")
-start, body = DAILY.start, DAILY.body
+def tied(tunnels, raised, most=15):
+    """The tunnels with their portals at the height of the raised road or track that comes to them ([[lng, lat, height, ground], ...]
+    lines of server/bridges.py). Our ground is some metres off on a steep slope, and a track went in over its tunnel's mouth
+    (Guy, 2027-01-01). Only upwards: one that comes lower lies in a cutting, and there the line on the ground is what is drawn."""
+    at = {}
+    for p in raised:
+        for q in (p[0], p[-1]):
+            if len(q) > 3:
+                at[round(q[0], 5), round(q[1], 5)] = q[2]
+    out = []
+    for t in tunnels:
+        p = t["p"]
+        up = [0.0, 0.0]
+        for e, q in enumerate((p[0], p[-1])):
+            g = q[2] if t["ok"] else (t.get("h") or (None, None))[e]
+            h = at.get((round(q[0], 5), round(q[1], 5)))
+            if t["o"][e] and g is not None and h is not None and .3 < h - g <= most:
+                up[e] = h - g
+        if any(up) and t["ok"]:
+            far = [0.0]
+            for a, b in zip(p, p[1:]):
+                far.append(far[-1] + _dist(a, b))
+            t = {**t, "p": [[x, y, round(h + up[0] + (up[1] - up[0]) * d / (far[-1] or 1), 1), g] for (x, y, h, g), d in zip(p, far)]}
+        elif any(up):
+            t = {**t, "h": [h if h is None else round(h + u, 1) for h, u in zip(t["h"], up)]}
+        out.append(t)
+    return out
+
+
+class Tunnels(Daily):
+    """Served with the portals of the raised roads and tracks, kept without them: the bridges are read on their own days."""
+    raw, raised = None, ()
+
+    def put(self, d):
+        self.raw = d
+        super().put({**d, "t": tied(d["t"], self.raised)})
+
+    def tie(self, raised):
+        self.raised = raised
+        if self.raw:
+            self.put(self.raw)
+
+
+DAILY = Tunnels("tunnels", TABLE, KEPT, build, "TUNNELS_FILE", "tunnels-2")
+start, body, tie = DAILY.start, DAILY.body, DAILY.tie

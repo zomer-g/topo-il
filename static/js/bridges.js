@@ -133,9 +133,9 @@ void main() {
 const FS = `precision highp float;
 #define STEEL_ vec3(${hex(STEEL).map((v) => v.toFixed(3)).join(", ")})
 #define VIOLET_ vec3(${hex(VIOLET).map((v) => v.toFixed(3)).join(", ")})
- varying vec3 a, b; varying vec4 q; uniform float al, mpp;
+ varying vec3 a, b; varying vec4 q; uniform float al, mpp; uniform vec3 so;
 void main() {
-  vec3 c = q.z >= 0. ? vec3(.80, .78, .74) * q.z : mix(a, b, smoothstep(q.y - .5 * mpp, q.y + .5 * mpp, abs(q.x)));
+  vec3 c = q.z >= 2. ? so * (q.z - 2.) : q.z >= 0. ? vec3(.80, .78, .74) * q.z : mix(a, b, smoothstep(q.y - .5 * mpp, q.y + .5 * mpp, abs(q.x)));
   float w = abs(q.w);
   if (q.z < 0. && w > 0.) c = mix(q.w < 0. ? VIOLET_ : STEEL_, c, smoothstep(w - .5 * mpp, w + .5 * mpp, abs(q.x)));
   gl_FragColor = vec4(c, 1.) * al;
@@ -270,6 +270,13 @@ function mesh(cell) {
     // always walls, also where a short piece is high: without them the base map's own line shows on the ground below it (Guy, 2027-01-01)
     // (its foot is a little wider than the road: the base map's line is not exactly ours, and would show as a thin strip along the wall)
     const foot = kind >= K.rail ? 1.6 : 1.15;
+    // a track stands on a bank of earth, its sides sloping down to the ground: an upright wall of ten metres looked like a dam (Guy, 2027-01-01).
+    // Not in a city or an interchange (a road bridge within 400 m), nor a light rail: a bank would cover the lanes and the tracks beside it
+    const mid = p[p.length >> 1], earth = wall && (kind === K.build || kind === K.rail && !T.some((o) => o.ok && o.c !== "rail" && o.c !== "transit" && Math.abs(o.p[0][1] - mid[1]) < 0.01 && near1(o.p, mid).d < 400));
+    const unit = maplibregl.MercatorCoordinate.fromLngLat([p[0][0], p[0][1]]).meterInMercatorCoordinateUnits() * S;
+    const bank = (s, side, ahead) => { if (!earth || s.h - s.g < 1) return s; const o = Math.hypot(...s.l) || 1, d = Math.min(0.8, 9 / (s.h - s.g)) * (s.h - s.g + 3) * unit, [ax, ay] = ahead || [0, 0]; return { ...s, x: s.x + (s.l[0] / o * side + ax) * d, y: s.y + (s.l[1] / o * side + ay) * d }; };
+    // a bank is lit from the north-west, whichever way its track was drawn (2 and on: the colour of earth, in the shader)
+    const dim = (side, j, l) => (!earth ? (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1) : 2 + (1 - 0.05 * side * (l[0] + l[1]) / (Math.hypot(...l) || 1)) * (j ? 0.96 : 1));
     for (let i = 1; i < st.length; i++) {
       const s = [st[i - 1], st[i]];
       if (sh && kind >= K.rail && s[0].r > 1) {      // the real deck: concrete, and on it one track or two
@@ -280,7 +287,7 @@ function mesh(cell) {
           quad((i2, j) => v(s[i2], s[i2].h + up, (c * (s[i2].r * BED - 3.55) + (j ? b : a)) / BED / s[i2].r, 0, 0, shade, 1));
       } else quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1, 0));
       if (wall) {
-        for (const side of [-1, 1]) quad((i2, j) => v(s[i2], j ? s[i2].g - 3 : s[i2].h, j ? side * foot : side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
+        for (const side of [-1, 1]) quad((i2, j) => v(j ? bank(s[i2], side) : s[i2], j ? s[i2].g - 3 : s[i2].h, j ? side * foot : side, 0, 0, dim(side, j, s[i2].l), 2));
         continue;
       }
       quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 1, 0.52, 1));
@@ -290,8 +297,9 @@ function mesh(cell) {
       const b = st[a].up > 1 && bridgeEnd(p[a]); if (!b) continue;
       const [x, y] = near(b[0]), dx = x - st[a].x, dy = y - st[a].y, l = Math.hypot(dx, dy) || 1, far = Math.min(6, b[1] * 0.15) * maplibregl.MercatorCoordinate.fromLngLat([p[a][0], p[a][1]]).meterInMercatorCoordinateUnits() * S;
       const s = st[a], e = { ...s, x: s.x + dx / l * far, y: s.y + dy / l * far, l: [-dy / l, dx / l] }, from = { ...s, l: e.l };
-      for (const side of [-1, 1]) quad((i2, j) => v(i2 ? e : from, j ? s.g - 3 : s.h - 0.4, j ? side * foot : side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
-      quad((i2, j) => v(e, j ? s.g - 3 : s.h - 0.4, (2 * i2 - 1) * (j ? foot : 1), 0, 0, j ? 0.76 : 0.84, 2));
+      const on = [dx / l, dy / l];
+      for (const side of [-1, 1]) quad((i2, j) => v(j ? bank(i2 ? e : from, side, i2 && on) : i2 ? e : from, j ? s.g - 3 : s.h - 0.4, j ? side * foot : side, 0, 0, dim(a || earth ? side : -side, j, e.l), 2));   // at the start it looks back: left is right
+      quad((i2, j) => v(j ? bank(e, 2 * i2 - 1, on) : e, j ? s.g - 3 : s.h - 0.4, (2 * i2 - 1) * (j ? foot : 1), 0, 0, earth ? 3 - 0.05 * (on[0] + on[1]) : j ? 0.76 : 0.84, 2));
     }
     // the ends of a deck drawn from its plan alone: a wall down to the ground where the plan has an abutment, else the box is closed
     if (sh && !wall) for (const [i, m] of [[0, 0], [st.length - 1, own.step * (own.line.length - 1)]]) if (st[i].deep) {
@@ -336,7 +344,8 @@ function rgb(id, or) {
 function colours() {
   const a = [], b = [];
   FROM.forEach(([fill, edge], i) => { const rail = i >= K.rail; a.push(...(rail ? hex(STONE) : rgb(fill, "#fff"))); b.push(...(rail ? hex(EDGE) : rgb(edge, "#bdbab5"))); });
-  return { a: new Float32Array(a), b: new Float32Array(b) };
+  // a bank of earth: near the colour of the land on each kind of base map
+  return { a: new Float32Array(a), b: new Float32Array(b), so: hooks.photo && hooks.photo() ? [0.5, 0.46, 0.35] : [0.8, 0.8, 0.69] };
 }
 let broken = false, wide = null;      // wide: half the drawn width of every kind, in the units of `near`
 const layer3d = {
@@ -350,7 +359,7 @@ const layer3d = {
     pr = gl.createProgram();
     for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error("bridges:", gl.getShaderInfoLog(x)); gl.attachShader(pr, x); }
     gl.linkProgram(pr);
-    u = Object.fromEntries(["m", "mu", "ex", "mpp", "px", "inC", "edC", "al"].map((k) => [k, gl.getUniformLocation(pr, k)]));
+    u = Object.fromEntries(["m", "mu", "ex", "mpp", "px", "inC", "edC", "al", "so"].map((k) => [k, gl.getUniformLocation(pr, k)]));
     at = [["c", 3, 0], ["l", 2, 12], ["e", 4, 20], ["k", 3, 36]].map(([k, n, o]) => [gl.getAttribLocation(pr, k), n, o]);
   },
   onRemove() { if (gl) { if (cells) for (const c of cells) if (c.b) gl.deleteBuffer(c.b); if (pr) gl.deleteProgram(pr); } pr = cells = M = null; },
@@ -379,7 +388,7 @@ const layer3d = {
     wide = { px, k: mpp * up * S };
     gl.useProgram(pr); gl.uniformMatrix4fv(u.m, false, new Float32Array(M));
     gl.uniform1f(u.mu, up * S); gl.uniform1f(u.ex, ex); gl.uniform1f(u.mpp, mpp); gl.uniform1f(u.al, op * Math.min(1, (z - IN) / (FULL - IN)));
-    gl.uniform2fv(u.px, new Float32Array(px)); gl.uniform3fv(u.inC, look.a); gl.uniform3fv(u.edC, look.b);
+    gl.uniform2fv(u.px, new Float32Array(px)); gl.uniform3fv(u.inC, look.a); gl.uniform3fv(u.edC, look.b); gl.uniform3fv(u.so, look.so);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
     for (const c of seen) {
       gl.bindBuffer(gl.ARRAY_BUFFER, c.b);

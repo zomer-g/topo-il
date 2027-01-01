@@ -55,6 +55,16 @@ class Tunnels(unittest.TestCase):
     def test_left_out(self):
         self.assertEqual(tunnels.build([way(1, 0, 1000, highway="footway")], hill), [])
 
+    def test_a_portal_goes_up_to_the_track_that_enters_it(self):
+        a = {"id": 1, "o": [True, True], "ok": True, "p": [[35.0, 31.0, 100.0, 100.0], [35.005, 31.0, 105.0, 150.0], [35.01, 31.0, 110.0, 110.0]]}
+        b = {"id": 2, "o": [True, False], "ok": False, "p": [[35.0, 31.1], [35.01, 31.1]], "h": [200.0, None]}
+        raised = [[[34.99, 31.0, 104.0, 90.0], [35.0, 31.0, 106.0, 100.0]], [[35.01, 31.0, 108.0, 110.0], [35.02, 31.0, 109.0, 100.0]], [[35.0, 31.1, 203.0, 200.0], [34.9, 31.1, 203.0, 200.0]]]
+        x, y = tunnels.tied([a, b], raised)
+        self.assertEqual([q[2] for q in x["p"]], [106.0, 108.0, 110.0])     # its other end, where the track comes lower, stays
+        self.assertEqual(y["h"], [203.0, None])
+        self.assertEqual([a["p"][0][2], b["h"]], [100.0, [200.0, None]])    # what is kept does not change
+        self.assertEqual(tunnels.tied([a], [])[0], a)
+
     def test_a_short_one_is_a_line_without_a_height(self):
         """The page draws it as dashes in place of the base map's: left out, the road would have a gap."""
         t, = tunnels.build([way(2, 0, 30)], hill)

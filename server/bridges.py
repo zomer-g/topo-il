@@ -28,7 +28,7 @@ import urllib.request
 from collections import OrderedDict, defaultdict
 
 from server import bridgefull, bridgeheights
-from server.tunnels import API, Daily, Ground, _dist, _heights
+from server.tunnels import API, Daily, Ground, _dist, _heights, tie
 
 STEP, TALL, MIN_L = 20, 3.0, 25      # metres between points; the least height over the ground, and length, of a bridge that is raised
 CLUB = 80                           # the most bridge ways reckoned as one
@@ -379,6 +379,10 @@ def _down(decks, side, over=80):
 class Weekly(Daily):
     """OVER reloads OSM once a week, and reading the roads takes some ten minutes."""
     every = 7 * 24 * 3600
+
+    def put(self, d):
+        super().put(d)
+        tie([b["p"] for b in [*(b for b in d["t"] if b["ok"]), *(d.get("side") or ())]])
 
     def make(self, src):
         roads = Roads()

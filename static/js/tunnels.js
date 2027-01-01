@@ -78,7 +78,7 @@ let asked = null, askedAt = 0;
 export function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
-  return (asked = fetch("/api/tunnels?v=3").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return (asked = fetch("/api/tunnels?v=4").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || T) return T;
     T = d.t; marks();
     return T;

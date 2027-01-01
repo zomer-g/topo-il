@@ -1444,7 +1444,7 @@ else aviation.init(map, { at(ll) { if (mode !== "explore") setMode("explore"); e
 trails.init(map, meta.trails);
 tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), ground: () => walk.on(), solid: () => $("l-buildings").checked });
 rails.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base) });
-bridges.init(map, { roads: () => $("l-roads").checked, building: rails, order: EMBED ? null : { html: reports.orderHtml, wire: reports.orderWire } });
+bridges.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), building: rails, order: EMBED ? null : { html: reports.orderHtml, wire: reports.orderWire } });
 plugins.init(map);
 layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
