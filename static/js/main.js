@@ -41,6 +41,7 @@ import * as aviation from "./aviation.js";
 import * as trails from "./trails.js";
 import * as tunnels from "./tunnels.js";
 import * as bridges from "./bridges.js";
+import * as rails from "./rails.js";
 import * as profiles from "./profiles.js";
 import * as embedcode from "./embedcode.js";
 import * as plugins from "./plugins.js";
@@ -166,8 +167,6 @@ for (const k of ["road", "bridge"]) Object.assign(OSM_LOOK, {
   [k + "_secondary_tertiary_casing"]: { "line-color": cls(["secondary", "#707d05"], "#8f8f8f") },
   [k + "_link"]: { "line-color": "#fcd6a4" },
   [k + "_link_casing"]: { "line-color": "#a06b00" },
-  [k + "_major_rail"]: { "line-color": "#707070" },
-  [k + "_transit_rail"]: { "line-color": "#707070" },
 });
 const LIBERTY_PAINT = {};
 // put the OSM colours (on) or liberty's (off) into style layers (early) or the live map
@@ -192,8 +191,10 @@ async function buildStyle() {
     if (/^label_country/.test(l.id) && l.filter)
       l.filter = ["all", l.filter, ["!=", ["get", "iso_a2"], "PS"], ["!=", ["get", "name:en"], "Palestinian Territories"]];
   }
+  const photo = ["sat", "satc", "s2", "m15"].includes(new URLSearchParams(location.search).get("b"));
+  rails.style(s, photo);      // before the bridges, which copy its layers
   bridges.style(s);
-  tunnels.style(s, ["sat", "satc", "s2", "m15"].includes(new URLSearchParams(location.search).get("b")));
+  tunnels.style(s, photo);
   // US road shields never match in Israel, but each still runs its filter on every tile
   s.layers = s.layers.filter((l) => !DROP_LAYERS.has(l.id));
   for (const l of s.layers) {
@@ -458,6 +459,7 @@ function applyBase() {
       for (const [p, v] of Object.entries(OSM_LOOK[id])) map.setPaintProperty(id, p, osmLooked ? v : LIBERTY_PAINT[id + "|" + p]);
   }
   tunnels.tint(PHOTO(base));
+  rails.tint(PHOTO(base));
   bridges.tint();
   $("s2-box").hidden = base !== "s2";
   s2Note();
@@ -744,7 +746,7 @@ $("pt-clear").onclick = () => {
   if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
   $("pt-name").hidden = true;
   placefacts.clear();
-  for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "brg-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "brg-card", "rail-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   air.select(null);
   parcelsearch.clear();
   sheetClose(); state.touch();
@@ -1013,6 +1015,7 @@ map.on("click", (e) => {
     trails.onMapClick(e);
     tunnels.onMapClick(e);
     bridges.onMapClick(e);
+    rails.onMapClick(e);
     plugins.onMapClick(e);
     filelayers.onMapClick(e);
     moag.onMapClick(e);
@@ -1440,7 +1443,8 @@ if (EMBED) $("lg-air").remove();
 else aviation.init(map, { at(ll) { if (mode !== "explore") setMode("explore"); explorePoint(ll, { fly: true }); } });
 trails.init(map, meta.trails);
 tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), ground: () => walk.on(), solid: () => $("l-buildings").checked });
-bridges.init(map, { roads: () => $("l-roads").checked, order: EMBED ? null : { html: reports.orderHtml, wire: reports.orderWire } });
+rails.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base) });
+bridges.init(map, { roads: () => $("l-roads").checked, building: rails, order: EMBED ? null : { html: reports.orderHtml, wire: reports.orderWire } });
 plugins.init(map);
 layerpanel.init(map);
 timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y, setYear: setS2Year, active: () => base === "s2" });
@@ -1453,7 +1457,7 @@ air.init(map, {
     if (mode !== "explore") setMode("explore");
     ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
     placefacts.clear();
-    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "brg-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "brg-card", "rail-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     showPane("mode");
     requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
   },
@@ -1623,7 +1627,7 @@ search.init(map, {
   parcel(p) {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
-    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "brg-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "brg-card", "rail-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     explorePoint({ lng: p.lng, lat: p.lat }, { fly: true });
     parcelcard.openParcel(p.id);
   },

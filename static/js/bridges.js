@@ -7,10 +7,11 @@
 import { $, UNDER_BRIDGES, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
 import * as walk from "./bridgewalk.js";
+import { BED as BEDS, DARK, EDGE, LEAST, LIGHT, STEEL, STONE, VIOLET } from "./rails.js";
 import { cellsOf, esc, flatAt, go, inSight, len, mul, source } from "./tunnels.js";
 
 const ID3 = "x-brg-3d", RAD = Math.PI / 180, IN = 13, FULL = 13.5, S = 1e5;
-let map = null, hooks = {}, T = null, SIDES = [], PLANS = {}, WHOLE = new Map(), on = true, op = 1;
+let map = null, hooks = {}, T = null, SIDES = [], PLANS = {}, WHOLE = new Map(), RAMPS = false, on = true, op = 1;
 
 // ---------- the base map's bridges ----------
 // Its tiles do not say which bridge is which, so while the decks are drawn its bridge lines (bridge_land_*) fade out inside the country, and
@@ -19,7 +20,7 @@ let map = null, hooks = {}, T = null, SIDES = [], PLANS = {}, WHOLE = new Map(),
 const LAND = { type: "Polygon", coordinates: [[[34.25, 31.37], [34.80, 32.80], [35.03, 33.075], [35.13, 33.08], [35.44, 33.06], [35.54, 33.10], [35.57, 33.25], [35.63, 33.24], [35.77, 33.30], [35.83, 33.10], [35.84, 32.95], [35.82, 32.87],
   [35.74, 32.74], [35.62, 32.68], [35.55, 32.63], [35.53, 32.40], [35.52, 32.10], [35.52, 31.80], [35.46, 31.50], [35.43, 31.20], [35.37, 30.95], [35.16, 30.60], [35.12, 30.30], [35.08, 30.00], [34.98, 29.62], [34.95, 29.55], [34.91, 29.52], [34.285, 31.225], [34.25, 31.37]]] };
 const BASE = ["bridge_motorway_link_casing", "bridge_secondary_tertiary_casing", "bridge_trunk_primary_casing", "bridge_motorway_casing", "bridge_motorway_link", "bridge_street",
-  "bridge_secondary_tertiary", "bridge_trunk_primary", "bridge_motorway", "bridge_major_rail", "bridge_major_rail_hatching", "bridge_transit_rail", "bridge_transit_rail_hatching"];
+  "bridge_secondary_tertiary", "bridge_trunk_primary", "bridge_motorway", "bridge_major_rail", "bridge_major_rail_bed", "bridge_major_rail_line", "bridge_transit_rail", "bridge_transit_rail_bed", "bridge_transit_rail_line"];
 const flat = (id) => id.replace("bridge_", "bridge_flat_"), land = (id) => id.replace("bridge_", "bridge_land_"), OURS = ["bridge_shadow", "bridge_no_labels"];
 /** Before the map is made (buildStyle in main.js): the bridges inside the country get layers of their own. To fade them by a
  *  rule on where each line lies would do too, but turning such a rule on makes the map read all its street tiles again. */
@@ -41,6 +42,8 @@ function swap() {
   }
   if (map.getLayer(OURS[0])) map.setPaintProperty(OURS[0], "line-opacity", v ? fade(0, 0.22) : 0);
   if (map.getLayer(OURS[1])) map.setLayoutProperty(OURS[1], "visibility", v && hooks.roads() ? "visible" : "none");
+  // railways under construction that are drawn from their plan: their own line on the ground goes while the deck is there
+  if (hooks.building) hooks.building.raised(v && RAMPS);
 }
 /** After the base map or its colours changed (applyBase in main.js). */
 export function tint() {
@@ -73,10 +76,14 @@ function load() {
   askedAt = Date.now();
   // the few whose plan gave all their elements (server/bridgefull.py), by their ways. Not in an embed (no hooks.order there)
   const whole = hooks.order ? fetch("/api/bridges/elements").then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-  return (asked = Promise.all([fetch("/api/bridges?v=4").then((r) => (r.ok ? r.json() : null)), whole]).then(([d, w]) => {
+  const building = hooks.order && hooks.building ? hooks.building.load() : null;
+  return (asked = Promise.all([fetch("/api/bridges?v=4").then((r) => (r.ok ? r.json() : null)), whole, building]).then(([d, w, r]) => {
     if (!d || !d.ready || T) return T;
     T = d.t;
-    for (const b of (w && w.t) || []) drawn(b); SIDES = (d.side || []).filter((s) => s.p.length > 1); PLANS = d.plans || {}; flats();
+    for (const b of (w && w.t) || []) drawn(b); SIDES = (d.side || []).filter((s) => s.p.length > 1);
+    // the slopes of the tracks that go on from a bridge drawn from its plan (server/rails.py)
+    if (r && [...WHOLE.values()].some((b) => b.rail)) { RAMPS = true; for (const s of r.up || []) SIDES.push({ c: "rail", build: true, from: s.a, w: 5, p: s.p }); }
+    PLANS = d.plans || {}; flats();
     return T;
   }).catch(() => null));
 }
@@ -99,15 +106,18 @@ function drawn(b) {
 
 // ---------- the decks ----------
 // A deck is as wide as its road is drawn at this zoom: the road goes on in the air. Its real width made a slab of it.
-const KIND = ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "ramp", "rail", "transit"], K = Object.fromEntries(KIND.map((k, i) => [k, i]));
+const KIND = ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "ramp", "rail", "transit", "build"], K = Object.fromEntries(KIND.map((k, i) => [k, i]));
 const FROM = [["bridge_motorway", "bridge_motorway_casing"], ["bridge_trunk_primary", "bridge_trunk_primary_casing"], ["bridge_trunk_primary", "bridge_trunk_primary_casing"], ["bridge_secondary_tertiary", "bridge_secondary_tertiary_casing"],
-  ["bridge_secondary_tertiary", "bridge_secondary_tertiary_casing"], ["bridge_street", null], ["bridge_motorway_link", "bridge_motorway_link_casing"], ["bridge_major_rail", null], ["bridge_transit_rail", null]];
-const kindOf = (t) => (t.c === "rail" || t.c === "transit" ? K[t.c] : t.ramp && t.c === "motorway" ? K.ramp : K[t.c]);
+  ["bridge_secondary_tertiary", "bridge_secondary_tertiary_casing"], ["bridge_street", null], ["bridge_motorway_link", "bridge_motorway_link_casing"], ["bridge_major_rail", null], ["bridge_transit_rail", null], ["bridge_major_rail", null]];
+const kindOf = (t) => (t.build ? K.build : t.c === "rail" || t.c === "transit" ? K[t.c] : t.ramp && t.c === "motorway" ? K.ramp : K[t.c]);
 // c: a point of the middle line; l: sideways (longer in a bend); e: how far sideways (-1..1), metres along, 1 for the under side,
 // shade; k: kind, height over the ground (-1: a wall or a pillar), 0 the road / 1 concrete.
 // The ground on the screen is a coarser mesh than the one the heights come from, and may stand some metres over a road that
 // comes down to it: near the ground the deck is judged as if it were that much nearer the eye, so that it goes on to its end.
-const VS = `attribute vec3 c; attribute vec2 l; attribute vec4 e; attribute vec3 k; uniform mat4 m; uniform float mu, ex, mpp; uniform vec2 px[9]; uniform vec3 inC[9], edC[9];
+// a railway wears what it wears on the ground (rails.js)
+const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+const VS = `#define DARK_ ${DARK.toFixed(3)}
+attribute vec3 c; attribute vec2 l; attribute vec4 e; attribute vec3 k; uniform mat4 m; uniform float mu, ex, mpp; uniform vec2 px[10]; uniform vec3 inC[10], edC[10];
 varying vec3 a, b; varying vec4 q;
 void main() {
   int i = int(k.x + .5); float half_ = px[i].y * mpp, thick = max(1.8, 1.4 * mpp);
@@ -118,11 +128,16 @@ void main() {
   vec3 away = normalize(vec3(m[0][3] * mu, m[1][3] * mu, m[2][3]));
   vec4 n = m * vec4(p - away * near_ * vec3(mu, mu, 1.), 1.);
   if (near_ > 0. && n.w > 0.) gl_Position.z = n.z / n.w * gl_Position.w;
-  a = inC[i]; b = edC[i]; q = vec4(e.x * half_, half_ * px[i].x / px[i].y, k.z > .5 ? e.w : -1., half_);
+  a = inC[i]; b = edC[i]; q = vec4(e.x * half_, half_ * px[i].x / px[i].y, k.z > .5 ? e.w : -1., i > 8 ? -half_ * DARK_ : i > 6 ? half_ * DARK_ : 0.);
 }`;
-const FS = `precision highp float; varying vec3 a, b; varying vec4 q; uniform float al, mpp;
+const FS = `precision highp float;
+#define STEEL_ vec3(${hex(STEEL).map((v) => v.toFixed(3)).join(", ")})
+#define VIOLET_ vec3(${hex(VIOLET).map((v) => v.toFixed(3)).join(", ")})
+ varying vec3 a, b; varying vec4 q; uniform float al, mpp;
 void main() {
   vec3 c = q.z >= 0. ? vec3(.80, .78, .74) * q.z : mix(a, b, smoothstep(q.y - .5 * mpp, q.y + .5 * mpp, abs(q.x)));
+  float w = abs(q.w);
+  if (q.z < 0. && w > 0.) c = mix(q.w < 0. ? VIOLET_ : STEEL_, c, smoothstep(w - .5 * mpp, w + .5 * mpp, abs(q.x)));
   gl_FragColor = vec4(c, 1.) * al;
 }`;
 let O = null, M = null, gl = null, pr = null, u = {}, at = [], cells = null, ex = 1, look = null;
@@ -136,8 +151,8 @@ let tilesIn = 1, readAt = 0, readV = 0;
 /** Every raised piece gets the group it joins (`t.net`): its points, and which are next to which. */
 function nets(list) {
   const at = new Map(), up = [], root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
-  for (const t of list) t.at = t.p.map((q) => {
-    const k = spot(q); let i = at.get(k);
+  for (const t of list) t.at = t.p.map((q, j) => {
+    const k = spot(j || !t.from ? q : t.from) /* a slope that starts beside the middle of its bridge moves with it */; let i = at.get(k);
     if (i === undefined) { at.set(k, i = up.length); up.push(i); }
     return i;
   });
@@ -233,7 +248,7 @@ function shape(b, p) {
     return k === undefined ? null : { deep: b.up[k] - b.un[k], wide: e && e[0] && e[1] ? (e[0] + e[1]) / 2 : 0 };
   });
 }
-const BED = 2.4;      // half the width a railway's deck is drawn at when its real one is not known
+const BED = BEDS.rail;      // half the width a railway's deck is drawn at when its real one is not known
 // the decks of one square of the country, made when it first comes into sight (all of them at once held the opening for 0.15 s)
 function mesh(cell) {
   const out = [];
@@ -320,7 +335,7 @@ function rgb(id, or) {
 }
 function colours() {
   const a = [], b = [];
-  FROM.forEach(([fill, edge], i) => { const rail = i >= K.rail; a.push(...(rail ? [0.90, 0.89, 0.87] : rgb(fill, "#fff"))); b.push(...(rail ? [0.52, 0.52, 0.54] : rgb(edge, "#bdbab5"))); });
+  FROM.forEach(([fill, edge], i) => { const rail = i >= K.rail; a.push(...(rail ? hex(STONE) : rgb(fill, "#fff"))); b.push(...(rail ? hex(EDGE) : rgb(edge, "#bdbab5"))); });
   return { a: new Float32Array(a), b: new Float32Array(b) };
 }
 let broken = false, wide = null;      // wide: half the drawn width of every kind, in the units of `near`
@@ -359,7 +374,7 @@ const layer3d = {
     reread(seen);
     if (!pr) this.program();
     if (!look) look = colours();
-    const px = FROM.flatMap(([fill, edge], i) => { if (i >= K.rail) { const w = Math.max(1.7, (i === K.rail ? 2.4 : 2) / mpp); return [w * 0.55, w]; }   // the base map's track is a hair: a bed of its real width
+    const px = FROM.flatMap(([fill, edge], i) => { if (i >= K.rail) { const w = Math.max(LEAST, (i === K.transit ? BEDS.transit : BEDS.rail) / mpp); return [w * LIGHT, w]; }   // as on the ground (rails.js)
       const a = widthAt(fill, z) / 2, b = edge ? widthAt(edge, z) / 2 : a + 0.6; return [a, Math.max(a + 0.3, b, 0.8)]; });
     wide = { px, k: mpp * up * S };
     gl.useProgram(pr); gl.uniformMatrix4fv(u.m, false, new Float32Array(M));
@@ -489,6 +504,7 @@ const unmark = () => { spotAt = null; signDraw(); };
 const what = (t) => (t.c === "rail" ? "גשר רכבת" : t.c === "transit" ? "גשר רכבת קלה" : "גשר כביש"), title = (t) => t.n || what(t) + (t.r ? " (" + t.r + ")" : "");
 /** The raised bridge that a raised road beside it leads to: the nearest one, up to 400 m. */
 function bridgeOf(s) {
+  if (s.from) return T.find((t) => WHOLE.has(t.id) && [t.p[0], t.p.at(-1)].some((a) => len(a, s.from) < 3));
   let best = null, bd = 400;
   for (const t of T) if (t.ok) for (const a of [t.p[0], t.p[t.p.length - 1]]) for (const b of s.p) { const d = len(a, b); if (d < bd) { bd = d; best = t; } }
   return best;
@@ -518,7 +534,7 @@ export function onMapClick(e) {
   if (!t && air) t = beside(e.lngLat);
   if (!t) return;
   const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl], whole = WHOLE.get(t.id);
-  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${basis(t, low, whole)}${whole ? walk.html(whole) : (hooks.order ? walk.none() + hooks.order.html() : "")}${s ? '<p class="fine">לחצתם על הכביש שעולה אל הגשר. הפרטים כאן הם של הגשר הסמוך.</p>' : ""}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
+  $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${basis(t, low, whole)}${whole ? walk.html(whole) : (hooks.order ? walk.none() + hooks.order.html() : "")}${s ? '<p class="fine">לחצתם על ' + (s.build ? "המסילה שעולה אל הגשר. השיפוע שלה הוא הערכה שלנו, והיא בבנייה." : "הכביש שעולה אל הגשר.") + ' הפרטים כאן הם של הגשר הסמוך.</p>' : ""}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
     (low ? "" : `<dt>מעל הקרקע, ${whole ? "לפי תוכנית" : pl ? (t.part ? "לפי תוכנית והערכה" : "לפי תוכנית") : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
     (t.way ? `<p class="osm-src"><b>מקור התצוגה</b><br>הקו, הגבהים והעמודים מהתוכנית, דרך גרסאות לעם. צורת העמודים להמחשה. ${go("https://www.openstreetmap.org/way/" + +t.way, "הגשר ב-OpenStreetMap")}<br>גובה הקרקע שמתחת לפי קווי הגובה של המרכז למיפוי ישראל. ${go("/help#bridges", "איך זה מחושב")}</p>` :
