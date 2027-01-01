@@ -267,9 +267,9 @@ function mesh(cell) {
     // under side: as deep as the plan says, else a thickness that only illustrates (in the shader)
     const v = (s, h, side, along, low, shade, stone, l = s.l) => out.push(s.x, s.y, low && s.deep ? h - s.deep : h, ...l, side, along, low && s.deep ? 0 : low, shade, kind, stone === 2 ? -1 : s.up, stone ? 1 : 0);
     const quad = (f) => { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) f(i, j); };
-    // a few metres of track between a bridge and a tunnel's mouth are more of the bridge, until it is near the ground (a road's
-    // wall stays: it hides the base map's own line of the road on the ground)
-    const short = wall && kind >= K.rail && p.reduce((d, q, i) => d + (i ? len(p[i - 1], q) : 0), 0) < 70;
+    // always walls, also where a short piece is high: without them the base map's own line shows on the ground below it (Guy, 2027-01-01)
+    // (its foot is a little wider than the road: the base map's line is not exactly ours, and would show as a thin strip along the wall)
+    const foot = kind >= K.rail ? 1.6 : 1.15;
     for (let i = 1; i < st.length; i++) {
       const s = [st[i - 1], st[i]];
       if (sh && kind >= K.rail && s[0].r > 1) {      // the real deck: concrete, and on it one track or two
@@ -279,19 +279,19 @@ function mesh(cell) {
         for (const c of two ? [-1, 1] : [0]) for (const [a, b, shade, up] of [[-1.3, 1.3, 0.72, 0.12], [-0.85, -0.6, 0.38, 0.22], [0.6, 0.85, 0.38, 0.22]])
           quad((i2, j) => v(s[i2], s[i2].h + up, (c * (s[i2].r * BED - 3.55) + (j ? b : a)) / BED / s[i2].r, 0, 0, shade, 1));
       } else quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1, 0));
-      if (wall && !(short && Math.max(s[0].h - s[0].g, s[1].h - s[1].g) > 6)) {
-        for (const side of [-1, 1]) quad((i2, j) => v(s[i2], j ? s[i2].g - 3 : s[i2].h, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
+      if (wall) {
+        for (const side of [-1, 1]) quad((i2, j) => v(s[i2], j ? s[i2].g - 3 : s[i2].h, j ? side * foot : side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
         continue;
       }
       quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 1, 0.52, 1));
       for (const side of [-1, 1]) quad((i2, j) => v(s[i2], s[i2].h, side, 0, j, side < 0 ? 0.92 : 0.74, 1));
     }
     if (wall) for (const [a, o] of [[0, 1], [p.length - 1, p.length - 2]]) {
-      const b = st[a].up > 1 && bridgeEnd(p[a]); if (!b || short) continue;
+      const b = st[a].up > 1 && bridgeEnd(p[a]); if (!b) continue;
       const [x, y] = near(b[0]), dx = x - st[a].x, dy = y - st[a].y, l = Math.hypot(dx, dy) || 1, far = Math.min(6, b[1] * 0.15) * maplibregl.MercatorCoordinate.fromLngLat([p[a][0], p[a][1]]).meterInMercatorCoordinateUnits() * S;
       const s = st[a], e = { ...s, x: s.x + dx / l * far, y: s.y + dy / l * far, l: [-dy / l, dx / l] }, from = { ...s, l: e.l };
-      for (const side of [-1, 1]) quad((i2, j) => v(i2 ? e : from, j ? s.g - 3 : s.h - 0.4, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
-      quad((i2, j) => v(e, j ? s.g - 3 : s.h - 0.4, 2 * i2 - 1, 0, 0, j ? 0.76 : 0.84, 2));
+      for (const side of [-1, 1]) quad((i2, j) => v(i2 ? e : from, j ? s.g - 3 : s.h - 0.4, j ? side * foot : side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
+      quad((i2, j) => v(e, j ? s.g - 3 : s.h - 0.4, (2 * i2 - 1) * (j ? foot : 1), 0, 0, j ? 0.76 : 0.84, 2));
     }
     // the ends of a deck drawn from its plan alone: a wall down to the ground where the plan has an abutment, else the box is closed
     if (sh && !wall) for (const [i, m] of [[0, 0], [st.length - 1, own.step * (own.line.length - 1)]]) if (st[i].deep) {
