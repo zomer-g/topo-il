@@ -4,10 +4,12 @@
 // The building above the ground is not here: it is one of the building models (bldmodels.js).
 import { $ } from "./util.js";
 import * as tunnels from "./tunnels.js";
+import { groups, levels, saying, section } from "./stationlevels.js";
+export { groups, levels, saying };
 const { esc, go, mul } = tunnels;
 
 const ID = "x-sta-3d", IN = 13.5, FULL = 14.2, STEP = 16;      // STEP: metres between the ribs of a hall
-let map = null, hooks = {}, T = null, PLANS = {}, asked = null, gl = null, pr = null, u = {}, at = [], M = null, ex = 1, sel = -1, broken = false;
+let map = null, hooks = {}, T = null, PLANS = {}, asked = null, gl = null, pr = null, u = {}, at = [], M = null, ex = 1, sel = -1, broken = false, under = false, lv = "", tell = () => {}, tags = null;
 // colour and how solid, by the piece, else by its kind
 const LOOK = { platform: [0.98, 0.72, 0.22, 0.96], escalator: [0.16, 0.62, 0.60, 0.9], floor: [0.95, 0.93, 0.88, 0.5], track: [0.25, 0.28, 0.34, 0.85], vault: [0.30, 0.48, 0.78, 0.2], box: [0.42, 0.62, 0.84, 0.24],
   shaft: [0.55, 0.45, 0.72, 0.26], block: [0.80, 0.66, 0.46, 0.18], "escalator-tunnel": [0.30, 0.66, 0.66, 0.16], hall: [0.36, 0.60, 0.86, 0.22] };
@@ -74,20 +76,28 @@ const VS = `attribute vec3 c, n; attribute vec4 k; attribute float i; uniform ma
 void main() { pos = vec3(c.xy, c.z * ex); gl_Position = m * vec4(pos, 1.); nrm = n; col = k; if (i == sel) col = vec4(mix(k.rgb, vec3(1., .95, .55), .45), min(1., k.a * 1.9)); }`;
 const FS = `precision highp float; uniform vec3 eye; uniform float al; uniform int line; varying vec3 nrm, pos; varying vec4 col;
 void main() {
-  if (line == 1) { gl_FragColor = vec4(col.rgb * .42, 1.) * al * .7; return; }
+  if (line == 1) { gl_FragColor = vec4(col.rgb * .42, 1.) * al * .7 * (col.a < .15 ? .3 : 1.); return; }
   float d = abs(dot(nrm, normalize(eye - pos))), lit = .74 + .34 * max(0., dot(nrm, vec3(-.4, .35, .85)));
   float a = col.a > .8 ? col.a : min(.9, col.a * (1. + 1.3 * pow(1. - d, 2.)));
   gl_FragColor = vec4(min(vec3(1.), col.rgb * lit), 1.) * a * al;
 }`;
+// the colour of a piece: as it is; under the ground alone a little fuller; of the level picked, or of the others, which step back
+function look4([r, g, b, a], mine) {
+  if (!under) return [r, g, b, a];
+  if (mine === null) return [r, g, b, Math.min(1, a * 1.25)];
+  if (mine) return [r, g, b, a < .8 ? Math.min(.7, a * 1.9) : 1];
+  return [.6 + (r - .6) * .25, .63 + (g - .63) * .25, .67 + (b - .67) * .25, a * .22];
+}
 function make(s) {
   const mid = s.parts.flatMap((x) => x.p).reduce((a, p, _, all) => [a[0] + p[0] / all.length, a[1] + p[1] / all.length], [0, 0]);
   s.o = maplibregl.MercatorCoordinate.fromLngLat(mid); s.mu = s.o.meterInMercatorCoordinateUnits(); s.mid = mid;
   const V = [], E = [];
   s.mid3 = []; s.of = [];
+  const own = lv && groups(s).find((g) => g.id === lv);
   s.parts.forEach((x, i) => {
-    const q = x.p.map((p) => { const c = maplibregl.MercatorCoordinate.fromLngLat(p); return [(c.x - s.o.x) / s.mu, (s.o.y - c.y) / s.mu]; }), { tri, line } = shape(x.t, q, x.f, x.c), K = LOOK[x.k] || LOOK[x.t];
+    const q = x.p.map((p) => { const c = maplibregl.MercatorCoordinate.fromLngLat(p); return [(c.x - s.o.x) / s.mu, (s.o.y - c.y) / s.mu]; }), { tri, line } = shape(x.t, q, x.f, x.c), K = look4(LOOK[x.k] || LOOK[x.t], own ? own.parts.includes(x) : null);
     for (const [a, b, c, n] of tri) { for (const p of [a, b, c]) V.push(...p, ...n, ...K, i); s.mid3.push([0, 1, 2].map((k) => (a[k] + b[k] + c[k]) / 3)); s.of.push(i); }
-    for (const [a, b] of line) for (const p of [a, b]) E.push(...p, 0, 0, 1, ...K, i);
+    for (const [a, b] of line) for (const p of [a, b]) E.push(...p, 0, 0, 1, K[0], K[1], K[2], own && !own.parts.includes(x) ? .1 : 1, i);
   });
   s.v = V;
   const put = (kind, data) => { const b = gl.createBuffer(); gl.bindBuffer(kind, b); if (data) gl.bufferData(kind, new Float32Array(data), gl.STATIC_DRAW); return b; };
@@ -97,7 +107,7 @@ function make(s) {
 const layer3d = {
   id: ID, type: "custom", renderingMode: "3d",
   onAdd(m, g) { gl = g; pr = null; },
-  onRemove() { if (T) for (const s of T) { if (s.b) s.b.forEach((b) => gl.deleteBuffer(b)); s.b = s.m = null; } if (pr) gl.deleteProgram(pr); pr = null; },
+  onRemove() { if (tags) tags.hidden = true; if (T) for (const s of T) { if (s.b) s.b.forEach((b) => gl.deleteBuffer(b)); s.b = s.m = null; } if (pr) gl.deleteProgram(pr); pr = null; },
   program() {
     pr = gl.createProgram();
     for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error("stations:", gl.getShaderInfoLog(x)); gl.attachShader(pr, x); }
@@ -110,7 +120,7 @@ const layer3d = {
   draw(args) {
     const z = map.getZoom();
     for (const s of T || []) s.m = null;
-    if (!T || z <= IN || !hooks.roads() || !map.terrain) return;
+    if (!T || z <= IN || !(hooks.roads() || under) || !map.terrain) { tagsDraw(); return; }
     const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, b = map.getBounds();
     ex = map.terrain.exaggeration;
     for (const [n, s] of T.entries()) {
@@ -136,6 +146,7 @@ const layer3d = {
       }
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
     }
+    tagsDraw();
   },
 };
 
@@ -158,12 +169,6 @@ function hit(pt) {
   return best;
 }
 const m1 = (v) => v.toLocaleString("he-IL", { minimumFractionDigits: 1, maximumFractionDigits: 1 }), HOW = { read: "נקרא מהתוכנית", calculated: "חושב לפי התוכנית", assumed: "כולל הנחה" };
-/** The levels from the street down: [[name, height]]. */
-export function levels(s) {
-  const of = (k) => s.parts.find((x) => x.k === k), out = [["הרחוב", s.street]];
-  for (const [k, n] of [["floor-entrance", "קומת הכניסה"], ["floor-passengers", "אולם הנוסעים"], ["hall", "האולם המרכזי"]]) { const x = of(k); if (x) out.push([n, x.f[0]]); }
-  return [...out, ["הרציפים", s.platform]];
-}
 export function hide() { const c = $("sta-card"); if (c) c.hidden = true; if (sel >= 0) { sel = -1; if (map) map.triggerRepaint(); } }
 export function onMapClick(e) {
   hide();
@@ -172,26 +177,92 @@ export function onMapClick(e) {
   const { s } = h, x = s.parts[h.i], span = (v) => (Math.abs(v[0] - v[1]) < 0.3 ? m1(v[0]) : m1(Math.max(...v)) + " עד " + m1(Math.min(...v)));
   sel = h.i; map.triggerRepaint();
   $("sta-card-body").innerHTML = `<b>${esc(s.n)}</b><dl><dt>עומק הרציפים מתחת לרחוב</dt><dd>כ-${Math.round(s.street - s.platform)} מ'</dd><dt>אורך הרציפים</dt><dd>${s.L} מ'</dd></dl>` +
-    `<table class="sta-lv"><thead><tr><th>מפלס</th><th>מעל פני הים</th><th>מתחת לרחוב</th></tr></thead><tbody>${levels(s).map(([n, v]) => `<tr><td>${n}</td><td>${m1(v)}</td><td>${v === s.street ? "" : m1(s.street - v)}</td></tr>`).join("")}</tbody></table>` +
+    `<div id="sta-sec">${section(s, lv)}</div><p class="fine">חתך מהצד, הגובה מוגדל פי 2.5. לחיצה על מפלס מבליטה אותו במפה.</p>` +
+    `<table class="sta-lv"><thead><tr><th>מפלס</th><th>מעל פני הים</th><th>מתחת לרחוב</th></tr></thead><tbody>${levels(s).map(([n, v, id]) => `<tr><td>${id ? `<button type="button" class="link" data-lv="${id}">${n}</button>` : n}</td><td>${m1(v)}</td><td>${v === s.street ? "" : m1(s.street - v)}</td></tr>`).join("")}</tbody></table>` +
     `<p class="sta-part"><b>${esc(x.n)}</b><br>${SHELL.has(x.t) ? `רצפה ${span(x.f)}, תקרה ${span(x.c)} מ' מעל פני הים` : `בגובה ${span(x.c)} מ' מעל פני הים`}. ${HOW[x.how]}: ${esc(x.sheet)}.${x.note ? " " + esc(x.note) + "." : ""}</p>` +
-    `<div class="row"><button type="button" class="btn" id="sta-side">מבט מהצד</button>${hooks.building ? '<button type="button" class="btn" id="sta-up">הצגת המבנה שלמעלה</button>' : ""}</div>` +
+    `<div class="row"><button type="button" class="btn" id="sta-below"></button><button type="button" class="btn" id="sta-side">מבט מהצד</button>${hooks.building ? '<button type="button" class="btn" id="sta-up">הצגת המבנה שלמעלה</button>' : ""}</div>` +
     `<p class="osm-src"><b>מקור התצוגה</b><br>${Object.entries(PLANS).filter(([k]) => s.parts.some((p) => p.pl === k)).map(([k, p]) => (p.u ? go(p.u, esc(p.n + " (" + k + ")")) : esc(p.n))).join("<br>")}<br>` +
     `נקרא מהתוכניות בעזרת מודל שפה (AI), דרך גרסאות לעם. זה מה שתוכנן, ולא מדידה של מה שנבנה. ${go("/help#station", "מה נקרא ומה הונח")}</p>`;
   $("sta-side").onclick = () => look(s);
+  $("sta-below").onclick = () => hooks.below(under);
+  $("sta-card-body").onclick = (e) => { const g = e.target.closest("[data-lv]"); if (g) pick(g.dataset.lv === lv && g.closest("svg") ? "" : g.dataset.lv); };
+  card = s; cardSync();
   if (hooks.building) $("sta-up").onclick = (b) => { b.target.disabled = true; hooks.building(); };      // the building models come on, the view stays
   $("sta-card").hidden = false;
   return true;
+}
+// ---------- its levels: one stands out, the others step back ----------
+let card = null;
+function cardSync() {
+  if (!card || !$("sta-below")) return;
+  $("sta-below").textContent = under ? "הצגת מה שמעל הקרקע" : "הסתרת מה שמעל הקרקע";
+  $("sta-sec").innerHTML = section(card, lv);
+  for (const b of $("sta-card-body").querySelectorAll(".sta-lv [data-lv]")) b.classList.toggle("on", b.dataset.lv === lv);
+}
+const again = () => { for (const s of T || []) if (s.b) { s.b.forEach((b) => gl.deleteBuffer(b)); s.b = null; } cardSync(); if (map) map.triggerRepaint(); };
+export const picked = () => lv;
+export const onPick = (f) => { tell = f; };
+/** A level by its id ("" for all of them). It is shown with nothing above the ground. */
+export function pick(id) {
+  if (id && !(T || []).some((s) => groups(s).some((g) => g.id === id))) return;
+  if (id === lv) return;
+  if (id && !under && !hooks.below(false)) return;
+  lv = id; tunnels.dim(!!id); again(); tell();
+}
+/** below.js: what is above the ground is gone, or back. */
+export function below(v) { under = v; again(); }
+/** The station on the screen, when one is near enough to tell its levels apart. */
+export const near = () => (T && map.getZoom() >= 14.5 && T.find((s) => { const b = map.getBounds(); return s.parts.some((x) => x.p.some((p) => p[0] > b.getWest() && p[0] < b.getEast() && p[1] > b.getSouth() && p[1] < b.getNorth())); })) || null;
+// each level's name and height beside it, in a column on the left of the station, with a line to it; a press picks the level
+function tagsDraw() {
+  const s = under && map.getZoom() >= 15 && (T || []).find((x) => x.m), c = map.getCanvas(), W = c.clientWidth, H = c.clientHeight;
+  if (!s) { if (tags) tags.hidden = true; return; }
+  if (!tags) {
+    tags = document.createElement("div"); tags.id = "sta-tags"; tags.innerHTML = '<svg aria-hidden="true"></svg>';
+    tags.onclick = (e) => { const b = e.target.closest("button"); if (b) { e.stopPropagation(); pick(b.dataset.lv === lv ? "" : b.dataset.lv); } };
+    map.getContainer().append(tags);
+  }
+  const G = groups(s), svg = tags.firstChild, m = s.m;
+  if (tags.children.length !== G.length + 1) {
+    while (tags.children.length > 1) tags.lastChild.remove();
+    for (const g of G) { const b = document.createElement("button"); b.type = "button"; b.dataset.lv = g.id; b.textContent = g.tag; tags.append(b); svg.append(document.createElementNS(svg.namespaceURI, "path")); }
+  }
+  tags.hidden = false;
+  const to = ([x, y, z]) => { const h = z * ex, w = m[3] * x + m[7] * y + m[11] * h + m[15]; return w > 0 ? [((m[0] * x + m[4] * y + m[8] * h + m[12]) / w + 1) / 2 * W, (1 - (m[1] * x + m[5] * y + m[9] * h + m[13]) / w) / 2 * H] : null; };
+  const xy = (p) => { const q = maplibregl.MercatorCoordinate.fromLngLat(p); return [(q.x - s.o.x) / s.mu, (s.o.y - q.y) / s.mu]; };
+  s.ends = s.ends || G.map((g) => g.main.flatMap((x) => x.p.map((p, i) => [...xy(p), x.p.length === 4 ? (i < 2 ? x.f[0] : x.f[1]) : x.f[0]])));
+  const P = s.ends.map((l) => l.map(to).filter(Boolean).reduce((a, p) => (!a || p[0] < a[0] ? p : a), null)), seen = P.filter((p) => p && p[0] > -W && p[0] < 2 * W && p[1] > -H && p[1] < 2 * H);
+  const wide = Math.max(...[...tags.children].slice(1).map((b) => b.offsetWidth)), left = Math.max(84, Math.min(W - wide - 8, Math.min(...seen.map((p) => p[0])) - wide - 26));
+  // no room beside it (a phone): only the level picked, above the station, and the bar names them all
+  if (seen.length && Math.min(...seen.map((p) => p[0])) - wide - 26 < 84) {
+    const top = Math.min(...s.ends.flat().map(to).filter(Boolean).map((p) => p[1]));
+    G.forEach((g, i) => {
+      const b = tags.children[i + 1]; svg.children[i].style.display = "none"; b.hidden = g.id !== lv || !P[i];
+      if (!b.hidden) { b.className = "on"; b.setAttribute("aria-pressed", "true"); b.style.transform = `translate(${Math.round(Math.max(84, Math.min(W - b.offsetWidth - 8, P[i][0] + 40)))}px,${Math.round(Math.max(70, top - b.offsetHeight - 14))}px)`; }
+    });
+    return;
+  }
+  const order = P.map((p, i) => [p, i]).filter(([p]) => seen.includes(p)).sort((a, b) => a[0][1] - b[0][1]), GAP = W < 700 ? 32 : 27, y = order.map(([p]) => p[1]);
+  for (let k = 0; k < 30; k++) for (let i = 1; i < y.length; i++) { const d = GAP - (y[i] - y[i - 1]); if (d > 0) { y[i] += d / 2; y[i - 1] -= d / 2; } }
+  G.forEach((g, i) => {
+    const b = tags.children[i + 1], path = svg.children[i], k = order.findIndex((o) => o[1] === i), show = k >= 0 && y[k] > 60 && y[k] < H - 20;
+    b.hidden = !show; path.style.display = show && P[i][0] > left + wide + 8 ? "" : "none";
+    if (!show) return;
+    b.classList.toggle("on", lv === g.id); b.classList.toggle("dim", !!lv && lv !== g.id); b.setAttribute("aria-pressed", String(lv === g.id));
+    b.style.transform = `translate(${Math.round(left + wide - b.offsetWidth)}px,${Math.round(y[k] - b.offsetHeight / 2)}px)`;
+    path.setAttribute("d", `M${(left + wide).toFixed(1)} ${y[k].toFixed(1)}h8L${P[i].map((v) => v.toFixed(1)).join(" ")}`); path.classList.toggle("dim", !!lv && lv !== g.id);
+  });
 }
 /** Along the station from its side, where its depth is seen. */
 function look(s) {
   const p = s.parts.find((x) => x.t === "platform").p, k = Math.cos(p[0][1] * Math.PI / 180), turn = Math.atan2((p[3][0] - p[0][0]) * k, p[3][1] - p[0][1]) * 180 / Math.PI;
   const ll = [s.parts[0].p, s.parts.find((x) => x.t === "platform").p].flat().reduce((a, q, _, all) => [a[0] + q[0] / all.length, a[1] + q[1] / all.length], [0, 0]);
-  map.flyTo({ center: ll, zoom: matchMedia("(max-width: 720px)").matches ? 15.8 : 16.6, pitch: 74, bearing: turn - 90, maxDuration: 4000, offset: hooks.offset() });
+  map.flyTo({ center: ll, zoom: matchMedia("(max-width: 720px)").matches ? 15.8 : 16.6, pitch: 74, bearing: turn - 90, maxDuration: 4000, offset: [hooks.offset()[0], hooks.offset()[1] - 50] });      // the bar lies at the bottom
 }
-export const fly = async () => { await load(); if (T && T[0]) look(T[0]); };
+export const fly = async () => { await load(); if (T && T[0]) { hooks.below(false); look(T[0]); } };
 
 // ---------- wiring ----------
-function load() {
+export function load() {
   return T || asked || (asked = fetch("/api/stations?v=1").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || !d.t.length) return null;
     T = d.t; PLANS = d.plans || {};

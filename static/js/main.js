@@ -41,6 +41,7 @@ import * as aviation from "./aviation.js";
 import * as trails from "./trails.js";
 import * as tunnels from "./tunnels.js";
 import * as stations from "./stations.js";
+import * as below from "./below.js";
 import * as bridges from "./bridges.js";
 import * as rails from "./rails.js";
 import * as profiles from "./profiles.js";
@@ -797,6 +798,7 @@ export function setMode(m) {
   if (m === "explore" && ptMarker && ptLL) ptMarker.addTo(map);
   // camera: the link being opened carries its own view, which a tool must not move
   modules[m] && modules[m].activate && modules[m].activate({ restoring, camera: restoring && startHash });
+  below.sync();
 }
 // ---------- panes: one panel slot (docs/ux-research.md §4.3) ----------
 // The side panel (the bottom sheet on phones) shows one pane at a time: "mode" (the active
@@ -1006,6 +1008,7 @@ map.on("click", (e) => {
     if (layerOn.air && air.onClick(e)) return;
     if (plugins.clusterClick(e)) return;   // a cluster of plugin points: zoom in to it
     if (welfare.clusterClick(e)) return;   // a cluster of welfare frames: the same
+    if (below.on() && stations.onMapClick(e)) { for (const m of [tunnels, bridges, rails, bldmodels]) m.hide && m.hide(); explorePoint(e.lngLat); return; }   // what is above is not there to be clicked
     weather.onMapClick(e);
     radar.onMapClick(e);
     airq.onMapClick(e);
@@ -1015,13 +1018,13 @@ map.on("click", (e) => {
     overlayers.onMapClick(e);
     trails.onMapClick(e);
     if (stations.onMapClick(e)) for (const m of [tunnels, bridges, rails]) m.hide();   // under everything else, and seen through it
-    else { tunnels.onMapClick(e); bridges.onMapClick(e); rails.onMapClick(e); }
+    else { tunnels.onMapClick(e); if (below.on()) bridges.hide(); else bridges.onMapClick(e); rails.onMapClick(e); }
     plugins.onMapClick(e);
     filelayers.onMapClick(e);
     moag.onMapClick(e);
     if (!EMBED) kkl.onMapClick(e);
     if (!EMBED) aviation.onMapClick(e);
-    if (!EMBED) bldmodels.onMapClick(e, o7hit);
+    if (!EMBED && !below.on()) bldmodels.onMapClick(e, o7hit);
     if (layerOn.realestate) realestate.onClick(e);
     if (layerOn.buildings) buildings.onClick(e);
     explorePoint(e.lngLat);
@@ -1442,8 +1445,9 @@ else kkl.init(map);
 if (EMBED) $("lg-air").remove();
 else aviation.init(map, { at(ll) { if (mode !== "explore") setMode("explore"); explorePoint(ll, { fly: true }); } });
 trails.init(map, meta.trails);
-stations.init(map, { roads: () => $("l-roads").checked, offset: () => { const s = $("sheet").getBoundingClientRect(); return phone.matches ? freeOffset() : [document.body.classList.contains("sheet-closed") ? 0 : -Math.round(s.width / 2), 0]; }, building: EMBED ? null : () => bldmodels.show(true) });
-tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), ground: () => walk.on(), solid: () => $("l-buildings").checked });
+stations.init(map, { roads: () => $("l-roads").checked, offset: () => { const s = $("sheet").getBoundingClientRect(); return phone.matches ? freeOffset() : [document.body.classList.contains("sheet-closed") ? 0 : -Math.round(s.width / 2), 0]; }, building: EMBED ? null : () => { below.above(true); bldmodels.show(true); }, below: below.above });
+tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), ground: () => walk.on(), solid: () => $("l-buildings").checked, changed: below.sync });
+below.init(map, { explore: () => mode === "explore", ground: () => walk.on(), entering: () => { if (!EMBED) bldmodels.closeRoof(); } });
 rails.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base) });
 bridges.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), building: rails, order: EMBED ? null : { html: reports.orderHtml, wire: reports.orderWire } });
 plugins.init(map);
@@ -1554,6 +1558,7 @@ if (!EMBED) state.register("kkl", kkl, { mode: false });
 if (!EMBED) state.register("avn", aviation, { mode: false });
 state.register("mt", trails, { mode: false });
 state.register("tun", tunnels, { mode: false });
+state.register("und", below, { mode: false });
 state.register("brg", bridges, { mode: false });
 if (!EMBED) state.register("rr", radar, { mode: false });
 if (!EMBED) state.register("aq", airq, { mode: false });

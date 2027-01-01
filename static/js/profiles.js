@@ -637,7 +637,7 @@ function setChip(name, title, q, cls, place) {
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "avn", "mt", "tun", "brg", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm", "cr"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "avn", "mt", "tun", "und", "brg", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm", "cr"];
 function applyStart(q, place) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);

@@ -1116,8 +1116,8 @@ html.touch #ly-save{padding:10px 2px}
   #tools{top:auto;bottom:calc(var(--sb) + var(--sheet-h,0px) + var(--dock-h,0px) + 30px);
     max-height:calc(100vh - 106px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px));max-height:calc(100dvh - 106px - var(--sb) - var(--sheet-h,0px) - var(--dock-h,0px))}
   body.sheet-closed #tools{bottom:calc(var(--sb) + var(--dock-h,0px) + 30px)}
-  body:has(#bf-bar:not([hidden])) #tools{bottom:calc(var(--sb) + var(--sheet-h,0px) + var(--dock-h,0px) + 182px)}
-  body.sheet-closed:has(#bf-bar:not([hidden])) #tools{bottom:calc(var(--sb) + var(--dock-h,0px) + 182px)}
+  body:has(:is(#bf-bar,#bel-bar):not([hidden])) #tools{bottom:calc(var(--sb) + var(--sheet-h,0px) + var(--dock-h,0px) + 182px)}
+  body.sheet-closed:has(:is(#bf-bar,#bel-bar):not([hidden])) #tools{bottom:calc(var(--sb) + var(--dock-h,0px) + 182px)}
   /* B7: with the keyboard open the search list ends above it, and a panel whose field has
      the focus rides above it */
   body.kb #sr{max-height:max(140px,calc(100dvh - 72px - var(--kb,0px) - 8px))}
@@ -1136,7 +1136,7 @@ html.touch #ly-save{padding:10px 2px}
   #top{right:calc(var(--rail-w) + 8px)}
   #sheet,#sheet.full{right:calc(var(--rail-w) + 8px)}
   #tools{top:66px;bottom:auto;max-height:calc(100vh - 76px - var(--sb) - var(--dock-h,0px));max-height:calc(100dvh - 76px - var(--sb) - var(--dock-h,0px))}
-  body.sheet-closed #tools,body:has(#bf-bar:not([hidden])) #tools,body.sheet-closed:has(#bf-bar:not([hidden])) #tools{bottom:auto}
+  body.sheet-closed #tools,body:has(:is(#bf-bar,#bel-bar):not([hidden])) #tools,body.sheet-closed:has(:is(#bf-bar,#bel-bar):not([hidden])) #tools{bottom:auto}
   .dock{right:calc(min(330px,48%) + 16px + var(--rail-w))}
   body.sheet-closed .dock{right:calc(var(--rail-w) + 8px)}
   .maplibregl-ctrl-bottom-right{right:calc(min(330px,48%) + 8px + var(--rail-w));max-width:calc(52% - 108px - var(--rail-w))}
@@ -1583,6 +1583,38 @@ section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin:
 @media (max-width:760px){#ly-cut,.cut-near{min-height:44px}#cut-go,#cut-stop{min-height:44px}}
 
 /* ---------- the card of an underground station (stations.js) ---------- */
+/* under the ground: the levels' bar, their names beside the station, and its picture from the side (below.js, stations.js) */
+#bel-bar{position:absolute;bottom:72px;left:50%;transform:translateX(-50%);z-index:7;background:var(--bg);box-shadow:var(--shadow);border-radius:14px;padding:8px 12px;width:400px;max-width:calc(100% - 24px)}
+#bel-bar[hidden]{display:none}
+#bel-bar .tl-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#bel-lv{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+#bel-lv[hidden]{display:none}
+#bel-lv .chip{font:inherit;font-size:13px;cursor:pointer;min-height:32px;padding:3px 11px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--fg)}
+#bel-lv .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#bel-info{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+#sta-tags,#sta-tags svg{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none}
+#sta-tags{z-index:2}
+#sta-tags[hidden],#sta-tags button[hidden]{display:none}
+#sta-tags button{position:absolute;left:0;top:0;pointer-events:auto;font:inherit;font-size:12.5px;line-height:1.3;white-space:nowrap;direction:rtl;background:#fff;color:#1f2937;border:1px solid #64748b;border-radius:7px;padding:2px 7px;cursor:pointer}
+#sta-tags button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+#sta-tags button.dim{opacity:.72}
+#sta-tags path{fill:none;stroke:#334155;stroke-width:1.2}
+#sta-tags path.dim{opacity:.25}
+.sta-svg{display:block;width:100%;height:auto;margin:6px 0 2px;direction:ltr}
+.sta-svg text{stroke:none;font-size:11px;fill:var(--fg);direction:rtl;text-anchor:end}
+.sta-svg .earth{stroke:none;fill:#efe9df}
+.sta-svg .street{stroke:#374151;stroke-width:1.6}
+.sta-svg [data-lv]{cursor:pointer}
+.sta-svg .sh{fill:var(--c);fill-opacity:.28;stroke:var(--c);stroke-width:.8}
+.sta-svg .ln{fill:none;stroke:var(--c);stroke-width:2}
+.sta-svg .ln.tr{stroke-width:.8}
+.sta-svg .nm path{fill:none;stroke:#94a3b8;stroke-width:.7}
+.sta-svg .lv.dim{opacity:.3}
+.sta-svg .nm.on text{font-weight:700;fill:var(--accent)}
+.sta-lv button.link.on{font-weight:700}
+@media (min-width:761px) and (min-height:600px){body.dock-on #bel-bar{bottom:calc(var(--dock-h,0px) + 54px)}}
+@media (max-width:760px){#bel-bar{bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 42px)} body:not(.sheet-closed):not(.sheet-min) #bel-bar{display:none} #bel-lv{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none} #bel-lv .chip{flex:none;min-height:40px} #sta-tags button{min-height:28px}}
+body.walking :is(#btn-above,#btn-under){display:none}
 .sta-lv{width:100%;border-collapse:collapse;margin:6px 0;font-size:12.5px;font-variant-numeric:tabular-nums}
 .sta-lv th{font-weight:400;color:var(--muted);text-align:start;padding:2px 0}
 .sta-lv td{padding:3px 0;border-top:1px solid var(--line)}

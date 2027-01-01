@@ -14,7 +14,7 @@ import { addLayerIds } from "./layerpanel.js";
 
 const R = 6371008.8, RAD = Math.PI / 180, ID3 = "x-tun-3d", NAME = { road: "מנהרת כביש", rail: "מנהרת רכבת", light: "מנהרת רכבת קלה" };
 export const CREDIT = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
-let map = null, hooks = {}, T = null, PLANS = {}, guest = null, on = true, op = 1;
+let map = null, hooks = {}, T = null, PLANS = {}, guest = null, sheet = null, sheetOff = null, back = 1, on = true, op = 1;
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const title = (t) => t.n || (t.r ? NAME[t.k] + " (" + t.r + ")" : NAME[t.k]);
 
@@ -58,6 +58,7 @@ function swap() {
   const v = inTubes();
   if (v) place(); else for (const id of [ID3, guest && guest.id]) if (id && map.getLayer(id)) map.removeLayer(id);
   if (!v && guest) guest.off();
+  if (!v && sheet) sheetOff();
   const fade = (a, b) => ["interpolate", ["linear"], ["zoom"], IN, a, FULL, b];
   for (const id of DASHES) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", v ? fade(1, 0) : 1);
   for (const id of FLAT) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", v ? fade(0, 1) : 0);
@@ -278,7 +279,7 @@ const layer3d = {
   draw(g, args) {
     M = null;
     const z = map.getZoom();
-    if (z <= IN || !inTubes() || !hooks.roads()) return;
+    if (z <= IN || !inTubes() || !(hooks.roads() || sheet)) return;
     if (!cells) cells = cellsOf(T.flatMap((t) => (tubed(t) ? outside(t) : mouthed(t) ? stubs(t) : [])), near);
     const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, c = map.getCenter();
     const up = maplibregl.MercatorCoordinate.fromLngLat(c).meterInMercatorCoordinateUnits(), mpp = 40075016.7 * Math.cos(c.lat * RAD) / 512 / 2 ** z;
@@ -295,7 +296,7 @@ const layer3d = {
     gl.uniform1f(u.px, mpp * (3 + 2 * Math.min(1, Math.max(0, (z - 12) / 3)))); gl.uniform1f(u.w0, w0);
     // no depth test: the ground is always in front of a tunnel, and what stands on the ground is drawn after it
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
-    const al = op * Math.min(1, (z - IN) / (FULL - IN));
+    const al = op * back * Math.min(1, (z - IN) / (FULL - IN));
     [0, 1, 0, 2].forEach((of, part) => {
       gl.uniform1i(u.part, part); gl.uniform1f(u.al, al);
       for (const c of seen) {
@@ -311,10 +312,11 @@ const layer3d = {
 };
 // right above the ground's own layers and under the buildings and the names. With the base map's 3D buildings on, below them.
 function place() {
-  const L = map.getLayersOrder(), want = hooks.solid() ? "building-3d" : L.slice(L.indexOf(UNDER_LABELS) + 1).find((id) => id !== ID3 && !(guest && id === guest.id));
-  const put = (id, layer, to) => { if (!map.getLayer(id)) map.addLayer(layer, to); else if (L[L.indexOf(id) + 1] !== to) map.moveLayer(id, to); };
+  const L = map.getLayersOrder(), want = sheet ? undefined : hooks.solid() ? "building-3d" : L.slice(L.indexOf(UNDER_LABELS) + 1).find((id) => id !== ID3 && !(guest && id === guest.id));
+  const put = (id, layer, to) => { if (!map.getLayer(id)) return map.addLayer(layer, to); const now = map.getLayersOrder(); if (now[now.indexOf(id) + 1] !== to) map.moveLayer(id, to); };
   if (guest) put(guest.id, guest.layer, want);
   put(ID3, layer3d, guest ? guest.id : want);
+  if (sheet) put(sheet.id, sheet, ID3);
 }
 /** The stations come in: { id, layer, hole(lng, lat): inside a hall, off(): the tubes are gone }. */
 export function join(g) {
@@ -324,6 +326,20 @@ export function join(g) {
   if (T) swap();
   map.triggerRepaint();
 }
+/** "Under the ground" (below.js): a sheet over all that is drawn, with the tubes and the stations above it. off(): no tubes any more. */
+export function cover(layer, off) {
+  if (sheet && !layer && map.getLayer(sheet.id)) map.removeLayer(sheet.id);
+  sheet = layer; sheetOff = off;
+  if (T) swap();
+}
+export const covered = () => !!sheet;
+/** The tubes step back while one level of a station stands out. */
+export const dim = (v) => { back = v ? 0.35 : 1; };
+export const ready = () => inTubes();
+export const shown = () => on;
+export const restack = () => { if (sheet && inTubes()) place(); };
+/** Is there a tube in these bounds? */
+export const inView = (b) => !!T && T.some((t) => tubed(t) && t.p.some((p) => p[0] > b.getWest() && p[0] < b.getEast() && p[1] > b.getSouth() && p[1] < b.getNorth()));
 export const opacity = () => op;
 export async function show(v) {
   on = !!v; $("ly-tun").checked = on; $("ly-tun-opts").hidden = !on;

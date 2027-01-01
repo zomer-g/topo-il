@@ -150,6 +150,10 @@
 <div id="tools">
   <div class="tgroup" role="group" aria-label="תצוגת המפה">
   <button id="btn-3d" class="tool on" title="תלת-ממד" aria-label="תלת-ממד"><b>3D</b></button>
+  <button id="btn-above" class="tool on" title="מה שמעל הקרקע: בניינים, מודלים וגשרים" aria-label="מה שמעל הקרקע" aria-pressed="true">
+    <svg viewBox="0 0 24 24"><path d="M2 20h20"/><path d="M5 20V9h6v11M11 20V4h8v16"/><path d="M14 8h2M14 12h2M14 16h2"/></svg></button>
+  <button id="btn-under" class="tool on" title="מה שמתחת לקרקע: מנהרות ותחנות" aria-label="מה שמתחת לקרקע" aria-pressed="true">
+    <svg viewBox="0 0 24 24"><path d="M2 5h20"/><path d="M5 20v-5a7 7 0 0 1 14 0v5z"/><path d="M10 20l1-5M14 20l-1-5"/></svg></button>
   <button id="btn-labels" class="tool on" title="הסתרת הכבישים, השמות והגבולות" aria-label="כבישים, שמות וגבולות" aria-pressed="true">
     <svg viewBox="0 0 24 24"><path d="M7 21 10 3M17 21 14 3"/><path d="M12 6v2M12 11.5v2M12 17v2"/></svg></button>
   <button id="btn-north" class="tool" title="צפון למעלה" aria-label="צפון" aria-pressed="false">
@@ -207,6 +211,11 @@
   <div id="avn-bar-more"><div class="sat-classes" id="avn-key"></div>
     <label id="avn-h-row">להציג אזורים שמתחילים <output id="avn-h-v"></output> <input type="range" id="avn-h" min="0" step="1" aria-label="הצגת אזורים שמתחילים עד גובה מעל פני הים" data-noedit></label></div>
   <div class="avn-foot"><b>לא לניווט ולא לתכנון טיסה</b><button type="button" class="link" id="avn-bar-x" aria-controls="avn-bar-more"></button></div>
+</div>
+<div id="bel-bar" role="group" aria-label="מתחת לקרקע" hidden>
+  <div class="tl-head"><b id="bel-name"></b><button class="x" id="bel-x" aria-label="הצגת מה שמעל הקרקע" title="הצגת מה שמעל הקרקע"></button></div>
+  <div id="bel-lv" role="group" aria-label="מפלס"></div>
+  <p id="bel-info" role="status"></p>
 </div>
 <div id="bf-bar" role="group" aria-label="קומות הבניין" hidden>
   <div class="tl-head"><b id="bf-name"></b><button class="x" id="bf-x" aria-label="סגירת הגג" title="סגירת הגג"></button></div>
