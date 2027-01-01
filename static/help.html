@@ -97,6 +97,7 @@
   <a href="#air"><svg viewBox="0 0 24 24"><path transform="rotate(45 12 12) translate(2.4 2.4) scale(.8)" d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/><path d="M3 7a9 9 0 0 1 4-4M3 11a13 13 0 0 1 8-8"/></svg>מטוסים עכשיו</a>
   <a href="#flights"><svg viewBox="0 0 24 24"><path d="M14 13v-1.5l-5.5-3.5V4a1 1 0 0 0-2 0v4L1 11.5V13l5.5-1.7V15L5 16v1l2.5-.7L10 17v-1l-1.5-1v-3.7z"/><circle cx="17" cy="17" r="5"/><path d="M17 14.5V17l1.8 1.2"/></svg>מעקב טיסות</a>
   <a href="#sat"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>שכבות לוויין</a>
+  <a href="#sky"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/><path d="M17 4v4M15 6h4"/></svg>שמי הלילה</a>
   <a href="#over"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>שכבות מ-OVER</a>
   <a href="#soil"><svg viewBox="0 0 24 24"><path d="M3 9h18M3 14h18M3 19h18"/><path d="M7 4v5M12 4v5M17 4v5"/></svg>קרקעות</a>
   <a href="#kkl"><svg viewBox="0 0 24 24"><path d="M12 3 6 12h4l-4 6h12l-4-6h4z"/><path d="M12 18v3"/></svg>שכבות קק"ל</a>
@@ -285,6 +286,17 @@
     <li><b>אבק ועשן (כמה ק"מ):</b> מדד האירוסולים היומי של Sentinel-5P. בולט בימי אובך וסופות אבק.</li>
   </ul>
   <p class="note">השכבות נקראות ישירות מ-Microsoft Planetary Computer, NASA GIBS ו-DLR, לא דרך השרת שלנו. אפשר להציג כמה יחד ולשנות את השקיפות שלהן.</p>
+</section>
+
+<section id="sky">
+  <h3><span class="ic"><svg viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/><path d="M17 4v4M15 6h4"/></svg></span>בהירות שמי הלילה: איפה רואים כוכבים</h3>
+  <p class="where">בחלונית <span class="k">שכבות</span>, או בחיפוש "כוכבים" או "זיהום אור". <b>מה עושים:</b> מוצאים איפה השמיים חשוכים, ולוחצים על מקום כדי לראות מה צפוי להיראות שם בלילה בהיר ובלי ירח.</p>
+  <ul>
+    <li><b>המספרים</b> הם מגניטודות לשניית קשת רבועה, כמו במד SQM: מספר גבוה הוא שמיים חשוכים יותר.</li>
+    <li><b>זה אומדן ממודל, לא מדידה.</b> לקחנו את אור הלילה שנראה מלוויין ב-2025, חישבנו איך הוא מתפזר באוויר גם ממרחק גדול, וכיילנו לפי מדידות מהקרקע, רובן מהנגב ומאילת. במרכז ובצפון הדיוק עוד לא נבדק.</li>
+    <li><b>מה לא נכלל:</b> הרים שמסתירים אור, פנסים סמוכים, אובך ועננים. התיאורים של מה שרואים הם כלליים.</li>
+  </ul>
+  <p class="note">איך זה נבנה ומה הטעויות שנמדדו: <a href="https://github.com/zomer-g/topo-il/blob/main/docs/sky-brightness-research.md" target="_blank" rel="noopener">המסמך המלא</a>. יש לכם מדידות SQM? נשמח לקבל אותן.</p>
 </section>
 
 <section id="over">
@@ -798,6 +810,7 @@
     <li>מודלים לפי תוכניות היתר: תיקי הבניין של <a href="https://www.jerusalem.muni.il" target="_blank" rel="noopener">עיריית ירושלים</a>. המודלים נבנו באתר הזה מתוך התוכניות.</li>
     <li>שכבות מ-OVER: שכבות המפה של GovMap, data.gov.il ומקורות ממשלתיים נוספים כפי שנשמרו ב-<a href="https://www.over.org.il" target="_blank" rel="noopener">גרסאות לעם</a>, כאריחים וקטוריים.</li>
     <li>שכבות לוויין: Contains modified Copernicus Sentinel data 2026, דרך <a href="https://planetarycomputer.microsoft.com" target="_blank" rel="noopener">Microsoft Planetary Computer</a> (Sentinel-2, ו-Sentinel-1 בתיקון RTC של Catalyst ברישיון CC BY 4.0); © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, ברישיון CC BY 4.0; טמפרטורות מ-<a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> (MODIS ו-GHRSST MUR); אירוסולים של Sentinel-5P בעיבוד <a href="https://geoservice.dlr.de" target="_blank" rel="noopener">DLR</a>.</li>
+    <li>בהירות שמי הלילה: אומדן שלנו לפי <a href="https://eogdata.mines.edu/products/vnl/" target="_blank" rel="noopener">VIIRS Nighttime Lights 2025</a> של Earth Observation Group, Colorado School of Mines, ברישיון <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</li>
     <li>צילום אוויר: Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a>. Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community.</li>
     <li>צילום 2015: צילום האוויר של <a href="https://data.gov.il/he/datasets?orgs=israel_mapping_center" target="_blank" rel="noopener">המרכז למיפוי ישראל</a> משנת 2015, 2 מטר לפיקסל, מ-data.gov.il. נשמר באתר ולא נטען מאתר אחר.</li>
     <li>לוויין שנתי: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data של שנת הפסיפס; בפסיפס של 2016 הנתונים הם של 2016 &amp; 2017, ובפסיפס של 2018 של 2017 &amp; 2018). שנת 2016 ברישיון <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, והשנים 2017 עד 2025 ברישיון <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> לשימוש לא מסחרי.</li>

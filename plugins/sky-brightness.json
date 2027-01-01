@@ -1,0 +1,43 @@
+{
+  "id": "sky-brightness",
+  "name": "בהירות שמי הלילה (אומדן, 2025)",
+  "description": "כמה השמיים חשוכים בלילה בהיר ובלי ירח, כולל אור שמתפזר באוויר מערים רחוקות. זה אומדן ממודל, לא מדידה: חישבנו אותו מאור הלילה שנראה מלוויין ב-2025 וכיילנו לפי מדידות, רובן מהנגב ומאילת. במרכז ובצפון הדיוק עוד לא נבדק. הרים שמסתירים אור ופנסים סמוכים לא נכללים. מספר גבוה = חשוך יותר.",
+  "tags": ["זיהום אור", "כוכבים", "שביל החלב", "אסטרונומיה", "תצפית כוכבים", "שמיים חשוכים", "מטאורים", "לילה", "בהירות שמיים", "אור", "SQM", "בורטל"],
+  "author": {"name": "מפה לעם", "url": "https://github.com/zomer-g/topo-il"},
+  "source": {"name": "Earth Observation Group, Colorado School of Mines: VIIRS Nighttime Lights 2025", "url": "https://eogdata.mines.edu/products/vnl/"},
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "credit": "בהירות שמיים: אומדן של מפה לעם, לפי נתוני EOG, Colorado School of Mines",
+  "embed": true,
+  "updated": "2025-12",
+  "group": "sci",
+  "profiles": ["env", "eco", "hike", "geo", "edu"],
+  "data": {"type": "geojson", "url": "data/sky-brightness.geojson"},
+  "layers": [
+    {"type": "fill",
+     "paint": {
+       "fill-color": ["step", ["get", "b"], "#d0402b", 18, "#e8862a", 19, "#d9c02f", 20, "#2e9e6b", 20.5, "#2a8fa6", 21, "#2f4fa8", 21.25, "#3a1f7d"],
+       "fill-opacity": 0.6
+     }}
+  ],
+  "legend": [
+    {"color": "#3a1f7d", "label": "21.25 ומעלה: מהחשוכים בארץ", "kind": "fill"},
+    {"color": "#2f4fa8", "label": "21 עד 21.25: שביל החלב ברור", "kind": "fill"},
+    {"color": "#2a8fa6", "label": "20.5 עד 21: שביל החלב נראה היטב", "kind": "fill"},
+    {"color": "#2e9e6b", "label": "20 עד 20.5: שביל החלב נראה", "kind": "fill"},
+    {"color": "#d9c02f", "label": "19 עד 20: שביל החלב חלש", "kind": "fill"},
+    {"color": "#e8862a", "label": "18 עד 19: כמעט אין שביל חלב", "kind": "fill"},
+    {"color": "#d0402b", "label": "מתחת ל-18: רק כוכבים בהירים", "kind": "fill"}
+  ],
+  "card": {
+    "title": "t",
+    "fallback": "בהירות שמי הלילה",
+    "fields": [
+      {"field": "s", "label": "מה רואים בלילה בהיר בלי ירח"},
+      {"field": "m", "label": "מגניטודות לשניית קשת רבועה"},
+      {"field": "n", "label": "סוג הנתון"},
+      {"field": "y", "label": "שנת נתוני האור"}
+    ],
+    "link": {"template": "https://eogdata.mines.edu/products/vnl/", "label": "מקור נתוני האור"}
+  }
+}
