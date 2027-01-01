@@ -29,4 +29,17 @@ l = make(); f = run(l, () => 0);                         // no terrain tile yet:
 for (const t of l) t.p.forEach((q, i) => assert.equal(f.move(t, i), 0));
 l = make(); l[1].n = "גשר מוצא"; run(l, () => 98);        // the name of a bridge, which its card opens with, is left alone (it was not, 2027-01-01)
 assert.equal(l[1].n, "גשר מוצא");
+// a bridge with all its elements that our list has not: drawn from its plan; a railway's takes the place of our estimate, a road's does not
+{
+  const cut = src.slice(src.indexOf("function drawn("), src.indexOf("// ---------- the decks")) + src.match(/function near1\([\s\S]*?\n}/)[0] + src.slice(src.indexOf("function shape("), src.indexOf("const BED"));
+  const go = (list, b) => new Function("list", "b", `const RAD = Math.PI / 180; let T = list; const WHOLE = new Map(); ${cut} drawn(b); return { T, WHOLE, shape };`)(list, b);
+  const line = Array.from({ length: 101 }, (_, i) => [x(i), 32]), b = { k: "1/b", n: "b", ways: [7], rail: true, step: 1, line, up: line.map(() => 120), un: line.map((_, i) => (i === 50 ? null : 116)), edge: line.map(() => [5.9, 5.9]), gr: line.map(() => 100) };
+  let r = go([{ id: 1 }], b), t = r.T[1];
+  assert(r.T.length === 2 && t.ok && t.lone && t.p.length === 21 && t.L === 100 && r.WHOLE.get(t.id) === b);
+  assert(r.shape(b, t.p).every((s) => s.deep === 4 && s.wide === 5.9));              // also beside a reading that is missing
+  assert.equal(r.shape(b, [[x(50), 32.01]])[0], null);
+  r = go([{ id: 1 }, { id: 7 }], b); assert(r.T.length === 2 && !r.T.some((q) => q.id === 7) && !r.T[1].lone);
+  r = go([{ id: 1 }, { id: 7 }], { ...b, rail: false }); assert(r.T.length === 2 && r.WHOLE.has(7));
+  r = go([{ id: 1 }], { ...b, gr: line.map(() => null) }); assert(r.T.length === 1);      // no ground: nothing to stand on
+}
 console.log("ok");

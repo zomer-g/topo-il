@@ -98,6 +98,26 @@ class Full(unittest.TestCase):
         b = self.one(deck() + [row("deck", "A", "abutment", s, None, (s, 0)) for s in (10, 90)] + [row("deck", "A", "pier", s, None, (s, 0)) for s in (5, 30, 70)])
         self.assertEqual((len(b["line"]), b["piers"], b["cross"]), (81, [20, 60], []))
 
+    def test_a_railway_bridge_over_ground(self):
+        """The ground along the bridge is no crossing of its own: it comes last, and is marked. The deck's edges and abutments go to the page."""
+        rows = deck() + [row("deck", "A", "abutment", 0, None, (0, 0))] + under(line="B")
+        ground = [row("under", "G", "surface", s, 90, (s, 0), kind="ground") for s in range(0, 101, 20)]
+        for r in rows:
+            r["properties"]["kind"] = "rail"
+        b = self.one(rows + ground)
+        self.assertEqual(([c["ground"] for c in b["cross"]], len(b["cross"][1]["at"]), b["rail"], b["ends"], b["edge"][50]), ([False, True], 101, True, [0], (6, 6)))
+
+    def test_levels_for_the_reckoning(self):
+        """Only roads, and only what was read along the road itself: not a railway's, the ground's, or a road's read along the bridge above."""
+        across = [row("under", "C", "surface", s, 95, (s, 0)) for s in range(41, 56, 2)]
+        rows = deck() + under() + across + [row("under", "G", "surface", s, 90, (s, 0), kind="ground") for s in range(0, 101, 20)]
+        with mock.patch.object(bf.DAILY, "fetch", lambda: rows):
+            self.assertEqual({r["properties"]["axis"] for r in bf.levels()}, {"b/A", "b/B"})
+        for r in rows[:len(deck())]:
+            r["properties"]["kind"] = "rail"
+        with mock.patch.object(bf.DAILY, "fetch", lambda: rows):
+            self.assertEqual({r["properties"]["axis"] for r in bf.levels()}, {"b/B"})
+
     def test_bad_rows(self):
         good = deck() + under()
         bad = [{}, row("x", "A", "surface", 1, 1, (0, 0)), row("deck", "A", "clearance", 1, 1, (0, 0)), row("deck", "A", "surface", 1, None, (1, 0)), row("deck", "A", "surface", 1, 5, (1, 0), how="guess"),

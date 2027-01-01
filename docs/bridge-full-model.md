@@ -43,3 +43,15 @@ Rows are added to `data/roads/bridge_elements.geojson` in the OVER repo (one fea
 An invented bridge, `tests/fixtures/bridge-elements.geojson` (plan "בדיקה", from `make_bridge_elements.py`), is read only when `BRIDGE_ELEMENTS_FILE` points at it. Rows of a plan of that name are dropped from what OVER answers. Tests: `python -m unittest tests.test_bridgefull`.
 
 Not done: the same walk along a road that itself passes under a bridge.
+
+## Railway bridges that OpenStreetMap has as under construction (2027-01-01)
+
+Inba (420-0517110: the main bridge and its two branches, three bridges in the table) and Ein HaKore (413-0351288). They are not in `osm_bridges`, whose ways are open railways only, so they are drawn from the plan alone: `line` is the plan's axis, `gr` our DEM under it, `osm_way` the ways under construction. A railway's whole bridge always takes the place of our estimate, also once the line opens.
+
+- Placing: the layout sheet's own grid gives ITM. Where station 0 of the long section lies on it was found by comparing the section's ground line with our DEM at every shift (Inba: median difference 0), then checked against the piers, the A1 crossing and the aerial photo.
+- Levels: the sheets are vector drawings. The rail levels written over the piers are `read`; what lies between them, the underside and the ground are measured on the lines and are `calculated`. Measured against the written rail levels: up to 2 cm at Inba, 3 to 5 cm at Ein HaKore.
+- Inba has two long sections that differ by 1 to 2.5 m. The 1:1000 elevation is the one used: it agrees with the 7.48 m it writes over the A1 bridge.
+- A line of kind `ground` is the section's ground line. In the card it shows the height over the ground where no road passes; it is never "the smallest clear height", and it does not feed the weekly reckoning (`levels()`).
+- What passes below was read along the bridge's own axis, so the clear heights are on the axis only, and the card says so. At Ein HaKore the roads' places come from OpenStreetMap.
+- Check against our own estimates where roads pass below: road 1 at Inba 109.4 (plan 109.1), Remez street 53.8 (54.6), road 42 at Ein HaKore 46 (52.2: our estimate is 6 m too low there).
+- The road bridges of both interchanges have no long sections in these plans and stay a general model. The Ein HaKore sheets call their bridge sections preliminary.

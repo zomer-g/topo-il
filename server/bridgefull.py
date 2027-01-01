@@ -8,12 +8,15 @@ From them: along the bridge, its surface and underside on the axis; and for ever
 the lanes at each place (crossfalls and edges decide where). Nothing is ever filled in from an assumption: between two readings that
 are far apart, and past the last one, there is no value. Without crossfalls or edges only the axis is compared, and that is said.
 
+A bridge that OpenStreetMap still has as under construction, or not at all, is drawn from its plan alone: for that `line` also comes
+with the ground under it from our DEM (`gr`). The ground line of a plan's long section is a line of kind `ground`.
+
 Rows of a plan named TEST are for tests only and are dropped from what OVER answers.
 """
 import math, os, time, urllib.error
 from collections import defaultdict
 
-from server.tunnels import Daily
+from server.tunnels import Daily, Ground
 
 TEST = "בדיקה"
 DECK = ("surface", "underside", "depth", "fall_left", "fall_right", "edge_left", "edge_right", "pier", "abutment")
@@ -174,7 +177,7 @@ def build(features, test=False):
         s0, s1 = (max(ends[0], deck.line[0][0]), min(ends[-1], deck.line[-1][0])) if len(ends) > 1 else (deck.line[0][0], deck.line[-1][0])
         if s1 - s0 < 1:
             continue
-        n = min(400, max(2, round(s1 - s0) + 1))
+        n = min(1000, max(2, round(s1 - s0) + 1))
         step = (s1 - s0) / (n - 1)
         S = [*(s0 + i * step for i in range(n - 1)), s1]
         r2 = lambda v: None if v is None else round(v, 2)
@@ -185,13 +188,14 @@ def build(features, test=False):
                 lows[r["line"]].append(r)
         for line, q in lows.items():
             miss, at = _crossing(deck, Axis(q, deck.o), s0, step, n)
-            c = {"road": q[0]["road"], "rail": q[0]["kind"] == "rail", "miss": miss, "at": [[i, *(round(v, 2) for v in a[:3]), *deck.ll(*a[3:])] for i, a in sorted(at.items())],
+            c = {"road": q[0]["road"], "rail": q[0]["kind"] == "rail", "ground": q[0]["kind"] == "ground", "miss": miss, "at": [[i, *(round(v, 2) for v in a[:3]), *deck.ll(*a[3:])] for i, a in sorted(at.items())],
                  "written": [{"v": r2(r["value"]), "sheet": r["sheet"], "note": r["note"]} for r in q if r["element"] == "clearance" and r["value"] is not None]}
             if at:
                 c["min"] = min(at, key=lambda i: at[i][0])
             cross.append(c)
-        cross.sort(key=lambda c: c["at"][0][0] if c["at"] else n)
+        cross.sort(key=lambda c: (c["ground"], c["at"][0][0] if c["at"] else n))
         of = []                                 # every kind of value: its sheet and how we have it
+        edge = [(r2(deck.get("edge_left", s)), r2(deck.get("edge_right", s))) for s in S]
         for role, line, q, want in [("deck", "", mine, DECK), *(("under", l, q, UNDER) for l, q in lows.items())]:
             for e in want:
                 x = [r for r in q if r["element"] == e]
@@ -202,8 +206,8 @@ def build(features, test=False):
                 for how, sheet, note in dict.fromkeys((r["how"], r["sheet"], r["note"]) for r in x):
                     of.append({"low": q[0]["road"] if role == "under" else "", "e": e, "how": how, "sheet": sheet, "note": note})
         place = [deck.point(s) for s in S]
-        out.append({"k": f"{plan}/{name}", "n": name, "ways": ways, "plan": plan, "pn": mine[0]["plan_name"], "u": mine[0]["url"] if mine[0]["url"].startswith("https://") else "", "step": round(step, 3),
-                    "line": [deck.ll(*p) for p in place], "up": [r2(deck.surface(s)) for s in S], "un": [r2(deck.underside(s)) for s in S], "cross": cross,
+        out.append({"k": f"{plan}/{name}", "n": name, "ways": ways, "plan": plan, "pn": mine[0]["plan_name"], "u": mine[0]["url"] if mine[0]["url"].startswith("https://") else "", "step": round(step, 3), "rail": mine[0]["kind"] == "rail",
+                    "line": [deck.ll(*p) for p in place], "up": [r2(deck.surface(s)) for s in S], "un": [r2(deck.underside(s)) for s in S], "edge": edge if any(l and r for l, r in edge) else None, "cross": cross, "ends": [round(s - s0, 1) for s in ends],
                     "piers": sorted(round(r["station"] - s0, 1) for r in mine if r["element"] == "pier" and r["how"] != "missing" and s0 <= r["station"] <= s1), "of": of})
     return out
 
@@ -221,6 +225,10 @@ class Elements(Daily):
 
     def refresh(self, src):
         d = {"t": build(self.fetch(), bool(os.environ.get(self.env))), "at": int(time.time())}
+        if d["t"]:
+            ground = Ground(src)
+            for b in d["t"]:
+                b["gr"] = [round(h, 1) if (h := ground(*p)) == h else None for p in b["line"]]
         self.put(d)
         from server import keep
         keep.save(self.kept, d)
@@ -230,7 +238,7 @@ class Elements(Daily):
         super().start(src)
 
 
-DAILY = Elements("bridge elements", "over_bridge_plan_elements", "bridge-elements-1", None, "BRIDGE_ELEMENTS_FILE")
+DAILY = Elements("bridge elements", "over_bridge_plan_elements", "bridge-elements-2", None, "BRIDGE_ELEMENTS_FILE")
 start, body = DAILY.start, DAILY.body
 
 
@@ -241,9 +249,22 @@ def has(way):
 
 
 def levels():
-    """The road surfaces read along the axes, as rows of over_road_plan_levels: a bridge's own plan also tells where it is drawn."""
-    out = []
-    for r in _rows(DAILY.fetch()):
+    """The road surfaces read along the axes, as rows of over_road_plan_levels: a bridge's own plan also tells where it is drawn.
+    Not a railway's (a road beside it would be taken for it), nor what was read along the bridge above and not along the road itself."""
+    out, rows = [], list(_rows(DAILY.fetch()))
+    by = defaultdict(list)
+    for r in rows:
+        by[r["plan"], r["bridge"], r["role"] == "under" and r["line"]].append(r)
+    decks = {k[:2]: Axis(q, q[0]["at"]) for k, q in by.items() if not k[2]}
+
+    def along(k, q):
+        d = k[2] and decks.get(k[:2])
+        return bool(d) and len(d.line) > 1 and all((x := d.find(*d.xy(r["at"]))) is None or abs(x[1]) < .5 for r in q)
+
+    skip = {k for k, q in by.items() if q[0]["kind"] != "road" or along(k, q)}
+    for r in rows:
+        if (r["plan"], r["bridge"], r["role"] == "under" and r["line"]) in skip:
+            continue
         if r["element"] == "surface" and r["side"] == 0 and r["value"] is not None:
             out.append({"properties": {"plan": r["plan"], "plan_name": r["plan_name"], "url": r["url"], "axis": f"{r['bridge']}/{r['line']}", "station": r["station"], "height": r["value"]}, "geometry": {"coordinates": r["at"]}})
     return out

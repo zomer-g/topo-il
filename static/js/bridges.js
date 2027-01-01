@@ -75,10 +75,26 @@ function load() {
   const whole = hooks.order ? fetch("/api/bridges/elements").then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
   return (asked = Promise.all([fetch("/api/bridges?v=4").then((r) => (r.ok ? r.json() : null)), whole]).then(([d, w]) => {
     if (!d || !d.ready || T) return T;
-    for (const b of (w && w.t) || []) for (const id of b.ways) WHOLE.set(id, b);
-    T = d.t; SIDES = (d.side || []).filter((s) => s.p.length > 1); PLANS = d.plans || {}; flats();
+    T = d.t;
+    for (const b of (w && w.t) || []) drawn(b); SIDES = (d.side || []).filter((s) => s.p.length > 1); PLANS = d.plans || {}; flats();
     return T;
   }).catch(() => null));
+}
+
+/** A bridge with all its elements. Our list may not have it (still under construction in OpenStreetMap), and a railway's height there is
+ *  only our estimate: then it is drawn along the line of its plan, over our ground. */
+function drawn(b) {
+  const mine = T.filter((t) => b.ways.includes(t.id));
+  if (mine.length && !b.rail) { for (const t of mine) WHOLE.set(t.id, b); return; }
+  const n = b.line.length - 1, every = Math.max(1, Math.round(5 / b.step)), p = [], un = [];
+  for (let i = 0; i <= n; i = i < n ? Math.min(n, i + every) : n + 1) {
+    const h = b.up[i], g = b.gr && b.gr[i];
+    if (h === null || g === null || g === undefined) continue;
+    p.push([...b.line[i], h, g]); un.push(b.un[i]);
+  }
+  if (p.length < 2) return;
+  const t = { id: "plan:" + b.k, way: b.ways[0], c: b.rail ? "rail" : "secondary", n: b.n, r: "", w: 12, L: Math.round(n * b.step), ok: true, p, lone: !mine.length };
+  T = T.filter((x) => !mine.includes(x)); T.push(t); WHOLE.set(t.id, b);
 }
 
 // ---------- the decks ----------
@@ -208,6 +224,16 @@ function near1(p, q) {
   }
   return best;
 }
+/** What the plan tells at the places of one line: the deck's depth and its edges, in metres. null where it does not. */
+function shape(b, p) {
+  return p.map((q) => {
+    const x = near1(b.line, q), i = Math.min(b.line.length - 1, Math.round(x.i + x.f));
+    if (x.d > 15) return null;
+    const k = [0, 1, -1, 2, -2].map((d) => i + d).find((j) => b.up[j] != null && b.un[j] != null), e = b.edge && b.edge[i];
+    return k === undefined ? null : { deep: b.up[k] - b.un[k], wide: e && e[0] && e[1] ? (e[0] + e[1]) / 2 : 0 };
+  });
+}
+const BED = 2.4;      // half the width a railway's deck is drawn at when its real one is not known
 // the decks of one square of the country, made when it first comes into sight (all of them at once held the opening for 0.15 s)
 function mesh(cell) {
   const out = [];
@@ -216,19 +242,25 @@ function mesh(cell) {
     const p = t.p, xy = p.map(near), kind = kindOf(t);
     if (t.net.v < 0) lay(t.net);
     t.d = now(t);
+    const own = WHOLE.get(t.id), sh = own && shape(own, p), real = (i) => (sh && sh[i]) || null, big = (i) => (kind >= K.rail && real(i) && real(i).wide ? real(i).wide / BED : 1);
     const dir = (a, b) => { const x = xy[b][0] - xy[a][0], y = xy[b][1] - xy[a][1], l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
     const st = p.map((q, i) => {
       const a = i ? dir(i - 1, i) : dir(0, 1), b = i < p.length - 1 ? dir(i, i + 1) : a, x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1, mi = Math.min(1.6, 1 / Math.max(0.3, (a[0] * x + a[1] * y) / l));
-      return { x: xy[i][0], y: xy[i][1], h: q[2] + move(t, i), g: q[3] + under(t, i), up: q[2] - q[3], l: [-y / l * mi, x / l * mi] };
+      return { x: xy[i][0], y: xy[i][1], h: q[2] + move(t, i), g: q[3] + under(t, i), up: q[2] - q[3], l: [-y / l * mi * big(i), x / l * mi * big(i)], r: big(i), deep: real(i) ? real(i).deep : 0 };
     });
-    const v = (s, h, side, along, low, shade, stone, l = s.l) => out.push(s.x, s.y, h, ...l, side, along, low, shade, kind, stone === 2 ? -1 : s.up, stone ? 1 : 0);
+    // under side: as deep as the plan says, else a thickness that only illustrates (in the shader)
+    const v = (s, h, side, along, low, shade, stone, l = s.l) => out.push(s.x, s.y, low && s.deep ? h - s.deep : h, ...l, side, along, low && s.deep ? 0 : low, shade, kind, stone === 2 ? -1 : s.up, stone ? 1 : 0);
     const quad = (f) => { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) f(i, j); };
     // a few metres of track between a bridge and a tunnel's mouth are more of the bridge, until it is near the ground (a road's
     // wall stays: it hides the base map's own line of the road on the ground)
     const short = wall && kind >= K.rail && p.reduce((d, q, i) => d + (i ? len(p[i - 1], q) : 0), 0) < 70;
     for (let i = 1; i < st.length; i++) {
       const s = [st[i - 1], st[i]];
-      quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1, 0));
+      if (sh && kind >= K.rail && s[0].r > 1) {      // the real deck: concrete, and on it one track or two
+        quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1.06, 1));
+        for (const c of s[0].r * BED > 4.5 ? [-2.35, 2.35] : [0]) for (const [a, b, shade, up] of [[-1.3, 1.3, 0.72, 0.12], [-0.85, -0.6, 0.38, 0.22], [0.6, 0.85, 0.38, 0.22]])
+          quad((i2, j) => v(s[i2], s[i2].h + up, (c + (j ? b : a)) / BED / s[i2].r, 0, 0, shade, 1));
+      } else quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1, 0));
       if (wall && !(short && Math.max(s[0].h - s[0].g, s[1].h - s[1].g) > 6)) {
         for (const side of [-1, 1]) quad((i2, j) => v(s[i2], j ? s[i2].g - 3 : s[i2].h, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
         continue;
@@ -243,17 +275,22 @@ function mesh(cell) {
       for (const side of [-1, 1]) quad((i2, j) => v(i2 ? e : from, j ? s.g - 3 : s.h - 0.4, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
       quad((i2, j) => v(e, j ? s.g - 3 : s.h - 0.4, 2 * i2 - 1, 0, 0, j ? 0.76 : 0.84, 2));
     }
+    // the ends of a deck drawn from its plan alone: a wall down to the ground where the plan has an abutment, else the box is closed
+    if (sh && !wall) for (const [i, m] of [[0, 0], [st.length - 1, own.step * (own.line.length - 1)]]) if (st[i].deep) {
+      const down = own.ends.some((e) => Math.abs(e - m) < 2);
+      quad((i2, j) => v(st[i], j ? (down ? st[i].g - 3 : st[i].h - st[i].deep) : st[i].h, 2 * i2 - 1, 0, 0, j && down ? 0.74 : 0.84, down ? 2 : 1));
+    }
     // pillars, evenly spread and standing where the deck is high enough, unless the bridge's plan says where they are
     const high = Math.max(...st.map((s) => s.h - s.g)), D = [0]; for (let i = 1; i < p.length; i++) D.push(D[i - 1] + len(p[i - 1], p[i]));
     const n = wall ? 0 : Math.max(1, Math.round(D.at(-1) / Math.min(60, Math.max(30, high * 0.9))));
-    const own = WHOLE.get(t.id), even_ = Array.from({ length: Math.max(1, n - 1) }, (_, k) => D.at(-1) * (n === 1 ? 0.5 : (k + 1) / n));
+    const even_ = Array.from({ length: Math.max(1, n - 1) }, (_, k) => D.at(-1) * (n === 1 ? 0.5 : (k + 1) / n));
     for (const d of wall ? [] : own && own.piers.length ? piersOn(own, p, D) : even_) {
       let i = 1; while (i < D.length - 1 && D[i] < d) i++;
-      const f = (d - D[i - 1]) / (D[i] - D[i - 1] || 1), a = st[i - 1], b = st[i], mix = (z) => a[z] + (b[z] - a[z]) * f, s = { x: mix("x"), y: mix("y"), h: mix("h"), g: mix("g"), up: mix("up") };
+      const f = (d - D[i - 1]) / (D[i] - D[i - 1] || 1), a = st[i - 1], b = st[i], mix = (z) => a[z] + (b[z] - a[z]) * f, s = { x: mix("x"), y: mix("y"), h: mix("h"), g: mix("g"), up: mix("up"), deep: mix("deep") };
       if (s.h - s.g < (own && own.piers.length ? 1 : 5)) continue;
-      const o = dir(i - 1, i), l = [-o[1], o[0]], w = 0.42;
+      const o = dir(i - 1, i), r = (a.r + b.r) / 2, l = [-o[1] * r, o[0] * r], w = 0.42;
       for (const [c1, c2, shade] of [[[-w, -1], [w, -1], 0.84], [[w, 1], [-w, 1], 0.84], [[w, -1], [w, 1], 0.68], [[-w, 1], [-w, -1], 0.90]])
-        quad((i2, j) => { const c = i2 ? c2 : c1; v(s, j ? s.g - 6 : s.h, c[0], c[1], 1, shade * (j ? 0.88 : 1), 2, l); });
+        quad((i2, j) => { const c = i2 ? c2 : c1; v(s, j ? s.g - 6 : s.h - s.deep, c[0], c[1], s.deep ? 0 : 1, shade * (j ? 0.88 : 1), 2, l); });
     }
   }
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
@@ -379,7 +416,7 @@ function signDraw() {
 }
 function mark(b, q, low) {       // low: [lng, lat, metres below the road on the bridge]
   let best = { d: 30 };
-  for (const t of T) if (b.ways.includes(t.id)) { const x = near1(t.p, q); if (x.d < best.d) best = { ...x, t }; }
+  for (const t of T) if (WHOLE.get(t.id) === b) { const x = near1(t.p, q); if (x.d < best.d) best = { ...x, t }; }
   if (!best.t) { spotAt = null; return signDraw(); }
   // on the deck as it is drawn: its height here may have been moved a little to meet the ground that is shown
   const { t, i, f } = best, mix = (k) => t.p[i][k] + (t.p[i + 1][k] - t.p[i][k]) * f, shift = move(t, i) + (move(t, i + 1) - move(t, i)) * f, h = mix(2) + shift;
@@ -397,7 +434,7 @@ function bridgeOf(s) {
 }
 /** The first thing the card says: what the height is based on, an approved plan (with its link) or our general model. */
 function basis(t, low, whole) {
-  if (whole) return `<div class="brg-basis plan"><b>מידול מלא, לפי תוכנית</b><p>הכביש, תחתית הגשר ומה שעובר מתחתיו נקראו מתוכנית ${esc(whole.plan)}, ${esc(whole.pn)}. ${whole.u ? go(esc(whole.u), "התוכנית") : ""}</p><p>אלה הנתונים שרשומים בתוכנית, ולא מדידה שלנו.</p></div>`;
+  if (whole) return `<div class="brg-basis plan"><b>מידול מלא, לפי תוכנית</b><p>${whole.rail ? "המסילה" : "הכביש"}, תחתית הגשר ומה שעובר מתחתיו נקראו מתוכנית ${esc(whole.plan)}, ${esc(whole.pn)}. ${whole.u ? go(esc(whole.u), "התוכנית") : ""}</p><p>אלה הנתונים שרשומים בתוכנית, ולא מדידה שלנו.${t.lone ? " במפת OpenStreetMap הגשר מסומן כגשר בבנייה, ולכן גם הקו שלו במפה הוא מהתוכנית. ייתכן שנבנה אחרת." : ""}</p></div>`;
   const pl = !low && t.pl && PLANS[t.pl], link = pl && (pl.u ? go(esc(pl.u), "התוכנית באתר מבא\"ת") : "מבא\"ת");
   if (pl) return `<div class="brg-basis plan"><b>${t.part ? "מבוסס על תוכנית, בחלקו" : "מבוסס על תוכנית"}</b><p>${t.part ? "הגובה של חלק מהגשר" : "הגובה"} נקרא מהתוכנית המפורטת ${esc(t.pl)}, ${esc(pl.n)}. ${link}</p>` +
     `<p>${t.part ? "שאר הגשר הוא מידול כללי, לפי הקרקע והכבישים שממשיכים ממנו. " : ""}הקריאה מגיליונות התוכנית נעשתה בעזרת מודל שפה (AI). זה הגובה שרשום בתוכנית, ולא מדידה שלנו.</p></div>`;
@@ -418,8 +455,9 @@ export function onMapClick(e) {
   const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl], whole = WHOLE.get(t.id);
   $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${basis(t, low, whole)}${whole ? walk.html(whole) : (hooks.order ? walk.none() + hooks.order.html() : "")}${s ? '<p class="fine">לחצתם על הכביש שעולה אל הגשר. הפרטים כאן הם של הגשר הסמוך.</p>' : ""}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
-    (low ? "" : `<dt>מעל הקרקע, ${pl ? (t.part ? "לפי תוכנית והערכה" : "לפי תוכנית") : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
-    source(t.id, "תוואי הגשר", (low ? "" : whole && whole.piers.length ? "העמודים במקומם לפי התוכנית, והצורה שלהם להמחשה. " : "העמודים להמחשה בלבד. ") + "גובה הקרקע לפי", "bridges");
+    (low ? "" : `<dt>מעל הקרקע, ${whole ? "לפי תוכנית" : pl ? (t.part ? "לפי תוכנית והערכה" : "לפי תוכנית") : "לפי הערכה"}</dt><dd>עד כ-${Math.max(1, Math.round(h / round) * round)} מ'</dd>`) + "</dl>" +
+    (t.way ? `<p class="osm-src"><b>מקור התצוגה</b><br>הקו, הגבהים והעמודים מהתוכנית, דרך גרסאות לעם. צורת העמודים להמחשה. ${go("https://www.openstreetmap.org/way/" + +t.way, "הגשר ב-OpenStreetMap")}<br>גובה הקרקע שמתחת לפי קווי הגובה של המרכז למיפוי ישראל. ${go("/help#bridges", "איך זה מחושב")}</p>` :
+    source(t.id, "תוואי הגשר", (low ? "" : whole && whole.piers.length ? "העמודים במקומם לפי התוכנית, והצורה שלהם להמחשה. " : "העמודים להמחשה בלבד. ") + "גובה הקרקע לפי", "bridges"));
   if ($("br-open")) hooks.order.wire(t.id);
   $("brg-card").hidden = false;
   if (whole) walk.wire(whole, (q, low_) => mark(whole, q, low_));
@@ -430,7 +468,7 @@ export const getState = () => (on ? null : { on: 0 });
 export const setState = (s) => { if (s && s.on !== undefined) show(!!s.on); };
 /** For the download of what the map shows (viewexport.js). */
 export const forCut = () => T && { credit: "© OpenStreetMap contributors, דרך גרסאות לעם; הגובה: הערכה של מפה לעם, ובחלק מהמחלפים תוכנית במבא\"ת", features: T.filter((t) => t.ok).map((t) => ({ type: "Feature",
-  properties: { name: title(t), ref: t.r, kind: what(t), osm_way: t.id, length_m: t.L, height_is: t.pl ? "plan " + t.pl + (t.part ? ", partly estimate" : "") : "estimate" }, geometry: { type: "LineString", coordinates: t.p.map((p) => p.slice(0, 3)) } })) };
+  properties: { name: title(t), ref: t.r, kind: what(t), osm_way: t.way || t.id, length_m: t.L, height_is: WHOLE.has(t.id) ? "plan " + WHOLE.get(t.id).plan : t.pl ? "plan " + t.pl + (t.part ? ", partly estimate" : "") : "estimate" }, geometry: { type: "LineString", coordinates: t.p.map((p) => p.slice(0, 3)) } })) };
 export function init(m, h) {
   map = m; hooks = h;
   $("ly-brg").onchange = (e) => show(e.target.checked);
