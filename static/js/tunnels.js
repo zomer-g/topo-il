@@ -6,13 +6,15 @@
 //                       A tunnel without a tube still gets its mouths, and a few metres of it (stub);
 //   along a line        its height in the section and in a measurement (along).
 // The first needs only the base map's tiles. The rest reads /api/tunnels (server/tunnels.py), once, when it is needed.
-// Its heights are OUR ESTIMATE, a straight line between the ground at the two portals: every place that shows one says so.
+// Its heights are OUR ESTIMATE: a straight line between the ground at the two portals, and on railways the whole line reckoned
+// as one (`l`; `pl`: it also passes through the heights of a plan). Every place that shows one says so.
+// The underground stations (stations.js) are a guest here: drawn right above the tubes, and no tube inside their halls.
 import { $, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
 
 const R = 6371008.8, RAD = Math.PI / 180, ID3 = "x-tun-3d", NAME = { road: "מנהרת כביש", rail: "מנהרת רכבת", light: "מנהרת רכבת קלה" };
 export const CREDIT = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
-let map = null, hooks = {}, T = null, on = true, op = 1;
+let map = null, hooks = {}, T = null, PLANS = {}, guest = null, on = true, op = 1;
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const title = (t) => t.n || (t.r ? NAME[t.k] + " (" + t.r + ")" : NAME[t.k]);
 
@@ -54,7 +56,8 @@ const DASHES = [...HALO, ...MAIN, MINOR, ...RAIL], IN = 12, FULL = 12.5, FLAT = 
 const tubed = (t) => t.ok && t.L >= SHOWN, mouthed = (t) => !tubed(t) && t.L >= 80 && (t.ok || !!t.h), inTubes = () => !!(on && !broken && T && map.terrain && !hooks.ground());
 function swap() {
   const v = inTubes();
-  if (v) place(); else if (map.getLayer(ID3)) map.removeLayer(ID3);
+  if (v) place(); else for (const id of [ID3, guest && guest.id]) if (id && map.getLayer(id)) map.removeLayer(id);
+  if (!v && guest) guest.off();
   const fade = (a, b) => ["interpolate", ["linear"], ["zoom"], IN, a, FULL, b];
   for (const id of DASHES) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", v ? fade(1, 0) : 1);
   for (const id of FLAT) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", v ? fade(0, 1) : 0);
@@ -78,9 +81,9 @@ let asked = null, askedAt = 0;
 export function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
-  return (asked = fetch("/api/tunnels?v=4").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return (asked = fetch("/api/tunnels?v=5").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || T) return T;
-    T = d.t; marks();
+    T = d.t; PLANS = d.plans || {}; marks();
     return T;
   }).catch(() => null));
 }
@@ -205,6 +208,19 @@ export function stub(t, end) {
   }
   return out;
 }
+/** A tunnel without what lies inside a station's halls. */
+function outside(t) {
+  if (!guest || !t.pl) return [t];
+  const out = [];
+  let run = [];
+  const end = () => { if (run.length > 1) out.push({ ...t, p: run, o: [t.o[0] && run[0] === t.p[0], t.o[1] && run.at(-1) === t.p.at(-1)] }); run = []; };
+  t.p.forEach((b, i) => {
+    const a = t.p[i - 1], n = i ? Math.max(1, Math.ceil(len(a, b) / 4)) : 1;
+    for (let k = i ? 1 : n; k <= n; k++) { const q = k === n ? b : b.map((v, j) => a[j] + (v - a[j]) * k / n); if (guest.hole(q[0], q[1])) end(); else run.push(q); }
+  });
+  end();
+  return out;
+}
 const stubs = (t) => [0, 1].map((end) => ({ k: t.k, p: stub(t, end), o: [true, false], part: true })).filter((x) => x.p);
 const SIDES = 14, F = 13;
 function mesh(cell) {
@@ -233,7 +249,7 @@ function mesh(cell) {
   cell.b = [shell, deck, collar].map((l) => [put(l), l.length / F]);
 }
 // the eye: where the matrix sends x, y and w to nothing
-function eyeOf(m) {
+export function eyeOf(m) {
   const r = [0, 1, 3].map((i) => [m[i], m[4 + i], m[8 + i], -m[12 + i]]), det = (a, b, c) => r[0][a] * (r[1][b] * r[2][c] - r[1][c] * r[2][b]) - r[0][b] * (r[1][a] * r[2][c] - r[1][c] * r[2][a]) + r[0][c] * (r[1][a] * r[2][b] - r[1][b] * r[2][a]);
   const d = det(0, 1, 2);
   return [det(3, 1, 2) / d, det(0, 3, 2) / d, det(0, 1, 3) / d];
@@ -263,7 +279,7 @@ const layer3d = {
     M = null;
     const z = map.getZoom();
     if (z <= IN || !inTubes() || !hooks.roads()) return;
-    if (!cells) cells = cellsOf(T.flatMap((t) => (tubed(t) ? [t] : mouthed(t) ? stubs(t) : [])), near);
+    if (!cells) cells = cellsOf(T.flatMap((t) => (tubed(t) ? outside(t) : mouthed(t) ? stubs(t) : [])), near);
     const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix, c = map.getCenter();
     const up = maplibregl.MercatorCoordinate.fromLngLat(c).meterInMercatorCoordinateUnits(), mpp = 40075016.7 * Math.cos(c.lat * RAD) / 512 / 2 ** z;
     ex = map.terrain.exaggeration;
@@ -295,9 +311,20 @@ const layer3d = {
 };
 // right above the ground's own layers and under the buildings and the names. With the base map's 3D buildings on, below them.
 function place() {
-  const L = map.getLayersOrder(), want = hooks.solid() ? "building-3d" : L.slice(L.indexOf(UNDER_LABELS) + 1).find((id) => id !== ID3);
-  if (!map.getLayer(ID3)) map.addLayer(layer3d, want); else if (L[L.indexOf(ID3) + 1] !== want) map.moveLayer(ID3, want);
+  const L = map.getLayersOrder(), want = hooks.solid() ? "building-3d" : L.slice(L.indexOf(UNDER_LABELS) + 1).find((id) => id !== ID3 && !(guest && id === guest.id));
+  const put = (id, layer, to) => { if (!map.getLayer(id)) map.addLayer(layer, to); else if (L[L.indexOf(id) + 1] !== to) map.moveLayer(id, to); };
+  if (guest) put(guest.id, guest.layer, want);
+  put(ID3, layer3d, guest ? guest.id : want);
 }
+/** The stations come in: { id, layer, hole(lng, lat): inside a hall, off(): the tubes are gone }. */
+export function join(g) {
+  guest = g;
+  if (cells) for (const c of cells) if (c.b) c.b.forEach(([b]) => gl.deleteBuffer(b));
+  cells = null;
+  if (T) swap();
+  map.triggerRepaint();
+}
+export const opacity = () => op;
 export async function show(v) {
   on = !!v; $("ly-tun").checked = on; $("ly-tun-opts").hidden = !on;
   hooks.changed && hooks.changed();
@@ -352,6 +379,8 @@ export function onMapClick(e) {
     `<dt>אורך הקטע</dt><dd>${t.L < 1000 ? t.L + " מ'" : (t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 }) + ' ק"מ'}</dd>` +
     (flat ? "" : `<dt>מתחת לקרקע, לפי הערכה</dt><dd>עד כ-${Math.max(round, Math.round(deep / round) * round)} מ'</dd>`) + "</dl>" +
     source(t.id, "תוואי המנהרה", flat ? "המנהרה מצוירת כקו מקווקו על פני הקרקע, כי היא קצרה או שאין הערכה סבירה לעומק שלה. הערכת עומק מתבססת על" :
+      t.pl ? `העומק הוא הערכה של האתר ולא מדידה: קו הרכבת כולו, על הגשרים והמנהרות שלו, חושב כקו אחד בשיפוע שרכבת יכולה לעלות, והוא מגיע אל הרציפים בגובה שרשום בתוכנית: ${PLANS[t.pl] && PLANS[t.pl].u ? go(PLANS[t.pl].u, esc(PLANS[t.pl].n + " (" + t.pl + ")")) : esc(t.pl)}. גובה הקרקע לפי` :
+      t.l ? "העומק הוא הערכה של האתר ולא מדידה: קו הרכבת, על הגשרים והמנהרות שלו, חושב כקו אחד בשיפוע שרכבת יכולה לעלות. לא מצאתי מקור שמפרסם את העומק האמיתי. גובה הקרקע לפי" :
       "העומק הוא הערכה של האתר ולא מדידה: קו ישר בין הקרקע בשני הפתחים. לא מצאתי מקור שמפרסם את העומק האמיתי. גובה הקרקע לפי", "tunnels");
   $("tun-card").hidden = false;
 }

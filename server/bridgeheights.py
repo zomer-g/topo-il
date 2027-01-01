@@ -27,6 +27,7 @@ SMALL = {"service", "track", "pedestrian"}
 MX = 111320.0
 LAND, FALL = 1.5, 45.0                      # a road that has come this near the ground (metres) is on it after so many more, and stays
 TWIN = ("motorway", "trunk", "primary", "secondary", "tertiary")
+DEEP = 20.0                                 # a height this far under the ground is of a tunnel below, not of the road here
 NEAR, ALONG = 13.0, .9                     # a road is an axis of a plan when it lies this near (metres) and runs along it (cosine)
 
 
@@ -161,8 +162,9 @@ def _landed(h, g, segs, lines, ids, told, X):
     e, nb, start = h - g, defaultdict(list), set(told)
     for i, run in segs:
         up = lines[i]["b"] and (i in ids or max(e[k] for k in run) > LAND)
+        slow = .3 if lines[i].get("rail") else 1      # a track comes down gently
         for a, b in zip(run, run[1:]):
-            d = dist(X[a], X[b])
+            d = dist(X[a], X[b]) * slow
             nb[a].append((b, d)); nb[b].append((a, d))
         if up:
             start.update(run)
@@ -187,10 +189,24 @@ def _landed(h, g, segs, lines, ids, told, X):
     return out
 
 
-def solve(group, bridges, roads, ground, plans=None):
+def _until(a, b, rise):
+    """The raised piece a, b ([lng, lat, height, ground]) of a line that rises by `rise` from a to b: where it runs into the
+    ground before the other end, it ends there. Drawn on to the ground at b it would turn up or down all at once."""
+    ea, eb = a[2] - a[3], b[2] - b[3]
+    low, high = (b, a) if ea > eb else (a, b)
+    goes = high[2] + (rise if high is a else -rise) - low[3]            # over the ground at the low end, if it went on as it goes
+    if min(ea, eb) > .05 or goes > -.1:
+        return a, b
+    f = max(ea, eb) / (max(ea, eb) - goes)
+    x = [round(high[c] + (low[c] - high[c]) * f, 6) for c in (0, 1)] + [round(high[3] + (low[3] - high[3]) * f, 1)] * 2
+    return (a, x) if high is a else (x, b)
+
+
+def solve(group, bridges, roads, ground, plans=None, rails=None):
     """The heights of one group of connected bridge ways.
 
-    group: its ways; bridges: every bridge way near it (their "layer" says which is on top); roads: {id: way} near it; plans: Plans near it.
+    group: its ways; bridges: every bridge way near it (their "layer" says which is on top); roads: {id: way} near it; plans: Plans near it;
+    rails: the heights of railways reckoned as whole lines (raillines.py), in the same shape.
     -> ({way id: [[lng, lat, height, ground], ...]}, [(road, points)] of the raised road beside it,
     the ids of other bridges that a raised road comes to or that these pass above: they have to be reckoned with this group,
     {way id: (the plan it takes heights from, whether for most of it)}), or None."""
@@ -202,9 +218,9 @@ def solve(group, bridges, roads, ground, plans=None):
     country = all(w["c"] == "minor" for w in group)         # a field road goes on as a track
     for r in roads.values():
         if r["id"] not in other and not r["tunnel"] and (not r["small"] or country or own & {r["pts"][0], r["pts"][-1]}):
-            lines[r["id"]] = {"pts": r["pts"], "b": False, "ramp": r["ramp"], "r": r}
+            lines[r["id"]] = {"pts": r["pts"], "b": False, "ramp": r["ramp"], "r": r, "rail": r["t"] in GRADE}
     for w in bridges:
-        lines[w["id"]] = {"pts": w["pts"], "b": True, "ramp": bool(w["ramp"]), "w": w}
+        lines[w["id"]] = {"pts": w["pts"], "b": True, "ramp": bool(w["ramp"]), "w": w, "rail": w["c"] in GRADE}
     at = defaultdict(list)
     for i, l in lines.items():
         for k, p in enumerate(l["pts"]):
@@ -223,7 +239,8 @@ def solve(group, bridges, roads, ground, plans=None):
             q = lines[i]["pts"]
             for j in (k - 1, k + 1):
                 if 0 <= j < len(q):
-                    e = d + dist(p, q[j])
+                    # a road whose heights a plan tells is followed to the plan's end: cut off, it would come down from the air
+                    e = d + dist(p, q[j]) * (.05 if d and plans and plans.segs and plans.at(p, q[j], q[j]) and plans.at(p, p, q[j]) else 1)
                     if e < far.get(q[j], 1e9):
                         far[q[j]] = e
                         heapq.heappush(heap, (e, q[j]))
@@ -280,13 +297,24 @@ def solve(group, bridges, roads, ground, plans=None):
             if lines[i]["b"] or not lines[i]["r"]["small"]:
                 for j, k in enumerate(run):
                     v = plans.at(X[run[max(0, j - 1)]], X[k], X[run[min(len(run) - 1, j + 1)]])
-                    if v:
+                    if v and not v[0] < g[k] - DEEP:
                         told.setdefault(k, v)
+
+    line = {}                               # index -> height, where the railway is reckoned as a whole line
+    if rails and rails.segs:
+        for i, run in segs:
+            if (lines[i]["w"]["c"] if lines[i]["b"] else lines[i]["r"]["t"]) == "rail":
+                for j, k in enumerate(run):
+                    v = k not in told and rails.at(X[run[max(0, j - 1)]], X[k], X[run[min(len(run) - 1, j + 1)]])
+                    if v and not v[0] < g[k] - DEEP:
+                        line.setdefault(k, v[0])
 
     rows = []                               # (weight, [(index, factor)], value): soft wishes, least squares
     for k in range(n):
         if k in told:
             rows.append((4.0, [(k, 1.0)], told[k][0]))
+        elif k in line:
+            rows.append((4.0, [(k, 1.0)], line[k]))
         elif not deck[k]:
             if alone[k]:
                 rows.append((.7, [(k, 1.0)], g[k]))
@@ -316,10 +344,10 @@ def solve(group, bridges, roads, ground, plans=None):
         for c, u, v in sorted(pairs)[:3]:
             bend(nb[u][0], b, nb[v][0], 1.0)
 
-    level = [t for t in _twins(segs, lines, X) if t[0] not in told]
+    level = [t for t in _twins(segs, lines, X) if t[0] not in told and t[0] not in line]
     rows += [(.5, [(k, 1.0), (a, f - 1), (b, -f)], 0.0) for k, a, b, f in level]
     if level:                               # two carriageways may well enter their tunnels at two heights: those ends stay
-        rows += [(4.0, [(k, 1.0)], g[k]) for k in range(n) if k not in told and not deck[k] and (alone[k] or X[k] in mouths)]
+        rows += [(4.0, [(k, 1.0)], g[k]) for k in range(n) if k not in told and k not in line and not deck[k] and (alone[k] or X[k] in mouths)]
 
     steep = []
     for i, run in segs:
@@ -349,7 +377,7 @@ def solve(group, bridges, roads, ground, plans=None):
             if max(p[0], q[0]) < lo[0] or min(p[0], q[0]) > hi[0] or max(p[1], q[1]) < lo[1] or min(p[1], q[1]) > hi[1]:
                 continue
             c = _cross(A, B, p, q)
-            if not c or a in told or b in told or any(e in (p, q) for e in (A, B)):
+            if not c or a in told or b in told or a in line or b in line or any(e in (p, q) for e in (A, B)):
                 continue
             x = (p[0] + (q[0] - p[0]) * c[1], p[1] + (q[1] - p[1]) * c[1])
             low = ("g", ground(*x))
@@ -363,7 +391,7 @@ def solve(group, bridges, roads, ground, plans=None):
                 rows += [(2.0, [(e, 1.0)], g[e]) for e in low[1:3] if not deck[e] and e not in told]
             need.append((a, b, c[0], gap, low))
         for j, c1, d1 in boxes:
-            if j != i and lines[j]["b"] and lay[j] < lay[i] and not {a, b} & {c1, d1} and not (a in told or b in told):
+            if j != i and lines[j]["b"] and lay[j] < lay[i] and not {a, b} & {c1, d1} and not (a in told or b in told or a in line or b in line):
                 k = _cross(A, B, X[c1], X[d1])
                 if k:
                     need.append((a, b, k[0], OVER_RAIL if lines[j]["w"]["c"] == "rail" else OVER_ROAD, ("n", c1, d1, k[1])))
@@ -412,7 +440,7 @@ def solve(group, bridges, roads, ground, plans=None):
     if not np.isfinite(h).all():
         return None
 
-    h = np.fmax(h, g)                       # a road in a cutting is drawn on the ground
+    free, h = h, np.fmax(h, g)              # a road in a cutting is drawn on the ground
     if any(abs(h[b] - h[a]) > s * 1.6 * d + .5 for a, b, d, s in steep if (deck[a] or deck[b]) and not (a in told or b in told)) or (h - g)[~deck].max() > 30:
         return None                         # no road looks like this: better the straight line
     h = _landed(h, g, segs, lines, ids, told, X)
@@ -429,15 +457,17 @@ def solve(group, bridges, roads, ground, plans=None):
                 decks[i] = points(run)
             continue
         p, part, stretches = points(run), [], []
-        for a, b in zip(p, p[1:]):          # the raised stretches of the road beside it, each with the low points it starts and ends at
+        for a, b, m, k in zip(p, p[1:], run, run[1:]):      # the raised stretches of the road beside it, each with the low points it starts and ends at
             if max(a[2] - a[3], b[2] - b[3]) > .6:
+                a, b = _until(a, b, float(free[k] - free[m]))
                 part = part or [a]
                 part.append(b)
             elif part:
                 stretches.append(part); part = []
         if part:
             stretches.append(part)
-        side += [(l["r"], q) for q in stretches]
+        # a low bump that comes down at both ends is a dip in our ground, not an embankment
+        side += [(l["r"], q) for q in stretches if max(x[2] - x[3] for x in q) > LAND or max(q[0][2] - q[0][3], q[-1][2] - q[-1][3]) > .6]
     by = {}
     for i, run in segs:
         if i in ids:

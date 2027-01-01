@@ -53,6 +53,23 @@ class Railway(unittest.TestCase):
         self.assertLess(steepest(b[0]["p"]), .036)
 
 
+    def test_a_raised_track_ends_where_its_line_meets_the_ground(self):
+        a, b = [35.0, LAT, 101.0, 100.0], [35.0 + 20 * M, LAT, 101.0, 101.0]
+        u, v = q._until(a, b, -2)                                           # it falls two metres in twenty: after 6.7 it is down
+        self.assertEqual(u, a)
+        self.assertAlmostEqual((v[0] - 35) / M, 20 / 3, delta=.2)
+        self.assertEqual(v[2], v[3])
+        self.assertEqual(q._until(a, b, 0), (a, b))                         # it just comes to the ground there
+        v, u = q._until(b, a, 2)                                            # the same the other way round
+        self.assertEqual((u, v[2]), (a, v[3]))
+
+    def test_a_tunnels_plan_does_not_pull_down_the_bridge_over_it(self):
+        row = lambda s, h: {"properties": {"plan": "p", "axis": "a", "station": s, "height": h}, "geometry": {"coordinates": [35 + s * M, LAT]}}
+        build = lambda h: bridges.build([deck()], lambda x, y: VALLEY((x - 35) / M), Roads(road(2, -400, 0), road(3, 200, 600)), q.Plans([row(0, h), row(100, h), row(200, h)]))[0][0]
+        self.assertNotIn("pl", build(30))
+        self.assertEqual(build(104).get("pl"), "p")
+
+
 class Heights(unittest.TestCase):
     def test_true_ground_stays(self):
         b, side = run(VALLEY, road(2, -400, 0), road(3, 200, 600))

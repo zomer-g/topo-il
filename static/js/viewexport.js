@@ -47,7 +47,7 @@ function describe(l) {
   if (key === "l-contours") return { ...base, ...contourLayer() };
   if (key === "ly-bm") return { ...base, ...modelLayer() };
   if (key === "ly-mt") { const t = trails.forCut(); return { ...base, slug: "marked-trails", lim: TRAILS, credit: OSM, licence: ODBL, partly: TILE_NOTE, notes: [FROM_TILES], run: tileRun({ template: async () => t.url, z: t.z, read: (b, x, y) => decodeLines(b, [t.layer], t.z, x, y), ...t }) }; }
-  if (key === "ly-tun") return { ...base, ...held(tunnels.forCut, "tunnels", { licence: ODBL, notes: ["הגובה של כל נקודה הוא הערכה של האתר: קו ישר בין הקרקע בשני הפתחים. הוא לא נמדד ולא נלקח מתוכנית.", "מנהרות שאין להן הערכה סבירה לא נכללו."] }) };
+  if (key === "ly-tun") return { ...base, ...held(tunnels.forCut, "tunnels", { licence: ODBL, notes: ["הגובה של כל נקודה הוא הערכה של האתר: קו ישר בין הקרקע בשני הפתחים, וברכבת קו אחד לאורך המסילה כולה. הוא לא נמדד ולא נלקח מתוכנית.", "מנהרות שאין להן הערכה סבירה לא נכללו."] }) };
   if (key === "ly-brg") return { ...base, ...held(bridges.forCut, "bridges", { licence: ODBL, notes: ["הגובה של כל נקודה הוא הערכה של האתר, לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. הוא לא נמדד ולא נלקח מתוכנית.", "נכללים רק גשרים שעוברים מעל ואדי או מדרון. לגשרים במחלפים ובמישור אין הערכת גובה."] }) };
   if (key === "l-bike") return { ...base, slug: "bike-paths", lim: BIKE, credit: OSM, licence: ODBL, partly: TILE_NOTE, notes: [FROM_TILES],
     run: tileRun({ template: osmTiles, z: 14, read: (b, x, y) => decodeLines(b, ["transportation"], 14, x, y), seen: (p) => p.subclass === "cycleway" || p.bicycle === "designated", same: JSON.stringify, fields: (p) => p }) };

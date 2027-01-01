@@ -8,7 +8,11 @@ line between them (an even spread along the way where tunnels branch). `ok` says
 false where it plainly fails: an end that is no portal (an underground station), a line that comes out above the ground, a
 grade no road or railway has.
 
-Read once a day in the background; the last answer is kept in storage (state/tunnels-3.json), so neither a restart nor OVER
+Railways are told better (server/raillines.py): the whole line as one, kilometres of it, through its bridges and tunnels, and
+through the heights of an approved plan where there is one (`l` on a tunnel, `pl` the plan's number, `plans` in the answer).
+So the tunnel under the entrance to Jerusalem goes on down to the platforms of the Yitzhak Navon station.
+
+Read once a day in the background; the last answer is kept in storage (state/tunnels-4.json), so neither a restart nor OVER
 being down empties the map. TUNNELS_FILE points at a local file in the shape of OVER's answer.
 """
 import gzip
@@ -21,7 +25,7 @@ from server import keep
 
 TABLE = "osm_tunnels"
 API = os.environ.get("OVER_API", "https://www.over.org.il/api").rstrip("/")
-KEPT = "tunnels-3"      # a new name when the list changes its shape, so that a restart reads it afresh
+KEPT = "tunnels-4"      # a new name when the list changes its shape, so that a restart reads it afresh
 EVERY, AGAIN = 24 * 3600, 1800
 Z, STEP, MIN_L = 13, 40, 60          # the DEM's zoom, metres between points, shorter tunnels get no height
 ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street", "busway"}
@@ -120,11 +124,50 @@ def _heights(ways, ground):
     return H, blind, portal
 
 
-def build(features, ground):
+def _told(ways, plans):
+    """The points of every group of joined tunnels in which a plan tells a height: {point: the plan}."""
+    by, out = defaultdict(list), {}
+    for w in ways:
+        for p in (w["pts"][0], w["pts"][-1]):
+            by[p].append(w)
+    for w in ways:
+        q = w["pts"]
+        hit = next((v[1] for a, p, b in zip([q[0], *q], q, [*q[1:], q[-1]]) if (v := plans.at(a, p, b))), None) if w["k"] == "rail" and q[0] not in out else None
+        stack = [w] if hit else []
+        while stack:
+            x = stack.pop()
+            if x["pts"][0] in out and x["pts"][-1] in out:
+                continue
+            out.update(dict.fromkeys(x["pts"], hit))
+            stack += [y for e in (x["pts"][0], x["pts"][-1]) for y in by[e] if y["k"] == "rail"]
+    return out
+
+
+def _on_line(q, g, line, mouths):
+    """The heights along q by the railway's line, or None where it does not tell them all. At a mouth where our ground lies higher
+    the tunnel begins at the ground and eases into the line, or its mouth would be buried; a mouth over our ground stays there."""
+    at = [line.at(a[:2], p[:2], b[:2]) for a, p, b in zip([q[0], *q], q, [*q[1:], q[-1]])]
+    if not all(at):
+        return None
+    h, far = [v[0] for v in at], [0.0]
+    for a, b in zip(q, q[1:]):
+        far.append(far[-1] + _dist(a, b))
+    L = far[-1]
+    for mouth, e, way in ((mouths[0], 0, far), (mouths[1], -1, [L - d for d in far])):
+        up = g[e] - h[e]
+        if mouth and up > 0:
+            over = min(max(100, up / .012), L)
+            h = [v + up * max(0, 1 - d / over) for v, d in zip(h, way)]
+    return h
+
+
+def build(features, ground, line=None, plans=None):
     """The list the page draws: [{id, k, n, r, m: a main road, o: [portal at its start, at its end], L, ok, p: [[lng, lat, height, ground]]}].
-    One without an estimate has p: [[lng, lat]] and h: the ground at each portal, for its mouths."""
+    One without an estimate has p: [[lng, lat]] and h: the ground at each portal, for its mouths.
+    line, plans: the railways' heights (raillines.fit) and those of plans; a tunnel told by them has l: 1, and pl: the plan."""
     ways = list({w["id"]: w for w in _ways(features)}.values())      # pages carry no order: a row may come twice
     H, blind, portal = _heights(ways, ground)
+    told = _told(ways, plans) if plans and plans.segs else {}
     out = []
     for w in ways:
         q, L, pts = [], 0.0, w["pts"]
@@ -139,16 +182,22 @@ def build(features, ground):
             q.append((*b, H[b] if have else math.nan))
         g = [ground(x, y) for x, y, _ in q] if L >= MIN_L else []
         ok = L >= MIN_L and have and pts[0] not in blind and all(v == v for v in g)
+        mouths = pts[0] in portal, pts[-1] in portal
+        known = line and w["k"] == "rail" and g and all(v == v for v in g) and (pts[0] not in blind or pts[0] in told) and _on_line(q, g, line, mouths)
+        if known:
+            q = [(x, y, h) for (x, y, _), h in zip(q, known)]
         # a railway that does not run from portal to portal leads to a station under the ground, whose depth is unknown
-        ok = ok and (w["k"] == "road" or (pts[0] in portal and pts[-1] in portal))
+        ok = bool(known) or ok and (w["k"] == "road" or all(mouths))
         if ok:
             over = sum(h > v + 2 for (_, _, h), v in zip(q, g)) / len(q)
             ok = over <= .03 and abs(q[-1][2] - q[0][2]) / L * 100 <= MAX_GRADE[w["k"]]
         if not g:
             q, g = [(*p, math.nan) for p in pts], pts
         num = lambda v: round(v, 1) if v == v else None
-        out.append({"id": w["id"], "k": w["k"], "n": w["n"], "r": w["r"], "m": w["m"], "o": [pts[0] in portal, pts[-1] in portal], "L": round(L), "ok": ok,
-                    "p": [[round(x, 6), round(y, 6), *((num(min(h, v)), num(v)) if ok else ())] for (x, y, h), v in zip(q, g)]})
+        out.append({"id": w["id"], "k": w["k"], "n": w["n"], "r": w["r"], "m": w["m"], "o": list(mouths), "L": round(L), "ok": ok,
+                    "p": [[round(x, 6), round(y, 6), *((num(h if known else min(h, v)), num(v)) if ok else ())] for (x, y, h), v in zip(q, g)]})
+        if ok and known:
+            out[-1].update({"l": 1, **({"pl": told[pts[0]]} if pts[0] in told else {})})
         if not ok:
             out[-1]["h"] = [num(ground(*p)) if p in portal else None for p in (pts[0], pts[-1])]
     return out
@@ -259,6 +308,17 @@ class Tunnels(Daily):
     """Served with the portals of the raised roads and tracks, kept without them: the bridges are read on their own days."""
     raw, raised = None, ()
 
+    def make(self, src):
+        from server import bridges, raillines       # they read this module
+        roads, ground = bridges.Roads(), Ground(src)
+        plans = roads.plans()
+        t = self.build(self.fetch(), ground, raillines.fit(dict(roads.rails_()), ground, plans), plans)
+        used = {x["pl"] for x in t if "pl" in x}
+        d = {"t": t, "plans": {k: v for k, v in plans.names.items() if k in used}}
+        if roads.failed and t:              # without the railways or the plans: try again in an hour, not in a day
+            d["at"] = int(time.time()) - self.every + 3600
+        return d
+
     def put(self, d):
         self.raw = d
         super().put({**d, "t": tied(d["t"], self.raised)})
@@ -269,5 +329,5 @@ class Tunnels(Daily):
             self.put(self.raw)
 
 
-DAILY = Tunnels("tunnels", TABLE, KEPT, build, "TUNNELS_FILE", "tunnels-2")
+DAILY = Tunnels("tunnels", TABLE, KEPT, build, "TUNNELS_FILE", "tunnels-3")
 start, body, tie = DAILY.start, DAILY.body, DAILY.tie

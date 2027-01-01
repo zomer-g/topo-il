@@ -1581,3 +1581,10 @@ section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin:
 #cut-no li{margin:4px 0;line-height:1.4}
 #ly-cut{margin:4px 0 2px;padding:6px 0}
 @media (max-width:760px){#ly-cut,.cut-near{min-height:44px}#cut-go,#cut-stop{min-height:44px}}
+
+/* ---------- the card of an underground station (stations.js) ---------- */
+.sta-lv{width:100%;border-collapse:collapse;margin:6px 0;font-size:12.5px;font-variant-numeric:tabular-nums}
+.sta-lv th{font-weight:400;color:var(--muted);text-align:start;padding:2px 0}
+.sta-lv td{padding:3px 0;border-top:1px solid var(--line)}
+.sta-lv tr:last-child td{font-weight:700}
+.sta-part{margin:6px 0}

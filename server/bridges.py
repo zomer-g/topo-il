@@ -27,7 +27,7 @@ import urllib.parse
 import urllib.request
 from collections import OrderedDict, defaultdict
 
-from server import bridgefull, bridgeheights
+from server import bridgefull, bridgeheights, raillines
 from server.tunnels import API, Daily, Ground, _dist, _heights, tie
 
 STEP, TALL, MIN_L = 20, 3.0, 25      # metres between points; the least height over the ground, and length, of a bridge that is raised
@@ -133,7 +133,7 @@ class Roads:
             self.held.move_to_end(k)
             return self.held[k]
 
-    def _rails(self):
+    def rails_(self):
         """The railways of the whole country, once: some 2,800 ways. OVER may not have them yet: then the bridges do without."""
         if self.rails is None:
             try:
@@ -199,7 +199,7 @@ class Roads:
         for i in range(math.floor(x0 / s), math.floor(x1 / s) + 1):
             for j in range(math.floor(y0 / s), math.floor(y1 / s) + 1):
                 out.update((k, r) for k, r in self._square((i + .5) * s, (j + .5) * s).items() if x0 < r["box"][2] and r["box"][0] < x1 and y0 < r["box"][3] and r["box"][1] < y1)
-        out.update((k, r) for k, r in self._rails() if x0 < r["box"][2] and r["box"][0] < x1 and y0 < r["box"][3] and r["box"][1] < y1)
+        out.update((k, r) for k, r in self.rails_() if x0 < r["box"][2] and r["box"][0] < x1 and y0 < r["box"][3] and r["box"][1] < y1)
         return out
 
 
@@ -231,7 +231,7 @@ def _twins(ways, of):
     return out
 
 
-def _reckon(group, ways, ground, roads, known, plans=None):
+def _reckon(group, ways, ground, roads, known, plans=None, rails=None):
     """The group's heights together with the roads around it, or None: then the straight line stays. Not `known` to stand over
     the ground: only when it crosses above a road or a railway."""
     x0, y0, x1, y1 = (f(w["box"][k] for w in group) + m for k, (f, m) in enumerate(((min, -.0035), (min, -.003), (max, .0035), (max, .003))))
@@ -240,14 +240,14 @@ def _reckon(group, ways, ground, roads, known, plans=None):
         near = [w for w in ways if x0 < w["box"][2] and w["box"][0] < x1 and y0 < w["box"][3] and w["box"][1] < y1]
         if not known and not bridgeheights.passes_over(group, near, r):
             return None
-        return bridgeheights.solve(group, near, r, ground, plans and plans.within(x0, y0, x1, y1))
+        return bridgeheights.solve(group, near, r, ground, plans and plans.within(x0, y0, x1, y1), rails and rails.within(x0, y0, x1, y1))
     except Exception as e:
         roads.failed = getattr(roads, "failed", 0) + 1
         print("bridges: no roads for", group[0]["id"], repr(e)[:120], flush=True)
         return None
 
 
-def build(features, ground, roads=None, plans=None):
+def build(features, ground, roads=None, plans=None, rails=None):
     """What the page draws, (bridges, sides): [{id, c: the base map's class, ramp, n, r, w: width, L, ok, p: [[lng, lat, height, ground]] or [[lng, lat]],
     pl: the plan its heights are from}]."""
     ways = list({w["id"]: w for w in _ways(features)}.values())      # pages carry no order: a row may come twice
@@ -264,7 +264,7 @@ def build(features, ground, roads=None, plans=None):
     def reckon(club, known=False):
         best = None
         while True:
-            new = _reckon([w for i in sorted(club) for w in groups[i][0]], ways, ground, roads, known or any(ok[i] or may[i] for i in club), plans)
+            new = _reckon([w for i in sorted(club) for w in groups[i][0]], ways, ground, roads, known or any(ok[i] or may[i] for i in club), plans, rails)
             if not new:
                 break
             best = (frozenset(club), new)
@@ -357,18 +357,30 @@ def _down(decks, side, over=80):
             if q[0][2] - q[0][3] > .2 and q[0][:2] != q[-1][:2] and not any(m != n and abs(h - q[0][2]) < 1.5 for m, h in near(q[0]))]
     drop, all_ = [], [*(d for d in decks if d["ok"]), *side]
     goes_on = lambda q, s: sum(1 if any(abs(e[0] - q[0]) + abs(e[1] - q[1]) < 3e-5 for e in (t["p"][0], t["p"][-1])) else 2 for t in (all_[m] for m in {m for m, h in near(q)}) if t is not s) > 1
+    number = {id(t): m for m, t in enumerate(all_)}
     for s, q in lone:
-        up, way = q[0][2] - q[0][3], [0.0]
+        up, way, chain = q[0][2] - q[0][3], [0.0], {number[id(s)]}
+        whole = len(q)
+        while sum(_dist(a, z) for a, z in zip(q, q[1:])) < over:       # a short last piece: the one it goes on into comes down with it
+            more = {m for m, h in near(q[-1])} - chain
+            m = more.pop() if len(more) == 1 else 0
+            t = all_[m]["p"] if m >= first else ()
+            end = next((x for x in (t, t[::-1]) if x and abs(x[0][0] - q[-1][0]) + abs(x[0][1] - q[-1][1]) < 3e-5), None)
+            if not end:
+                break
+            chain.add(m)
+            q = q + end
         for a, z in zip(q, q[1:]):
             way.append(way[-1] + _dist(a, z))
-            if way[-1] >= over or len(near(z)) > 1:      # another road leaves it here: this point stays as it was
+            if way[-1] >= over or any(m not in chain for m, h in near(z)):      # another road leaves it here: this point stays as it was
                 break
-        if way[-1] < 15 and len(way) < len(q):               # a stump past the junction
+        if way[-1] < 15 and len(way) < whole:               # a stump past the junction
             k = len(way) - 1
             s["p"] = s["p"][k:] if q[0] is s["p"][0] else s["p"][:-k]
             continue
         # a short way off a raised road that goes on, steeper than any road: better the base map's line at the wall's foot
-        if len(way) == len(q) and up > .14 * way[-1] and len({m for m, h in near(q[-1])}) > 1 and goes_on(q[-1], s):
+        # (and a few metres from the bridge's end to where the map knows no more of the road: the bridge ends at its abutment)
+        if len(way) == len(q) == whole and len({m for m, h in near(q[-1])}) > 1 and (up > .3 * way[-1] or up > .14 * way[-1] and goes_on(q[-1], s)):
             drop.append(id(s))
             continue
         for z, d in zip(q, way):            # the lists inside are the answer's own
@@ -387,7 +399,8 @@ class Weekly(Daily):
     def make(self, src):
         roads = Roads()
         plans = roads.plans()
-        t, side = build(self.fetch(), Ground(src), roads, plans)
+        ground = Ground(src)
+        t, side = build(self.fetch(), ground, roads, plans, raillines.fit(dict(roads.rails_()), ground, plans))
         used = {b["pl"] for b in t if "pl" in b}
         d = {"t": t, "side": side, "plans": {k: v for k, v in plans.names.items() if k in used}}
         if roads.failed:                    # some of them could not be read: try again tomorrow, not in a week
@@ -395,5 +408,5 @@ class Weekly(Daily):
         return d
 
 
-DAILY = Weekly("bridges", "osm_bridges", "bridges-7", build, "BRIDGES_FILE", "bridges-6")
+DAILY = Weekly("bridges", "osm_bridges", "bridges-8", build, "BRIDGES_FILE", "bridges-7")
 start, body = DAILY.start, DAILY.body

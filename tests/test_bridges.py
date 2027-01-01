@@ -53,6 +53,20 @@ class Bridges(unittest.TestCase):
         self.assertEqual(lone["p"][8][2], 106)      # 150 m from either end: as it was
         self.assertEqual(joined["p"][-1][2], 106)
 
+    def test_a_short_last_piece_comes_down_with_the_one_before_it(self):
+        piece = lambda x0, x1, h: {"p": [[35 + x0 * M, 32.0, h, 100], [35 + x1 * M, 32.0, h, 100]]}
+        deck, far, last = {"ok": True, **piece(0, 100, 104)}, piece(100, 190, 104), piece(190, 200, 104)
+        bridges._down([deck], side := [far, last])
+        self.assertEqual(len(side), 2)
+        self.assertEqual(last["p"][1][2], 100)
+        self.assertAlmostEqual(last["p"][0][2], 100.5, delta=.3)            # not four metres down in ten
+        self.assertEqual(far["p"][1][2], last["p"][0][2])
+
+    def test_no_cliff_where_the_road_past_a_bridge_is_not_known(self):
+        piece = lambda x0, x1, h: {"p": [[35 + x0 * M, 32.0, h, 100], [35 + x1 * M, 32.0, h, 100]]}
+        bridges._down([{"ok": True, **piece(0, 100, 106)}], side := [piece(100, 110, 106)])
+        self.assertEqual(side, [])
+
     def test_stays_on_the_ground(self):
         no = lambda f, g=valley: self.assertTrue(all(not b["ok"] and len(b["p"][0]) == 2 for b in bridges.build(f, g)[0]))
         no([way(1, 0, 400)], lambda x, y: 50.0)                         # an overpass on flat ground: nobody knows its height

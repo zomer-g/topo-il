@@ -294,8 +294,9 @@
     <div id="ly-tun-opts" class="sat-opts">
       <div class="sat-classes"><span><i class="mt-sw" style="--c:#b86b38"></i>כביש</span><span><i class="mt-sw" style="--c:#4d6699"></i>רכבת</span><span><i class="mt-sw" style="--c:#944785"></i>רכבת קלה</span></div>
       <p class="fine" id="tun-st" hidden></p>
-      <p class="fine" id="tun-est">הגובה משוער: קו ישר בין הקרקע בשני הפתחים. הוא לא נמדד. כשהשכבה כבויה, המנהרה מצוירת כקו מקווקו על פני הקרקע.</p>
-      <p class="fine">אין מקור שמפרסם באיזה גובה עוברת מנהרה, ולכן הקו האמיתי יכול להיות גבוה או נמוך יותר. מנהרות שההערכה בהן יוצאת לא סבירה, ומנהרות רכבת שמובילות לתחנה תת-קרקעית, וגם מנהרות קצרות מ-150 מטר, מצוירות כקו מקווקו על פני הקרקע. כך גם במבט מרחוק ובמפה בלי תלת-ממד. הקווים: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>, דרך גרסאות לעם.</p>
+      <button type="button" class="btn" id="sta-go" hidden>תחנת יצחק נבון, מתחת לקרקע ‹</button>
+      <p class="fine" id="tun-est">הגובה משוער: קו ישר בין הקרקע בשני הפתחים, וברכבת קו אחד לאורך המסילה כולה. הוא לא נמדד. כשהשכבה כבויה, המנהרה מצוירת כקו מקווקו על פני הקרקע.</p>
+      <p class="fine">אין מקור שמפרסם באיזה גובה עוברת מנהרה, ולכן הקו האמיתי יכול להיות גבוה או נמוך יותר. מנהרות שההערכה בהן יוצאת לא סבירה, ומנהרות רכבת שמובילות לתחנה תת-קרקעית (חוץ מתחנת יצחק נבון, שהגבהים שלה נקראו מתוכניות), וגם מנהרות קצרות מ-150 מטר, מצוירות כקו מקווקו על פני הקרקע. כך גם במבט מרחוק ובמפה בלי תלת-ממד. הקווים: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>, דרך גרסאות לעם.</p>
     </div>
     <label class="chk" title="גשרי כביש ורכבת, במחלפים ומעל ואדיות, על משטח מורם ועמודים, בגובה משוער"><input type="checkbox" id="ly-brg" checked data-name="גשרים מעל הקרקע"> גשרים מעל הקרקע</label>
     <div id="ly-brg-opts" class="sat-opts">
@@ -608,6 +609,7 @@
       <!-- airspace: what is above the point, before anything else (docs/aviation/ux-review.md) -->
       <div id="avn-card" class="ov-pop feat-card" hidden><button class="x" id="avn-card-x" aria-label="סגירה"></button><div id="avn-card-body"></div></div>
       <div id="tun-card" class="ov-pop feat-card" hidden><button class="x" id="tun-card-x" aria-label="סגירה"></button><div id="tun-card-body" dir="rtl"></div></div>
+      <div id="sta-card" class="ov-pop feat-card" hidden><button class="x" id="sta-card-x" aria-label="סגירה"></button><div id="sta-card-body" dir="rtl"></div></div>
       <div id="brg-card" class="ov-pop feat-card" hidden><button class="x" id="brg-card-x" aria-label="סגירה"></button><div id="brg-card-body" dir="rtl"></div></div>
       <div id="rail-card" class="ov-pop feat-card" hidden><button class="x" id="rail-card-x" aria-label="סגירה"></button><div id="rail-card-body" dir="rtl"></div></div>
       <div class="feat-card bm-card" id="bm-card" hidden></div>
