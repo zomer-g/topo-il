@@ -248,6 +248,7 @@ function mesh(cell) {
       const a = i ? dir(i - 1, i) : dir(0, 1), b = i < p.length - 1 ? dir(i, i + 1) : a, x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y) || 1, mi = Math.min(1.6, 1 / Math.max(0.3, (a[0] * x + a[1] * y) / l));
       return { x: xy[i][0], y: xy[i][1], h: q[2] + move(t, i), g: q[3] + under(t, i), up: q[2] - q[3], l: [-y / l * mi * big(i), x / l * mi * big(i)], r: big(i), deep: real(i) ? real(i).deep : 0 };
     });
+    t.st = st;
     // under side: as deep as the plan says, else a thickness that only illustrates (in the shader)
     const v = (s, h, side, along, low, shade, stone, l = s.l) => out.push(s.x, s.y, low && s.deep ? h - s.deep : h, ...l, side, along, low && s.deep ? 0 : low, shade, kind, stone === 2 ? -1 : s.up, stone ? 1 : 0);
     const quad = (f) => { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) f(i, j); };
@@ -258,8 +259,10 @@ function mesh(cell) {
       const s = [st[i - 1], st[i]];
       if (sh && kind >= K.rail && s[0].r > 1) {      // the real deck: concrete, and on it one track or two
         quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1.06, 1));
-        for (const c of s[0].r * BED > 4.5 ? [-2.35, 2.35] : [0]) for (const [a, b, shade, up] of [[-1.3, 1.3, 0.72, 0.12], [-0.85, -0.6, 0.38, 0.22], [0.6, 0.85, 0.38, 0.22]])
-          quad((i2, j) => v(s[i2], s[i2].h + up, (c + (j ? b : a)) / BED / s[i2].r, 0, 0, shade, 1));
+        // two tracks go on 3.55 m from the edges, so that they part where the deck grows wider before it parts
+        const two = s[0].r * BED > 4.5 && s[1].r * BED > 4.5;
+        for (const c of two ? [-1, 1] : [0]) for (const [a, b, shade, up] of [[-1.3, 1.3, 0.72, 0.12], [-0.85, -0.6, 0.38, 0.22], [0.6, 0.85, 0.38, 0.22]])
+          quad((i2, j) => v(s[i2], s[i2].h + up, (c * (s[i2].r * BED - 3.55) + (j ? b : a)) / BED / s[i2].r, 0, 0, shade, 1));
       } else quad((i2, j) => v(s[i2], s[i2].h, 2 * j - 1, 0, 0, 1, 0));
       if (wall && !(short && Math.max(s[0].h - s[0].g, s[1].h - s[1].g) > 6)) {
         for (const side of [-1, 1]) quad((i2, j) => v(s[i2], j ? s[i2].g - 3 : s[i2].h, side, 0, 0, (side < 0 ? 0.92 : 0.74) * (j ? 0.9 : 1), 2));
@@ -320,7 +323,7 @@ function colours() {
   FROM.forEach(([fill, edge], i) => { const rail = i >= K.rail; a.push(...(rail ? [0.90, 0.89, 0.87] : rgb(fill, "#fff"))); b.push(...(rail ? [0.52, 0.52, 0.54] : rgb(edge, "#bdbab5"))); });
   return { a: new Float32Array(a), b: new Float32Array(b) };
 }
-let broken = false;
+let broken = false, wide = null;      // wide: half the drawn width of every kind, in the units of `near`
 const layer3d = {
   id: ID3, type: "custom", renderingMode: "3d",
   onAdd(m, g) {
@@ -358,6 +361,7 @@ const layer3d = {
     if (!look) look = colours();
     const px = FROM.flatMap(([fill, edge], i) => { if (i >= K.rail) { const w = Math.max(1.7, (i === K.rail ? 2.4 : 2) / mpp); return [w * 0.55, w]; }   // the base map's track is a hair: a bed of its real width
       const a = widthAt(fill, z) / 2, b = edge ? widthAt(edge, z) / 2 : a + 0.6; return [a, Math.max(a + 0.3, b, 0.8)]; });
+    wide = { px, k: mpp * up * S };
     gl.useProgram(pr); gl.uniformMatrix4fv(u.m, false, new Float32Array(M));
     gl.uniform1f(u.mu, up * S); gl.uniform1f(u.ex, ex); gl.uniform1f(u.mpp, mpp); gl.uniform1f(u.al, op * Math.min(1, (z - IN) / (FULL - IN)));
     gl.uniform2fv(u.px, new Float32Array(px)); gl.uniform3fv(u.inC, look.a); gl.uniform3fv(u.edC, look.b);
@@ -383,8 +387,9 @@ export async function show(v) {
 }
 
 // ---------- the card ----------
-function screen(p, d) {
-  const [x, y] = near(p), z = (p[2] + (d || 0)) * ex, c = map.getCanvas(), w = M[3] * x + M[7] * y + M[11] * z + M[15];
+const screen = (p, d) => project(...near(p), p[2] + (d || 0));
+function project(x, y, h) {
+  const z = h * ex, c = map.getCanvas(), w = M[3] * x + M[7] * y + M[11] * z + M[15];
   return w <= 0 ? null : [((M[0] * x + M[4] * y + M[8] * z + M[12]) / w + 1) / 2 * c.clientWidth, (1 - (M[1] * x + M[5] * y + M[9] * z + M[13]) / w) / 2 * c.clientHeight, w];
 }
 function hit(pt, all) {
@@ -402,6 +407,62 @@ function hit(pt, all) {
     }
   }
   return best;
+}
+/** The edges of a raised piece as it is drawn, `pad` pixels out from it: left, right, and the same two on the ground below. [x, y, depth], null behind the eye. */
+function edges(t, pad) {
+  const k = kindOf(t), half = wide.px[2 * k + 1] * wide.k, more = pad * wide.k;
+  return t.st.map((s) => {
+    const f = half + more / (s.r || 1), at = (e, h) => project(s.x + s.l[0] * f * e, s.y + s.l[1] * f * e, h);
+    return [at(-1, s.h), at(1, s.h), at(-1, s.g), at(1, s.g)];
+  });
+}
+/** Whether a place on the screen lies in a four-sided shape, its corners in order. */
+export function within(q, x, y) {
+  let o = false;
+  for (let i = 0, j = 3; i < 4; j = i++) if ((q[i][1] > y) !== (q[j][1] > y) && x < (q[j][0] - q[i][0]) * (y - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) o = !o;
+  return o;
+}
+/** The raised piece at a place on the screen, the nearest to the eye: its deck, and with `below` also its piers, what is seen
+ *  between them and the ground under it. */
+function inside(pt, all, below) {
+  let best = null, bd = Infinity;
+  for (const t of all) {
+    if (!t.st || !t.ok && t.id) continue;
+    const e = edges(t, matchMedia("(pointer: coarse)").matches ? 10 : 3);
+    for (let i = 1; i < e.length; i++) {
+      const a = e[i - 1], b = e[i];
+      if ([...a, ...b].some((q) => !q)) continue;
+      for (const [p, q] of below ? [[0, 2], [1, 3], [2, 3]] : [[0, 1]]) if (a[p][2] < bd && within([a[p], b[p], b[q], a[q]], pt.x, pt.y)) { bd = a[p][2]; best = t; }
+    }
+  }
+  return best;
+}
+/** The raised bridge nearest to a place on the ground: up to 60 m from one modelled by its plan, 25 m from another. */
+function beside(at) {
+  let best = null, bd = 1e9;
+  const q = [at.lng, at.lat];
+  for (const t of T) if (t.st && t.ok) { const d = near1(t.p, q).d; if (d < bd && d < (WHOLE.has(t.id) ? 60 : 25)) { bd = d; best = t; } }
+  return best;
+}
+// a thin line round the piece that the card tells of, a few pixels out from its deck
+let ring = null, picked = null;
+function ringDraw() {
+  if (!ring) return;
+  const e = picked && picked.st && M && wide && inAir() && hooks.roads() && map.getZoom() > IN && !$("brg-card").hidden && edges(picked, 5);
+  ring.style.display = e ? "" : "none";
+  if (!e) return;
+  let d = "", pen = false;
+  for (const q of [...e.map((x) => x[0]), ...e.map((x) => x[1]).reverse(), e[0][0]]) { d += q ? (pen ? "L" : "M") + q[0].toFixed(1) + " " + q[1].toFixed(1) : ""; pen = !!q; }
+  for (const p of ring.children) p.setAttribute("d", d);
+}
+function pick(t) {
+  picked = t;
+  if (!ring && t) {
+    ring = document.createElementNS("http://www.w3.org/2000/svg", "svg"); ring.id = "brg-ring"; ring.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < 2; i++) ring.append(document.createElementNS(ring.namespaceURI, "path"));
+    map.getCanvasContainer().append(ring); map.on("render", ringDraw); new MutationObserver(ringDraw).observe($("brg-card"), { attributeFilter: ["hidden"] });
+  }
+  ringDraw();
 }
 // the place along the bridge that the card's walk shows: a dot on the deck, and a line down to what passes below
 let sign = null, spotAt = null;
@@ -442,15 +503,19 @@ function basis(t, low, whole) {
     "הקו מ-OpenStreetMap, והגובה הוא הערכה: חישוב שפיתחנו בעזרת AI, לפי הקרקע, הכבישים שממשיכים מהגשר ומה שעובר מתחתיו. ייתכנו טעויות של כמה מטרים."}</p></div>`;
 }
 const highest = (t) => Math.max(...t.p.map((p) => p[2] - p[3]));
-export function hide() { const c = $("brg-card"); if (c) c.hidden = true; unmark(); }
+export function hide() { const c = $("brg-card"); if (c) c.hidden = true; unmark(); pick(null); }
 export function onMapClick(e) {
   hide();
   if (!inAir() || map.getZoom() < FULL) return;
-  let t = M && hit(e.point, T);
-  const s = !t && M && hit(e.point, SIDES);
+  // what was clicked: a deck, the raised road beside one, what stands or lies under a deck, a bridge that is only a line, the ground beside
+  const air = M && wide && hooks.roads();
+  let t = air && (inside(e.point, T) || hit(e.point, T));
+  const s = !t && air && (inside(e.point, SIDES) || hit(e.point, SIDES));
   if (s) t = bridgeOf(s);
-  const low = !t;
-  if (low) { const id = flatAt(map, e.point, BASE.map(flat)); t = id && T.find((x) => x.id === id); }
+  if (!t && air) t = inside(e.point, T, true);
+  let low = false;
+  if (!t) { const id = flatAt(map, e.point, BASE.map(flat)); t = id && T.find((x) => x.id === id); low = !!t; }
+  if (!t && air) t = beside(e.lngLat);
   if (!t) return;
   const h = low ? 0 : highest(t), round = h < 20 ? 1 : 5, pl = !low && t.pl && PLANS[t.pl], whole = WHOLE.get(t.id);
   $("brg-card-body").innerHTML = `<b>${esc(title(t))}</b>${basis(t, low, whole)}${whole ? walk.html(whole) : (hooks.order ? walk.none() + hooks.order.html() : "")}${s ? '<p class="fine">לחצתם על הכביש שעולה אל הגשר. הפרטים כאן הם של הגשר הסמוך.</p>' : ""}<dl><dt>סוג</dt><dd>${what(t)}</dd>` + (t.r ? `<dt>${t.c === "rail" || t.c === "transit" ? "קו" : "כביש"}</dt><dd>${esc(t.r)}</dd>` : "") +
@@ -460,6 +525,7 @@ export function onMapClick(e) {
     source(t.id, "תוואי הגשר", (low ? "" : whole && whole.piers.length ? "העמודים במקומם לפי התוכנית, והצורה שלהם להמחשה. " : "העמודים להמחשה בלבד. ") + "גובה הקרקע לפי", "bridges"));
   if ($("br-open")) hooks.order.wire(t.id);
   $("brg-card").hidden = false;
+  pick(low ? null : t);
   if (whole) walk.wire(whole, (q, low_) => mark(whole, q, low_));
 }
 

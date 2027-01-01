@@ -42,4 +42,9 @@ assert.equal(l[1].n, "גשר מוצא");
   r = go([{ id: 1 }, { id: 7 }], { ...b, rail: false }); assert(r.T.length === 2 && r.WHOLE.has(7));
   r = go([{ id: 1 }], { ...b, gr: line.map(() => null) }); assert(r.T.length === 1);      // no ground: nothing to stand on
 }
+// whether a click lies in a four-sided piece of a deck, whichever way its corners run
+{
+  const within = new Function(src.match(/export (function within\([\s\S]*?\n})/)[1] + " return within;")(), q = [[0, 0], [10, 2], [10, 12], [0, 10]];
+  for (const s of [q, [...q].reverse()]) { assert(within(s, 5, 6)); assert(!within(s, 5, 0.5)); assert(!within(s, 11, 6)); assert(!within(s, 5, 11.5)); }
+}
 console.log("ok");

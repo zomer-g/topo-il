@@ -1423,6 +1423,8 @@ section[data-panel=p53] .seg button.on{background:var(--accent);border-color:var
 .bw-len{text-align:center;color:var(--muted);font-size:13px}.bw dl .bw-c{font-weight:700;color:#065B76}
 .bw-list{list-style:none;margin:4px 0;padding:0}.bw-list li{padding:6px 0;border-top:1px solid var(--line)}.bw-list small{display:block;color:var(--muted)}
 .bw summary{min-height:36px;display:list-item;align-content:center;cursor:pointer}.bw table{width:100%;border-collapse:collapse;font-size:12.5px}.bw th,.bw td{text-align:start;vertical-align:top;padding:4px 2px;border-top:1px solid var(--line)}
+#brg-ring{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;pointer-events:none}
+#brg-ring path{fill:none;stroke:#fff;stroke-opacity:.75;stroke-width:4;stroke-linejoin:round}#brg-ring path+path{stroke:#065B76;stroke-opacity:.9;stroke-width:1.75}
 #bw-sign{position:absolute;top:0;left:0;width:0;height:0;pointer-events:none}#bw-sign[hidden]{display:none}
 #bw-sign b{position:absolute;left:-8px;top:-8px;width:16px;height:16px;box-sizing:border-box;border-radius:50%;background:#065B76;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 #bw-sign i{position:absolute;left:-1.5px;top:0;width:3px;background:#065B76;box-shadow:0 0 0 1px #fff;transform-origin:1.5px 0}
