@@ -8,6 +8,8 @@ a line runs through a model or close over one, 10 metres or more of it:
   twice     a bridge or a raised track lies on the model: the same thing is drawn by both. Its heights have to come from the same plan
             (rows in OVER's over_road_plan_levels with the model's file number); then the site draws the track on the model alone.
   through   a tunnel passes inside the model's masses.
+  roof      a road or track lies on the roof of a basement, as streets over car parks do: right, and told only with --all. A road well under
+            that roof is `twice` or `through`: our ground there is older than the building, and the plan of the yard tells the street's height.
   joined    the two are tied already (`md`): how far apart they are, which should be centimetres.
 Ends with code 1 when something is twice or through, or joined by more than half a metre. Heights are metres above the sea, without
 the map's exaggeration. A finding is to be looked at, not a verdict: our ground and heights are estimates where no plan tells them.
@@ -89,6 +91,13 @@ def main():
             for m in grid.get((math.floor(lng * 500), math.floor(lat * 500)), ()):
                 x, y, z = (lng - m["at"][0]) * m["k"], (lat - m["at"][1]) * 110574, h - m["zero"]
                 under = [f for f in m["f"] if f["b"] - .5 < z < f["t"] + OVER and inside(x, y, f["r"][0]) and not any(inside(x, y, r) for r in f["r"][1:])]
+                here = [f for f in m["f"] if inside(x, y, f["r"][0])] if under and all(f["k"] == "basement" for f in under) else []
+                roof = max((f["t"] for f in here if f["k"] == "basement"), default=None)
+                if roof is not None and -1.2 < z - roof < 1.5 and t.get("md") != m["id"]:
+                    e = found.setdefault((m["id"], "roof", str(t.get("id", "")), t.get("n") or t.get("c") or t["k"]), {"m": m, "L": 0, "d": [], "md": False})
+                    e["L"] += L
+                    e["d"].append(z - roof)
+                    continue
                 deck = [f for f in under if f["t"] < z + 2.5]           # not what stands over the road: a mast, a roof
                 mass = [f for f in under if f["t"] > z]
                 if kind in ("tunnel", "planned") and not mass or kind in ("bridge", "raised") and not (deck or mass):
@@ -103,8 +112,8 @@ def main():
             continue
         d = sorted(e["d"])
         low, mid_, high = d[len(d) // 20], d[len(d) // 2], d[-1 - len(d) // 20]
-        word = "through" if kind in ("tunnel", "planned") else "twice" if not e["md"] else "joined"
-        wrong = word != "joined" or max(abs(low), abs(high)) > .5
+        word = "roof" if kind == "roof" else "through" if kind in ("tunnel", "planned") else "twice" if not e["md"] else "joined"
+        wrong = word in ("twice", "through") or word == "joined" and max(abs(low), abs(high)) > .5
         bad += wrong
         if wrong or a.all:
             print(f"{word:8} {mid:24} {e['m']['name'][:40]:40} {kind} {tid} {name}: {e['L']:.0f} m, over the model by {low:.1f} / {mid_:.1f} / {high:.1f} m")
