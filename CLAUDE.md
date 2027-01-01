@@ -2,6 +2,8 @@
 
 3D topographic map of Israel, public name "מפה לעם" (was "טופו ישראל"; the project id stays `topo-il`, and so do link keys, localStorage keys and the flight file KML/GPX ids). Colours and font follow Guy's "גרסאות לעם" (OVER): see `docs/branding.md`. Owner: Guy Zomer. Talk to him in Hebrew; any Hebrew UI text must be RTL. Never use the em dash character in any text.
 
+Guy works alone (Guy, 2027-01-01): never write in the first person plural on his behalf. Replies to people, messages drafted for him and new text on the site are in the singular ("הוספתי", "בדקתי", "אשמח", never "הוספנו", "בדקנו", "נשמח"), or neutral ("האומדן חושב לפי..."). "We" and "our" in this file and in the docs also mean Guy and this project, not a team.
+
 ## Hosting
 - xhostd project `topo-il` (template `app`, Python/FastAPI), prod at https://topo-il-zomerg.xhostd.app and the custom domains `omap.org.il` and `www.omap.org.il` (registrar InterSpace/internic.co.il, DNS on Guy's Cloudflare account, CNAME to cname.xhostd.app plus `_xhost` TXT tokens, all DNS only: proxying breaks xhostd verification). Details in `docs/branding.md`.
 - Pages (`/`, `/about`, `/help`) on the old address and on www answer 301 to `https://omap.org.il` (`canonical_host` in app.py, `REDIRECT_HOSTS`, `CANONICAL_HOST`); everything else is served on every host. Link preview: og/twitter tags on the three pages, image `static/og.jpg` from `pipeline/12_og_image.py`.
