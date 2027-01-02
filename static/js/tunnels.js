@@ -340,7 +340,8 @@ const layer3d = {
 };
 // right above the ground's own layers and under the buildings and the names. With the base map's 3D buildings on, below them.
 function place() {
-  const L = map.getLayersOrder(), want = sheet ? undefined : hooks.solid() ? "building-3d" : L.slice(L.indexOf(UNDER_LABELS) + 1).find((id) => id !== ID3 && !(guest && id === guest.id));
+  // under the ground the basements of the building models (bldmodels.js) stay on top, so that the sheet never covers them
+  const L = map.getLayersOrder(), want = sheet ? (map.getLayer("x-bm-under") ? "x-bm-under" : undefined) : hooks.solid() ? "building-3d" : L.slice(L.indexOf(UNDER_LABELS) + 1).find((id) => id !== ID3 && !(guest && id === guest.id));
   const put = (id, layer, to) => { if (!map.getLayer(id)) return map.addLayer(layer, to); const now = map.getLayersOrder(); if (now[now.indexOf(id) + 1] !== to) map.moveLayer(id, to); };
   if (guest) put(guest.id, guest.layer, want);
   put(ID3, layer3d, guest ? guest.id : want);

@@ -1454,7 +1454,7 @@ else aviation.init(map, { at(ll) { if (mode !== "explore") setMode("explore"); e
 trails.init(map, meta.trails);
 stations.init(map, { roads: () => $("l-roads").checked, offset: () => { const s = $("sheet").getBoundingClientRect(); return phone.matches ? freeOffset() : [document.body.classList.contains("sheet-closed") ? 0 : -Math.round(s.width / 2), 0]; }, building: EMBED ? null : () => { below.above(true); bldmodels.show(true); }, below: below.above });
 tunnels.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), ground: () => walk.on(), solid: () => $("l-buildings").checked, changed: below.sync });
-below.init(map, { explore: () => mode === "explore", ground: () => walk.on(), entering: () => { if (!EMBED) bldmodels.closeRoof(); } });
+below.init(map, { explore: () => mode === "explore", ground: () => walk.on(), entering: () => { if (!EMBED) bldmodels.closeRoof(); }, basements: EMBED ? null : bldmodels.under });
 rails.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base) });
 bridges.init(map, { roads: () => $("l-roads").checked, photo: () => PHOTO(base), model: EMBED ? null : (id) => (bldmodels.shownNow() ? bldmodels.raised(id) : null), building: rails, order: EMBED ? null : { html: reports.orderHtml, wire: reports.orderWire } });
 plugins.init(map);
