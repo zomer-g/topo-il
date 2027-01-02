@@ -1,7 +1,7 @@
 """The street entrances of the Red Line's underground stations in Tel Aviv: static/data/lrt-entrances.json, next to OVER's pieces of
 the same stations (server/stations.py adds it to them).
 
-The plans we have do not draw these entrances (Yehudit's are in the plan of metro M2, and come from OVER). So:
+The plans we have do not draw the entrances of Karlibach (those of the other stations come from OVER with their own plans). So:
   - where each one is, its letter, and which have a lift: (c) OpenStreetMap contributors, ODbL 1.0, read from Overpass on 2027-01-02
     (railway=subway_entrance with ref and wheelchair; highway=elevator at Arlozorov);
   - which way it goes down: compared with an aerial photo, by eye;
@@ -26,14 +26,8 @@ WIDE, HOLE, SLOPE = 6.4, 15, 1.732          # metres; 30 degrees
 # letter, E, N of the upper end of its stairs, the way down (E, N), the street, and its lift: None, True (beside the opening) or its place
 K = [(179552, 663552), (179596, 663584.1), (179663.6, 663650), (179754.2, 663737)]
 STATIONS = (
-    (("תחנת אלנבי",), 6.95, [(178841.3, 663310.6), (178949, 663383.4)], 10.75, (
-        ("A", 178972.1, 663433.7, (-.68, -.73), 24.5, None), ("B", 178888.5, 663314.9, (.829, .56), 23.0, True), ("C", 178783.5, 663291.9, (.886, .463), 20.5, None))),
     (("תחנת קרליבך (הקו האדום)", "תחנת קרליבך (הקו הירוק)"), 13.9, K, 12.4, (
         ("A", 179674.7, 663716.6, (.87, -.48), 23.2, True), ("B", 179706, 663656.5, (.7, .71), 23.2, True), ("C", 179593.1, 663541.1, (.24, .97), 25.0, None))),
-    (("תחנת שאול המלך",), 2.45, [(180489.4, 664829.8), (180545.2, 664947.2)], 10.75, (
-        ("A", 180532.4, 664971.9, (-.65, -.76), 14.2, True), ("B", 180602.4, 664975, (-.56, -.83), 12.2, None), ("C", 180497.7, 664778.8, (.43, .9), 11.8, None))),
-    (("תחנת ארלוזורוב (הקו האדום)",), -2.65, [(180871.1, 665421.2), (180998.9, 665444.8)], 10.75, (
-        ("A", 180958, 665435.1, (-.54, .84), 10.0, (180950.7, 665456.9)), ("B", 180870, 665428.5, (.932, .362), 10.8, (180886.5, 665435.6)))),
 )
 
 

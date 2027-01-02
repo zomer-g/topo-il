@@ -197,7 +197,7 @@ export function onMapClick(e) {
     `<p class="sta-part"><b>${esc(x.n)}</b><br>${x.t === "lift" ? `מגובה ${m1(x.f[0])} ועד ראש הפיר בגובה ${m1(x.c[0])} מ' מעל פני הים` : x.t === "opening" ? `ברחוב, בגובה ${m1(x.f[0])} מ' מעל פני הים` : SHELL.has(x.t) ? `רצפה ${span(x.f)}, תקרה ${span(x.c)} מ' מעל פני הים` : `בגובה ${span(x.c)} מ' מעל פני הים`}. ${HOW[x.how]}: ${esc(x.sheet)}.${x.note ? " " + esc(x.note) + "." : ""}</p>` +
     `<div class="row"><button type="button" class="btn" id="sta-below"></button><button type="button" class="btn" id="sta-side">מבט מהצד</button>${hooks.building && !s.planned && !coast(s) ? '<button type="button" class="btn" id="sta-up">הצגת המבנה שלמעלה</button>' : ""}</div>` +
     `<p class="osm-src"><b>מקור התצוגה</b><br>${Object.entries(PLANS).filter(([k]) => s.parts.some((p) => p.pl === k)).map(([k, p]) => (p.u ? go(p.u, esc(p.n + " (" + k + ")")) : esc(p.n))).join("<br>")}<br>` +
-    `נקרא מהתוכניות בעזרת מודל שפה (AI), דרך גרסאות לעם. ${s.planned ? "" : coast(s) ? "חלק גדול מהגבהים הוא הערכה: לא מצאנו תוכנית פתוחה של מה שנבנה. " : "זה מה שתוכנן, ולא מדידה של מה שנבנה. "}${go(coast(s) ? "/help#lrt-under" : s.planned ? "/help#rail-plan" : "/help#station", "מה נקרא ומה הונח")}</p>`;
+    `נקרא מהתוכניות בעזרת מודל שפה (AI), דרך גרסאות לעם. ${s.planned ? "" : coast(s) && s.parts.some((p) => p.how === "assumed") ? "חלק גדול מהגבהים הוא הערכה: לא מצאנו תוכנית פתוחה של מה שנבנה. " : "זה מה שתוכנן, ולא מדידה של מה שנבנה. "}${go(coast(s) ? "/help#lrt-under" : s.planned ? "/help#rail-plan" : "/help#station", "מה נקרא ומה הונח")}</p>`;
   $("sta-side").onclick = () => look(s);
   $("sta-below").onclick = () => hooks.below(under);
   $("sta-card-body").onclick = (e) => { const g = e.target.closest("[data-lv]"); if (g) pick(g.dataset.lv === lv && g.closest("svg") ? "" : g.dataset.lv); };
@@ -302,7 +302,7 @@ export const fly = async (name) => { await load(); const s = T && T.find((x) => 
 
 // ---------- wiring ----------
 export function load() {
-  return T || asked || (asked = fetch("/api/stations?v=3").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return T || asked || (asked = fetch("/api/stations?v=4").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || !d.t.length) return null;
     T = joined(d.t); PLANS = d.plans || {};
     const seen = new Set(); for (const s of T) if (coast(s)) stages(s, seen);

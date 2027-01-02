@@ -88,7 +88,7 @@ export function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
   const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : null));
-  return (asked = Promise.all([get("/api/tunnels?v=5"), get("/api/rail-plan?v=2").catch(() => null)]).then(([d, more]) => {
+  return (asked = Promise.all([get("/api/tunnels?v=5"), get("/api/rail-plan?v=3").catch(() => null)]).then(([d, more]) => {
     if (!d || !d.ready || T) return T;
     T = without(d.t, (more && more.t) || []); PLANS = { ...(more && more.plans), ...d.plans }; marks();
     return T;

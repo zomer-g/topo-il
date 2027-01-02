@@ -2,7 +2,7 @@
 
 Source: OVER's table over_station_elements: a row per piece, its outline, and the height above the sea of its floor and its top at
 its two ends, with the sheet it was read from and whether it was read, calculated or assumed by us. Added here: the street entrances
-of the Red Line in Tel Aviv, which those plans do not draw (static/data/lrt-entrances.json, from OpenStreetMap, a file of its own
+of Karlibach on the Red Line, which those plans do not draw (static/data/lrt-entrances.json, from OpenStreetMap, a file of its own
 under ODbL: pipeline/36_lrt_entrances.py), and those of the line east of Tel Aviv, with two whole stations that only OpenStreetMap
 places (static/data/lrt-east.json: pipeline/37_lrt_east.py).
 
@@ -75,5 +75,5 @@ class Stations(bridgefull.Elements):
         keep.save(self.kept, d)
 
 
-DAILY = Stations("stations", "over_station_elements", "stations-6", None, "STATIONS_FILE", "stations-5")
+DAILY = Stations("stations", "over_station_elements", "stations-7", None, "STATIONS_FILE", "stations-6")
 start, body = DAILY.start, DAILY.body
