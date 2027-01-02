@@ -68,6 +68,7 @@ export function sync() {
   }
   if (now && stations.picked()) { const s = stations.near(); if (s && !stations.groups(s).some((g) => g.id === stations.picked())) stations.pick(""); }      // a station without that level
   tall();
+  hooks.basements?.(now);
   if (now) { tunnels.restack(); if (later) { const l = later; later = ""; stations.pick(l); } }
   bar();
 }

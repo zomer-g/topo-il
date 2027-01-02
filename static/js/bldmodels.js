@@ -616,6 +616,73 @@ function makeLayer() {
     },
   };
 }
+// Under the ground (below.js): the basements of the models in view, at their own depth, over the pale sheet. The other layer
+// (x-bm-3d) is hidden there, and draws no basement under the ground anyway. No depth test, as the tubes have none: the
+// ground would hide them.
+const UNDER = "x-bm-under", DEEP = [.42, .6, .84], DEEP_ALPHA = .75;
+function makeUnder() {
+  let gl, pr, loc = {};
+  const made = new Map();       // model -> { f: the floors it was made of, t, e: buffers, nt, ne: their corners }
+  const build = (md) => {
+    const T = numbers(), E = numbers();
+    for (const f of md.f) {
+      if (f.k !== "basement") continue;
+      f.r.forEach((r) => r.forEach((p, i) => {
+        const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / l, ny = (p[0] - q[0]) / l;
+        for (let k = 0; k < 6; k++) { const x = END[k] ? q : p; T.corner(x[0], x[1], HIGH[k] ? f.t : f.b, nx, ny, 0, DEEP); }
+        for (const z of [f.b, f.t]) { E.three(p[0], p[1], z); E.three(q[0], q[1], z); }
+        E.three(p[0], p[1], f.b); E.three(p[0], p[1], f.t);
+      }));
+      for (const t of cut(md, f.r)) for (const p of t) T.corner(p[0], p[1], f.t, 0, 0, 1, DEEP);
+    }
+    const put = (d) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return b; };
+    return { f: md.f, t: put(T.all()), e: put(E.all()), nt: T.n / 9, ne: E.n / 3 };
+  };
+  const free = (m) => { gl.deleteBuffer(m.t); gl.deleteBuffer(m.e); };
+  return {
+    id: UNDER, type: "custom", renderingMode: "3d",
+    onAdd(m, g) {
+      gl = g; pr = gl.createProgram(); loc = {};
+      for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(pr, h); }
+      gl.linkProgram(pr);
+    },
+    onRemove() { made.forEach(free); made.clear(); gl.deleteProgram(pr); },
+    render(g, args) {
+      if (!on || how === "x" || !map.terrain || map.getZoom() < 14) return;
+      const vp = args.defaultProjectionData ? args.defaultProjectionData.mainMatrix : args.modelViewProjectionMatrix;
+      const at = (n) => (loc[n] ??= gl.getAttribLocation(pr, n)), u = (n) => (loc[n] ??= gl.getUniformLocation(pr, n));
+      groundTick(exag());       // x-bm-3d is hidden here, and does not ask for the heights itself
+      gl.useProgram(pr);
+      gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.CULL_FACE);
+      gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, DEEP_ALPHA); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+      gl.uniform3f(u("u_sun"), ...sunDir); gl.uniform1f(u("u_ph"), 0);
+      for (const md of inView()) {
+        if (!md.f.some((f) => f.k === "basement")) continue;
+        const zero = zeroAt(md);
+        if (!Number.isFinite(zero)) continue;
+        let m = made.get(md);
+        if (!m || m.f !== md.f) { if (m) free(m); made.set(md, m = build(md)); }
+        const mc = maplibregl.MercatorCoordinate.fromLngLat(md.at, zero), s = mc.meterInMercatorCoordinateUnits();
+        gl.uniformMatrix4fv(u("u_mvp"), false, new Float32Array(mul(vp, [s, 0, 0, 0, 0, -s, 0, 0, 0, 0, s, 0, mc.x, mc.y, mc.z, 1])));
+        gl.uniform4f(u("u_c"), 0, 0, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, m.t);
+        [["a_pos", 0], ["a_nrm", 12], ["a_col", 24]].forEach(([n, o]) => { gl.enableVertexAttribArray(at(n)); gl.vertexAttribPointer(at(n), 3, gl.FLOAT, false, 36, o); });
+        gl.drawArrays(gl.TRIANGLES, 0, m.nt);
+        gl.disableVertexAttribArray(at("a_nrm")); gl.disableVertexAttribArray(at("a_col"));
+        gl.bindBuffer(gl.ARRAY_BUFFER, m.e); gl.vertexAttribPointer(at("a_pos"), 3, gl.FLOAT, false, 12, 0);
+        gl.uniform4f(u("u_c"), .14, .24, .42, 1);
+        gl.drawArrays(gl.LINES, 0, m.ne);
+      }
+      gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
+    },
+  };
+}
+/** Asked by below.js each time the view is looked at again: is the sheet down. */
+export function under(v) {
+  if (v && on && !map.getLayer(UNDER)) map.addLayer(makeUnder());
+  else if (!(v && on) && map.getLayer(UNDER)) map.removeLayer(UNDER);
+}
+
 // Esri's credit, while any roof shows its photo: an empty source that carries it (the photo base has it on its own)
 const CREDIT = "x-bm-ph";
 let credited = false;
