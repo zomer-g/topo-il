@@ -21,7 +21,7 @@ const day = (iso) => (iso ? iso.split("-").reverse().map(Number).join(".") : "")
 let map = null, hooks = {}, on = false, d = null, loading = null, v = fresh(), wait = null;
 
 function load() {
-  return loading ||= fetch("/static/data/light-rail.json?v=1").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  return loading ||= fetch("/static/data/light-rail.json?v=2").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then((x) => { d = x; if (wait) { v = fromLink(wait, d); wait = null; } controls(); return d; })
     .catch((e) => { loading = null; throw e; });
 }

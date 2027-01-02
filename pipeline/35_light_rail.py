@@ -26,13 +26,14 @@ BOX = "(31.5,34.6,32.4,35.4)"
 OSM_Q = ('[out:json][timeout:55];(way["railway"~"^(light_rail|construction|proposed)$"]' + BOX + ';'
          'node["railway"~"^(station|tram_stop|stop)$"]' + BOX + ';);out tags geom;')
 
-# id, city, public name, colour. Jerusalem: the colours of the municipality's own map. Gush Dan: the lines are named by their
-# colour and no official shade was found in an open source, so the shade is this site's.
+# id, city, public name, colour. Jerusalem: the colours of the municipality's own map. Gush Dan: the shades
+# seen on NTA's own site, as sampled there by Wikipedia's editors (en: Module:Adjacent stations/Tel Aviv Light Rail). NTA has
+# no open colour specification, so this is what NTA shows and not what it has published as the colour.
 LINES = [
     ("L1", "j", "הקו האדום", "#ff0000"), ("L2", "j", "הקו הוורוד", "#ff73df"), ("L3", "j", "הקו הצהוב", "#ffff00"),
     ("L4", "j", "הקו הירוק", "#38a800"), ("L5", "j", "הקו הירוק הבהיר", "#a3ff73"), ("L6", "j", "הקו הכחול", "#005ce6"),
     ("L7", "j", "הקו התכלת", "#99ebeb"), ("L8", "j", "הקו הסגול", "#c500ff"), ("L10", "j", "הקו החום", "#a87000"),
-    ("R", "t", "הקו האדום", "#e3001b"), ("G", "t", "הקו הירוק", "#1f9d4d"), ("P", "t", "הקו הסגול", "#8e3fa0"),
+    ("R", "t", "הקו האדום", "#eb5757"), ("G", "t", "הקו הירוק", "#089b4d"), ("P", "t", "הקו הסגול", "#ba34b1"),
 ]
 SOURCES = {
     "gtfs": ["קובץ לוחות הזמנים של התחבורה הציבורית (GTFS), משרד התחבורה", "https://www.gov.il/he/departments/general/gtfs_general_transit_feed_specifications", None],
@@ -40,6 +41,7 @@ SOURCES = {
     "mot": ["קווי רכבת קלה, משרד התחבורה ב-data.gov.il", "https://data.gov.il/he/datasets/ministry_of_transport/lrt_line", "2026-12-26"],
     "ptest": ["מרכז הנדל\"ן על נסיעות המבחן של הקו הסגול", "https://www.nadlancenter.co.il/article/16117", "2026-12-15"],
     "l4": ["כיפה על פתיחת הקו הירוק עד גילה", "https://www.kipa.co.il/%D7%97%D7%93%D7%A9%D7%95%D7%AA/1238029-0/", "2026-12-03"],
+    "rlz": ["ביזפורטל על שלוש שנים לקו האדום, לפי נת\"ע", "https://www.bizportal.co.il/car/news/article/20039340", "2026-08-18"],
     "t28": ["ynet על יעדי הפתיחה של משרד התחבורה ונת\"ע", "https://www.ynet.co.il/news/article/rykwppw5yx", "2025-02-18"],
 }
 # a part: line, state, which drawing it comes from, from - to, expected opening, what its state is based on, a remark
@@ -62,7 +64,7 @@ PARTS = [
     # (the ministry also draws a track from Kiryat Arye straight to Petah Tikva, for the depot: no line of the timetable uses it)
     ("R", "r", tl("אדום", "קרית אריה>אהרונוביץ"), "קריית אריה", "אהרונוביץ'", "", ["gtfs"], ""),
     ("R", "r", tl("אדום", "תחנה מרכזית פתח תקוה"), "תחנה מרכזית פתח תקווה", "אהרונוביץ'", "", ["gtfs"], ""),
-    ("R", "p", tl("אדום", "הקוממיות"), "הקוממיות", "שמעון ישראלי", "", ["mot"], "ההארכה לראשון לציון. משרד התחבורה רושם אותה בתכנון."),
+    ("R", "b", tl("אדום", "הקוממיות"), "הקוממיות", "שמעון ישראלי", "", ["rlz", "mot"], "ההארכה לראשון לציון. באוגוסט 2026 פורסם שהעבודות החלו, בלי פירוט של סוגן ובלי שנת פתיחה. בשכבה של משרד התחבורה, שנתוניה כאן מ-2021, הקטע עוד רשום בתכנון."),
     ("G", "b", tl("ירוק", "הנשיאים>הקריה החקלאית"), "צומת חולון", "הקריה החקלאית", "2028", ["mot", "t28"], ""),
     ("G", "b", tl("ירוק", "הנשיאים>מסוף דיין"), "צומת חולון", "מסוף דיין", "2028", ["mot", "t28"], ""),
     ("G", "b", tl("ירוק", "איינשטיין"), "איינשטיין", "צומת חולון", "2028 מלוינסקי דרומה, 2030 צפונה", ["mot", "t28"], ""),
