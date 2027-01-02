@@ -48,7 +48,8 @@
     // box: the view holds all of it on any screen (the communities of the Gaza envelope; Guy, 2026-12-26)
     war: { q: "b=terrain&o7l=on:1&bm=on:1", box: [34.24, 31.12, 34.66, 31.63] },
     arch: { q: "b=streets&bm=on:1", v: ["15.4/32.0735/34.7905/-20/62", "15.6/31.7768/35.2035/-20/55", "15.5/32.0675/34.7845/25/62"] },
-    jlm: { q: "b=streets&bm=on:1", v: ["15.6/31.7768/35.2035/-20/55", "15.6/31.7725/35.2145/20/55"] }
+    jlm: { q: "b=streets&bm=on:1", v: ["15.6/31.7768/35.2035/-20/55", "15.6/31.7725/35.2145/20/55"] },
+    transit: { q: "b=streets&lrt=on:1", v: ["11.6/32.06/34.81/0/0", "11.9/31.785/35.21/0/0"] }
   };
   // the "#map=" view, seen from above, that shows a whole box beside the nav bar
   window.TOPO_BOX_VIEW = function (b) {
@@ -370,6 +371,18 @@
   </details>
   <details class="ly-grp" id="lg-city" data-g="city">
     <summary><span class="lg-t">עיר, בנייה ונדל"ן</span><span class="lg-on" hidden></span><small class="lg-names"></small></summary>
+    <label class="chk" title="כל קווי הרכבת הקלה בירושלים ובגוש דן והתחנות שלהם, בשמות ובצבעים של הקווים: מה פועל, מה בהקמה ומה מתוכנן, ומה עובר מתחת לקרקע"><input type="checkbox" id="ly-lrt" data-name="הרכבת הקלה"> הרכבת הקלה (ירושלים וגוש דן)</label>
+    <div id="ly-lrt-opts" class="sat-opts lrt-opts" hidden>
+      <p class="fine" id="lrt-status" aria-live="polite"></p>
+      <div class="seg small" id="lrt-city" role="group" aria-label="עיר"><button type="button" class="on">הכול</button><button type="button" data-v="j">ירושלים</button><button type="button" data-v="t">גוש דן</button></div>
+      <div id="lrt-lines"></div>
+      <div class="lrt-st" id="lrt-state" role="group" aria-label="מצב הקו"></div>
+      <div class="seg small" id="lrt-ground" role="group" aria-label="מעל ומתחת לקרקע"><button type="button" class="on">הכול</button><button type="button" data-v="a">מעל הקרקע</button><button type="button" data-v="u">מתחת לקרקע</button></div>
+      <div class="legend lrt-lg" id="lrt-legend"></div>
+      <button type="button" class="btn ghost" id="lrt-all" hidden>ניקוי הסינון</button>
+      <p class="fine">קו רציף פועל, מקווקו בהקמה ומנוקד מתוכנן. קו חלול במסגרת כהה עובר מתחת לקרקע. לחיצה על קו או על תחנה במצב חקירה פותחת כרטיס. הצבעים בירושלים הם של העירייה. בגוש דן השמות רשמיים והגוון נבחר כאן.</p>
+      <p class="fine" id="lrt-src"></p>
+    </div>
     <label class="chk"><input type="checkbox" id="l-buildings"> בניינים בתלת-ממד</label>
     <label class="chk" title="צבע לכל בניין לפי גובה הגג, וכרטיס חלקה בלחיצה (גוש וחלקה, עסקאות, נתוני האזור)"><input type="checkbox" id="ly-bld" data-name="גובה הבניינים"> גובה הבניינים</label>
     <div id="ly-bld-opts" class="sat-opts" hidden>
@@ -618,6 +631,7 @@
       <div class="big"><span id="pt-ele">-</span><small> מ' מעל פני הים</small></div>
       <!-- airspace: what is above the point, before anything else (docs/aviation/ux-review.md) -->
       <div id="avn-card" class="ov-pop feat-card" hidden><button class="x" id="avn-card-x" aria-label="סגירה"></button><div id="avn-card-body"></div></div>
+      <div id="lrt-card" class="ov-pop feat-card" hidden><button class="x" id="lrt-card-x" aria-label="סגירה"></button><div id="lrt-card-body"></div></div>
       <div id="tun-card" class="ov-pop feat-card" hidden><button class="x" id="tun-card-x" aria-label="סגירה"></button><div id="tun-card-body" dir="rtl"></div></div>
       <div id="sta-card" class="ov-pop feat-card" hidden><button class="x" id="sta-card-x" aria-label="סגירה"></button><div id="sta-card-body" dir="rtl"></div></div>
       <div id="brg-card" class="ov-pop feat-card" hidden><button class="x" id="brg-card-x" aria-label="סגירה"></button><div id="brg-card-body" dir="rtl"></div></div>

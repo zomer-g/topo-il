@@ -25,6 +25,7 @@ import * as weather from "./weather.js";
 import * as radar from "./radar.js";
 import * as airq from "./airq.js";
 import * as welfare from "./welfare.js";
+import * as lightrail from "./lightrail.js";
 import * as overlayers from "./overlayers.js";
 import * as layerpanel from "./layerpanel.js";
 import * as search from "./search.js";
@@ -689,12 +690,12 @@ document.documentElement.classList.toggle("touch", touchUI);
 if (touchUI)
   $("pt-hint").textContent = "הקישו על נקודה לגובה, שיפוע ונ\"צ. שתי אצבעות: גרירה למטה מטה את המפה, סיבוב מסובב אותה.";
 let ptMarker = null, ptLL = null;
-// phones: a low panel is as high as the airspace card's first lines need, up to about half the screen
+// phones: a low panel is as high as the first lines of the airspace or light rail card need, up to about half the screen
 function avnPeek() {
-  const c = $("avn-card");
+  const c = $("lrt-card").hidden ? $("avn-card") : $("lrt-card");
   if (!phone.matches || sheetState() !== "peek" || c.hidden) return;
   sheet.scrollTop = 0;
-  const rows = c.querySelectorAll(".avn-top,.avn-it>summary,#avn-card-body>div>p"), top = sheet.getBoundingClientRect().top;
+  const rows = c.querySelectorAll(".avn-top,.avn-it>summary,#avn-card-body>div>p,#lrt-card .ov-h,#lrt-card li:first-child b,#lrt-card li:first-child span"), top = sheet.getBoundingClientRect().top;
   const b = [...rows].slice(0, 4).map((r) => r.getBoundingClientRect().bottom - top).filter((h) => h > 0 && h < innerHeight * .46);
   if (b.length) sheet.style.setProperty("--peek-h", Math.round(Math.max(170, ...b) + 8) + "px");
 }
@@ -748,7 +749,7 @@ $("pt-clear").onclick = () => {
   if (!$("pt-name").hidden && $("q").value === $("pt-name").textContent) $("q").value = "";
   $("pt-name").hidden = true;
   placefacts.clear();
-  for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "sta-card", "brg-card", "rail-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+  for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "lrt-card", "tun-card", "sta-card", "brg-card", "rail-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
   air.select(null);
   parcelsearch.clear();
   sheetClose(); state.touch();
@@ -1017,8 +1018,9 @@ map.on("click", (e) => {
     welfare.onMapClick(e);
     overlayers.onMapClick(e);
     trails.onMapClick(e);
+    const lrtHit = !EMBED && lightrail.onMapClick(e);
     if (stations.onMapClick(e)) for (const m of [tunnels, bridges, rails]) m.hide();   // under everything else, and seen through it
-    else { tunnels.onMapClick(e); if (below.on()) bridges.hide(); else bridges.onMapClick(e); rails.onMapClick(e); }
+    else { tunnels.onMapClick(e); if (below.on()) bridges.hide(); else bridges.onMapClick(e); if (lrtHit) rails.hide(); else rails.onMapClick(e); }
     plugins.onMapClick(e);
     filelayers.onMapClick(e);
     moag.onMapClick(e);
@@ -1433,8 +1435,8 @@ numedit.init();
 mousemode.init(map);
 weather.init(map);
 // IMS rain radar, never in an embed (IMS has no terms for reuse)
-if (EMBED) { $("ly-rr").closest("label").hidden = true; $("ly-aq").closest("label").hidden = true; $("ly-air").closest("label").hidden = true; $("ly-wf").closest("label").hidden = true; }
-else { radar.init(map, { beforeId: OVERLAY_BEFORE }); airq.init(map); welfare.init(map); }
+if (EMBED) { $("ly-rr").closest("label").hidden = true; $("ly-aq").closest("label").hidden = true; $("ly-air").closest("label").hidden = true; $("ly-wf").closest("label").hidden = true; $("ly-lrt").closest("label").hidden = true; }
+else { radar.init(map, { beforeId: OVERLAY_BEFORE }); airq.init(map); welfare.init(map); lightrail.init(map, { pad: freePadding }); }
 overlayers.init(map);
 satlayers.init(map, { beforeId: "hillshade" });
 moag.init(map);
@@ -1462,7 +1464,7 @@ air.init(map, {
     if (mode !== "explore") setMode("explore");
     ptLL = null; ptMarker && ptMarker.remove(); $("pt-card").hidden = true;
     placefacts.clear();
-    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "sta-card", "brg-card", "rail-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "lrt-card", "tun-card", "sta-card", "brg-card", "rail-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     showPane("mode");
     requestAnimationFrame(() => $("air-card").scrollIntoView({ block: "nearest" }));
   },
@@ -1564,6 +1566,7 @@ if (!EMBED) state.register("rr", radar, { mode: false });
 if (!EMBED) state.register("aq", airq, { mode: false });
 if (!EMBED) state.register("o7l", oct7.layer, { mode: false });
 if (!EMBED) state.register("wf", welfare, { mode: false });
+if (!EMBED) state.register("lrt", lightrail, { mode: false });
 if (!EMBED) state.register("cr", crime.layer, { mode: false });
 state.register("pl", plugins.pl, { mode: false });
 state.register("ext", plugins.extState, { mode: false });
@@ -1633,7 +1636,7 @@ search.init(map, {
   parcel(p) {
     if (!p) { if (!$("pc-card").hidden) parcelcard.close(); return; }
     if (mode !== "explore") return;
-    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "tun-card", "sta-card", "brg-card", "rail-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
+    for (const id of ["wx-card", "rr-card", "aq-card", "o7l-card", "crl-card", "wf-card", "ov-card", "mt-card", "lrt-card", "tun-card", "sta-card", "brg-card", "rail-card", "pl-card", "fl-card", "moag-card", "kkl-card", "avn-card", "bm-card", "re-info", "bld-info", "pc-card"]) $(id).hidden = true;
     explorePoint({ lng: p.lng, lat: p.lat }, { fly: true });
     parcelcard.openParcel(p.id);
   },

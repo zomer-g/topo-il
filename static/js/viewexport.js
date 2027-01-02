@@ -19,6 +19,7 @@ import * as plugins from "./plugins.js";
 import * as aviation from "./aviation.js";
 import * as trails from "./trails.js";
 import * as welfare from "./welfare.js";
+import * as lightrail from "./lightrail.js";
 import * as airq from "./airq.js";
 import * as weather from "./weather.js";
 import * as crime from "./crime.js";
@@ -54,6 +55,7 @@ function describe(l) {
   if (key === "l-buildings") return { ...base, slug: "osm-buildings", lim: BUILDINGS, credit: OSM, licence: ODBL, partly: TILE_NOTE, notes: [FROM_TILES, "render_height הוא הגובה במטרים. 5 הוא ערך ברירת מחדל לבניין שגובהו לא ידוע."],
     run: async (box, o) => cutTo(await osmBuildings(box, o), box) };
   if (key === "l-weather") return { ...base, name: "מזג אוויר עכשיו (תחנות רשמיות)", ...held(weather.forCut, "weather-stations", { credit: "השירות המטאורולוגי; משרד החקלאות וביטחון המזון", licence: GOV, notes: ["מדידות של הרגע שבו הקובץ ירד. תחנות ביתיות (Netatmo) לא נכללות: התנאים שלהן אינם מתירים העתקה."] }), partly: "בלי התחנות הביתיות (Netatmo)" };
+  if (key === "ly-lrt") return { ...base, ...held(lightrail.forCut, "light-rail", { licence: ODBL, notes: ["רק הקווים והתחנות שעוברים את הסינון שנבחר במפה.", "קווים שחולקים מסילה מופיעים כל אחד לעצמו, על אותו תוואי.", "ירושלים: עיריית ירושלים. גוש דן: משרד התחבורה. המנהרות, וחלק מהתוואי של הקו הסגול: OpenStreetMap."] }) };
   if (key === "ly-aq") return { ...base, ...held(airq.forCut, "air-quality", { licence: GOV, notes: ["מדידות של הרגע שבו הקובץ ירד."] }) };
   if (key === "ly-wf") return { ...base, ...held(welfare.forCut, "welfare-frames", { licence: GOV, notes: ["רק המסגרות שעוברות את הסינון שנבחר במפה."] }) };
   if (key === "ly-cr") return { ...base, ...held(crime.forCut, "police-cases", { licence: GOV, how: WHOLE, notes: ["תיק נספר פעם אחת. ערך חסר: לא פורסם נתון, וזה לא אפס."] }) };

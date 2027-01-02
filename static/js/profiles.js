@@ -396,6 +396,42 @@ export const PROFILES = {
       { name: "חיי השכונה", q: "b=streets&ov=i:append_jerusalem_gis_layer_fbdbb180_96ada017.append_jerusalem_gis_layer_a19ce678_0785bffb.append_jerusalem_gis_layer_a48d33d3_24257e46.append_jerusalem_gis_layer_e83210e1_8b9641b1", title: "מבני ציבור, מרכזי ספורט ופנאי, גינות קהילתיות ומקלטים ציבוריים" },
     ],
   },
+  transit: {
+    page: "/transit",
+    name: "תחבורה ציבורית",
+    // the light rail layer (lightrail.js) first; the trains, the metro, buses and lanes come from OVER
+    tools: ["measure", "section", "filelayer", "export"],
+    layers: [["ly-lrt", "הרכבת הקלה"],
+      ["ov:govmap_240756_11323df1_2054dc70", "תחנות רכבת ישראל"],
+      ["ov:govmap_240752_bad7af62_5cd291bd", "מסילות רכבת ישראל לפי סטטוס"],
+      ["ov:append_metro_line_90b23bd7", "מטרו גוש דן: קווים"],
+      ["ov:govmap_151_d44b503b_534dbc75", "מטרו גוש דן: תחנות"],
+      ["ov:append_bus_stops_61bf506b", "תחנות אוטובוס ותחבורה ציבורית"],
+      ["ov:govmap_217789_f4f7c657_042d29e9", "תחנות מטרונית, חיפה"],
+      ["ov:append_jerusalem_gis_layer_a213a37d_9e2d44ee", "קווי אוטובוס, ירושלים"],
+      ["ov:append_nataz_kayam_7062fbba_6ac297cb", "נתיבי העדפה קיימים"],
+      ["ov:append_nataz_strategic_217b7f20", "נתיבי העדפה עתידיים"],
+      ["ov:govmap_236712_b1aad78e_c727a2a5", "נתיבים מהירים"],
+      ["ov:append_park_n_ride_8c523ea7_ff708245", "חניוני חנה וסע"],
+      ["ov:append_bus_terminal_fcl_fc02bb98_15e4d0e2", "מסופי אוטובוסים קיימים"],
+      ["ov:append_bus_terminal_strat_0a1db186", "מסופי אוטובוסים מתוכננים"],
+      ["ov:append_rail_strategic_4649e56c_ca778607", "רכבת, תוכנית אסטרטגית: מסילות"],
+      ["ov:append_rail_strat_station_1ec26577_d92803f7", "רכבת, תוכנית אסטרטגית: תחנות"],
+      ["ov:append_rail_flow_2040_8ba18eb9_4163d21d", "רכבת: תחזית נוסעים ל-2040"],
+      ["ov:append_levelseparation_1ffb3f54_58612e24", "הפרדות מפלסיות ברכבת"]],
+    sets: [
+      { name: "הרכבת הקלה בירושלים", q: "b=streets&lrt=c:j", area: [35.08, 31.70, 35.27, 31.89], home: "12/31.785/35.21/0/0", title: "כל הקווים בירושלים: מה פועל, מה בהקמה ומה מתוכנן" },
+      { name: "הרכבת הקלה בגוש דן", q: "b=streets&lrt=c:t", area: [34.70, 31.95, 34.95, 32.20], home: "11.6/32.06/34.81/0/0", title: "הקו האדום, הקו הירוק והקו הסגול" },
+      { name: "מה כבר פועל", q: "b=streets&lrt=s:r", title: "רק הקווים שנוסעים בהם היום" },
+      { name: "מתחת לקרקע", q: "b=streets&lrt=g:u", title: "רק המנהרות והתחנות התת-קרקעיות של הרכבת הקלה" },
+      { name: "מטרו גוש דן", q: "b=streets&lrt=c:t&ov=i:append_metro_line_90b23bd7.govmap_151_d44b503b_534dbc75;k:0-1f3a5f_1-1f3a5f", area: [34.70, 31.85, 34.95, 32.25], home: "10.6/32.06/34.84/0/0", title: "קווי המטרו המתוכננים M1, M2 ו-M3 ותחנותיהם, יחד עם הרכבת הקלה" },
+      { name: "רכבת ישראל", q: "b=streets&ov=i:govmap_240752_bad7af62_5cd291bd.govmap_240756_11323df1_2054dc70", home: "8/31.95/34.95/0/0", title: "המסילות ותחנות הנוסעים בכל הארץ. לחיצה על מסילה מציגה את הסטטוס שלה" },
+      { name: "אוטובוסים ומסופים", q: "b=streets&ov=i:append_bus_stops_61bf506b.append_bus_terminal_fcl_fc02bb98_15e4d0e2.append_nataz_kayam_7062fbba_6ac297cb;k:0-5b7083", title: "תחנות, מסופים ונתיבי העדפה קיימים. התחנות מופיעות מזום 10" },
+      { name: "חנה וסע", q: "b=streets&lrt=on:1&ov=i:append_park_n_ride_8c523ea7_ff708245.govmap_240756_11323df1_2054dc70", title: "חניוני חנה וסע ליד הרכבת והרכבת הקלה" },
+      { name: "מסילות לאורך השנים", q: "b=terrain&ov=i:govmap_239840_b892940c_8a9e3b56.govmap_239841_31fcf0c5_71d9ddb6.govmap_239842_f874830c_985ef2cc.govmap_239843_82b804f2_be12b4fc", home: "8/31.95/34.95/0/0", title: "מסילות מ-1920 עד 2005 בארבע תקופות, כל תקופה בצבע שלה (אטלס ישראל)" },
+      { name: "תוכנית אסטרטגית לרכבת", q: "b=streets&ov=i:append_rail_strategic_4649e56c_ca778607.append_rail_strat_station_1ec26577_d92803f7", home: "8/31.95/34.95/0/0", title: "המסילות והתחנות בתוכנית האסטרטגית של משרד התחבורה" },
+    ],
+  },
 };
 
 let cur = "";
@@ -520,7 +556,7 @@ function layersSync() {
 }
 // the subject group (static/index.html, .ly-grp) a profile's OVER layers join
 const OV_GROUP = { ride: "hike", hike: "hike", tree: "agri", agri: "agri", hydro: "water", plan: "city", edu: "city",
-  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci", war: "war", jlm: "city", arch: "city", crime: "law" };
+  geo: "sci", eco: "sci", avi: "live", law: "law", welfare: "city", env: "sci", war: "war", jlm: "city", arch: "city", crime: "law", transit: "city" };
 // a toggle moves with what follows it up to the next toggle (its option block, notes)
 const unit = (lab) => {
   const u = [lab];
@@ -637,7 +673,7 @@ function setChip(name, title, q, cls, place) {
   return b;
 }
 // the keys a profile's start sets (the same as a saved layer set, layerpanel.js SET_KEYS)
-const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "avn", "mt", "tun", "und", "brg", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm", "cr"];
+const LOOK_KEYS = ["b", "y", "l", "v", "x", "sat", "moag", "kkl", "avn", "mt", "tun", "und", "brg", "ov", "pl", "realestate", "buildings", "wf", "aq", "o7l", "bm", "cr", "lrt"];
 function applyStart(q, place) {
   const u = new URL(location.href);
   for (const k of LOOK_KEYS) u.searchParams.delete(k);

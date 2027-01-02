@@ -51,6 +51,7 @@ PAGES = {
     "crime": ((35.20, 32.00), "פשיעה ואכיפה", ["תיקי המשטרה לפי יישוב ושכונה,", "ציר זמן מ-2010 והשוואה בין שנים"]),
     "building": ((35.20, 32.02), "לתכנון ובנייה", ["מודלים של בניינים מתוכניות היתר,", "התחדשות עירונית, שימור וצל"]),
     "jerusalem": ((35.42, 31.78), "לירושלים", ["מודלים תלת-ממדיים של בניינים,", "תיקי בנייה ושכבות העירייה"]),
+    "transit": ((35.20, 32.00), "תחבורה ציבורית", ["הרכבת הקלה בירושלים ובגוש דן:", "מה פועל, מה בהקמה ומה מתוכנן"]),
     "analysis": ((35.18, 31.95), "ניתוח נתונים", ["מסגרות רווחה, בתי ספר ופסקי דין", "לפי יישוב, אזור שמציירים או קובץ"]),
 }
 CHART = {"analysis"}             # pages that get a small bar chart card on the open map side
@@ -116,6 +117,42 @@ def towers(img):
             for _, light, p, q in sorted(walls, key=lambda w: -w[0]):
                 d.polygon([at(*p, b), at(*q, b), at(*q, t), at(*p, t)], fill=tuple(int(v * light) for v in (92, 172, 196)))
             d.polygon([at(x, y, t) for x, y in ring], fill=(226, 240, 244), outline=(4, 78, 102))
+    return big.resize((W, H), Image.LANCZOS)
+
+
+def rails(img):
+    """The public transport page: the light rail of Gush Dan from our own layer, drawn as the map draws it."""
+    with open(os.path.join(os.path.dirname(__file__), "..", "static", "data", "light-rail.json"), encoding="utf-8") as f:
+        data = json.load(f)
+    S, lon0, lat0, k = 2, 34.816, 32.06, 3700                                  # S: drawn twice as large, then reduced
+    at = lambda p: ((300 + (p[0] - lon0) * k * math.cos(math.radians(lat0))) * S, (H / 2 - (p[1] - lat0) * k) * S)
+    big = Image.blend(img, Image.new("RGB", img.size, (238, 242, 243)), 0.9).resize((W * S, H * S))
+    d = ImageDraw.Draw(big)
+    colour = {n["id"]: n["col"] for n in data["lines"]}
+    edges = [(e, list(e["l"])[0]) for e in data["edges"] if e["c"] == "t"]
+    for e, line in edges:
+        d.line([at(p) for p in e["g"]], fill=(29, 43, 54), width=(17 if e["u"] else 13) * S, joint="curve")
+    for e, line in edges:
+        pts, run = [at(p) for p in e["g"]], data["parts"][e["l"][line]]["s"] == "r"
+        d.line(pts, fill=colour[line] if run else "white", width=10 * S, joint="curve")
+        if not run:                                                             # dashes, 16 on and 9 off
+            left, on = 16 * S, True
+            for a, b in zip(pts, pts[1:]):
+                n, done = math.dist(a, b), 0
+                while done < n:
+                    step = min(left, n - done)
+                    if on:
+                        d.line([tuple(a[i] + (b[i] - a[i]) * t / n for i in (0, 1)) for t in (done, done + step)], fill=colour[line], width=10 * S)
+                    done, left = done + step, left - step
+                    if left <= 0:
+                        on, left = not on, (9 if on else 16) * S
+        if e["u"]:
+            d.line(pts, fill="white", width=4 * S, joint="curve")
+    for s in data["stations"]:
+        if s["c"] == "t":
+            (x, y), r = at(s["p"]), 6 * S
+            run = any(data["parts"][p]["s"] == "r" for p in s["l"].values())
+            d.ellipse([x - r, y - r, x + r, y + r], fill="white" if run else (255, 184, 77), outline=(29, 43, 54), width=3 * S)
     return big.resize((W, H), Image.LANCZOS)
 
 
@@ -238,7 +275,7 @@ def main():
         if only and path not in only:
             continue
         URL = "omap.org.il/" + path
-        build(sys.argv[1], os.path.join(folder, path + ".jpg"), chart if path in CHART else towers if path == "building" else None)
+        build(sys.argv[1], os.path.join(folder, path + ".jpg"), chart if path in CHART else towers if path == "building" else rails if path == "transit" else None)
 
 
 if __name__ == "__main__":
