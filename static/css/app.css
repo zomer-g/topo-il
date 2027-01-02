@@ -713,9 +713,9 @@ body.recording #fly-rec{pointer-events:auto}
 #bf-bar .btn{flex:none;padding-inline:10px}
 #bf-pick{flex:1;min-width:0;min-height:36px}
 #bf-info{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
-.bm-card .bm-open{width:100%;margin:2px 0 8px}
+.bm-card .bm-open,.bm-card .bm-look{width:100%;margin:2px 0 8px}
 @media (min-width:761px) and (min-height:600px){body.dock-on #bf-bar{bottom:calc(var(--dock-h,0px) + 54px)}}
-@media (max-width:760px){#bf-bar{bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 42px)} body.sheet-full #bf-bar{display:none} #bf-bar .btn,#bf-pick,.bm-card .bm-open{min-height:44px}}
+@media (max-width:760px){#bf-bar{bottom:calc(var(--sb,78px) + var(--sheet-h,0px) + var(--dock-h,0px) + 42px)} body.sheet-full #bf-bar{display:none} #bf-bar .btn,#bf-pick,.bm-card .bm-open,.bm-card .bm-look{min-height:44px}}
 /* OVER feature card on phones: a card above the mode bar instead of a popup */
 #ov-card{position:absolute;z-index:6;left:8px;right:8px;bottom:calc(var(--sb,90px) + 8px);max-height:45vh;max-height:45dvh;overflow:auto;
   background:var(--bg);border-radius:var(--r);box-shadow:var(--shadow);padding:10px 14px 8px;overscroll-behavior:contain}

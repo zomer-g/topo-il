@@ -45,7 +45,7 @@ export const holdsCamera = () => !!S || moving;
 // ---------- the ground and the camera ----------
 const LL = (p) => new maplibregl.LngLat(p[0], p[1]);
 /** The ground's height in the scene, null while its tile is not here (it reads exactly 0 then; the sea reads 1/256 m). */
-function groundAt(p) {
+export function groundAt(p) {
   if (!map.terrain) return null;
   const e = map.terrain.getElevationForLngLatZoom(LL(p), map.terrain.tileManager.maxzoom);
   return Number.isFinite(e) && e !== 0 ? e : null;
@@ -246,7 +246,7 @@ function buildingAt(p) {
   if (!st) return null;
   const lv = w.levels(st.floors).map((l) => ({ b: l.b + st.up, t: l.t + st.up }));
   const top = Math.max(...b.parts.filter((q) => w.inside(q.rings, x, y)).map((q) => q.top + st.up));
-  return { b, base: lv.length ? lv[0].b : top - 3, top, levels: lv, name: st.name };
+  return { b, base: lv.length ? lv[0].b : top - 3, top, levels: lv, name: st.name, tower: st.tower };
 }
 
 // ---------- the ground view ----------
@@ -365,10 +365,13 @@ export function release() {
   try { glass.clear(); bm.covers(new Map()); } catch (e) { console.warn("walk", e); }
   while (todo.length) { try { todo.pop()(); } catch (e) { console.warn("walk", e); } }
   hooks.applyBase();
+  hooks.left && hooks.left();
   status();
   touch();
 }
 
+/** Turns the eyes (airsky.js: to an aircraft). */
+export const face = (b, p) => { if (S && !S.flying) glance(w.wrap(b), w.clamp(p, ...PITCH)); };
 /** main.js hands every map click here first: true when it was ours. */
 export function onMapClick(e) {
   if (picking) { enter(e.lngLat); return true; }
@@ -738,6 +741,11 @@ function show(v) {
 }
 /** The pad opened from the tools list, the search or the point card. */
 export function open(ll) { show(true); if (ll) { enter(ll); focusMap(); } }
+/** Looks around from a height inside a building: the control tower's cab (`look` in a building model). */
+export function lookFrom(ll, { h, b }) {
+  if (!hooks.busy()) want = { k: "m", v: w.clamp(h, MIN_H, MAX_H) };
+  show(true); enter(ll, { b, p: 80 }); focusMap();
+}
 function draw() {
   if (!pad || pad.hidden) return;
   const few = pad.classList.contains("lite") && !small.matches, help = $("walk-help"), helpT = few ? "הצגת הכפתורים והמקשים" : "הסתרת הכפתורים והמקשים";
@@ -769,8 +777,8 @@ function words() {
   const no = !S.read && !S.noBld ? " הבניינים סביב נטענים..." : S.noBld ? " הבניינים סביב לא נטענו, ולכן אפשר לעבור דרכם." : "";
   if (S.on === "roof") return `על הגג${S.bld.name ? " של " + S.bld.name : ""}. ${eye}.`;
   if (S.on === "floor" && S.bld) {
-    const n = S.floor ? "קומה " + S.floor : "קומת קרקע", src = want.k !== "f" ? "" : S.known ? " לפי תוכנית הבנייה." : ` לפי ${w.FLOOR_M} מ' לקומה.`;
-    if (S.in && S.in.length) return `${n}${S.bld.name ? ", " + S.bld.name : ", בתוך בניין"}: הבניין שקוף למחצה, ורואים דרכו החוצה. ${eye}.${src}`;
+    const n = S.bld && S.bld.tower && want.k !== "f" ? "" : S.floor ? "קומה " + S.floor : "קומת קרקע", src = want.k !== "f" ? "" : S.known ? " לפי תוכנית הבנייה." : ` לפי ${w.FLOOR_M} מ' לקומה.`;
+    if (S.in && S.in.length) return `${[n, S.bld.name || "בתוך בניין"].filter(Boolean).join(", ")}: הבניין שקוף למחצה, ורואים דרכו החוצה. ${eye}.${src}`;
   }
   if (S.on === "air" && want.k === "f") return `גובה קומה ${want.v}, לפי ${w.FLOOR_M} מ' לקומה. ${eye}.${no}`;
   return eye + "." + no;

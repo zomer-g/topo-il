@@ -51,6 +51,7 @@ import * as plugins from "./plugins.js";
 import * as embedapi from "./embedapi.js";
 import * as embedmenu from "./embedmenu.js";
 import * as air from "./aircraft.js";
+import * as airsky from "./airsky.js";
 import * as sim from "./airsim.js";
 import * as crime from "./crime.js";
 import * as oct7 from "./oct7.js";
@@ -766,8 +767,10 @@ const modules = { ride, sight, dominance, flight, drainage, sun, measure, sim, f
 // a toggle in the layers panel turns them on in any mode, their settings sit under the
 // toggle, and in explore a click adds their card under the point's card.
 const LAYER_MODS = { realestate: [realestate, "ly-re"], buildings: [buildings, "ly-bld"], air: [air, "ly-air"] };
+let airLent = false;   // the aircraft were turned on by the view from the control tower, and go off with it
 const layerOn = { realestate: false, buildings: false, air: false };
 function layerMod(k, on) {
+  if (k === "air" && !on) airLent = false;
   const [mod, id] = LAYER_MODS[k];
   $(id).checked = on;
   $(id + "-opts").hidden = !on;
@@ -999,6 +1002,8 @@ function panesInit() {
   navSync();
 }
 map.on("click", (e) => {
+  const plane = mode === "explore" && airsky.hit(e.point);   // an aircraft in the sky of the ground view
+  if (plane) return air.select(plane);
   if (walk.onMapClick(e)) return;   // picking where to stand, or a click on the sky from the ground
   if (exp3d.isDrawing()) return;   // drawing the export polygon takes the clicks
   if (section.onMapClick(e)) return;
@@ -1458,6 +1463,7 @@ timelapse.init(map, { years: S2_YEARS, yearSource: s2Source, getYear: () => s2y,
 flight.init(map, { sheetMin });
 measure.init(map, { sheetMin, maxzoom: meta.maxzoom });
 air.init(map, {
+  sky: (draw) => { if (draw) airsky.paint(); return walk.on(); },
   // a picked aircraft (map or list): the explore panel with its card alone
   show() {
     if (restoring) return;   // a link's aircraft: its card waits for a click
@@ -1533,7 +1539,7 @@ for (const [k, [mod]] of Object.entries(LAYER_MODS)) state.register(k, {
 state.register("sec", section, { mode: false });
 // prototype: models from permit drawings, never in an embed (docs/building-models-in-map.md)
 if (EMBED) { $("ly-bm").closest("label").remove(); document.querySelector('.tl-item[data-act="bm"]').remove(); }
-else { bldmodels.init(map, { pad: freePadding, fold: () => { if (phone.matches) sheetMin(true); } }); const raise = (ll) => { if (phone.matches) { sheetSet("half"); keepVisible(ll); } }; modelreq.init(map, { raise }); reports.init(map, { raise }); state.register("bm", bldmodels, { mode: false }); $("ly-bm").onchange = (e) => bldmodels.show(e.target.checked); }
+else { bldmodels.init(map, { look: (ll, o) => { sheetClose(); walk.lookFrom(ll, o); if (!layerOn.air) { airLent = true; layerMod("air", true); } }, pad: freePadding, fold: () => { if (phone.matches) sheetMin(true); } }); const raise = (ll) => { if (phone.matches) { sheetSet("half"); keepVisible(ll); } }; modelreq.init(map, { raise }); reports.init(map, { raise }); state.register("bm", bldmodels, { mode: false }); $("ly-bm").onchange = (e) => bldmodels.show(e.target.checked); }
 $("btn-share").onclick = state.share;
 if (EMBED) { $("ly-cut").remove(); document.querySelector('.tl-item[data-act="cut"]').remove(); } else $("ly-cut").onclick = ACTS.cut;
 if (!EMBED) embedcode.init();
@@ -1577,9 +1583,10 @@ else {
   walk.init(map, {
     busy: () => flight.holdsCamera() || sim.holdsCamera() || air.holdsCamera() || p53.holdsCamera(),
     terrain: () => map.setTerrain(is3d ? { source: "terrain", exaggeration: exag() } : null),
-    applyBase, point: () => ptLL, entering: () => { compass.stop(); bldmodels.closeRoof(); if (pane === "cut") $("cut-close").click(); }, fold: () => (exploreHas() ? sheetMin(true) : sheetClose()),
+    applyBase, point: () => ptLL, left: () => { if (airLent) layerMod("air", false); airsky.paint(); }, entering: () => { compass.stop(); bldmodels.closeRoof(); if (pane === "cut") $("cut-close").click(); }, fold: () => (exploreHas() ? sheetMin(true) : sheetClose()),
   });
   state.register("walk", walk, { mode: false });
+  airsky.init(map, { on: air.skyOn, standing: walk.on, list: air.skyList, labels: air.skyLabels, when: air.skyWhen, groundAt: walk.groundAt, floor: () => walk.peek()?.ground, face: walk.face });
 }
 panesInit();
 // docks that modules built after the panel observer started (the section) are watched too

@@ -135,7 +135,7 @@ export function standing(id) {
   const md = (models || []).find((m) => m.id === id);
   if (!md || !md.f || !map.terrain) return null;
   const zero = zeroAt(md);
-  return Number.isFinite(zero) ? { up: zero - md.zero, name: md.name, floors: md.f.map((f) => ({ k: f.k, b: md.zero + f.b, t: md.zero + f.t })) } : null;
+  return Number.isFinite(zero) ? { up: zero - md.zero, name: md.name, tower: !!md.look, floors: md.f.map((f) => ({ k: f.k, b: md.zero + f.b, t: md.zero + f.t })) } : null;
 }
 export const shownNow = () => on;
 /** The same as standing().up, without the floors: asked for at every step of a walk. */
@@ -395,6 +395,7 @@ function mesh(md, floor) {
   // the open floor comes first: up to vertex no the ground is taken off it (render)
   let no = 0;
   for (const f of md.cutAt ? [...md.cutAt.f.filter((q) => q.open), ...md.cutAt.f.filter((q) => !q.open)] : md.f) {
+    if (f.v) { taper(md, f, T, E); continue; }
     const c = COL[f.k] || COL.upper, b = f.b;
     f.r.forEach((r, h) => { const way = src && !h && f.k !== "basement" && src(r); r.forEach((p, i) => {
       const q = r[(i + 1) % r.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = (q[1] - p[1]) / l, ny = (p[0] - q[0]) / l;
@@ -428,6 +429,20 @@ function mesh(md, floor) {
   if (pl) for (let i = 0; i < d.length; i += 9) { const [a, b, c, e, f, g] = pl.uv; S.two(a * d[i] + b * d[i + 1] + c, e * d[i] + f * d[i + 1] + g); }
   T.more(d);
   return { no, nr, nd, runs, T: T.all().slice(), S: S.all().slice(), E: E.all().slice() };
+}
+/** A round part that narrows or widens, with colours of its own (the control tower). f.v: [x, y, radius] at its bottom and at its
+ *  top; f.p: the colour of each side, one digit each into md.pal, from the north and clockwise; f.l: of its lid, none when
+ *  something stands on all of it; f.e: a line round its top. f.r is the same part with straight walls, for everything else. */
+function taper(md, f, T, E) {
+  const n = f.p.length, [lo, hi] = f.v, at = ([x, y, r], i) => { const a = (2 * Math.PI * i) / n; return [x + r * Math.sin(a), y + r * Math.cos(a)]; }, col = (i) => md.pal[i] || COL.upper;
+  const tilt = (lo[2] - hi[2]) / (f.t - f.b), k = 1 / Math.hypot(1, tilt);      // walls that narrow upwards look up a little
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * (i + .5)) / n, nx = Math.sin(a) * k, ny = Math.cos(a) * k, q = [at(lo, i), at(lo, i + 1), at(hi, i), at(hi, i + 1)];
+    for (let j = 0; j < 6; j++) { const p = q[END[j] + 2 * HIGH[j]]; T.corner(p[0], p[1], HIGH[j] ? f.t : f.b, nx, ny, tilt * k, col(+f.p[i])); }
+    if (f.l != null) for (const p of [hi, q[2], q[3]]) T.corner(p[0], p[1], f.t, 0, 0, 1, col(f.l));
+    if (f.u != null) for (const p of [lo, q[1], q[0]]) T.corner(p[0], p[1], f.b, 0, 0, -1, col(f.u));      // seen from below, where it sticks out
+    if (f.e) { E.three(q[2][0], q[2][1], f.t + .03); E.three(q[3][0], q[3][1], f.t + .03); }
+  }
 }
 /** What is between the building and the ground of the map: no floor of the drawing, so grey, with a line where the building ends. */
 const PLINTH = [.78, .78, .76];
@@ -646,7 +661,7 @@ function drawing(gl, pl) {
   return null;
 }
 /** Can this one be opened: it has more than one floor in the model, or a drawing of one. */
-const openable = (md) => how === "m" && !!md.f && (storeys(md).length > 1 || !!(plans || {})[md.id]);
+const openable = (md) => how === "m" && !!md.f && !md.look && (storeys(md).length > 1 || !!(plans || {})[md.id]);
 function openAt(md, i) {
   if (open1 && open1 !== md) { open1.cutAt = null; open1 = null; }          // straight from one building to the next: the zoom limit stays
   if (open1 !== md) { S1 = storeys(md); open1 = md; nearer(); }
@@ -949,7 +964,7 @@ export function onMapClick(e, taken = false) {
   map.triggerRepaint();
   box.hidden = !md;
   if (!md) return false;
-  box.innerHTML = `<b>${esc(md.name)}</b>${noPlan(md) ? noPlanBox(md) : `<span class="bm-tag">${md.tag || "מודל לפי תוכנית היתר, לא לפי מה שנבנה"}</span>`}
+  box.innerHTML = `<b>${esc(md.name)}</b>${md.look && hooks.look ? `<button type="button" class="btn bm-look" data-look>${esc(md.look.name)}</button>` : ""}${noPlan(md) ? noPlanBox(md) : `<span class="bm-tag">${md.tag || "מודל לפי תוכנית היתר, לא לפי מה שנבנה"}</span>`}
     <button type="button" class="btn ghost bm-open" data-open aria-controls="bf-bar" hidden></button>
     <table>${md.floors ? `<tr><td>קומות</td><td>${num(md.floors, 0)}${md.below ? " ומרתף" : ""}</td></tr>` : ""}<tr><td>גובה המודל</td><td>${num(md.top - Math.max(md.low, 0))} מ'${noPlan(md) ? " <b>(משוער)</b>" : ""}</td></tr>
     <tr><td>שטח קומה</td><td>${num(md.area[0])} מ"ר${md.area[1] ? ` (${num(md.area[1])} לפי השרטוט)` : ""}</td></tr>
@@ -966,6 +981,8 @@ export function onMapClick(e, taken = false) {
     <a class="btn ghost" href="mailto:guy@z-g.co.il?subject=${encodeURIComponent("טעות במודל בניין: " + md.name + " (" + md.id + ")")}">דיווח על טעות או בקשת הסרה</a>`;
   const ob = box.querySelector("[data-open]");
   ob.onclick = () => openFrom(md);
+  const lb = box.querySelector("[data-look]");       // look: { h: metres above the ground, b: bearing, name }, a place to look out from
+  if (lb) lb.onclick = () => hooks.look({ lng: md.at[0], lat: md.at[1] }, md.look);
   ob.hidden = !openable(md);
   cardOpen();
   // a building was open: the bar goes over to the one just picked, and closes when that one has a single floor

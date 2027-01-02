@@ -278,13 +278,23 @@ function clock() {
   lastTick = real;
   return playT;
 }
+/** What the ground view draws in the sky (airsky.js). */
+export const skyOn = () => active;
+export const skyLabels = () => labels;
+export const skyWhen = () => (past ? Date.now() : snap && snap.t);
+export function skyList() {
+  return cur.map(({ hex, r, lon, lat, alt, trk, held }) => ({ hex, lon, lat, ft: alt, trk, vs: r[8], ground: !!r[14], old: held && !r[14], shape: shapeOf(r[12]), size: sizeOf(r[12]),
+    name: r[1] || r[10] || hex.toUpperCase(), color: r[14] ? GROUND : BANDS[band(alt == null ? 0 : alt)][1], sel: hex === sel }));
+}
 function draw() {
   if (!active || !map.getSource(SRC)) return;
   const now = clock();
   if (past && playing) needChunks();
   cur = view(now);
   curBy = new Map(cur.map((p) => [p.hex, p]));
-  const { pts, solids, stalks, is3d } = features();
+  const sky = opts.sky && opts.sky();          // from the ground they are in the sky, and no icon lies on the ground
+  if (sky) opts.sky(true);
+  const { pts, solids, stalks, is3d } = sky ? { pts: [], solids: [], stalks: [], is3d: was3d } : features();
   map.getSource(SRC).setData({ type: "FeatureCollection", features: pts });
   map.getSource(SRC3).setData({ type: "FeatureCollection", features: solids });
   map.getSource(SRC3 + "-s").setData({ type: "FeatureCollection", features: stalks });
