@@ -4,7 +4,7 @@
 // The building above the ground is not here: it is one of the building models (bldmodels.js).
 import { $ } from "./util.js";
 import * as tunnels from "./tunnels.js";
-import { groups, levels, saying, section } from "./stationlevels.js";
+import { groups, levels, saying, section, stages } from "./stationlevels.js";
 export { groups, levels, saying };
 const { esc, go, mul } = tunnels;
 
@@ -13,7 +13,8 @@ let map = null, hooks = {}, T = null, PLANS = {}, asked = null, gl = null, pr = 
 // colour and how solid, by the piece, else by its kind
 const LOOK = { platform: [0.98, 0.72, 0.22, 0.96], escalator: [0.16, 0.62, 0.60, 0.9], floor: [0.95, 0.93, 0.88, 0.5], track: [0.25, 0.28, 0.34, 0.85], vault: [0.30, 0.48, 0.78, 0.2], box: [0.42, 0.62, 0.84, 0.24],
   shaft: [0.55, 0.45, 0.72, 0.26], block: [0.80, 0.66, 0.46, 0.18], "escalator-tunnel": [0.30, 0.66, 0.66, 0.16], hall: [0.36, 0.60, 0.86, 0.22], "block/passage": [0.36, 0.60, 0.86, 0.22], "box/cavern-north": [0.42, 0.62, 0.84, 0.15], "box/hall": [0.36, 0.60, 0.86, 0.15],
-  stairs: [0.97, 0.88, 0.70, 0.96], lift: [0.56, 0.30, 0.82, 0.82], opening: [0.91, 0.16, 0.28, 0.94] };
+  // the light rail's two sets: teal from the street to the ticket hall, violet from there to the platform
+  stairs: [0.70, 0.92, 0.88, 0.96], lift: [0.05, 0.42, 0.42, 0.88], "escalators-down": [0.56, 0.30, 0.86, 0.95], "stairs-down": [0.87, 0.79, 0.98, 0.96], "lifts-down": [0.38, 0.14, 0.64, 0.9], "hall-floor": [0.50, 0.70, 0.95, 0.72], opening: [0.91, 0.16, 0.28, 0.94] };
 export const coast = (s) => s.parts[0].p[0][0] < 35;      // the light rail of Tel Aviv, and not the railway in Jerusalem
 const SHELL = new Set(["vault", "box", "shaft", "block"]);
 
@@ -263,7 +264,7 @@ function tagsDraw() {
   if (tags.dataset.of !== s.n) {
     tags.dataset.of = s.n; svg.replaceChildren();
     while (tags.children.length > 1) tags.lastChild.remove();
-    for (const g of G) { const b = document.createElement("button"); b.type = "button"; b.dataset.lv = g.id; b.textContent = g.tag; tags.append(b); svg.append(document.createElementNS(svg.namespaceURI, "path")); }
+    for (const g of G) { const b = document.createElement("button"); b.type = "button"; b.dataset.lv = g.id; b.textContent = g.tag; if (s.two && g.z === null) b.classList.add("st-" + g.id); tags.append(b); svg.append(document.createElementNS(svg.namespaceURI, "path")); }
   }
   tags.hidden = false;
   const to = ([x, y, z]) => { const h = z * ex, w = m[3] * x + m[7] * y + m[11] * h + m[15]; return w > 0 ? [((m[0] * x + m[4] * y + m[8] * h + m[12]) / w + 1) / 2 * W, (1 - (m[1] * x + m[5] * y + m[9] * h + m[13]) / w) / 2 * H] : null; };
@@ -276,7 +277,7 @@ function tagsDraw() {
     const top = Math.min(...s.ends.flat().map(to).filter(Boolean).map((p) => p[1]));
     G.forEach((g, i) => {
       const b = tags.children[i + 1]; svg.children[i].style.display = "none"; b.hidden = g.id !== lv || !P[i];
-      if (!b.hidden) { b.className = "on"; b.setAttribute("aria-pressed", "true"); b.style.transform = `translate(${Math.round(Math.max(84, Math.min(W - b.offsetWidth - 8, P[i][0] + 40)))}px,${Math.round(Math.max(70, top - b.offsetHeight - 14))}px)`; }
+      if (!b.hidden) { b.classList.add("on"); b.setAttribute("aria-pressed", "true"); b.style.transform = `translate(${Math.round(Math.max(84, Math.min(W - b.offsetWidth - 8, P[i][0] + 40)))}px,${Math.round(Math.max(70, top - b.offsetHeight - 14))}px)`; }
     });
     return;
   }
@@ -304,6 +305,7 @@ export function load() {
   return T || asked || (asked = fetch("/api/stations?v=3").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || !d.t.length) return null;
     T = d.t; PLANS = d.plans || {};
+    const seen = new Set(); for (const s of T) if (coast(s)) stages(s, seen);
     if ($("sta-go")) $("sta-go").hidden = !T.some((s) => !s.planned && !coast(s));
     const list = (id, on) => { const box = $(id); if (!box) return; box.hidden = !on.length; for (const s of on) { const x = document.createElement("button"); x.type = "button"; x.className = "btn"; x.textContent = s.n.replace(/^תחנת /, coast(s) ? "" : "תחנת ") + " ‹"; x.onclick = () => fly(s.n); box.append(x); } };
     const along = (k) => (a, b) => k * (a.parts[0].p[0][1] - b.parts[0].p[0][1]);

@@ -1597,6 +1597,8 @@ section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin:
 #sta-tags[hidden],#sta-tags button[hidden]{display:none}
 #sta-tags button{position:absolute;left:0;top:0;pointer-events:auto;font:inherit;font-size:12.5px;line-height:1.3;white-space:nowrap;direction:rtl;background:#fff;color:#1f2937;border:1px solid #64748b;border-radius:7px;padding:2px 7px;cursor:pointer}
 #sta-tags button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+#sta-tags .st-way,#sta-tags .st-down{border-inline-start:6px solid #1f8f8b}
+#sta-tags .st-down{border-inline-start-color:#7c3aed}
 #sta-tags button.dim{opacity:.72}
 #sta-tags path{fill:none;stroke:#334155;stroke-width:1.2}
 #sta-tags path.dim{opacity:.25}

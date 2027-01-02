@@ -28,4 +28,15 @@ assert.match(saying(st, groups(st)[1]), /799 .*746 /);
 const svg = section(st, "hall"), names = [...svg.matchAll(/<text[^>]* y="([\d.]+)"/g)].map((x) => +x[1]);
 assert.ok(!/NaN|undefined|Infinity/.test(svg) && names.every((v, i) => !i || v - names[i - 1] >= 14));
 assert.equal((svg.match(/class="lv on"/g) || []).length, 1); assert.equal((section(st, "").match(/ dim"| on"/g) || []).length, 0);
+// the light rail: two sets of stairs and lifts, and the floor between them
+const { stages } = await import("../static/js/stationlevels.js");
+const lr = () => ({ n: "l", street: 20, platform: 0, parts: [part("platform-north", "platform", rect(0, 80, 0, 8), [-1, -1], [0, 0]), part("hall", "box", rect(0, 130, -8, 16), [7, 7], [12, 12]), part("escalators", "escalator", rect(10, 30, 0, 3), [20, 7]),
+  part("escalators", "escalator", rect(30, 50, 0, 3), [7, 0]), part("stairs", "stairs", rect(30, 50, 3, 6), [7, 0]), part("lifts", "lift", rect(60, 63, 0, 3), [0, 0], [10, 10]), part("lifts", "lift", rect(5, 8, 0, 3), [7, 7], [23, 23])] });
+const two = lr(), halls = new Set(); stages(two, halls);
+assert.deepEqual(groups(two).map((g) => [g.id, g.parts.length]), [["way", 2], ["hall", 2], ["down", 3], ["plat", 1]]);
+assert.match(saying(two, groups(two)[2]), /^מהאולם לרציף: .*מגובה 7 לגובה 0 /);
+assert.ok(!/NaN|undefined/.test(section(two, "down")));
+const same = lr(); stages(same, halls); assert.ok(!same.parts.some((x) => x.k === "hall-floor"));      // a hall that two stations share gets one floor
+const lev = lr(); lev.parts = lev.parts.filter((x) => x.k !== "hall" && !(x.t === "escalator" && x.f[1] === 0)); lev.platform = 7; stages(lev);
+assert.deepEqual(groups(lev).map((g) => g.name), ["מהרחוב לרציפים", "בין הרציפים", "הרציפים"]);
 console.log("stations: ok");
