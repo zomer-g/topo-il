@@ -8,13 +8,14 @@
 // The first needs only the base map's tiles. The rest reads /api/tunnels (server/tunnels.py), once, when it is needed.
 // Its heights are OUR ESTIMATE: a straight line between the ground at the two portals, and on railways the whole line reckoned
 // as one (`l`; `pl`: it also passes through the heights of a plan). Every place that shows one says so.
+// The light rail of Tel Aviv comes from there too: `lplan` is being built, `lrt` (the Red Line) runs; its heights are partly assumed.
 // Railway tunnels that a plan lays and that are not built yet (`plan`, `store`: /api/rail-plan, server/railplan.py) are tubes too,
 // violet, at the plan's own heights; out of sight with the layer off, and left out of sections and of the download.
 // The underground stations (stations.js) are a guest here: drawn right above the tubes, and no tube inside their halls.
 import { $, UNDER_LABELS } from "./util.js";
 import { addLayerIds } from "./layerpanel.js";
 
-const R = 6371008.8, RAD = Math.PI / 180, ID3 = "x-tun-3d", NAME = { road: "מנהרת כביש", rail: "מנהרת רכבת", light: "מנהרת רכבת קלה", plan: "מנהרת רכבת מתוכננת, עוד לא נבנתה", store: "מנהרה מתוכננת למסילות דיור (חניית רכבות), עוד לא נבנתה" };
+const R = 6371008.8, RAD = Math.PI / 180, ID3 = "x-tun-3d", NAME = { road: "מנהרת כביש", rail: "מנהרת רכבת", light: "מנהרת רכבת קלה", lplan: "מנהרת רכבת קלה בבנייה", lrt: "מנהרת רכבת קלה", plan: "מנהרת רכבת מתוכננת, עוד לא נבנתה", store: "מנהרה מתוכננת למסילות דיור (חניית רכבות), עוד לא נבנתה" };
 export const CREDIT = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
 let map = null, hooks = {}, T = null, PLANS = {}, guest = null, sheet = null, sheetOff = null, back = 1, on = true, op = 1;
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -55,7 +56,7 @@ export function style(s, photo) {
 }
 // The tubes are drawn in place of the dashes: only with the terrain, and not for a viewer standing on the ground.
 const DASHES = [...HALO, ...MAIN, MINOR, ...RAIL], IN = 12, FULL = 12.5, FLAT = ["tunnel_flat_halo", "tunnel_flat_road", "tunnel_flat_rail"], PLAN = "tunnel_plan";
-const planned = (t) => t.k === "plan" || t.k === "store", tubed = (t) => t.ok && t.L >= SHOWN, mouthed = (t) => !tubed(t) && t.L >= 80 && (t.ok || !!t.h), inTubes = () => !!(on && !broken && T && map.terrain && !hooks.ground());
+const planned = (t) => ["plan", "store", "lplan", "lrt"].includes(t.k), tubed = (t) => t.ok && t.L >= SHOWN, mouthed = (t) => !tubed(t) && t.L >= 80 && (t.ok || !!t.h), inTubes = () => !!(on && !broken && T && map.terrain && !hooks.ground());
 function swap() {
   const v = inTubes();
   if (v) place(); else for (const id of [ID3, guest && guest.id]) if (id && map.getLayer(id)) map.removeLayer(id);
@@ -87,11 +88,31 @@ export function load() {
   if (T || (asked && Date.now() - askedAt < 60000)) return asked;
   askedAt = Date.now();
   const get = (u) => fetch(u).then((r) => (r.ok ? r.json() : null));
-  return (asked = Promise.all([get("/api/tunnels?v=5"), get("/api/rail-plan?v=1").catch(() => null)]).then(([d, more]) => {
+  return (asked = Promise.all([get("/api/tunnels?v=5"), get("/api/rail-plan?v=2").catch(() => null)]).then(([d, more]) => {
     if (!d || !d.ready || T) return T;
-    T = d.t.concat((more && more.t) || []); PLANS = { ...(more && more.plans), ...d.plans }; marks();
+    T = without(d.t, (more && more.t) || []); PLANS = { ...(more && more.plans), ...d.plans }; marks();
     return T;
   }).catch(() => null));
+}
+
+/** The tunnels with those of the plans. Where a plan tells a light rail's tunnel, the base map's line of it, which has no depth, is not drawn too: only what is left of it. */
+export function without(list, more) {
+  const red = more.filter((t) => t.k === "lrt"), by = (p) => red.some((t) => t.p.some((a, i) => {
+    const b = t.p[i + 1], k = 111195, c = Math.cos(p[1] * RAD) * k;
+    if (!b) return false;
+    const x = (b[0] - a[0]) * c, y = (b[1] - a[1]) * k, u = (p[0] - a[0]) * c, v = (p[1] - a[1]) * k, f = Math.min(1, Math.max(0, (u * x + v * y) / (x * x + y * y || 1)));
+    return Math.hypot(u - f * x, v - f * y) < 45;
+  }));
+  return list.flatMap((t) => {
+    if (!red.length || t.k !== "light" || t.ok) return [t];
+    const at = t.p.map(by);
+    if (!at.includes(true)) return [t];
+    let run = [], best = [];
+    at.forEach((v, i) => { run = v ? [] : [...run, i]; if (run.length > best.length) best = run; });
+    if (best.length < 2) return [];
+    const p = best.map((i) => t.p[i]), L = Math.round(p.slice(1).reduce((s, q, i) => s + Math.hypot((q[0] - p[i][0]) * Math.cos(q[1] * RAD), q[1] - p[i][1]) * 111195, 0)), first = best[0] === 0, last = best.at(-1) === t.p.length - 1;
+    return L < 80 ? [] : [{ ...t, p, L, o: [t.o[0] && first, t.o[1] && last], ...(t.h ? { h: [first ? t.h[0] : null, last ? t.h[1] : null] } : {}) }];
+  }).concat(more);
 }
 
 // a mark at each portal, and one name for the tubes of one tunnel
@@ -126,7 +147,7 @@ function marks() {
   line(FLAT[0], road, z(["case", ["get", "main"], 4, 2.5], ["case", ["get", "main"], 10, 7]));
   line(FLAT[1], road, z(["case", ["get", "main"], 1.8, 0.8], ["case", ["get", "main"], 5, 3.5]), [2, 1.6]);
   line(FLAT[2], ["get", "rail"], z(1.2, 2.6), [4, 2.5]);
-  map.addSource("x-tun-plan", src(T.filter(planned).map((t) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: t.p.map((q) => q.slice(0, 2)) } }))));
+  map.addSource("x-tun-plan", src(T.filter((t) => planned(t) && t.k !== "lrt").map((t) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: t.p.map((q) => q.slice(0, 2)) } }))));
   map.addLayer({ id: PLAN, type: "line", source: "x-tun-plan", minzoom: 11, layout: vis, paint: { "line-color": "#7c3aed", "line-opacity": 0, "line-width": z(1.2, 2.6), "line-dasharray": [2, 2] } }, up);
   tint(hooks.photo());
 }
@@ -145,8 +166,8 @@ function mouthIcon() {
 // A tube with a real radius in metres (never thinner than a few pixels at the centre of the view, so near is thick and far is
 // thin), the road going on inside it in the colour it has outside, rings along it, and a collar at each portal. All of it is
 // drawn through the ground, and before the buildings and the names, so those stand in front of it as on the ground.
-const COL = { road: [0.72, 0.42, 0.22], rail: [0.30, 0.40, 0.60], light: [0.58, 0.28, 0.52], plan: [0.52, 0.27, 0.86], store: [0.60, 0.50, 0.78] }, SIZE = { road: 6, rail: 4.5, light: 4, plan: 4, store: 4 }, SHOWN = 150;   // metres: shorter ones stay dashes
-const DECK = { road: [1, 0.82, 0.48], rail: [0.88, 0.90, 0.94], light: [0.93, 0.86, 0.93], plan: [0.93, 0.88, 1], store: [0.90, 0.88, 0.95] };
+const COL = { road: [0.72, 0.42, 0.22], rail: [0.30, 0.40, 0.60], light: [0.58, 0.28, 0.52], lrt: [0.80, 0.20, 0.24], lplan: [0.16, 0.56, 0.34], plan: [0.52, 0.27, 0.86], store: [0.60, 0.50, 0.78] }, SIZE = { road: 6, rail: 4.5, light: 4, lrt: 4, lplan: 4, plan: 4, store: 4 }, SHOWN = 150;   // metres: shorter ones stay dashes
+const DECK = { road: [1, 0.82, 0.48], rail: [0.88, 0.90, 0.94], light: [0.93, 0.86, 0.93], lrt: [1, 0.90, 0.88], lplan: [0.88, 1, 0.92], plan: [0.93, 0.88, 1], store: [0.90, 0.88, 0.95] };
 const VS = `attribute vec3 c, n; attribute vec4 e; attribute vec3 k; uniform mat4 m; uniform vec3 eye; uniform float mu, ex, px, w0; varying vec3 col, nrm, see; varying vec4 q;
 void main() {
   float r = max(e.y, px * e.y / 6.);   // px: the least radius of a road, in metres
@@ -392,10 +413,10 @@ export function flatAt(m, pt, ids) {
 export function hide() { const c = $("tun-card"); if (c) c.hidden = true; }
 function planCard(t) {
   const h = t.p.map((p) => p[2]), d = t.p.map((p) => p[3] - p[2]), m0 = (v) => Math.round(v).toLocaleString("he-IL"), P = PLANS[t.pl] || {}, year = /^(\d{4})-(\d\d)-(\d\d)$/.exec(P.at || "");
-  $("tun-card-body").innerHTML = `<b>${esc(t.n)}</b><p class="tun-plan">מתוכננת, עוד לא נבנתה</p><dl><dt>המסילה</dt><dd>${esc(t.t)}</dd><dt>אורך</dt><dd>${(t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 })} ק"מ</dd>` +
+  $("tun-card-body").innerHTML = `<b>${esc(t.n)}</b><p class="tun-plan">${t.k === "lrt" ? "קו פעיל. העומק כאן הוא הערכה: לא מצאנו תוכנית פתוחה של מה שנבנה" : t.k === "lplan" ? "בבנייה, עוד לא פעילה" : "מתוכננת, עוד לא נבנתה"}</p><dl><dt>המסילה</dt><dd>${esc(t.t)}</dd><dt>אורך</dt><dd>${(t.L / 1000).toLocaleString("he-IL", { maximumFractionDigits: 1 })} ק"מ</dd>` +
     `<dt>גובה המסילה</dt><dd>${m0(Math.max(...h))} עד ${m0(Math.min(...h))} מ' מעל פני הים</dd><dt>מתחת לקרקע</dt><dd>${m0(Math.min(...d))} עד ${m0(Math.max(...d))} מ'</dd><dt>רוחב המנהרה</dt><dd>${m0(t.w)} מ'</dd></dl>` +
     `<p class="osm-src"><b>מקור התצוגה</b><br>התוואי והגובה לפי התוכנית: ${P.u ? go(P.u, esc(P.n + " (" + t.pl + ")")) : esc(t.pl)}${year ? `, שאושרה ב-${+year[3]}.${+year[2]}.${year[1]}` : ""}. נקרא מהתוכנית בעזרת מודל שפה (AI), דרך גרסאות לעם.${t.note ? " " + esc(t.note) + "." : ""} ` +
-    `גובה הקרקע לפי ${go("https://www.over.org.il/versions/45197489-1ecf-4698-846f-2cbe2c010889", "קווי הגובה של המרכז למיפוי ישראל")}<br>${go("/help#rail-plan", "מה נקרא ומה הונח")}</p>`;
+    `גובה הקרקע לפי ${go("https://www.over.org.il/versions/45197489-1ecf-4698-846f-2cbe2c010889", "קווי הגובה של המרכז למיפוי ישראל")}<br>${go(t.k === "lrt" || t.k === "lplan" ? "/help#lrt-under" : "/help#rail-plan", "מה נקרא ומה הונח")}</p>`;
   $("tun-card").hidden = false;
 }
 export function onMapClick(e) {

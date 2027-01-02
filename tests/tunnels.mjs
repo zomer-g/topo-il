@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 const src = readFileSync(new URL("../static/js/tunnels.js", import.meta.url), "utf8").replace(/^import .*util\.js";$/m, "const $ = () => null, notify = () => {};").replace(/^import .*layerpanel\.js";$/m, "const addLayerIds = () => {};");
 const dir = mkdtempSync(join(tmpdir(), "tun-")), file = join(dir, "t.mjs");
 writeFileSync(file, src);
-const { alongOf, stub, style } = await import(pathToFileURL(file));
+const { alongOf, stub, style, without } = await import(pathToFileURL(file));
 rmSync(dir, { recursive: true });
 
 const M = 1 / (111320 * 0.848);
@@ -40,3 +40,11 @@ assert.ok(!ids.includes("tunnel_major_rail_hatching"));
 assert.equal(s.layers.find((l) => l.id === "tunnel_service_track").paint["line-color"], "red");
 assert.ok(s.layers.find((l) => l.id === "tunnel_motorway").paint["line-dasharray"]);
 console.log("tunnels: ok");
+// the base map's flat line of a light rail gives way to the plan's tubes, and what is beyond them stays
+{
+  const flat = { id: 1, k: "light", ok: false, L: 900, o: [true, false], h: [5, null], p: [[34.770, 32.06], [34.772, 32.06], [34.774, 32.06], [34.778, 32.06], [34.780, 32.06]] }, tube = { k: "lrt", p: [[34.777, 32.0601], [34.79, 32.0601]] };
+  const [left, same] = without([flat, { ...flat, id: 2, k: "road" }], [tube]);
+  assert.deepEqual([left.p.length, left.o, left.h], [3, [true, false], [5, null]]);
+  assert.ok(Math.abs(left.L - 377) < 2 && same.p.length === 5 && without([flat], []).length === 1);
+  assert.equal(without([{ ...flat, p: flat.p.slice(3) }], [tube]).length, 1);
+}

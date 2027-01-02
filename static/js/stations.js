@@ -13,6 +13,7 @@ let map = null, hooks = {}, T = null, PLANS = {}, asked = null, gl = null, pr = 
 // colour and how solid, by the piece, else by its kind
 const LOOK = { platform: [0.98, 0.72, 0.22, 0.96], escalator: [0.16, 0.62, 0.60, 0.9], floor: [0.95, 0.93, 0.88, 0.5], track: [0.25, 0.28, 0.34, 0.85], vault: [0.30, 0.48, 0.78, 0.2], box: [0.42, 0.62, 0.84, 0.24],
   shaft: [0.55, 0.45, 0.72, 0.26], block: [0.80, 0.66, 0.46, 0.18], "escalator-tunnel": [0.30, 0.66, 0.66, 0.16], hall: [0.36, 0.60, 0.86, 0.22] };
+export const coast = (s) => s.parts[0].p[0][0] < 35;      // the light rail of Tel Aviv, and not the railway in Jerusalem
 const SHELL = new Set(["vault", "box", "shaft", "block"]);
 
 // ---------- shapes, in metres from the station's middle ----------
@@ -176,18 +177,18 @@ export function onMapClick(e) {
   if (!h) return false;
   const { s } = h, x = s.parts[h.i], span = (v) => (Math.abs(v[0] - v[1]) < 0.3 ? m1(v[0]) : m1(Math.max(...v)) + " עד " + m1(Math.min(...v)));
   sel = h.i; selOf = s; map.triggerRepaint();
-  $("sta-card-body").innerHTML = `<b>${esc(s.n)}</b>${s.planned ? '<p class="tun-plan">מתוכננת, עוד לא נבנתה</p>' : ""}<dl><dt>עומק הרציפים מתחת לרחוב</dt><dd>כ-${Math.round(s.street - s.platform)} מ'</dd><dt>אורך הרציפים</dt><dd>${s.L} מ'</dd></dl>` +
+  $("sta-card-body").innerHTML = `<b>${esc(s.n)}</b>${s.planned ? `<p class="tun-plan">${coast(s) ? "בבנייה, עוד לא פעילה" : "מתוכננת, עוד לא נבנתה"}</p>` : ""}<dl><dt>עומק הרציפים מתחת לרחוב</dt><dd>כ-${Math.round(s.street - s.platform)} מ'</dd><dt>אורך הרציפים</dt><dd>${s.L} מ'</dd></dl>` +
     `<div id="sta-sec">${section(s, lv)}</div><p class="fine">חתך מהצד, הגובה מוגדל פי 2.5. לחיצה על מפלס מבליטה אותו במפה.</p>` +
     `<table class="sta-lv"><thead><tr><th>מפלס</th><th>מעל פני הים</th><th>מתחת לרחוב</th></tr></thead><tbody>${levels(s).map(([n, v, id]) => `<tr><td>${id ? `<button type="button" class="link" data-lv="${id}">${n}</button>` : n}</td><td>${m1(v)}</td><td>${v === s.street ? "" : m1(s.street - v)}</td></tr>`).join("")}</tbody></table>` +
     `<p class="sta-part"><b>${esc(x.n)}</b><br>${SHELL.has(x.t) ? `רצפה ${span(x.f)}, תקרה ${span(x.c)} מ' מעל פני הים` : `בגובה ${span(x.c)} מ' מעל פני הים`}. ${HOW[x.how]}: ${esc(x.sheet)}.${x.note ? " " + esc(x.note) + "." : ""}</p>` +
-    `<div class="row"><button type="button" class="btn" id="sta-below"></button><button type="button" class="btn" id="sta-side">מבט מהצד</button>${hooks.building && !s.planned ? '<button type="button" class="btn" id="sta-up">הצגת המבנה שלמעלה</button>' : ""}</div>` +
+    `<div class="row"><button type="button" class="btn" id="sta-below"></button><button type="button" class="btn" id="sta-side">מבט מהצד</button>${hooks.building && !s.planned && !coast(s) ? '<button type="button" class="btn" id="sta-up">הצגת המבנה שלמעלה</button>' : ""}</div>` +
     `<p class="osm-src"><b>מקור התצוגה</b><br>${Object.entries(PLANS).filter(([k]) => s.parts.some((p) => p.pl === k)).map(([k, p]) => (p.u ? go(p.u, esc(p.n + " (" + k + ")")) : esc(p.n))).join("<br>")}<br>` +
-    `נקרא מהתוכניות בעזרת מודל שפה (AI), דרך גרסאות לעם. ${s.planned ? "" : "זה מה שתוכנן, ולא מדידה של מה שנבנה. "}${go(s.planned ? "/help#rail-plan" : "/help#station", "מה נקרא ומה הונח")}</p>`;
+    `נקרא מהתוכניות בעזרת מודל שפה (AI), דרך גרסאות לעם. ${s.planned ? "" : coast(s) ? "חלק גדול מהגבהים הוא הערכה: לא מצאנו תוכנית פתוחה של מה שנבנה. " : "זה מה שתוכנן, ולא מדידה של מה שנבנה. "}${go(coast(s) ? "/help#lrt-under" : s.planned ? "/help#rail-plan" : "/help#station", "מה נקרא ומה הונח")}</p>`;
   $("sta-side").onclick = () => look(s);
   $("sta-below").onclick = () => hooks.below(under);
   $("sta-card-body").onclick = (e) => { const g = e.target.closest("[data-lv]"); if (g) pick(g.dataset.lv === lv && g.closest("svg") ? "" : g.dataset.lv); };
-  card = s; cardSync();
-  if (hooks.building && !s.planned) $("sta-up").onclick = (b) => { b.target.disabled = true; hooks.building(); };      // the building models come on, the view stays
+  card = chosen = s; cardSync(); tell();
+  if ($("sta-up")) $("sta-up").onclick = (b) => { b.target.disabled = true; hooks.building(); };      // the building models come on, the view stays
   $("sta-card").hidden = false;
   return true;
 }
@@ -211,11 +212,13 @@ export function pick(id) {
 }
 /** below.js: what is above the ground is gone, or back. */
 export function below(v) { under = v; again(); }
+let chosen = null;      // the one flown to or pressed, until the map is moved by hand: in Tel Aviv several are on the screen at once
 /** The station on the screen, when one is near enough to tell its levels apart; of two, the one nearer the middle. */
 export const near = () => {
   if (!T || map.getZoom() < 14.5) return null;
   const b = map.getBounds(), c = map.getCenter(), far = (s) => Math.min(...s.parts.flatMap((x) => x.p.map((p) => Math.hypot((p[0] - c.lng) * 0.85, p[1] - c.lat))));
-  return T.filter((s) => s.parts.some((x) => x.p.some((p) => p[0] > b.getWest() && p[0] < b.getEast() && p[1] > b.getSouth() && p[1] < b.getNorth()))).sort((x, y) => far(x) - far(y))[0] || null;
+  const seen = T.filter((s) => s.parts.some((x) => x.p.some((p) => p[0] > b.getWest() && p[0] < b.getEast() && p[1] > b.getSouth() && p[1] < b.getNorth()))).sort((x, y) => far(x) - far(y));
+  return seen.includes(chosen) ? chosen : seen[0] || null;
 };
 // each level's name and height beside it, in a column on the left of the station, with a line to it; a press picks the level
 function tagsDraw() {
@@ -264,16 +267,18 @@ function look(s) {
   const ll = [s.parts[0].p, s.parts.find((x) => x.t === "platform").p].flat().reduce((a, q, _, all) => [a[0] + q[0] / all.length, a[1] + q[1] / all.length], [0, 0]);
   map.flyTo({ center: ll, zoom: matchMedia("(max-width: 720px)").matches ? 15.8 : 16.6, pitch: 74, bearing: turn - 90, maxDuration: 4000, offset: [hooks.offset()[0], hooks.offset()[1] - 50] });      // the bar lies at the bottom
 }
-export const fly = async (name) => { await load(); const s = T && T.find((x) => (typeof name === "string" ? x.n === name : !x.planned)); if (s) { hooks.below(false); look(s); } };
+export const fly = async (name) => { await load(); const s = T && T.find((x) => (typeof name === "string" ? x.n === name : !x.planned && !coast(x))); if (s) { chosen = s; hooks.below(false); look(s); } };
 
 // ---------- wiring ----------
 export function load() {
   return T || asked || (asked = fetch("/api/stations?v=2").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || !d.t.length) return null;
     T = d.t; PLANS = d.plans || {};
-    if ($("sta-go")) $("sta-go").hidden = !T.some((s) => !s.planned);
-    const on = T.filter((s) => s.planned).sort((a, b) => b.street - a.street);      // down the line
-    if ($("sta-more")) { $("sta-more").hidden = !on.length; for (const s of on) { const x = document.createElement("button"); x.type = "button"; x.className = "btn"; x.textContent = s.n + " ‹"; x.onclick = () => fly(s.n); $("sta-more").append(x); } }
+    if ($("sta-go")) $("sta-go").hidden = !T.some((s) => !s.planned && !coast(s));
+    const list = (id, on) => { const box = $(id); if (!box) return; box.hidden = !on.length; for (const s of on) { const x = document.createElement("button"); x.type = "button"; x.className = "btn"; x.textContent = s.n.replace(/^תחנת /, coast(s) ? "" : "תחנת ") + " ‹"; x.onclick = () => fly(s.n); box.append(x); } };
+    const along = (k) => (a, b) => k * (a.parts[0].p[0][1] - b.parts[0].p[0][1]);
+    list("sta-more", T.filter((s) => s.planned && !coast(s)).sort((a, b) => b.street - a.street));      // down the line
+    list("sta-green", T.filter((s) => s.planned && coast(s)).sort(along(1))); list("sta-red", T.filter((s) => !s.planned && coast(s)).sort(along(1)));      // from the south
     tunnels.join({ id: ID, layer: layer3d, hole: inHall, off: hide });
     return T;
   }).catch(() => null));
@@ -282,6 +287,7 @@ export function init(m, h) {
   map = m; hooks = h;
   $("sta-card-x").onclick = hide;
   if ($("sta-go")) $("sta-go").onclick = fly;
+  map.on("movestart", (e) => { if (e.originalEvent) chosen = null; });
   const near12 = () => { if (map.getZoom() >= 12) { load(); map.off("moveend", near12); } };
   map.on("moveend", near12); map.once("idle", near12);
 }

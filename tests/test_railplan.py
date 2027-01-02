@@ -20,6 +20,10 @@ class RailPlan(unittest.TestCase):
         self.assertAlmostEqual(t["L"], 946, delta=2)
         self.assertEqual(plans["1"]["at"], "2024-08-14")
 
+    def test_light_rail(self):
+        (g, r), _ = railplan.build([row(kind="light", name="הקו הירוק, המסילה המערבית"), row(kind="light", status="built", track="2", name="הקו האדום, תחנת אלנבי עד קרליבך")], lambda x, y: 760.0)
+        self.assertEqual((g["k"], g["n"], r["k"], r["n"]), ("lplan", "מנהרת הקו הירוק", "lrt", "מנהרת הקו האדום"))
+
     def test_bad_rows_are_left_out(self):
         bad = [row(status="built"), row(heights="700"), row(heights="700 x"), row(heights="700 nan"), row(heights=None), row(width=0), row(line=[[35.2, 31.78]]), {"properties": {}, "geometry": None}]
         self.assertEqual(railplan.build(bad, lambda x, y: 760.0), ([], {}))
