@@ -23,6 +23,14 @@ export function stages(s, seen = new Set()) {
   }
   s.two = step;
 }
+/** Two lines in one station (Karlibach): the one in use comes first, and the level still being built knows it (`in`: the station in use that it is a part of). */
+export function joined(T) {
+  const halls = (s) => s.parts.filter((x) => x.k === "hall").map((x) => x.p[0].join() + x.f[0]), on = T.filter((s) => !s.planned);
+  for (const s of T) if (s.planned) { const h = halls(s), t = h.length && on.find((x) => halls(x).some((k) => h.includes(k))); if (t) s.in = t; }
+  return [...on, ...T.filter((s) => s.planned)];
+}
+/** Its name on the screen, and whether it is in use. */
+export const title = (s, light) => (s.in ? s.n.replace(/ \((.*)\)$/, ", מפלס $1 (בבנייה)") : s.n + (s.planned ? (light ? " (בבנייה)" : " (מתוכננת)") : ""));
 const m0 = (v) => (Math.round(v) || 0).toLocaleString("he-IL");
 /** [{ id, name, tag (with its height), z (null for what joins levels), parts, main }] */
 export function groups(s) {

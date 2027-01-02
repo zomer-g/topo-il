@@ -4,8 +4,8 @@
 // The building above the ground is not here: it is one of the building models (bldmodels.js).
 import { $ } from "./util.js";
 import * as tunnels from "./tunnels.js";
-import { groups, levels, saying, section, stages } from "./stationlevels.js";
-export { groups, levels, saying };
+import { groups, joined, levels, saying, section, stages, title } from "./stationlevels.js";
+export { groups, levels, saying, title };
 const { esc, go, mul } = tunnels;
 
 const ID = "x-sta-3d", IN = 13.5, FULL = 14.2, STEP = 16;      // STEP: metres between the ribs of a hall
@@ -191,7 +191,7 @@ export function onMapClick(e) {
   if (!h) return false;
   const { s } = h, x = s.parts[h.i], span = (v) => (Math.abs(v[0] - v[1]) < 0.3 ? m1(v[0]) : m1(Math.max(...v)) + " עד " + m1(Math.min(...v)));
   sel = h.i; selOf = s; map.triggerRepaint();
-  $("sta-card-body").innerHTML = `<b>${esc(s.n)}</b>${s.planned ? `<p class="tun-plan">${coast(s) ? "בבנייה, עוד לא פעילה" : "מתוכננת, עוד לא נבנתה"}</p>` : ""}<dl><dt>עומק הרציפים מתחת לרחוב</dt><dd>כ-${Math.round(s.street - s.platform)} מ'</dd><dt>אורך הרציפים</dt><dd>${s.L} מ'</dd></dl>` +
+  $("sta-card-body").innerHTML = `<b>${esc(s.n)}</b>${s.planned ? `<p class="tun-plan">${s.in ? "המפלס של הקו הזה עוד בבנייה. התחנה עצמה פעילה, בקו האדום" : coast(s) ? "בבנייה, עוד לא פעילה" : "מתוכננת, עוד לא נבנתה"}</p>` : ""}<dl><dt>עומק הרציפים מתחת לרחוב</dt><dd>כ-${Math.round(s.street - s.platform)} מ'</dd><dt>אורך הרציפים</dt><dd>${s.L} מ'</dd></dl>` +
     `<div id="sta-sec">${section(s, lv)}</div><p class="fine">חתך מהצד, הגובה מוגדל פי 2.5. לחיצה על מפלס מבליטה אותו במפה.</p>` +
     `<table class="sta-lv"><thead><tr><th>מפלס</th><th>מעל פני הים</th><th>מתחת לרחוב</th></tr></thead><tbody>${levels(s).map(([n, v, id]) => `<tr><td>${id ? `<button type="button" class="link" data-lv="${id}">${n}</button>` : n}</td><td>${m1(v)}</td><td>${v === s.street ? "" : m1(s.street - v)}</td></tr>`).join("")}</tbody></table>` +
     `<p class="sta-part"><b>${esc(x.n)}</b><br>${x.t === "lift" ? `מגובה ${m1(x.f[0])} ועד ראש הפיר בגובה ${m1(x.c[0])} מ' מעל פני הים` : x.t === "opening" ? `ברחוב, בגובה ${m1(x.f[0])} מ' מעל פני הים` : SHELL.has(x.t) ? `רצפה ${span(x.f)}, תקרה ${span(x.c)} מ' מעל פני הים` : `בגובה ${span(x.c)} מ' מעל פני הים`}. ${HOW[x.how]}: ${esc(x.sheet)}.${x.note ? " " + esc(x.note) + "." : ""}</p>` +
@@ -232,7 +232,7 @@ export const near = () => {
   if (!T || map.getZoom() < 14.5) return null;
   const b = map.getBounds(), c = map.getCenter(), far = (s) => Math.min(...s.parts.flatMap((x) => x.p.map((p) => Math.hypot((p[0] - c.lng) * 0.85, p[1] - c.lat))));
   const seen = T.filter((s) => s.parts.some((x) => x.p.some((p) => p[0] > b.getWest() && p[0] < b.getEast() && p[1] > b.getSouth() && p[1] < b.getNorth()))).sort((x, y) => far(x) - far(y));
-  return seen.includes(chosen) ? chosen : seen[0] || null;
+  return seen.includes(chosen) ? chosen : (seen[0] && seen[0].in) || seen[0] || null;
 };
 // a name over every way down from the street, of the station on the screen
 let doors = null;
@@ -304,7 +304,7 @@ export const fly = async (name) => { await load(); const s = T && T.find((x) => 
 export function load() {
   return T || asked || (asked = fetch("/api/stations?v=3").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || !d.t.length) return null;
-    T = d.t; PLANS = d.plans || {};
+    T = joined(d.t); PLANS = d.plans || {};
     const seen = new Set(); for (const s of T) if (coast(s)) stages(s, seen);
     if ($("sta-go")) $("sta-go").hidden = !T.some((s) => !s.planned && !coast(s));
     const list = (id, on) => { const box = $(id); if (!box) return; box.hidden = !on.length; for (const s of on) { const x = document.createElement("button"); x.type = "button"; x.className = "btn"; x.textContent = s.n.replace(/^תחנת /, coast(s) ? "" : "תחנת ") + " ‹"; x.onclick = () => fly(s.n); box.append(x); } };

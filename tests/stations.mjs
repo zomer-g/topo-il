@@ -39,4 +39,9 @@ assert.ok(!/NaN|undefined/.test(section(two, "down")));
 const same = lr(); stages(same, halls); assert.ok(!same.parts.some((x) => x.k === "hall-floor"));      // a hall that two stations share gets one floor
 const lev = lr(); lev.parts = lev.parts.filter((x) => x.k !== "hall" && !(x.t === "escalator" && x.f[1] === 0)); lev.platform = 7; stages(lev);
 assert.deepEqual(groups(lev).map((g) => g.name), ["מהרחוב לרציפים", "בין הרציפים", "הרציפים"]);
+// two lines in one station: the one in use first, and the other says it is a level of it
+const { joined, title } = await import("../static/js/stationlevels.js");
+const green = { ...lr(), n: "תחנת א (הקו הירוק)", planned: true }, red = { ...lr(), n: "תחנת א (הקו האדום)", planned: false }, far = { ...lr(), n: "תחנת ב", planned: true }; far.parts = far.parts.filter((x) => x.k !== "hall");
+assert.deepEqual(joined([green, far, red]), [red, green, far]);
+assert.equal(title(green, true), "תחנת א, מפלס הקו הירוק (בבנייה)"); assert.equal(title(red, true), red.n); assert.equal(title(far, true), "תחנת ב (בבנייה)");
 console.log("stations: ok");
