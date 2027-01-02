@@ -1,16 +1,21 @@
 """Underground railway stations with their halls, shafts, stairs and platforms, as approved plans give them (static/js/stations.js).
 
 Source: OVER's table over_station_elements: a row per piece, its outline, and the height above the sea of its floor and its top at
-its two ends, with the sheet it was read from and whether it was read, calculated or assumed by us. Nothing is added here.
+its two ends, with the sheet it was read from and whether it was read, calculated or assumed by us. Added here: the street entrances
+of the Red Line in Tel Aviv, which those plans do not draw (static/data/lrt-entrances.json, from OpenStreetMap, a file of its own
+under ODbL: pipeline/36_lrt_entrances.py).
 
 Read once a day like the tunnels; STATIONS_FILE points at a local file in the shape of OVER's answer.
 """
+import json
 import math
 import time
+from pathlib import Path
 
 from server import bridgefull, keep
 
-KINDS = {"vault", "box", "shaft", "block", "floor", "platform", "escalator", "track"}
+KINDS = {"vault", "box", "shaft", "block", "floor", "platform", "escalator", "track", "stairs", "lift", "opening"}
+DOORS = Path(__file__).resolve().parents[1] / "static" / "data" / "lrt-entrances.json"
 
 
 def build(features):
@@ -36,7 +41,10 @@ def build(features):
     for name, parts in by.items():
         parts.sort(key=lambda x: (x["k"], x["seq"]))
         plat = [x for x in parts if x["t"] == "platform"]
-        street = [x["c"][0] for x in parts if x["t"] == "block"] or [x["c"][0] for x in parts if x["k"] == "entrance-site"][:1]      # where only the entrances' places are known: the ground at the main one
+        doors = [x["f"][0] for x in parts if x["t"] == "opening"]
+        if doors:                                       # the real ones are known: no mark of "somewhere here"
+            parts = [x for x in parts if x["k"] != "entrance-site"]
+        street = doors or [x["c"][0] for x in parts if x["t"] == "block"] or [x["c"][0] for x in parts if x["k"] == "entrance-site"][:1]      # where only the entrances' places are known: the ground at the main one
         if not plat or not street:
             continue
         a, b = plat[0]["p"][0], plat[0]["p"][3]         # along the platform: the first corner of each end
@@ -50,11 +58,13 @@ class Stations(bridgefull.Elements):
     """An empty list while OVER has no such table."""
 
     def refresh(self, src):
-        t, plans = build(self.fetch())
+        rows = self.fetch()
+        names = {(f.get("properties") or {}).get("station") for f in rows if (f.get("properties") or {}).get("part") == "entrance-site"}
+        t, plans = build(rows + [f for f in json.loads(DOORS.read_text(encoding="utf8"))["features"] if f["properties"]["station"] in names])
         d = {"t": t, "plans": plans, "at": int(time.time())}
         self.put(d)
         keep.save(self.kept, d)
 
 
-DAILY = Stations("stations", "over_station_elements", "stations-3", None, "STATIONS_FILE", "stations-2")
+DAILY = Stations("stations", "over_station_elements", "stations-4", None, "STATIONS_FILE", "stations-3")
 start, body = DAILY.start, DAILY.body

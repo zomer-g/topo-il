@@ -1600,6 +1600,9 @@ section[data-panel=idf] details p { font-size: 13.5px; line-height: 1.5; margin:
 #sta-tags button.dim{opacity:.72}
 #sta-tags path{fill:none;stroke:#334155;stroke-width:1.2}
 #sta-tags path.dim{opacity:.25}
+#sta-doors{position:absolute;inset:0;z-index:1;overflow:hidden;pointer-events:none}
+#sta-doors[hidden],#sta-doors span[hidden]{display:none}
+#sta-doors span{position:absolute;left:0;top:0;font-size:12px;font-weight:700;line-height:1.3;white-space:nowrap;direction:rtl;background:#be123c;color:#fff;border-radius:6px;padding:2px 7px;box-shadow:0 1px 3px #0005}
 .sta-svg{display:block;width:100%;height:auto;margin:6px 0 2px;direction:ltr}
 .sta-svg text{stroke:none;font-size:11px;fill:var(--fg);direction:rtl;text-anchor:end}
 .sta-svg .earth{stroke:none;fill:#efe9df}

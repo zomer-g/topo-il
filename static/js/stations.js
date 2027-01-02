@@ -12,7 +12,8 @@ const ID = "x-sta-3d", IN = 13.5, FULL = 14.2, STEP = 16;      // STEP: metres b
 let map = null, hooks = {}, T = null, PLANS = {}, asked = null, gl = null, pr = null, u = {}, at = [], M = null, ex = 1, sel = -1, selOf = null, broken = false, under = false, lv = "", tell = () => {}, tags = null;
 // colour and how solid, by the piece, else by its kind
 const LOOK = { platform: [0.98, 0.72, 0.22, 0.96], escalator: [0.16, 0.62, 0.60, 0.9], floor: [0.95, 0.93, 0.88, 0.5], track: [0.25, 0.28, 0.34, 0.85], vault: [0.30, 0.48, 0.78, 0.2], box: [0.42, 0.62, 0.84, 0.24],
-  shaft: [0.55, 0.45, 0.72, 0.26], block: [0.80, 0.66, 0.46, 0.18], "escalator-tunnel": [0.30, 0.66, 0.66, 0.16], hall: [0.36, 0.60, 0.86, 0.22] };
+  shaft: [0.55, 0.45, 0.72, 0.26], block: [0.80, 0.66, 0.46, 0.18], "escalator-tunnel": [0.30, 0.66, 0.66, 0.16], hall: [0.36, 0.60, 0.86, 0.22], "block/passage": [0.36, 0.60, 0.86, 0.22], "box/cavern-north": [0.42, 0.62, 0.84, 0.15], "box/hall": [0.36, 0.60, 0.86, 0.15],
+  stairs: [0.97, 0.88, 0.70, 0.96], lift: [0.56, 0.30, 0.82, 0.82], opening: [0.91, 0.16, 0.28, 0.94] };
 export const coast = (s) => s.parts[0].p[0][0] < 35;      // the light rail of Tel Aviv, and not the railway in Jerusalem
 const SHELL = new Set(["vault", "box", "shaft", "block"]);
 
@@ -40,19 +41,29 @@ const ARCH = [[0, 0], ...Array.from({ length: 11 }, (_, i) => { const a = Math.P
 /** One piece as triangles and lines: { tri: [[a, b, c, normal]], line: [[a, b]] }. q: its outline in metres. */
 export function shape(kind, q, f, c) {
   const tri = [], line = [], put = (a, b, d) => tri.push([a, b, d, normal(a, b, d)]), quad = (a, b, d, e) => { put(a, b, d); put(a, d, e); };
-  if (kind === "shaft" || kind === "block" || (kind === "floor" && q.length !== 4)) {
+  // where one goes down from the street: its edge, and a parapet on every side but the first, which one walks in through
+  if (kind === "opening") {
+    q.forEach((a, i) => {
+      const b = q[(i + 1) % q.length];
+      line.push([[...a, f[0]], [...b, f[0]]]);
+      if (!i) return;
+      quad([...a, f[0]], [...b, f[0]], [...b, c[0]], [...a, c[0]]); line.push([[...a, c[0]], [...b, c[0]]], [[...a, f[0]], [...a, c[0]]], [[...b, f[0]], [...b, c[0]]]);
+    });
+    return { tri, line };
+  }
+  if (kind === "shaft" || kind === "lift" || kind === "block" || (kind === "floor" && q.length !== 4)) {
     const ring = (z) => q.map((p) => [...p, z]), lo = ring(f[0]), hi = ring(c[0]), flat = ears(q), area = q.reduce((s, a, i) => { const b = q[(i + 1) % q.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0);
     for (const [i, j, k] of flat) { put(hi[i], hi[j], hi[k]); if (kind !== "floor") put(lo[k], lo[j], lo[i]); }
-    const rings = kind === "floor" ? [hi] : kind === "shaft" ? Array.from({ length: Math.max(2, Math.round((c[0] - f[0]) / 6)) + 1 }, (_, i, n = Math.max(2, Math.round((c[0] - f[0]) / 6))) => ring(f[0] + (c[0] - f[0]) * i / n)) : [lo, hi];
+    const rings = kind === "floor" ? [hi] : kind === "shaft" || kind === "lift" ? Array.from({ length: Math.max(2, Math.round((c[0] - f[0]) / 6)) + 1 }, (_, i, n = Math.max(2, Math.round((c[0] - f[0]) / 6))) => ring(f[0] + (c[0] - f[0]) * i / n)) : [lo, hi];
     for (const r of rings) r.forEach((p, i) => line.push([p, r[(i + 1) % r.length]]));
     for (let n = 1; n < rings.length; n++) q.forEach((_, i) => { const j = (i + 1) % q.length, [a, b, d, e] = [rings[n - 1][i], rings[n - 1][j], rings[n][j], rings[n][i]]; if (area > 0) quad(a, b, d, e); else quad(b, a, e, d); });
-    if (kind === "block") q.forEach((_, i) => line.push([lo[i], hi[i]]));
+    if (kind === "block" || kind === "lift") q.forEach((_, i) => line.push([lo[i], hi[i]]));
     return { tri, line };
   }
   // from one end to the other: corners left and right at the first, right and left at the second
   const mix = (a, b, t) => a + (b - a) * t, L = Math.hypot((q[2][0] + q[3][0] - q[0][0] - q[1][0]) / 2, (q[2][1] + q[3][1] - q[0][1] - q[1][1]) / 2), n = Math.max(1, Math.round(L / STEP));
   const place = (t, w, v) => { const l = [mix(q[0][0], q[3][0], t), mix(q[0][1], q[3][1], t)], r = [mix(q[1][0], q[2][0], t), mix(q[1][1], q[2][1], t)], z = mix(f[0], f[1], t); return [mix(l[0], r[0], w), mix(l[1], r[1], w), mix(z, mix(c[0], c[1], t), v)]; };
-  const thick = kind === "escalator" || kind === "floor" ? 1.2 : 0, flat = kind === "track", P = flat ? [[0, 1], [1, 1]] : kind === "vault" ? ARCH : BOX;
+  const thick = kind === "escalator" || kind === "floor" ? 1.2 : kind === "stairs" ? 0.5 : 0, flat = kind === "track", P = flat ? [[0, 1], [1, 1]] : kind === "vault" ? ARCH : BOX;
   const sec = (t) => P.map(([w, v]) => { const p = place(t, w, v); if (thick && !v) p[2] -= thick; return p; });
   let a = sec(0);
   const ends = (s, back) => { if (flat) return; for (let i = 2; i < s.length; i++) if (back) put(s[0], s[i], s[i - 1]); else put(s[0], s[i - 1], s[i]); };
@@ -65,6 +76,7 @@ export function shape(kind, q, f, c) {
     a = b;
   }
   ends(a, false);
+  if (kind === "stairs") for (let k = 1, m = Math.round(L / 0.9); k < m; k++) line.push([place(k / m, 0, 1), place(k / m, 1, 1)]);      // a line for every third step or so
   const along = (w, v) => line.push([place(0, w, v), place(1, w, v)]);
   for (const w of kind === "escalator" ? Array.from({ length: Math.max(1, Math.round(Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]) / 1.8)) + 1 }, (_, i, m = Math.max(1, Math.round(Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]) / 1.8))) => i / m) : flat ? [0.2, 0.8] : [0, 1]) along(w, SHELL.has(kind) ? 0 : 1);
   return { tri, line };
@@ -96,19 +108,20 @@ function make(s) {
   s.mid3 = []; s.of = [];
   const own = lv && groups(s).find((g) => g.id === lv);
   s.parts.forEach((x, i) => {
-    const q = x.p.map((p) => { const c = maplibregl.MercatorCoordinate.fromLngLat(p); return [(c.x - s.o.x) / s.mu, (s.o.y - c.y) / s.mu]; }), { tri, line } = shape(x.t, q, x.f, x.c), K = look4(LOOK[x.k] || LOOK[x.t], own ? own.parts.includes(x) : null);
+    const q = x.p.map((p) => { const c = maplibregl.MercatorCoordinate.fromLngLat(p); return [(c.x - s.o.x) / s.mu, (s.o.y - c.y) / s.mu]; }), { tri, line } = shape(x.t, q, x.f, x.c), K = look4(LOOK[x.t + "/" + x.k] || LOOK[x.k] || LOOK[x.t], own ? own.parts.includes(x) : null);
     for (const [a, b, c, n] of tri) { for (const p of [a, b, c]) V.push(...p, ...n, ...K, i); s.mid3.push([0, 1, 2].map((k) => (a[k] + b[k] + c[k]) / 3)); s.of.push(i); }
     for (const [a, b] of line) for (const p of [a, b]) E.push(...p, 0, 0, 1, K[0], K[1], K[2], own && !own.parts.includes(x) ? .1 : 1, i);
   });
   s.v = V;
   const put = (kind, data) => { const b = gl.createBuffer(); gl.bindBuffer(kind, b); if (data) gl.bufferData(kind, new Float32Array(data), gl.STATIC_DRAW); return b; };
   s.b = [put(gl.ARRAY_BUFFER, V), put(gl.ARRAY_BUFFER, E), gl.createBuffer()]; s.lines = E.length / 11;
-  s.order = s.mid3.map((_, i) => i); s.index = new Uint16Array(s.order.length * 3);
+  // drawn in this order: walls, what lies flat (the lower first), all the rest
+  s.rank = s.of.map((i, k) => (SHELL.has(s.parts[i].t) ? 0 : ["track", "platform", "floor"].includes(s.parts[i].t) ? 1 + s.mid3[k][2] * 1e-5 : 2)); s.order = s.mid3.map((_, i) => i); s.index = new Uint16Array(s.order.length * 3);
 }
 const layer3d = {
   id: ID, type: "custom", renderingMode: "3d",
   onAdd(m, g) { gl = g; pr = null; },
-  onRemove() { if (tags) tags.hidden = true; if (T) for (const s of T) { if (s.b) s.b.forEach((b) => gl.deleteBuffer(b)); s.b = s.m = null; } if (pr) gl.deleteProgram(pr); pr = null; },
+  onRemove() { if (tags) tags.hidden = true; if (doors) doors.hidden = true; if (T) for (const s of T) { if (s.b) s.b.forEach((b) => gl.deleteBuffer(b)); s.b = s.m = null; } if (pr) gl.deleteProgram(pr); pr = null; },
   program() {
     pr = gl.createProgram();
     for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) console.error("stations:", gl.getShaderInfoLog(x)); gl.attachShader(pr, x); }
@@ -130,9 +143,9 @@ const layer3d = {
       if (!pr) this.program();
       if (!s.b) make(s);
       const m = s.m = mul(vp, [s.mu, 0, 0, 0, 0, -s.mu, 0, 0, 0, 0, s.mu, 0, s.o.x, s.o.y, 0, 1]), eye = tunnels.eyeOf(m);
-      // what is farther first, since the pieces are seen through each other
+      // the walls first and what one stands on or goes by after them, so that it is seen clearly; in each, what is farther first, since the pieces are seen through each other
       const far = s.mid3.map((c) => (c[0] - eye[0]) ** 2 + (c[1] - eye[1]) ** 2 + (c[2] * ex - eye[2]) ** 2);
-      s.order.sort((i, j) => far[j] - far[i]);
+      s.order.sort((i, j) => s.rank[i] - s.rank[j] || far[j] - far[i]);
       s.order.forEach((t, i) => { s.index[i * 3] = t * 3; s.index[i * 3 + 1] = t * 3 + 1; s.index[i * 3 + 2] = t * 3 + 2; });
       gl.useProgram(pr);
       gl.uniformMatrix4fv(u.m, false, new Float32Array(m)); gl.uniform3f(u.eye, ...eye); gl.uniform1f(u.ex, ex); gl.uniform1f(u.sel, s === selOf ? sel : -1);
@@ -163,7 +176,7 @@ function hit(pt) {
       if (!a || !b || !c) continue;
       const side = (p, q) => (q[0] - p[0]) * (pt.y - p[1]) - (q[1] - p[1]) * (pt.x - p[0]), d = [side(a, b), side(b, c), side(c, a)];
       if (!(d.every((x) => x >= 0) || d.every((x) => x <= 0))) continue;
-      const wall = SHELL.has(s.parts[s.of[t]].t) ? 1 : 0, w = a[2];
+      const wall = 2 - Math.round(s.rank[t]), w = a[2];      // the one drawn on top
       if (!best || wall < best.wall || (wall === best.wall && w < best.w)) best = { s, i: s.of[t], wall, w };
     }
   }
@@ -180,7 +193,7 @@ export function onMapClick(e) {
   $("sta-card-body").innerHTML = `<b>${esc(s.n)}</b>${s.planned ? `<p class="tun-plan">${coast(s) ? "בבנייה, עוד לא פעילה" : "מתוכננת, עוד לא נבנתה"}</p>` : ""}<dl><dt>עומק הרציפים מתחת לרחוב</dt><dd>כ-${Math.round(s.street - s.platform)} מ'</dd><dt>אורך הרציפים</dt><dd>${s.L} מ'</dd></dl>` +
     `<div id="sta-sec">${section(s, lv)}</div><p class="fine">חתך מהצד, הגובה מוגדל פי 2.5. לחיצה על מפלס מבליטה אותו במפה.</p>` +
     `<table class="sta-lv"><thead><tr><th>מפלס</th><th>מעל פני הים</th><th>מתחת לרחוב</th></tr></thead><tbody>${levels(s).map(([n, v, id]) => `<tr><td>${id ? `<button type="button" class="link" data-lv="${id}">${n}</button>` : n}</td><td>${m1(v)}</td><td>${v === s.street ? "" : m1(s.street - v)}</td></tr>`).join("")}</tbody></table>` +
-    `<p class="sta-part"><b>${esc(x.n)}</b><br>${SHELL.has(x.t) ? `רצפה ${span(x.f)}, תקרה ${span(x.c)} מ' מעל פני הים` : `בגובה ${span(x.c)} מ' מעל פני הים`}. ${HOW[x.how]}: ${esc(x.sheet)}.${x.note ? " " + esc(x.note) + "." : ""}</p>` +
+    `<p class="sta-part"><b>${esc(x.n)}</b><br>${x.t === "lift" ? `מגובה ${m1(x.f[0])} ועד ראש הפיר בגובה ${m1(x.c[0])} מ' מעל פני הים` : x.t === "opening" ? `ברחוב, בגובה ${m1(x.f[0])} מ' מעל פני הים` : SHELL.has(x.t) ? `רצפה ${span(x.f)}, תקרה ${span(x.c)} מ' מעל פני הים` : `בגובה ${span(x.c)} מ' מעל פני הים`}. ${HOW[x.how]}: ${esc(x.sheet)}.${x.note ? " " + esc(x.note) + "." : ""}</p>` +
     `<div class="row"><button type="button" class="btn" id="sta-below"></button><button type="button" class="btn" id="sta-side">מבט מהצד</button>${hooks.building && !s.planned && !coast(s) ? '<button type="button" class="btn" id="sta-up">הצגת המבנה שלמעלה</button>' : ""}</div>` +
     `<p class="osm-src"><b>מקור התצוגה</b><br>${Object.entries(PLANS).filter(([k]) => s.parts.some((p) => p.pl === k)).map(([k, p]) => (p.u ? go(p.u, esc(p.n + " (" + k + ")")) : esc(p.n))).join("<br>")}<br>` +
     `נקרא מהתוכניות בעזרת מודל שפה (AI), דרך גרסאות לעם. ${s.planned ? "" : coast(s) ? "חלק גדול מהגבהים הוא הערכה: לא מצאנו תוכנית פתוחה של מה שנבנה. " : "זה מה שתוכנן, ולא מדידה של מה שנבנה. "}${go(coast(s) ? "/help#lrt-under" : s.planned ? "/help#rail-plan" : "/help#station", "מה נקרא ומה הונח")}</p>`;
@@ -220,8 +233,25 @@ export const near = () => {
   const seen = T.filter((s) => s.parts.some((x) => x.p.some((p) => p[0] > b.getWest() && p[0] < b.getEast() && p[1] > b.getSouth() && p[1] < b.getNorth()))).sort((x, y) => far(x) - far(y));
   return seen.includes(chosen) ? chosen : seen[0] || null;
 };
+// a name over every way down from the street, of the station on the screen
+let doors = null;
+function doorsDraw() {
+  const s0 = map.getZoom() >= 15.3 && near(), s = s0 && s0.m ? s0 : null, D = s ? s.parts.filter((x) => x.t === "opening") : [];
+  if (!D.length) { if (doors) doors.hidden = true; return; }
+  if (!doors) { doors = document.createElement("div"); doors.id = "sta-doors"; map.getContainer().append(doors); }
+  if (doors.dataset.of !== s.n) { doors.dataset.of = s.n; doors.replaceChildren(...D.map((x) => { const b = document.createElement("span"); b.textContent = x.n; return b; })); }
+  doors.hidden = false;
+  const c = map.getCanvas(), W = c.clientWidth, H = c.clientHeight, m = s.m;
+  D.forEach((d, i) => {
+    const q = d.p.map((p) => maplibregl.MercatorCoordinate.fromLngLat(p)), x = (q.reduce((a, p) => a + p.x, 0) / q.length - s.o.x) / s.mu, y = (s.o.y - q.reduce((a, p) => a + p.y, 0) / q.length) / s.mu, z = (d.c[0] + 2) * ex;
+    const w = m[3] * x + m[7] * y + m[11] * z + m[15], X = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) / 2 * W, Y = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) / 2 * H, b = doors.children[i];
+    b.hidden = !(w > 0 && X > 0 && X < W && Y > 50 && Y < H);
+    if (!b.hidden) b.style.transform = `translate(${Math.round(X)}px,${Math.round(Y)}px) translate(-50%,-100%)`;
+  });
+}
 // each level's name and height beside it, in a column on the left of the station, with a line to it; a press picks the level
 function tagsDraw() {
+  doorsDraw();
   const s0 = under && map.getZoom() >= 15 && near(), s = s0 && s0.m ? s0 : null, c = map.getCanvas(), W = c.clientWidth, H = c.clientHeight;
   if (!s) { if (tags) tags.hidden = true; return; }
   if (!tags) {
@@ -271,7 +301,7 @@ export const fly = async (name) => { await load(); const s = T && T.find((x) => 
 
 // ---------- wiring ----------
 export function load() {
-  return T || asked || (asked = fetch("/api/stations?v=2").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  return T || asked || (asked = fetch("/api/stations?v=3").then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!d || !d.ready || !d.t.length) return null;
     T = d.t; PLANS = d.plans || {};
     if ($("sta-go")) $("sta-go").hidden = !T.some((s) => !s.planned && !coast(s));

@@ -1,8 +1,8 @@
 // The levels of an underground station, and its picture from the side (stations.js). No map here: node tests/stations.mjs.
 // Which pieces of a station make a level, from the street down. `main`: the ones its name points at.
-const OF = [["in", "קומת הכניסה", ["floor-entrance"], ["entrance"]], ["pas", "אולם הנוסעים", ["floor-passengers"], ["entrance"]], ["way", "מדרגות נעות ומעליות", ["escalators"], ["escalator-tunnel", "shaft"]],
+const OF = [["in", "קומת הכניסה", ["floor-entrance"], ["entrance"]], ["pas", "אולם הנוסעים", ["floor-passengers"], ["entrance"]], ["way", "מדרגות נעות ומעליות", ["escalators"], ["escalator-tunnel", "shaft", "stairs", "lifts", "opening", "floor-middle"]],
   ["hall", "האולם המרכזי", ["hall"], ["passage"]], ["plat", "הרציפים", ["platform-north", "platform-south"], ["cavern-north", "cavern-south", "track-north", "track-south", "platform-stairs"]]];
-const m0 = (v) => Math.round(v).toLocaleString("he-IL");
+const m0 = (v) => (Math.round(v) || 0).toLocaleString("he-IL");
 /** [{ id, name, tag (with its height), z (null for what joins levels), parts, main }] */
 export function groups(s) {
   return s.lv || (s.lv = OF.map(([id, name, main, more]) => {
@@ -30,8 +30,8 @@ export function section(s, on) {
   const a = frame(s), all = s.parts.flatMap((x) => x.p.map(a)), a0 = Math.min(...all), sc = (PW - 8) / (Math.max(...all) - a0), low = Math.min(...s.parts.flatMap((x) => x.f));
   const X = (v) => (4 + (v - a0) * sc).toFixed(1), Y = (z) => (TOP + (s.street - z) * sc * UP).toFixed(1), H = Math.ceil(+Y(low) + 8);
   const piece = (x) => {
-    const q = x.p.map(a), quad = q.length === 4 && x.t !== "box", e = quad ? [(q[0] + q[1]) / 2, (q[2] + q[3]) / 2] : [Math.min(...q), Math.max(...q)], f = quad ? x.f : [x.f[0], x.f[0]], c = quad ? x.c : [x.c[0], x.c[0]];
-    if (["escalator", "floor", "platform", "track"].includes(x.t)) return `<path class="ln${x.t === "track" ? " tr" : ""}" d="M${X(e[0])} ${Y(c[0])}L${X(e[1])} ${Y(c[1])}"/>`;
+    const q = x.p.map(a), quad = q.length === 4 && !["box", "lift", "opening"].includes(x.t), e = quad ? [(q[0] + q[1]) / 2, (q[2] + q[3]) / 2] : [Math.min(...q), Math.max(...q)], f = quad ? x.f : [x.f[0], x.f[0]], c = quad ? x.c : [x.c[0], x.c[0]];
+    if (["escalator", "stairs", "floor", "platform", "track"].includes(x.t)) return `<path class="ln${x.t === "track" ? " tr" : ""}" d="M${X(e[0])} ${Y(c[0])}L${X(e[1])} ${Y(c[1])}"/>`;
     return `<path class="sh" d="M${X(e[0])} ${Y(f[0])}L${X(e[1])} ${Y(f[1])}V${Y(c[1])}L${X(e[0])} ${Y(c[0])}Z"/>`;
   };
   const G = groups(s), done = new Set(), y = G.map((g) => (g.z === null ? (+Y(Math.max(...g.main.flatMap((x) => x.c))) + +Y(Math.min(...g.main.flatMap((x) => x.c)))) / 2 : +Y(g.z)));

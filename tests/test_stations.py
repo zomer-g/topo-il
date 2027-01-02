@@ -1,4 +1,5 @@
 """Underground stations from OVER's rows (server/stations.py)."""
+import json
 import unittest
 
 from server import stations
@@ -31,6 +32,24 @@ class Stations(unittest.TestCase):
         self.assertTrue(s["planned"])
         self.assertEqual((s["street"], len(s["parts"]), len(s["parts"][0]["p"])), (770, 2, 3))
         self.assertFalse(stations.build(ROWS)[0][0]["planned"])
+
+    def test_street_openings(self):
+        doors = [row("opening", "opening", (775, 775), (776, 776)), row("lift", "lifts", (705, 705), (778, 778)), row("stairs", "stairs", (775, 705), (775, 705)), row("block", "entrance-site", (790, 790), (791, 791))]
+        (s,), _ = stations.build(ROWS + doors)
+        self.assertEqual(s["street"], 775)                                   # the street is where one goes down, not a roof
+        self.assertNotIn("entrance-site", [x["k"] for x in s["parts"]])      # no mark of "somewhere here" beside the real ones
+
+    def test_the_red_line_entrances(self):
+        rows = json.loads(stations.DOORS.read_text(encoding="utf8"))["features"]
+        for n in {f["properties"]["station"] for f in rows}:
+            mine = [f["properties"] for f in rows if f["properties"]["station"] == n]
+            doors = [p for p in mine if p["kind"] == "opening"]
+            self.assertEqual(len(doors), 2 if "ארלוזורוב" in n else 3, n)
+            self.assertTrue(any(p["kind"] == "lift" for p in mine), n)
+            self.assertTrue(all(p["how"] == "assumed" and p["note"] for p in mine))
+            for p in mine:
+                if p["kind"] in ("escalator", "stairs"):                     # from the street to the hall
+                    self.assertIn(p["floor_a"], [d["floor_a"] for d in doors])
 
     def test_bad_rows_are_left_out(self):
         bad = [row("room", "x", (1, 1), (2, 2)), row("vault", "x", (1, None), (2, 2)), row("vault", "x", (1, 1), (float("nan"), 2)), row("vault", "x", (1, 1), (2, 2), how="guess"),
