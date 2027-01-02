@@ -56,5 +56,5 @@ class Stations(bridgefull.Elements):
         keep.save(self.kept, d)
 
 
-DAILY = Stations("stations", "over_station_elements", "stations-2", None, "STATIONS_FILE")
+DAILY = Stations("stations", "over_station_elements", "stations-3", None, "STATIONS_FILE", "stations-2")
 start, body = DAILY.start, DAILY.body

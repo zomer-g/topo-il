@@ -50,5 +50,5 @@ class RailPlan(bridgefull.Elements):
         keep.save(self.kept, d)
 
 
-DAILY = RailPlan("rail plan tracks", "over_rail_plan_tracks", "railplan-2", None, "RAILPLAN_FILE")
+DAILY = RailPlan("rail plan tracks", "over_rail_plan_tracks", "railplan-3", None, "RAILPLAN_FILE", "railplan-2")
 start, body = DAILY.start, DAILY.body
