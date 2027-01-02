@@ -51,6 +51,26 @@ class Stations(unittest.TestCase):
                 if p["kind"] in ("escalator", "stairs"):                     # from the street to the hall
                     self.assertIn(p["floor_a"], [d["floor_a"] for d in doors])
 
+    def test_the_line_east_of_tel_aviv(self):
+        whole = {"תחנת אהרונוביץ'", "תחנת גשר אם המושבות"}
+        self.assertEqual({f["properties"]["station"] for f in stations.added([])}, whole)      # entrances alone are no station
+        here = [row("platform", "platform-north", (2.5, 2.5), (2.8, 2.8), station="תחנת ביאליק"), row("floor", "entrance-site", (17, 17), (17, 17), station="תחנת ביאליק")]
+        by = {s["n"]: s for s in stations.build(here + stations.added(here))[0]}
+        self.assertEqual(set(by), whole | {"תחנת ביאליק"})
+        self.assertEqual(sum(x["t"] == "opening" for x in by["תחנת ביאליק"]["parts"]), 3)
+        for n in whole:
+            s = by[n]
+            hall = next(x for x in s["parts"] if x["k"] == "hall")
+            ends = lambda k: [{x["f"][0], x["f"][1]} for x in s["parts"] if x["t"] == k]
+            for k in ("stairs", "escalator"):                                  # two sets: to the hall from the street, and from it down
+                self.assertTrue(all(hall["f"][0] in e for e in ends(k)), n)
+                self.assertTrue(any(max(e) > hall["f"][0] for e in ends(k)) and any(min(e) < hall["f"][0] for e in ends(k)), n)
+            for x in s["parts"]:                                                # no lift goes through the hall
+                if x["t"] == "lift":
+                    self.assertTrue(x["f"][0] == hall["f"][0] or x["c"][0] < hall["c"][0], n)
+            self.assertTrue(8 < s["street"] - s["platform"] < 20 and s["L"] in range(78, 83), n)
+            self.assertTrue(all(x["how"] == "assumed" and x["note"] for x in s["parts"]))
+
     def test_bad_rows_are_left_out(self):
         bad = [row("room", "x", (1, 1), (2, 2)), row("vault", "x", (1, None), (2, 2)), row("vault", "x", (1, 1), (float("nan"), 2)), row("vault", "x", (1, 1), (2, 2), how="guess"),
                {"properties": {}, "geometry": None}]

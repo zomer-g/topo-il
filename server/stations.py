@@ -3,7 +3,8 @@
 Source: OVER's table over_station_elements: a row per piece, its outline, and the height above the sea of its floor and its top at
 its two ends, with the sheet it was read from and whether it was read, calculated or assumed by us. Added here: the street entrances
 of the Red Line in Tel Aviv, which those plans do not draw (static/data/lrt-entrances.json, from OpenStreetMap, a file of its own
-under ODbL: pipeline/36_lrt_entrances.py).
+under ODbL: pipeline/36_lrt_entrances.py), and those of the line east of Tel Aviv, with two whole stations that only OpenStreetMap
+places (static/data/lrt-east.json: pipeline/37_lrt_east.py).
 
 Read once a day like the tunnels; STATIONS_FILE points at a local file in the shape of OVER's answer.
 """
@@ -16,6 +17,7 @@ from server import bridgefull, keep
 
 KINDS = {"vault", "box", "shaft", "block", "floor", "platform", "escalator", "track", "stairs", "lift", "opening"}
 DOORS = Path(__file__).resolve().parents[1] / "static" / "data" / "lrt-entrances.json"
+EAST = DOORS.with_name("lrt-east.json")
 
 
 def build(features):
@@ -54,17 +56,24 @@ def build(features):
     return out, plans
 
 
+def added(rows):
+    """What our own files add to OVER's rows: entrances of stations that OVER has, and stations that are whole in the file."""
+    more = [f for p in (DOORS, EAST) for f in json.loads(p.read_text(encoding="utf8"))["features"]]
+    names = {(f.get("properties") or {}).get("station") for f in rows if (f.get("properties") or {}).get("part") == "entrance-site"}
+    names |= {f["properties"]["station"] for f in more if f["properties"]["kind"] == "platform"}
+    return [f for f in more if f["properties"]["station"] in names]
+
+
 class Stations(bridgefull.Elements):
     """An empty list while OVER has no such table."""
 
     def refresh(self, src):
         rows = self.fetch()
-        names = {(f.get("properties") or {}).get("station") for f in rows if (f.get("properties") or {}).get("part") == "entrance-site"}
-        t, plans = build(rows + [f for f in json.loads(DOORS.read_text(encoding="utf8"))["features"] if f["properties"]["station"] in names])
+        t, plans = build(rows + added(rows))
         d = {"t": t, "plans": plans, "at": int(time.time())}
         self.put(d)
         keep.save(self.kept, d)
 
 
-DAILY = Stations("stations", "over_station_elements", "stations-5", None, "STATIONS_FILE", "stations-4")
+DAILY = Stations("stations", "over_station_elements", "stations-6", None, "STATIONS_FILE", "stations-5")
 start, body = DAILY.start, DAILY.body

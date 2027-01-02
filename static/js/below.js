@@ -59,7 +59,7 @@ export function above(v) {
 export function sync() {
   if (!map) return;
   if (off && !tunnels.shown()) off = false;
-  const v = off && tunnels.ready() && hooks.explore() && map.getZoom() >= LEAST && tunnels.inView(map.getBounds());
+  const v = off && tunnels.ready() && hooks.explore() && map.getZoom() >= LEAST && (tunnels.inView(map.getBounds()) || !!stations.near());      // a station whose tunnels are only lines has its sheet too
   if (v !== now) {
     now = v;
     tunnels.cover(v ? sheet : null, () => setTimeout(sync));
